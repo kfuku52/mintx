@@ -1,0 +1,4481 @@
+{
+  "rustc": "1.94.0",
+  "os": "macOS 27.0.1 arm64",
+  "cpu": "Apple M2 Max, 12 cores, 64 GiB",
+  "minimap2": "2.30-r1287",
+  "command": "mintx assemble --engine v3 --v3-threads 4 -1 READ1 -2 READ2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv",
+  "real_source": "v3_transfer_2026-12-20.json",
+  "simulation_source": "v3_simulations_2026-12-20.json",
+  "date": "2026-12-20 JST",
+  "baseline": "6a4699ade3fc238df725e068e48ce7a27aa468fc",
+  "candidate": "3f01fe9d6b403ca55bb26b5f791631d481fce095",
+  "build": "cargo build --locked --offline --release --bin mintx",
+  "binary_sha256": {
+    "A": "8870ec6799c55fb87b7be9908460ba882a9f45243848f9021ff4ce9c2c86b04e",
+    "B": "616ed09808e3563549ba204e6afebdc46ddb53a0a803b8bf17dcb83e620d683e"
+  },
+  "history": [
+    {
+      "sha256": "26176e140de2d660484874ac41a762de028b462ca649036e4c6aaba357cb40aa",
+      "contents": {
+        "baseline": "6a4699ade3fc238df725e068e48ce7a27aa468fc",
+        "source_sha256": {
+          "crates/mintx-v3/src/lib.rs": "c30940be43dbb754679394a20fe07d7dee701e235b6f758c69e9b0bf6a6b1251",
+          "crates/mintx-v3/src/paths.rs": "b31e4bec3d413b4b8d18023a1df9d3029777d0eb0972efc603cb155331504b3d"
+        },
+        "before_binary": "8870ec6799c55fb87b7be9908460ba882a9f45243848f9021ff4ce9c2c86b04e",
+        "rule": "only paired, single isolated segment, length < min(3 * floor(mean read length), 300), both end supports one, <=4 fragments, mean depth <2",
+        "unseen": {
+          "newplant": {
+            "run_accession": "ERR16803549",
+            "experiment_accession": "ERX16195829",
+            "sample_accession": "SAMEA121928836",
+            "scientific_name": "Arabidopsis thaliana",
+            "study_accession": "PRJEB109258",
+            "library_strategy": "RNA-Seq",
+            "library_layout": "PAIRED",
+            "library_source": "TRANSCRIPTOMIC",
+            "library_selection": "cDNA",
+            "instrument_model": "Illumina NovaSeq X Plus",
+            "read_count": "1167364",
+            "base_count": "175104600",
+            "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/049/ERR16803549/ERR16803549_1.fastq.gz;ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/049/ERR16803549/ERR16803549_2.fastq.gz",
+            "fastq_md5": "ae76caeef0cc888374b89b3d3711b46e;c1fddb9ddde85bdf6c59c9beb7c24d17",
+            "fastq_bytes": "41464187;39913692"
+          },
+          "newfly": {
+            "run_accession": "SRR4733601",
+            "experiment_accession": "SRX2310877",
+            "sample_accession": "SAMN05954800",
+            "scientific_name": "Drosophila melanogaster",
+            "study_accession": "PRJNA351827",
+            "library_strategy": "RNA-Seq",
+            "library_layout": "PAIRED",
+            "library_source": "TRANSCRIPTOMIC",
+            "library_selection": "cDNA",
+            "instrument_model": "Illumina HiSeq 2000",
+            "read_count": "1212572",
+            "base_count": "244939544",
+            "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/SRR473/001/SRR4733601/SRR4733601_1.fastq.gz;ftp.sra.ebi.ac.uk/vol1/fastq/SRR473/001/SRR4733601/SRR4733601_2.fastq.gz",
+            "fastq_md5": "b520769e74830b9137a5dd0ffb845b27;d0f394f8a332addaa4b7eb0080797b0d",
+            "fastq_bytes": "106320026;100318338"
+          },
+          "test100": {
+            "genes": 1568,
+            "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+            "command": [
+              "simulate",
+              "--transcript-fasta",
+              "templates.fa",
+              "--out-prefix",
+              "sim",
+              "--fragments",
+              "300000",
+              "--read-len",
+              "100",
+              "--frag-mean",
+              "260",
+              "--error-rate",
+              "0.005",
+              "--expression-model",
+              "geometric",
+              "--expression-dynamic-range",
+              "200",
+              "--seed",
+              "771201"
+            ],
+            "hashes": {
+              "templates.fa": "62a644b82688cea7c82d75bb967cd9d480f0c5ac01f16ec29378ef2e5995be58",
+              "genes.tsv": "5e2b0ff3e8249424145f0efa235bd0ad0e58a95b3a005605633754fec5551dc3",
+              "sim.transcripts.fa": "2e2b7a7feaed6334c3d0b57d48dd8bd4e7af9cdfeab7c34fa9d2df30ba4f8704",
+              "sim_1.fq": "5b392f202705ea408027c39d5072e3f0e7f97c84b5ecf5abbe8ed5660bedc533",
+              "sim_2.fq": "b619c96cd54e8183464a23858ae110f27194f86cbfb5b0cf7f8b880c724bec39"
+            }
+          },
+          "test75": {
+            "genes": 1800,
+            "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+            "command": [
+              "simulate",
+              "--transcript-fasta",
+              "templates.fa",
+              "--out-prefix",
+              "sim",
+              "--fragments",
+              "300000",
+              "--read-len",
+              "75",
+              "--frag-mean",
+              "190",
+              "--error-rate",
+              "0.005",
+              "--expression-model",
+              "geometric",
+              "--expression-dynamic-range",
+              "200",
+              "--seed",
+              "771202"
+            ],
+            "hashes": {
+              "templates.fa": "049b3109da5188a20b1d3f77ea3f0b5ad65bb3c1d68e0a020fe67641dded77a9",
+              "genes.tsv": "6539d5d3744794457b2673d243251046dd83871d38f1e133fcea7c1e78820e54",
+              "sim.transcripts.fa": "2e5974681384531b01747cbb180a21842baa8bebd2403a0ba6387f8efeb50d7f",
+              "sim_1.fq": "ad702aad24bf85ca7966e4458ebc70e040258bf719e808fdd2e886ff5c5d1ab7",
+              "sim_2.fq": "ec3c0006bd90be4cf6066db8861ac93c78f3d84e7106d373a70905197c704ddd"
+            }
+          }
+        },
+        "evaluation": "Unchanged 90/90 one-to-one, 95% identity and block >=100. F1 using all assembled records. Check 95/95, lost IDs, short-alignments, exact simulated recovery. Compare against TransLiG 1.3 with -k 31 -t 200. Benchmark 4 threads on fixed1m, real3m and longdev, alternating with 4 timed runs per arm."
+      }
+    },
+    {
+      "sha256": "add98abbc3498729b2868bd9c684bca76b8c402afc9ee05f9f183e40c585aa7d",
+      "contents": {
+        "baseline": "6a4699ade3fc238df725e068e48ce7a27aa468fc",
+        "source_sha256": {
+          "crates/mintx-v3/src/paths.rs": "ae51ee5252ffb04f9dbcc0e25a859c256fc3929eaf48cb7934ebc3db0583b4d5",
+          "crates/mintx-v3/src/lib.rs": "89779a3a75d30268d63af4c89bae8e4d6e9f23a80153e2462f0bdb0a30e10505",
+          "src/assembler.rs": "a4d6de19c8b20c9151ec15c418ce388fb5e4a4ba53c3a3ae2ce0d90173ff2f94",
+          "src/main.rs": "7689592de3e378c1f7577e1bd530dc3ccf38739e368eca67666493a6801b25ab"
+        },
+        "before_binary": "8870ec6799c55fb87b7be9908460ba882a9f45243848f9021ff4ce9c2c86b04e",
+        "rule": "only paired, single isolated segment, length < min(3 * floor(mean read length), 300), both end supports one, <=4 fragments, mean depth <2; also exclude on the same short isolated paired path if every edge has repeated identical starts or if 2 <= votes < 255, terminal edge counts differ and max terminal edge count == votes.",
+        "unseen": {
+          "replicate": {
+            "run_accession": "ERR16804251",
+            "experiment_accession": "ERX16196531",
+            "sample_accession": "SAMEA121928944",
+            "scientific_name": "Arabidopsis thaliana",
+            "study_accession": "PRJEB109258",
+            "library_strategy": "RNA-Seq",
+            "library_layout": "PAIRED",
+            "library_source": "TRANSCRIPTOMIC",
+            "library_selection": "cDNA",
+            "instrument_model": "Illumina NovaSeq X Plus",
+            "read_count": "1139242",
+            "base_count": "170886300",
+            "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/051/ERR16804251/ERR16804251_1.fastq.gz;ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/051/ERR16804251/ERR16804251_2.fastq.gz",
+            "fastq_md5": "49f85463de2cb3cf716f4b91eecba1f8;768c22c8053d20c0b039a4000b2445b3",
+            "fastq_bytes": "50169521;43495366"
+          }
+        },
+        "evaluation": "Unchanged 90/90 one-to-one, 95% identity and block >=100. F1 using all assembled records. Check 95/95, lost IDs, short-alignments, exact simulated recovery. Compare against TransLiG 1.3 with -k 31 -t 200. Benchmark 4 threads on fixed1m, real3m and longdev, alternating with 4 timed runs per arm.",
+        "first_plan_sha256": "26176e140de2d660484874ac41a762de028b462ca649036e4c6aaba357cb40aa"
+      }
+    },
+    {
+      "sha256": "26db7a316e221d0ab9bc1f77e42e98dd73ea7f22d9815965248a8ad39cea2abd",
+      "contents": {
+        "baseline": "6a4699ade3fc238df725e068e48ce7a27aa468fc",
+        "source_sha256": {
+          "crates/mintx-v3/src/paths.rs": "fb968d2bf5c5b99f22f8096e877659d61c0a0dfd7c1beb196f9a5597e11d7c21",
+          "crates/mintx-v3/src/lib.rs": "89779a3a75d30268d63af4c89bae8e4d6e9f23a80153e2462f0bdb0a30e10505",
+          "src/assembler.rs": "a4d6de19c8b20c9151ec15c418ce388fb5e4a4ba53c3a3ae2ce0d90173ff2f94",
+          "src/main.rs": "7689592de3e378c1f7577e1bd530dc3ccf38739e368eca67666493a6801b25ab"
+        },
+        "before_binary": "8870ec6799c55fb87b7be9908460ba882a9f45243848f9021ff4ce9c2c86b04e",
+        "rule": "only paired, single isolated segment, length < min(3 * floor(mean read length), 300); omit if both terminal edge counts one, <=4 fragments, depth <2; or if 2 <= votes < 255 and (all edges have repeated starts or (terminal counts differ and max terminal count == votes)).",
+        "unseen": {
+          "replicate": {
+            "run_accession": "ERR16804251",
+            "experiment_accession": "ERX16196531",
+            "sample_accession": "SAMEA121928944",
+            "scientific_name": "Arabidopsis thaliana",
+            "study_accession": "PRJEB109258",
+            "library_strategy": "RNA-Seq",
+            "library_layout": "PAIRED",
+            "library_source": "TRANSCRIPTOMIC",
+            "library_selection": "cDNA",
+            "instrument_model": "Illumina NovaSeq X Plus",
+            "read_count": "1139242",
+            "base_count": "170886300",
+            "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/051/ERR16804251/ERR16804251_1.fastq.gz;ftp.sra.ebi.ac.uk/vol1/fastq/ERR168/051/ERR16804251/ERR16804251_2.fastq.gz",
+            "fastq_md5": "49f85463de2cb3cf716f4b91eecba1f8;768c22c8053d20c0b039a4000b2445b3",
+            "fastq_bytes": "50169521;43495366"
+          },
+          "test125": {
+            "ranked_genes": "other[4100:5700]",
+            "read": 125,
+            "mean": 270,
+            "seed": 771203,
+            "n": 300000,
+            "error": 0.01,
+            "expression": "geometric",
+            "range": 200
+          }
+        },
+        "evaluation": "Unchanged 90/90 one-to-one, 95% identity and block >=100. F1 using all assembled records. Check 95/95, lost IDs, short-alignments, exact simulated recovery. Compare against TransLiG 1.3 with -k 31 -t 200. Benchmark 4 threads on fixed1m, real3m and longdev, alternating with 4 timed runs per arm.",
+        "first_plan_sha256": "26176e140de2d660484874ac41a762de028b462ca649036e4c6aaba357cb40aa",
+        "superseded": "add98abbc3498729b2868bd9c684bca76b8c402afc9ee05f9f183e40c585aa7d"
+      }
+    },
+    {
+      "sha256": "133ff17cf3e55b4b6cae78a4a3c957b28c516f9db9ec32c91c1c1d5d2bf50bd2",
+      "contents": {
+        "baseline": "6a4699ade3fc238df725e068e48ce7a27aa468fc",
+        "source_sha256": {
+          "crates/mintx-v3/src/paths.rs": "adbdd2e5390ece630d62bc88a04bbeefa4df23e08e882c11e97dde058433bda6",
+          "crates/mintx-v3/src/lib.rs": "89779a3a75d30268d63af4c89bae8e4d6e9f23a80153e2462f0bdb0a30e10505",
+          "src/assembler.rs": "a4d6de19c8b20c9151ec15c418ce388fb5e4a4ba53c3a3ae2ce0d90173ff2f94",
+          "src/main.rs": "7689592de3e378c1f7577e1bd530dc3ccf38739e368eca67666493a6801b25ab"
+        },
+        "before_binary": "8870ec6799c55fb87b7be9908460ba882a9f45243848f9021ff4ce9c2c86b04e",
+        "rule": "only paired, single isolated segment, length < min(3 * floor(mean read length), 300); omit if both terminal edge counts one, <=4 fragments, depth <2; or if 2 <= votes < 255 and (all edges have repeated starts or (terminal counts differ and max terminal count == votes)). Also require 2 * length < longest graph segment.",
+        "unseen": {
+          "bias": "Fly genes other[5700:7700], 30e4 pairs of 100 nt, 250 fragment, 3prime bias 2.5, 0.3% error, seed 771205",
+          "shortblind": "600 random 150-299nt, 15000 pairs of 100 nt, 170 fragment, 0.5% error, seeds 771206-7"
+        },
+        "evaluation": "Unchanged 90/90 one-to-one, 95% identity and block >=100. F1 using all assembled records. Check 95/95, lost IDs, short-alignments, exact simulated recovery. Compare against TransLiG 1.3 with -k 31 -t 200. Benchmark 4 threads on fixed1m, real3m and longdev, alternating with 4 timed runs per arm.",
+        "first_plan_sha256": "26176e140de2d660484874ac41a762de028b462ca649036e4c6aaba357cb40aa",
+        "superseded": "26db7a316e221d0ab9bc1f77e42e98dd73ea7f22d9815965248a8ad39cea2abd",
+        "scripts": {
+          "freshsim.py": "0b218a4de53ba0aa26613453c1881dab9b1c2db9475f42026a0fda1fbc831e80",
+          "synthetic.py": "effc387b37a229c3fd54cf87abdd30d9f83c63496ce14a212bcbd460935ffe5e"
+        },
+        "timing": "2 blocks of 4 as the original timings are affected by heavy load"
+      }
+    },
+    {
+      "sha256": "4b49d026a23cad08e07cf6d617d77707501fa417015e78f36b6b12036d1fa2a3",
+      "contents": {
+        "sample": {
+          "run_accession": "SRR11214545",
+          "experiment_accession": "SRX7827038",
+          "sample_accession": "SAMN14258221",
+          "scientific_name": "Arabidopsis thaliana",
+          "study_accession": "PRJNA609704",
+          "library_strategy": "RNA-Seq",
+          "library_layout": "PAIRED",
+          "library_source": "TRANSCRIPTOMIC",
+          "library_selection": "cDNA",
+          "instrument_model": "Illumina HiSeq 2500",
+          "read_count": "1237322",
+          "base_count": "249939044",
+          "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/SRR112/045/SRR11214545/SRR11214545_1.fastq.gz;ftp.sra.ebi.ac.uk/vol1/fastq/SRR112/045/SRR11214545/SRR11214545_2.fastq.gz",
+          "fastq_md5": "ca1733629713084ec2c74bc50b3a5564;3d3e602d4b31d3620b9291b5c9ef4d15",
+          "fastq_bytes": "120110138;118900504"
+        },
+        "implementation": "3f01fe9d6b403ca55bb26b5f791631d481fce095",
+        "binary_sha256": "616ed09808e3563549ba204e6afebdc46ddb53a0a803b8bf17dcb83e620d683e",
+        "rule": "First entry from a different study in the list of plant accessions after the two earlier samples. Same benchmarks, no tuning."
+      }
+    }
+  ],
+  "alignment": "minimap2 -x asm5 -c --secondary=yes -N 20 -t 3",
+  "removed_alignment": "minimap2 -x sr -c --secondary=yes -N 20 -t 2",
+  "metric": "One-to-one with identity >=95%, block >=100, reciprocal coverage >=90%. F1 percent = 200 * one_to_one / (eligible + records). See bench/one_to_one_recovery.py.",
+  "paired_remap": "bench/evaluate_real_rnaseq_assemblies.py paired_remap_metrics, Bowtie2 2.5.5, 3 threads",
+  "translig": {
+    "version": "1.3",
+    "archive_sha256": "3978d9c7ced7dd75ae88263aaa1d2a95c47f36ae0c4d4dcef6923c09aec3cf97",
+    "base": "python:3.12-bookworm",
+    "args": [
+      "-s",
+      "fq",
+      "-p",
+      "pair",
+      "-l",
+      "/work/1.fq",
+      "-r",
+      "/work/2.fq",
+      "-o",
+      "/work/output",
+      "-t",
+      "200",
+      "-k",
+      "31"
+    ]
+  },
+  "validation": "For each panel, final default FASTA, GFA and confidence hashes match B. --v3-keep-short-fragments matches A. Reports agree with runs for each arm except elapsed times. All P paths replayed and graph bytes outside P lines unchanged.",
+  "panels": {
+    "fixed1m": {
+      "inputs": [
+        "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+        "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "50ab677aad12841e3db46052c5a51ac6258fed9338f1ecdf91c6ab3865592149",
+          "graph.gfa": "f52cb6f5f3fbdced752d24c40d47d148808ef281355509f86f8f35f912c8f4b7",
+          "confidence.tsv": "811558541d16d0aba3fdad15858ecb832df9c58b9e8832870b3c85f6c9804cdc"
+        },
+        "B": {
+          "transcripts.fa": "149b6e809af574a1fb7521ce7733b002d835d07fb9c01ddeee6bfe2f673951f8",
+          "graph.gfa": "e8382828dbabba1f374b1d0b6b483eac266be4de0829c0ccf1cc97473cb95229",
+          "confidence.tsv": "c488a41f4cc6daa8a2de1d885c0becf036840fef7d64adeaa5ce3a980d1afeb7"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 19691,
+      "graph_without_paths_sha256": "c0884a80de82e2889d7ac332cc32f19692e43775678b191189e0ad56488b31d7",
+      "paths_checked": 20895,
+      "original": {
+        "records": 26926,
+        "bases": 14676662,
+        "recovered": 701,
+        "one_to_one": 660,
+        "one_to_one95": 231,
+        "strict_99_95": 205,
+        "matched_queries": 755,
+        "query90": 19719,
+        "aligned_fragment_queries": 18964,
+        "union_recovered": 858,
+        "multi_complete": 20,
+        "f1": 2.831585,
+        "remap": {
+          "remap_pairs": "1000000",
+          "remap_mate_rate": "0.93119150",
+          "remap_pair_any_rate": "0.94249200",
+          "remap_pair_both_rate": "0.91989100",
+          "remap_proper_pair_rate": "0.88906400",
+          "fragment_explanation_rate": "0.91989100",
+          "remap_seconds": "37.437"
+        }
+      },
+      "final": {
+        "records": 20895,
+        "bases": 13442421,
+        "recovered": 701,
+        "one_to_one": 660,
+        "one_to_one95": 231,
+        "strict_99_95": 205,
+        "matched_queries": 755,
+        "query90": 17178,
+        "aligned_fragment_queries": 16423,
+        "union_recovered": 847,
+        "multi_complete": 20,
+        "f1": 3.252353,
+        "remap": {
+          "remap_pairs": "1000000",
+          "remap_mate_rate": "0.91836350",
+          "remap_pair_any_rate": "0.92884700",
+          "remap_pair_both_rate": "0.90788000",
+          "remap_proper_pair_rate": "0.87908300",
+          "fragment_explanation_rate": "0.90788000",
+          "remap_seconds": "62.215"
+        }
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 6031,
+      "short_aligned": 5604,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "ddb5d14eed56c5651155292ffe0bc1c2860c1b962b4724362d60f20b0bd03316",
+          "length200": {
+            "records": 22295,
+            "one_to_one": 660,
+            "f1": 3.143905
+          },
+          "short_targets": 48,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "75bac820af388f15fe42f10ac03065d62af8b251fd1ca6a55952de5b4474b705",
+          "length200": {
+            "records": 19383,
+            "one_to_one": 660,
+            "f1": 3.378205
+          },
+          "short_targets": 48,
+          "short_targets_recovered": 0
+        },
+        "tl": {
+          "paf_sha256": "901ef9eff999592bc6697c9abad7130cd08b814ea38190bb628a6ae9dff80124",
+          "length200": {
+            "records": 8477,
+            "one_to_one": 433,
+            "f1": 3.074411
+          },
+          "short_targets": 48,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "f086d05b281810866759780289b82bf0c98e7bca739e2e5b424c321408cd802d",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 5604
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 2985,
+      "exclusive_limit": 300,
+      "isolated_removed": 6031,
+      "longest_removed": 299,
+      "translig": {
+        "records": 8477,
+        "bases": 7337213,
+        "recovered": 463,
+        "one_to_one": 433,
+        "one_to_one95": 156,
+        "strict_99_95": 139,
+        "matched_queries": 451,
+        "query90": 7607,
+        "aligned_fragment_queries": 7156,
+        "union_recovered": 497,
+        "multi_complete": 4,
+        "f1": 3.074411,
+        "sha256": "4ad949a5b940b41b1fded390f0431562cb3a0dcfee89d39a62b30d824de8d95f"
+      }
+    },
+    "real3m": {
+      "inputs": [
+        "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+        "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "72c44a8c87d4a06b4183dd3f0b18af134082f7fedc7921bdc4b0b9be7f67cf7c",
+          "graph.gfa": "10e9104ea6028f81f4a1731f5051d02669063cf7ecfb8b25327e6b67c331e73f",
+          "confidence.tsv": "80e1d3617918c75cbb868e0c15a637bb311f6d0327c25b2847bd723df28b8f32"
+        },
+        "B": {
+          "transcripts.fa": "6b2f22f9175916d7540978b140f4ddb45d518e6313bc20a8887718f0377cd5d8",
+          "graph.gfa": "c4792136434bd28ffaaf60998e8e0d85da5a0d5f80e17b724a3795966fd595d8",
+          "confidence.tsv": "5b518b68808efe4933bdab41cdaad11dfac18d72183fa87f9d189e86022b3850"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 20772,
+      "graph_without_paths_sha256": "5bd885e03ab35217a955165994dd1dfa55b43b26cdccc3ea0a1560b3ab463d20",
+      "paths_checked": 33844,
+      "original": {
+        "records": 39282,
+        "bases": 27834166,
+        "recovered": 2001,
+        "one_to_one": 1890,
+        "one_to_one95": 672,
+        "strict_99_95": 613,
+        "matched_queries": 2265,
+        "query90": 26686,
+        "aligned_fragment_queries": 24421,
+        "union_recovered": 2381,
+        "multi_complete": 73,
+        "f1": 6.294335
+      },
+      "final": {
+        "records": 33844,
+        "bases": 26761484,
+        "recovered": 2001,
+        "one_to_one": 1890,
+        "one_to_one95": 672,
+        "strict_99_95": 613,
+        "matched_queries": 2265,
+        "query90": 24977,
+        "aligned_fragment_queries": 22712,
+        "union_recovered": 2365,
+        "multi_complete": 73,
+        "f1": 6.921049
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 5438,
+      "short_aligned": 4116,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "67dad73569002bb52d8cb81942c761b973cf996e2c9670081505556b18335425",
+          "length200": {
+            "records": 32691,
+            "one_to_one": 1890,
+            "f1": 7.07031
+          },
+          "short_targets": 73,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "c3264bc88fc81b936b5d1fefeb234381f92e19207de7e04a9e4db2365dd7bf6e",
+          "length200": {
+            "records": 30533,
+            "one_to_one": 1890,
+            "f1": 7.367703
+          },
+          "short_targets": 73,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "f76583183bc3606b967ebb0887e0bc3f657c8ab7c59c5589a1a93a67c63761c6",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 4116
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 4908,
+      "exclusive_limit": 300,
+      "isolated_removed": 5438,
+      "longest_removed": 299
+    },
+    "third": {
+      "inputs": [
+        "78f8d799b2d0acc8b2d8d90863820a5976c5fe54387651a7f247899919530e52",
+        "9b2eb30baef3af25893d2a62166836ec944737a065200364fe4ad040213bd0a0"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "233d4b3b44b59af2b268f21f10a5bc8444d7aee1bc94fd5c45d8d2e3fbaa6e47",
+          "graph.gfa": "4ddc6022cbb68d9744fc9db1c03acfe08f7d7433552b4e9924b6d6c79c58ad77",
+          "confidence.tsv": "6ca617faa20e7e7353ebbcb30da74f14997e7fc7369fbe3fe6519cec02c841dd"
+        },
+        "B": {
+          "transcripts.fa": "73a6abde22a7182a17971bc22045cd96bf5df00b38b7339aed7ac7599c322466",
+          "graph.gfa": "34f48f77d82569545cd5070c385eaf18cc0f7d64f02170aee75aae7efbad5082",
+          "confidence.tsv": "e6bae4fefee9386b16502a0258e9d1c862e16b74322049fccef0821d072fe377"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 17766,
+      "graph_without_paths_sha256": "d9d5ddbb6571ba21adfe5920cc445480e049d39d8fefcbd03126447823fc5182",
+      "paths_checked": 21290,
+      "original": {
+        "records": 26267,
+        "bases": 16982365,
+        "recovered": 1207,
+        "one_to_one": 1151,
+        "one_to_one95": 359,
+        "strict_99_95": 336,
+        "matched_queries": 1409,
+        "query90": 20180,
+        "aligned_fragment_queries": 18771,
+        "union_recovered": 1492,
+        "multi_complete": 33,
+        "f1": 5.227897
+      },
+      "final": {
+        "records": 21290,
+        "bases": 15996412,
+        "recovered": 1207,
+        "one_to_one": 1151,
+        "one_to_one95": 359,
+        "strict_99_95": 336,
+        "matched_queries": 1409,
+        "query90": 18299,
+        "aligned_fragment_queries": 16890,
+        "union_recovered": 1479,
+        "multi_complete": 33,
+        "f1": 5.894101
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 4977,
+      "short_aligned": 4493,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "ce75fe15ba00b2202e51e4ef7508bee56fa15eca9c1a5d7c83c0ee7129605c23",
+          "length200": {
+            "records": 22322,
+            "one_to_one": 1151,
+            "f1": 5.742367
+          },
+          "short_targets": 19,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "cf2de9f3cb538e01e30f87bdf35363bad700d8e2a85998ba94388ea762096c4b",
+          "length200": {
+            "records": 20188,
+            "one_to_one": 1151,
+            "f1": 6.065237
+          },
+          "short_targets": 19,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "e1ef77f4736cadca1f21cef168143d68a089735f5cc0711727dcf33a63597223",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 4493
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 4712,
+      "exclusive_limit": 300,
+      "isolated_removed": 4977,
+      "longest_removed": 299
+    },
+    "holdout": {
+      "inputs": [
+        "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+        "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "41cfc8d6fe50aebcbcdf6ffa3d4d538fcef1a1f331ed9caab90d82553efe8932",
+          "graph.gfa": "61a05de0eb18f10d6e08aa81512c802adb31f0d03752f3e9bf6912c9fbfbf48b",
+          "confidence.tsv": "185080afe242bd6808b25b7ea628adcd1c5f0947b79fa54a589ad048a90ca7ba"
+        },
+        "B": {
+          "transcripts.fa": "81dcd1b02177e02c93e788da3a5a4ec342cf71a79b9c5980f719d730e852958f",
+          "graph.gfa": "3d8779fdc4f4eb40d1397ac5cca29c2aad46fb04338d940869e17f39d323fad6",
+          "confidence.tsv": "75d37921f655fc3f7409bc37a0a3b850094b797074fbc3402da47a1527c898f2"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 19593,
+      "graph_without_paths_sha256": "0a96c34071fbf577197efd194cace50cbb829a47d64c64051316989610ed02dc",
+      "paths_checked": 26874,
+      "original": {
+        "records": 32817,
+        "bases": 19135735,
+        "recovered": 691,
+        "one_to_one": 664,
+        "one_to_one95": 161,
+        "strict_99_95": 154,
+        "matched_queries": 879,
+        "query90": 25320,
+        "aligned_fragment_queries": 24441,
+        "union_recovered": 908,
+        "multi_complete": 15,
+        "f1": 2.533868
+      },
+      "final": {
+        "records": 26874,
+        "bases": 17933956,
+        "recovered": 691,
+        "one_to_one": 664,
+        "one_to_one95": 161,
+        "strict_99_95": 154,
+        "matched_queries": 879,
+        "query90": 22793,
+        "aligned_fragment_queries": 21914,
+        "union_recovered": 902,
+        "multi_complete": 15,
+        "f1": 2.857942
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 5943,
+      "short_aligned": 5437,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "1998d1a833d73762e215e1957e7639bcd634dbb450072c2732e62662a293d7f4",
+          "length200": {
+            "records": 28349,
+            "one_to_one": 664,
+            "f1": 2.770014
+          },
+          "short_targets": 19,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "2395542f53639741029a43e698675b69e3e04416baab18e12965beaaf35df3d1",
+          "length200": {
+            "records": 25483,
+            "one_to_one": 664,
+            "f1": 2.946135
+          },
+          "short_targets": 19,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "a348365e2e7419c7b706320eb49e7b5d8dc35a44b2c01b67c72de794052a3583",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 5437
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3423,
+      "exclusive_limit": 300,
+      "isolated_removed": 5943,
+      "longest_removed": 299
+    },
+    "plant75": {
+      "inputs": [
+        "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+        "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "bdc3e3eba2efff4caf6c2a76f0ddca00d0b2bec6121c62f55f32ff6c3b7e2467",
+          "graph.gfa": "d343c452e344645c7842b39cd52f77fae8e440f38f82d8e7c5d8865b7f49ee19",
+          "confidence.tsv": "6ef57c89459b679722eac7ea5c69c4d6a016c8ba22edfc691510cf55b5ad9c1e"
+        },
+        "B": {
+          "transcripts.fa": "5de799bf98d4c922633e93316f777823d4e63a57b1090a50f53e646afc3f1dcb",
+          "graph.gfa": "5c0b80fbac1e77a1b40490ee3df88a328ede601f82e021fcd0851ffe26dff843",
+          "confidence.tsv": "11b4a5455f6546e0f5018be54a04b10a43e1bc78c0a998aaca68d368be799d13"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 20270,
+      "graph_without_paths_sha256": "1ff3f6b51254663bf260aa7aa3c03028f08e81f413e5a31c4df99059a8ccb709",
+      "paths_checked": 19661,
+      "original": {
+        "records": 21288,
+        "bases": 8981175,
+        "recovered": 439,
+        "one_to_one": 430,
+        "one_to_one95": 127,
+        "strict_99_95": 118,
+        "matched_queries": 652,
+        "query90": 12508,
+        "aligned_fragment_queries": 11856,
+        "union_recovered": 533,
+        "multi_complete": 6,
+        "f1": 2.069397
+      },
+      "final": {
+        "records": 19661,
+        "bases": 8700830,
+        "recovered": 439,
+        "one_to_one": 430,
+        "one_to_one95": 127,
+        "strict_99_95": 118,
+        "matched_queries": 652,
+        "query90": 12453,
+        "aligned_fragment_queries": 11801,
+        "union_recovered": 533,
+        "multi_complete": 6,
+        "f1": 2.153715
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 1627,
+      "short_aligned": 1475,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "83093f170c20ebc1f7891009fd2670dd11d6b1dfe5eca1ad445dd156ea0b7d95",
+          "length200": {
+            "records": 15894,
+            "one_to_one": 430,
+            "f1": 2.378056
+          },
+          "short_targets": 68,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "18edcdd9cf0e144e2a744864827aca19a21f4686f9919856a52cc3d8fe2df16f",
+          "length200": {
+            "records": 15738,
+            "one_to_one": 430,
+            "f1": 2.388358
+          },
+          "short_targets": 68,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "b821c5a65e301fe0d1943383e583d90c8de284ac72f37f98bdb4ba4ed146d534",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 1475
+        }
+      },
+      "absolute_limit": 219,
+      "longest_segment": 1619,
+      "exclusive_limit": 219,
+      "isolated_removed": 1627,
+      "longest_removed": 218
+    },
+    "fly75": {
+      "inputs": [
+        "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+        "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "3570d167a23f9a01813ec45a7c19f916437dde9266264899347836272983e202",
+          "graph.gfa": "c9603a5d8a2a0f90a60137fcff24cd97d1f87e0ab62c9c140f79b37ad11de54e",
+          "confidence.tsv": "691e6560ad0538a8b78856988c7d95f53626423128041817e5d19793b39b4069"
+        },
+        "B": {
+          "transcripts.fa": "0fc86ce8f502611e7549b5af2eeab3844d915111e566a5f52290f3ceff51a3af",
+          "graph.gfa": "4715e64b13aa8d48f64f3f755ca375e3ecf6792a1c7705749a44e7197aa3805f",
+          "confidence.tsv": "487085ba739a5a25f45941ef395dc62e592570e1977e56084a9f7d23a26655eb"
+        }
+      },
+      "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+      "eligible": 7915,
+      "graph_without_paths_sha256": "3f1825d69c7f71100a3ceee514cfb75125bf1719123239dfb55100be78edb355",
+      "paths_checked": 19342,
+      "original": {
+        "records": 20539,
+        "bases": 12308095,
+        "recovered": 1227,
+        "one_to_one": 1165,
+        "one_to_one95": 736,
+        "strict_99_95": 651,
+        "matched_queries": 1906,
+        "query90": 12349,
+        "aligned_fragment_queries": 10443,
+        "union_recovered": 1695,
+        "multi_complete": 74,
+        "f1": 8.188655
+      },
+      "final": {
+        "records": 19342,
+        "bases": 12100631,
+        "recovered": 1227,
+        "one_to_one": 1165,
+        "one_to_one95": 736,
+        "strict_99_95": 651,
+        "matched_queries": 1906,
+        "query90": 12285,
+        "aligned_fragment_queries": 10379,
+        "union_recovered": 1695,
+        "multi_complete": 74,
+        "f1": 8.548263
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 1197,
+      "short_aligned": 963,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "16567b92c20637323215eff88c832529047efbcf34470485aeec6c8f850dbdb0",
+          "length200": {
+            "records": 15866,
+            "one_to_one": 1165,
+            "f1": 9.797738
+          },
+          "short_targets": 6,
+          "short_targets_recovered": 1
+        },
+        "final": {
+          "paf_sha256": "9ebd90febc2bf1857de6d693d6d2428991ef721e2d0df0d280e90771fbf5e840",
+          "length200": {
+            "records": 15718,
+            "one_to_one": 1165,
+            "f1": 9.859095
+          },
+          "short_targets": 6,
+          "short_targets_recovered": 1
+        },
+        "removed": {
+          "short_paf_sha256": "7db70583bf0b1ce2af95626af7bc726a02035bf9bee00bad8766650efa96d69b",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 963
+        }
+      },
+      "absolute_limit": 225,
+      "longest_segment": 4929,
+      "exclusive_limit": 225,
+      "isolated_removed": 1197,
+      "longest_removed": 224
+    },
+    "fly150": {
+      "inputs": [
+        "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+        "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "3a91a94f11e59f4bd5ae2d13c82b3dc8771994666fe522e8967a34e14fd10c0c",
+          "graph.gfa": "61523ecca1de3dfc4e86b8050e93ceef69a9282d57b317f60ba5d30d67660b4a",
+          "confidence.tsv": "c1a868b9e3150bede4ab3941a2f09d90245bd86dda89649a0a34a2bb163c3374"
+        },
+        "B": {
+          "transcripts.fa": "31ceffb75f1e1dd66fed1baaf6aa8aa5abaf3f4c37c0082b634e23073cb6a048",
+          "graph.gfa": "3e0dcb9e0557251bc1aacd930ddf892ab465b1b64e383dcb9169a58b0e968698",
+          "confidence.tsv": "d8f59ad04d222af52d6ce11df553f0efe2210bbc265852a805d2d36bb248008d"
+        }
+      },
+      "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+      "eligible": 11309,
+      "graph_without_paths_sha256": "77f2ced42b04ce25ac925e499d372134f2eb6804dfa22ad5f3e9a83f9d8350bd",
+      "paths_checked": 19483,
+      "original": {
+        "records": 22434,
+        "bases": 25281558,
+        "recovered": 2862,
+        "one_to_one": 2666,
+        "one_to_one95": 1646,
+        "strict_99_95": 1455,
+        "matched_queries": 3528,
+        "query90": 15674,
+        "aligned_fragment_queries": 12146,
+        "union_recovered": 3453,
+        "multi_complete": 152,
+        "f1": 15.801796
+      },
+      "final": {
+        "records": 19483,
+        "bases": 24711403,
+        "recovered": 2862,
+        "one_to_one": 2666,
+        "one_to_one95": 1646,
+        "strict_99_95": 1455,
+        "matched_queries": 3528,
+        "query90": 15088,
+        "aligned_fragment_queries": 11560,
+        "union_recovered": 3440,
+        "multi_complete": 152,
+        "f1": 17.316186
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 2951,
+      "short_aligned": 1910,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "0ac56f7bad279b2be2834da9fd0d3041e23938551df30c3c0121a29788640bd8",
+          "length200": {
+            "records": 19654,
+            "one_to_one": 2666,
+            "f1": 17.220554
+          },
+          "short_targets": 3,
+          "short_targets_recovered": 1
+        },
+        "final": {
+          "paf_sha256": "7dafd0675b9368ca171781de7b13d6e43c289aff07d977affac8b5dd5bc82c12",
+          "length200": {
+            "records": 18505,
+            "one_to_one": 2666,
+            "f1": 17.884215
+          },
+          "short_targets": 3,
+          "short_targets_recovered": 1
+        },
+        "removed": {
+          "short_paf_sha256": "2a363032eb5f2d4a44b89dad9922263d29fc891e411fa4f0a10861c0f4128e21",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 1910
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 11990,
+      "exclusive_limit": 300,
+      "isolated_removed": 2951,
+      "longest_removed": 299
+    },
+    "newplant": {
+      "inputs": [
+        "0ae33fe24633aaf8fd7d3ccab977f631bcbc532b775aa0978605945e66b58645",
+        "b0963034524295f5f6c81d6620c7d0e70ea2faa023c3ad2f600aee3e2e23c6fd"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "4cbf03ed787b9fe6ae7ac2be7f36ab84c6ecc090010c6b68080eeae8af6f2c0d",
+          "graph.gfa": "bf22531e84b07e0ac78d083e526a0fb6563215fd0c2a09151d72af15c143fdf9",
+          "confidence.tsv": "9d51fe6c59cf3a7eb2f5d2431345333bf595d800afcf243cd2630ae16ef2493f"
+        },
+        "B": {
+          "transcripts.fa": "d413598f6d05387eb36cfa0cf0070be3f0c050f85f4c588405f18a11e6a581ee",
+          "graph.gfa": "199a5b7d861189fa55573d47b02424aefa1150d8037f800dde81d68a62112f00",
+          "confidence.tsv": "a7df3cba3416741dafa2a6d9cd46250d022432f80ccc0d6f3026fe6e55dccc1a"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 11111,
+      "graph_without_paths_sha256": "7df92c867a3c1fa36f86d2b1317554b8457ddd15c57d4126675b60f2b9f2bf2c",
+      "paths_checked": 17267,
+      "original": {
+        "records": 27339,
+        "bases": 7994470,
+        "recovered": 36,
+        "one_to_one": 36,
+        "one_to_one95": 11,
+        "strict_99_95": 9,
+        "matched_queries": 64,
+        "query90": 11665,
+        "aligned_fragment_queries": 11601,
+        "union_recovered": 57,
+        "multi_complete": 0,
+        "f1": 0.187256,
+        "remap": {
+          "remap_pairs": "583682",
+          "remap_mate_rate": "0.89156082",
+          "remap_pair_any_rate": "0.91689139",
+          "remap_pair_both_rate": "0.86623024",
+          "remap_proper_pair_rate": "0.74766739",
+          "fragment_explanation_rate": "0.86623024",
+          "remap_seconds": "38.962"
+        }
+      },
+      "final": {
+        "records": 17267,
+        "bases": 6158823,
+        "recovered": 36,
+        "one_to_one": 36,
+        "one_to_one95": 11,
+        "strict_99_95": 9,
+        "matched_queries": 64,
+        "query90": 9595,
+        "aligned_fragment_queries": 9531,
+        "union_recovered": 56,
+        "multi_complete": 0,
+        "f1": 0.253718,
+        "remap": {
+          "remap_pairs": "583682",
+          "remap_mate_rate": "0.78385491",
+          "remap_pair_any_rate": "0.81747938",
+          "remap_pair_both_rate": "0.75023043",
+          "remap_proper_pair_rate": "0.68269537",
+          "fragment_explanation_rate": "0.75023043",
+          "remap_seconds": "56.190"
+        }
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 10072,
+      "quant_sha256": "087680de4c9765bea7839389e7fa90c72865016196d5a0ac379e0439d52216f8",
+      "short_aligned": 8105,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "36eab4857f96b224285466acbf8753f04bd4c095730bd6cf1c95d6c1655ed8fc",
+          "length200": {
+            "records": 15757,
+            "one_to_one": 36,
+            "f1": 0.267977
+          },
+          "short_targets": 16,
+          "short_targets_recovered": 2
+        },
+        "final": {
+          "paf_sha256": "c8826c5635ab9e97b45ceccb5711bc6d12591468d522678b8e4dbcec0c4ffe97",
+          "length200": {
+            "records": 12564,
+            "one_to_one": 36,
+            "f1": 0.304118
+          },
+          "short_targets": 16,
+          "short_targets_recovered": 2
+        },
+        "tl": {
+          "paf_sha256": "f1b0287547b6641fe05aa5fbf8d87c0323f767628bd99225913b1b664363445a",
+          "length200": {
+            "records": 9892,
+            "one_to_one": 26,
+            "f1": 0.247584
+          },
+          "short_targets": 16,
+          "short_targets_recovered": 1
+        },
+        "removed": {
+          "short_paf_sha256": "f53f9dba4df55ba1cdc24bf43f53a0733ef4e5b88cdead34a48c8c55d4444d9a",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 8105
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 1618,
+      "exclusive_limit": 300,
+      "isolated_removed": 10072,
+      "longest_removed": 298,
+      "translig": {
+        "records": 9892,
+        "bases": 3548530,
+        "recovered": 27,
+        "one_to_one": 26,
+        "one_to_one95": 5,
+        "strict_99_95": 4,
+        "matched_queries": 27,
+        "query90": 7441,
+        "aligned_fragment_queries": 7414,
+        "union_recovered": 36,
+        "multi_complete": 0,
+        "f1": 0.247584,
+        "sha256": "53076c3a53ad39c7c8c15635928273f09d55ab74eaef5d726bf6b584a71f09db"
+      },
+      "first_pass": {
+        "final": {
+          "records": 27287,
+          "bases": 7984042,
+          "recovered": 36,
+          "one_to_one": 36,
+          "one_to_one95": 11,
+          "strict_99_95": 9,
+          "matched_queries": 64,
+          "query90": 11647,
+          "aligned_fragment_queries": 11583,
+          "union_recovered": 57,
+          "multi_complete": 0,
+          "f1": 0.18751
+        },
+        "sha256": {
+          "transcripts.fa": "89c1700e4fb616ee940809545f04f49794334f58e4cb76f0ac418b7a27ed2eb0",
+          "graph.gfa": "c2107b56efcd684d6e67f8c714d14a6c1a93a26f6fea958269e2e555c387a3cb",
+          "confidence.tsv": "a8a518718e1e47bd67aef491916a1a81f93da52cca857f4b826f9fa3c9fd4c31"
+        },
+        "short_full": 0
+      }
+    },
+    "replicate": {
+      "inputs": [
+        "272b33fc3f9f1db5a2c700579a06b437cf9f44a0340243bffdd96f04d7c76b48",
+        "de4f574f1fa455553cadce26d97e4fecc008fdecf6570e83b5cb6990a094164f"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "050aa98a4e7952738cba960020f444d739b044de7496a90786ef4e88e172681b",
+          "graph.gfa": "e27f614f1c4dcb19d8403515347eb4a2022532a9c3e4823348525887b0fb5018",
+          "confidence.tsv": "debf2d127bd167d02f44a5755acdffc499c93281c2d8e25df6ad6bee377ab84b"
+        },
+        "B": {
+          "transcripts.fa": "f74c6261e761f1ad78027592c32bcf501b7db2ff5e2b4cb6ed8b0991ab871a43",
+          "graph.gfa": "d4f938f3632b13c4ed50a6ffc2b6416cc1c441a35d3c362546450caddd68881c",
+          "confidence.tsv": "9cb6bea03727f5fccda9304453b2d6dfbf54dfcf83adee1739ec27a897e887ab"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 8693,
+      "graph_without_paths_sha256": "7fb23cc34cadfbd7e7ef19cd1a5fdbc524936072ee3c34f6516164a702922fc9",
+      "paths_checked": 16565,
+      "original": {
+        "records": 22349,
+        "bases": 6353934,
+        "recovered": 21,
+        "one_to_one": 21,
+        "one_to_one95": 6,
+        "strict_99_95": 6,
+        "matched_queries": 43,
+        "query90": 8658,
+        "aligned_fragment_queries": 8615,
+        "union_recovered": 24,
+        "multi_complete": 0,
+        "f1": 0.135301,
+        "remap": {
+          "remap_pairs": "569621",
+          "remap_mate_rate": "0.89163321",
+          "remap_pair_any_rate": "0.95077604",
+          "remap_pair_both_rate": "0.83249038",
+          "remap_proper_pair_rate": "0.70073435",
+          "fragment_explanation_rate": "0.83249038",
+          "remap_seconds": "66.519"
+        }
+      },
+      "final": {
+        "records": 16565,
+        "bases": 5354346,
+        "recovered": 21,
+        "one_to_one": 21,
+        "one_to_one95": 6,
+        "strict_99_95": 6,
+        "matched_queries": 43,
+        "query90": 7761,
+        "aligned_fragment_queries": 7718,
+        "union_recovered": 24,
+        "multi_complete": 0,
+        "f1": 0.166284,
+        "remap": {
+          "remap_pairs": "569621",
+          "remap_mate_rate": "0.78886400",
+          "remap_pair_any_rate": "0.84776720",
+          "remap_pair_both_rate": "0.72996080",
+          "remap_proper_pair_rate": "0.64276247",
+          "fragment_explanation_rate": "0.72996080",
+          "remap_seconds": "44.563"
+        }
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 5784,
+      "quant_sha256": "1ae06d9e7a992e2d634bab0087980ab01ddbf380fb6575ca8b425f2c16706fdd",
+      "short_aligned": 5057,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "69a508e0f808e1f2bb4560f51d54081fba7a36607442d6aa0d01488908ee4060",
+          "length200": {
+            "records": 11571,
+            "one_to_one": 21,
+            "f1": 0.207264
+          },
+          "short_targets": 14,
+          "short_targets_recovered": 1
+        },
+        "final": {
+          "paf_sha256": "08127f3a81f95e3a4e72b9b7453e03cf0d33a596b0e354092539ce034bfcf80a",
+          "length200": {
+            "records": 10304,
+            "one_to_one": 21,
+            "f1": 0.221088
+          },
+          "short_targets": 14,
+          "short_targets_recovered": 1
+        },
+        "tl": {
+          "paf_sha256": "69ec5105a130472e482ea3bd32d8565085be22bc0812b89b6a3ae7ae76751f3d",
+          "length200": {
+            "records": 5718,
+            "one_to_one": 16,
+            "f1": 0.222053
+          },
+          "short_targets": 14,
+          "short_targets_recovered": 1
+        },
+        "removed": {
+          "short_paf_sha256": "212f831728e65d98e30175b31cd657f3ec6c91ccab90240183a954a142f5e460",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 5057
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 1474,
+      "exclusive_limit": 300,
+      "isolated_removed": 5784,
+      "longest_removed": 289,
+      "translig": {
+        "records": 5718,
+        "bases": 2030106,
+        "recovered": 17,
+        "one_to_one": 16,
+        "one_to_one95": 7,
+        "strict_99_95": 7,
+        "matched_queries": 16,
+        "query90": 4377,
+        "aligned_fragment_queries": 4361,
+        "union_recovered": 18,
+        "multi_complete": 0,
+        "f1": 0.222053,
+        "sha256": "4b324f32740e9d0147c96293a051b155117434ef79378066619be223c4d5807d"
+      }
+    },
+    "newfly": {
+      "inputs": [
+        "ad3bc4f66b2eec128965247a7d69769946c5537e27715e01b2bec6b0a65960b5",
+        "04691e6ef4f9d695056315a1fa956ee97f251f2bd7a12b4daa0371e70a411e5a"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "b35de938b2d22c79f2a0efba3f93f1139273bf42377aabfa1068cc2e1437ebc7",
+          "graph.gfa": "9f4cb47921f81392795c9c7971e19ca0dd5bd36f70e13e947f7bb5e07e3276c0",
+          "confidence.tsv": "544e1e75781d38485fe3926898ef0104f9f38209ffceed1668fadcdbaa8e3511"
+        },
+        "B": {
+          "transcripts.fa": "92c9a2e1736f0dfb347ebb8284517c549e39e1f83f5614b9b0216957789227fc",
+          "graph.gfa": "b1ecf6b740db115821b47afb1b62f3544e1910760909efef68ae51ecdb4724b6",
+          "confidence.tsv": "48e78ccca8af898b55f956e7e92e30c0374658df6799989188a1ab1de6960ce5"
+        }
+      },
+      "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+      "eligible": 8407,
+      "graph_without_paths_sha256": "c83889bb44cd3bd88d396e5849637c5e147936dfafbb8b5c306bfdfd4d052d9c",
+      "paths_checked": 32291,
+      "original": {
+        "records": 33190,
+        "bases": 10509671,
+        "recovered": 139,
+        "one_to_one": 139,
+        "one_to_one95": 75,
+        "strict_99_95": 74,
+        "matched_queries": 832,
+        "query90": 16371,
+        "aligned_fragment_queries": 15539,
+        "union_recovered": 197,
+        "multi_complete": 6,
+        "f1": 0.668317
+      },
+      "final": {
+        "records": 32291,
+        "bases": 10353614,
+        "recovered": 139,
+        "one_to_one": 139,
+        "one_to_one95": 75,
+        "strict_99_95": 74,
+        "matched_queries": 832,
+        "query90": 16341,
+        "aligned_fragment_queries": 15509,
+        "union_recovered": 197,
+        "multi_complete": 6,
+        "f1": 0.68308
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 899,
+      "quant_sha256": "3b05a08f6d4f7fceaf5c4f97995929fc06e861156e6c10d9bb21663d8ad607de",
+      "short_aligned": 512,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "6c44c93562c6ceae5a554aa1440ed48bdbb281b6986b561f7b9ba03105e17bef",
+          "length200": {
+            "records": 22391,
+            "one_to_one": 139,
+            "f1": 0.902656
+          },
+          "short_targets": 31,
+          "short_targets_recovered": 4
+        },
+        "final": {
+          "paf_sha256": "9d4fc3089ae76dabc083ceb5087f0ac4ec6898fccebd13a6290e3f65be95eeb0",
+          "length200": {
+            "records": 22285,
+            "one_to_one": 139,
+            "f1": 0.905773
+          },
+          "short_targets": 31,
+          "short_targets_recovered": 4
+        },
+        "tl": {
+          "paf_sha256": "e8a0d20e9cc02152ad532e8081702962faa973f6003a632a5a351be487912f91",
+          "length200": {
+            "records": 4189,
+            "one_to_one": 113,
+            "f1": 1.79422
+          },
+          "short_targets": 31,
+          "short_targets_recovered": 2
+        },
+        "removed": {
+          "short_paf_sha256": "d8deeab19414e8d2292eb9ee9d03507aeb3412bac299c3be399e6ccedc11c2b6",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 512
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 698,
+      "exclusive_limit": 300,
+      "isolated_removed": 899,
+      "longest_removed": 277,
+      "translig": {
+        "records": 4189,
+        "bases": 1494712,
+        "recovered": 120,
+        "one_to_one": 113,
+        "one_to_one95": 42,
+        "strict_99_95": 42,
+        "matched_queries": 114,
+        "query90": 2864,
+        "aligned_fragment_queries": 2750,
+        "union_recovered": 141,
+        "multi_complete": 2,
+        "f1": 1.79422,
+        "sha256": "6d3f021a23ec0cca5a2ba742c4c3511581ad7340ca75d8987993f7e138b7aae2"
+      },
+      "first_pass": {
+        "final": {
+          "records": 32312,
+          "bases": 10357217,
+          "recovered": 139,
+          "one_to_one": 139,
+          "one_to_one95": 75,
+          "strict_99_95": 74,
+          "matched_queries": 832,
+          "query90": 16341,
+          "aligned_fragment_queries": 15509,
+          "union_recovered": 197,
+          "multi_complete": 6,
+          "f1": 0.682728
+        },
+        "sha256": {
+          "transcripts.fa": "2ed2f93d97f8724a2f7ff04839b154b705d3a1d521a3f5b440f704c96cf284b1",
+          "graph.gfa": "6d998e17292486c8c0b68634b851dbf53f86db0c97d8500e5c2d02f91ba57b14",
+          "confidence.tsv": "3edfe6c0bd8a47b5204f0c7bb015f91133de3c210829c4a37e3fb765e1d5b74e"
+        },
+        "short_full": 0
+      }
+    },
+    "newextra": {
+      "inputs": [
+        "3498acc6c40ede8b85d191719c853f79744cb4e3badc9030bd291c1a77e8d5ff",
+        "dd58187e6c77c191c0ffb8079b53526aade7c647916306a17c24bfa01d2d7afd"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "7ea47b11a600fa97e9a48278531f680f1a377692e0b3ff63e0274608f7d1fba8",
+          "graph.gfa": "7b1fb62cda8c3dae32fad62845455919ffade3487a0c9da9d3e2b4d6b0b32e12",
+          "confidence.tsv": "dd828b1ef2a6014f438a23ac9bf8bc968ee7bed3e3644f49fe07a717a5ddea47"
+        },
+        "B": {
+          "transcripts.fa": "49daa0efacc10126a5b0dc89634de9fc687d4cad2084159e20b8a8956c7ad526",
+          "graph.gfa": "a1c91f37b5c899a735102b627d56e66f4ec1db576a63a462e011d27ad088c4e1",
+          "confidence.tsv": "50f9ab8b5ff531e12166a3cb36d227b9bea81d383d4f5897572c53e9540d31eb"
+        }
+      },
+      "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 22619,
+      "graph_without_paths_sha256": "33fbd43fb65eea1cb56a9990c4ae85884f4153204cb40f90b3bd523819e5310a",
+      "paths_checked": 32080,
+      "original": {
+        "records": 38874,
+        "bases": 22935304,
+        "recovered": 1367,
+        "one_to_one": 1267,
+        "one_to_one95": 394,
+        "strict_99_95": 355,
+        "matched_queries": 1471,
+        "query90": 28199,
+        "aligned_fragment_queries": 26728,
+        "union_recovered": 1833,
+        "multi_complete": 46,
+        "f1": 4.120794,
+        "remap": {
+          "remap_pairs": "1237322",
+          "remap_mate_rate": "0.94967478",
+          "remap_pair_any_rate": "0.96212950",
+          "remap_pair_both_rate": "0.93722006",
+          "remap_proper_pair_rate": "0.92039097",
+          "fragment_explanation_rate": "0.93722006",
+          "remap_seconds": "52.939"
+        }
+      },
+      "final": {
+        "records": 32080,
+        "bases": 21527705,
+        "recovered": 1367,
+        "one_to_one": 1267,
+        "one_to_one95": 394,
+        "strict_99_95": 355,
+        "matched_queries": 1471,
+        "query90": 25387,
+        "aligned_fragment_queries": 23916,
+        "union_recovered": 1809,
+        "multi_complete": 46,
+        "f1": 4.632626,
+        "remap": {
+          "remap_pairs": "1237322",
+          "remap_mate_rate": "0.93749000",
+          "remap_pair_any_rate": "0.94950142",
+          "remap_pair_both_rate": "0.92547857",
+          "remap_proper_pair_rate": "0.91010262",
+          "fragment_explanation_rate": "0.92547857",
+          "remap_seconds": "44.686"
+        }
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 6794,
+      "quant_sha256": "e4a7c06da05300f47f5a65b8084fb07068002cfe1350bc5a01c7143081954bb3",
+      "short_aligned": 6088,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "91b94415a5dda7a918d37d19450be1bd9cdeec75d3d58cd57e86c17845179c16",
+          "length200": {
+            "records": 33302,
+            "one_to_one": 1267,
+            "f1": 4.531393
+          },
+          "short_targets": 71,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "5223c6afdcbc0daee5876717dd3b65a83cc6ea5f713d11bfcb3298780d4c756c",
+          "length200": {
+            "records": 29835,
+            "one_to_one": 1267,
+            "f1": 4.830899
+          },
+          "short_targets": 71,
+          "short_targets_recovered": 0
+        },
+        "tl": {
+          "paf_sha256": "a43009743ea8f59bc65527aac5284d6eb2b14d5490f935304321f997fd3635af",
+          "length200": {
+            "records": 13261,
+            "one_to_one": 903,
+            "f1": 5.033445
+          },
+          "short_targets": 71,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "464d93be9286d03382cc528ae3ba2be3dfdec2a1c150cbf52284e5d6724894c1",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 6088
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 4329,
+      "exclusive_limit": 300,
+      "isolated_removed": 6794,
+      "longest_removed": 299,
+      "translig": {
+        "records": 13261,
+        "bases": 12691939,
+        "recovered": 997,
+        "one_to_one": 903,
+        "one_to_one95": 274,
+        "strict_99_95": 233,
+        "matched_queries": 941,
+        "query90": 11611,
+        "aligned_fragment_queries": 10670,
+        "union_recovered": 1161,
+        "multi_complete": 12,
+        "f1": 5.033445,
+        "sha256": "e03f902acdfe47144f4e33df8250e472699deabdc6c72b208bd3187b716abb96"
+      }
+    },
+    "simulation": {
+      "inputs": [
+        "d2322eb96e8cd18175fd4d837fda440b01a3ea76600ad38045578675ac032a5a",
+        "fb8a3bfdbae453c9bdaf09ee26deb417bd5f31ca131d456eb5f5148dc34fabb7"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "25276a7c76e8720d8522b52d05debf77408acdf0d9367f6883f32a8cf65bd079",
+          "graph.gfa": "da364aa59e850f385657645afcbbc81cfd242cea456d905a6b6ee57849992966",
+          "confidence.tsv": "4f002fe4e9e07a80f8a2ec9e8525d1bea55bbfacd00eda9ce2cd97352c108619"
+        },
+        "B": {
+          "transcripts.fa": "1d3921f6409e61d8688b3273198fe2de4d8232330e89babdb52eff95c907b1f3",
+          "graph.gfa": "41f75a8d829b5d3c8c6f9c836153760cda705f55a1427564daf97d18a00833aa",
+          "confidence.tsv": "8be1288640d3781ce681b074b20ed988069b4a819f9aed9b30e859a9170a6221"
+        }
+      },
+      "ref": "a2a0fe42d40b29bfd9fc4a9a40b80d77fa673a40a33ce3cdcf44159e51d5c941",
+      "eligible": 5842,
+      "graph_without_paths_sha256": "2ce101fc818fd65c4e23ca3e2722cf95536a61d887c7649c6e0545633cd978cb",
+      "paths_checked": 4512,
+      "original": {
+        "records": 4693,
+        "bases": 6822315,
+        "recovered": 3434,
+        "one_to_one": 2825,
+        "one_to_one95": 2380,
+        "strict_99_95": 2266,
+        "matched_queries": 3061,
+        "query90": 4042,
+        "aligned_fragment_queries": 981,
+        "union_recovered": 3547,
+        "multi_complete": 335,
+        "exact": 60,
+        "f1": 53.630755
+      },
+      "final": {
+        "records": 4512,
+        "bases": 6789392,
+        "recovered": 3434,
+        "one_to_one": 2825,
+        "one_to_one95": 2380,
+        "strict_99_95": 2266,
+        "matched_queries": 3061,
+        "query90": 4019,
+        "aligned_fragment_queries": 958,
+        "union_recovered": 3547,
+        "multi_complete": 335,
+        "exact": 60,
+        "f1": 54.568283
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 181,
+      "short_aligned": 181,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "99ec9e28ef821131c4a6944b02405bc6ef5178369fb73c0361ee61118769b2a7",
+          "length200": {
+            "records": 4383,
+            "one_to_one": 2825,
+            "f1": 55.256724
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "25950846ba7c2980ddeb9651656ff8022e0a6c63ebfef481cf5d6b77fe5d6da6",
+          "length200": {
+            "records": 4344,
+            "one_to_one": 2825,
+            "f1": 55.46829
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "35effa86cb31cb276bb50c751420fd46731a6441a7373c389c9aba5641b30322",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 181
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3981,
+      "exclusive_limit": 300,
+      "isolated_removed": 181,
+      "longest_removed": 287
+    },
+    "independent121": {
+      "inputs": [
+        "b49db76f9aad7bff294b9f37d05b9a2ba365a3b8da8b637a7f856b8afdfab820",
+        "5521f513d6a55bfc51f319002f998a549175fa7639aeb8fdd405740116b2a55d"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "31b8b598f9824bf93d659c69ee923552045ae0d36a983cc0587514162d5dfee2",
+          "graph.gfa": "0e97db8ec85277494002aafd375eda3a483c2e8dce3d101fec90c52dca0490d4",
+          "confidence.tsv": "58b0dfde2aad61bdc1b22725bcb9979118540d8a8503f90a2855085686e0de46"
+        },
+        "B": {
+          "transcripts.fa": "0b85e10bc4d53a1eaf8dfb457ab0b84d547b495ed037319d3f63e05e048bedc3",
+          "graph.gfa": "debc7287a1cd4ddfda49002cf169f4401ab542b01cfa757d6f6267ea404532ef",
+          "confidence.tsv": "1304730446193e7696371986dff5a6e0c24e501daf4ec9bb5ae48b7e3e699ca3"
+        }
+      },
+      "ref": "77741985525bdb57cf24758bebf2c076da0622c3062bf886d9e9b88377224581",
+      "eligible": 5822,
+      "graph_without_paths_sha256": "c67f696d4e3162e699d52d1136a755af45e9ee9acd5003625c705b71fd1b852a",
+      "paths_checked": 4432,
+      "original": {
+        "records": 4611,
+        "bases": 6957502,
+        "recovered": 3433,
+        "one_to_one": 2842,
+        "one_to_one95": 2415,
+        "strict_99_95": 2309,
+        "matched_queries": 3079,
+        "query90": 3969,
+        "aligned_fragment_queries": 890,
+        "union_recovered": 3528,
+        "multi_complete": 333,
+        "exact": 64,
+        "f1": 54.480974
+      },
+      "final": {
+        "records": 4432,
+        "bases": 6925607,
+        "recovered": 3433,
+        "one_to_one": 2842,
+        "one_to_one95": 2415,
+        "strict_99_95": 2309,
+        "matched_queries": 3079,
+        "query90": 3948,
+        "aligned_fragment_queries": 869,
+        "union_recovered": 3527,
+        "multi_complete": 333,
+        "exact": 64,
+        "f1": 55.432027
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 179,
+      "short_aligned": 179,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "182a8a397db08e8741b753d1c5ac75a5285bf317097892596fc323f1a770853d",
+          "length200": {
+            "records": 4314,
+            "one_to_one": 2842,
+            "f1": 56.077348
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "f6f400a2d195a8a21cd8e1946ee58822baf0875d7b35cc61c51fef4a286fc4a2",
+          "length200": {
+            "records": 4282,
+            "one_to_one": 2842,
+            "f1": 56.254949
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "8e7661e419677568d94555ac6e8c7ae26a0b46b4b328494b80e5fbf62264c484",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 179
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3831,
+      "exclusive_limit": 300,
+      "isolated_removed": 179,
+      "longest_removed": 282
+    },
+    "independent122": {
+      "inputs": [
+        "3ec904e3b558c8f143f366d4f1b626352a04e0c40d65740cca0a92b5295a2dc5",
+        "116fd3f0bc55c87c1446f8fb70bea92bb916724b438c5c29f7cf2a86e6f12b09"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "ac4b797592c5368262fc3a0d13a0906e4a9a58186408edbaf23ecc541b68ae2b",
+          "graph.gfa": "fc40bf3956d4725d71948391bf83c5650dffbecf9fa2009810fb36196841241c",
+          "confidence.tsv": "c461a971c63888e97d1f824af0f9dae6501bbde7509b8acbf1161c09f54fb56a"
+        },
+        "B": {
+          "transcripts.fa": "f91523d45172a22ed023aae35f80fed84bd505b16d0851445500f217ebf53341",
+          "graph.gfa": "881e67fd189f2e4711fe481b385830cdd4b460c90a9816a578d6cac9ba321af6",
+          "confidence.tsv": "5d4ed498a45a1669d171594e84faff052e6d5626ab402b8623b5150fbe4156bb"
+        }
+      },
+      "ref": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+      "eligible": 5792,
+      "graph_without_paths_sha256": "4b52f78a192eaec53287865847445a7326408108f183dd4007a2e245085307a1",
+      "paths_checked": 4365,
+      "original": {
+        "records": 4523,
+        "bases": 6888254,
+        "recovered": 3389,
+        "one_to_one": 2793,
+        "one_to_one95": 2366,
+        "strict_99_95": 2254,
+        "matched_queries": 3009,
+        "query90": 3920,
+        "aligned_fragment_queries": 911,
+        "union_recovered": 3498,
+        "multi_complete": 353,
+        "exact": 56,
+        "f1": 54.154144
+      },
+      "final": {
+        "records": 4365,
+        "bases": 6859953,
+        "recovered": 3389,
+        "one_to_one": 2793,
+        "one_to_one95": 2366,
+        "strict_99_95": 2254,
+        "matched_queries": 3009,
+        "query90": 3905,
+        "aligned_fragment_queries": 896,
+        "union_recovered": 3496,
+        "multi_complete": 353,
+        "exact": 56,
+        "f1": 54.996554
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 158,
+      "short_aligned": 157,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "1bcaf415933c21f0ab9611fda036f6a04251dbab3d51ed2989a598653e277a36",
+          "length200": {
+            "records": 4240,
+            "one_to_one": 2793,
+            "f1": 55.681818
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "9c5a3fa1866d6f82ae7148618e86e2ef3efb14f468486c67a10464efffc13c2f",
+          "length200": {
+            "records": 4214,
+            "one_to_one": 2793,
+            "f1": 55.826504
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "4ad668eb2455dba831c4868e22d3de56d700fbfa798dfc538f2455be534d565b",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 157
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3959,
+      "exclusive_limit": 300,
+      "isolated_removed": 158,
+      "longest_removed": 248
+    },
+    "independent123": {
+      "inputs": [
+        "b823fc4e43dfafabd5dea2548ae83d59ccb16089cccbe65ed8db5382a5698af1",
+        "69ce5f75e8587b8c8680940374e143811ecf22be33d8a6d57dd17c0922f820b4"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "3a4ae39f850c447d9378da923ec6eb29f59c66d3cdf103e9b277d590b2e5037f",
+          "graph.gfa": "d7e8a6ab37ea951103a304097e2cc2e7fa1bbc7dfc104f7da8a1d20c20dd33ab",
+          "confidence.tsv": "e344aa793fb102397574c4bea8b37f8d8da2af23e07002eb2ef841bb02428adc"
+        },
+        "B": {
+          "transcripts.fa": "1f4dc3688449a5ce21345c7bc0845daecbf726a60c9dc2a06f081407fb9b57d8",
+          "graph.gfa": "c66b31ad89ffe24f5a3855894606aeaac973b7150f70897ca557eff402dca0c9",
+          "confidence.tsv": "ebf55a9056e7b58db2048aae7d5bf566802e4355c1e81f9165a331d349330ffb"
+        }
+      },
+      "ref": "9b12486891ee8d597e721af04e92eff9f35c71a039048bc9e4b982a634597d63",
+      "eligible": 5837,
+      "graph_without_paths_sha256": "9aa11a6a99e315dbf2c77547f8906f10ee9aa9083368e18cf1c959c4b17f919a",
+      "paths_checked": 4418,
+      "original": {
+        "records": 4593,
+        "bases": 6748655,
+        "recovered": 3468,
+        "one_to_one": 2813,
+        "one_to_one95": 2407,
+        "strict_99_95": 2306,
+        "matched_queries": 3026,
+        "query90": 3962,
+        "aligned_fragment_queries": 936,
+        "union_recovered": 3578,
+        "multi_complete": 344,
+        "exact": 67,
+        "f1": 53.940556
+      },
+      "final": {
+        "records": 4418,
+        "bases": 6717935,
+        "recovered": 3468,
+        "one_to_one": 2813,
+        "one_to_one95": 2407,
+        "strict_99_95": 2306,
+        "matched_queries": 3026,
+        "query90": 3952,
+        "aligned_fragment_queries": 926,
+        "union_recovered": 3578,
+        "multi_complete": 344,
+        "exact": 67,
+        "f1": 54.861043
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 175,
+      "short_aligned": 175,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "ff0277890120d7e713145d6bbea2875241b1a91b2b6b8081053aca4047cf19cc",
+          "length200": {
+            "records": 4267,
+            "one_to_one": 2813,
+            "f1": 55.680918
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "75eefc50d5a2dfa0eee9b543e57f27c324b28e69f1aff6e3fbd4250127f3ee66",
+          "length200": {
+            "records": 4244,
+            "one_to_one": 2813,
+            "f1": 55.807956
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "d21d90a1cd2a4e0bc651ff70b34b91e851216e7f4fd5bffc8cf50b242b8c8156",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 175
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 6145,
+      "exclusive_limit": 300,
+      "isolated_removed": 175,
+      "longest_removed": 261
+    },
+    "independent124": {
+      "inputs": [
+        "debeb145821ff11a3244b731cb104285ca04b8cf1e0a6f8ffeb58b02098364dd",
+        "253a6b43c405709c8c13feb704f9d378dec1ea393d8fa9ac237f47eac73cde70"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "529716787e0cc55be147bc3987d31fa314ee1042c12b4ce44bc5bece6148c144",
+          "graph.gfa": "7f1f7026654a8e554ba81079330301b558e332a99918af334f6cc9bbcc986b41",
+          "confidence.tsv": "ad5204a99fbc2c4cfcccbb52b0b71e5fe345a102eea53baf6c0fc2c5103165b7"
+        },
+        "B": {
+          "transcripts.fa": "22396eef5c659147d82e1f9a3a3c9625b88b97b7c4c0157335cd4f2275e4ec96",
+          "graph.gfa": "508ce9d45c42daec44d36197cb4adc7882c336a18ea612f487c1071cf8627ebf",
+          "confidence.tsv": "f614242ebf8597048129810c158985fc7d504b3767c89db6f79bd9dedda320ef"
+        }
+      },
+      "ref": "f440f1152373f7368c96028c2f68dc85b376ec4b091ce056ab5b9d1f9062ba63",
+      "eligible": 5830,
+      "graph_without_paths_sha256": "212a15f519aae1af9dad99e04031c3bf5de113bfa893b0aead2094eff15c1be0",
+      "paths_checked": 4369,
+      "original": {
+        "records": 4549,
+        "bases": 6750145,
+        "recovered": 3411,
+        "one_to_one": 2793,
+        "one_to_one95": 2352,
+        "strict_99_95": 2254,
+        "matched_queries": 3015,
+        "query90": 3978,
+        "aligned_fragment_queries": 963,
+        "union_recovered": 3506,
+        "multi_complete": 332,
+        "exact": 46,
+        "f1": 53.820214
+      },
+      "final": {
+        "records": 4369,
+        "bases": 6717610,
+        "recovered": 3411,
+        "one_to_one": 2793,
+        "one_to_one95": 2352,
+        "strict_99_95": 2254,
+        "matched_queries": 3015,
+        "query90": 3955,
+        "aligned_fragment_queries": 940,
+        "union_recovered": 3503,
+        "multi_complete": 332,
+        "exact": 46,
+        "f1": 54.770075
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 180,
+      "short_aligned": 179,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "06094930d0c09692f2746b1fc7e0779f84d2c307e246e0337998d516abc2b49e",
+          "length200": {
+            "records": 4250,
+            "one_to_one": 2793,
+            "f1": 55.416667
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "5346c64de9eb719f48bbf72b85d1e87fa195b2900ed10d32babfccfb3280f330",
+          "length200": {
+            "records": 4214,
+            "one_to_one": 2793,
+            "f1": 55.615293
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "ac5a1d127ebf952f9a750588817c404d3ca7f7064067b591d4d2f38a30f6266d",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 179
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3858,
+      "exclusive_limit": 300,
+      "isolated_removed": 180,
+      "longest_removed": 299
+    },
+    "tinydev": {
+      "inputs": [
+        "0be54e37b95c82e44780bcde6e87dfd0fa3c5355392ead69448bcf50e887c980",
+        "48d9ec27d4b1d541b7d507e66d97d8b387d0a5f8d2d8e29f462c0b66ca365412"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "177b9522330bf1921868404b0d05fb4c5bf38129cf0c4555d1627a24ec916d89",
+          "graph.gfa": "963e9d4cf75b7053d3751a80a5a7cd18907fba93f0e26f1fc0dca39254ae5263",
+          "confidence.tsv": "4ee91a93c2fc82e96d55b60762da115b16d8854352c2bdbe0c1c4565cb6ba627"
+        },
+        "B": {
+          "transcripts.fa": "177b9522330bf1921868404b0d05fb4c5bf38129cf0c4555d1627a24ec916d89",
+          "graph.gfa": "963e9d4cf75b7053d3751a80a5a7cd18907fba93f0e26f1fc0dca39254ae5263",
+          "confidence.tsv": "4ee91a93c2fc82e96d55b60762da115b16d8854352c2bdbe0c1c4565cb6ba627"
+        }
+      },
+      "ref": "f440f1152373f7368c96028c2f68dc85b376ec4b091ce056ab5b9d1f9062ba63",
+      "eligible": 5824,
+      "graph_without_paths_sha256": "7be3d9d4961d4d6a1c3f8fd395bde26fd2ac16fe2867519cee2a8f6b02d1c682",
+      "paths_checked": 4001,
+      "original": {
+        "records": 4001,
+        "bases": 4725693,
+        "recovered": 2328,
+        "one_to_one": 1785,
+        "one_to_one95": 1444,
+        "strict_99_95": 1369,
+        "matched_queries": 1882,
+        "query90": 3537,
+        "aligned_fragment_queries": 1655,
+        "union_recovered": 2610,
+        "multi_complete": 136,
+        "exact": 48,
+        "f1": 36.335878
+      },
+      "final": {
+        "records": 4001,
+        "bases": 4725693,
+        "recovered": 2328,
+        "one_to_one": 1785,
+        "one_to_one95": 1444,
+        "strict_99_95": 1369,
+        "matched_queries": 1882,
+        "query90": 3537,
+        "aligned_fragment_queries": 1655,
+        "union_recovered": 2610,
+        "multi_complete": 136,
+        "exact": 48,
+        "f1": 36.335878
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 0,
+      "audit": {
+        "original": {
+          "paf_sha256": "2870bceaf36eec7276d32f046e53fa69607377df70b7bdeb69ed0fb0866db44d",
+          "length200": {
+            "records": 3726,
+            "one_to_one": 1785,
+            "f1": 37.382199
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "2870bceaf36eec7276d32f046e53fa69607377df70b7bdeb69ed0fb0866db44d",
+          "length200": {
+            "records": 3726,
+            "one_to_one": 1785,
+            "f1": 37.382199
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        }
+      },
+      "absolute_limit": 150,
+      "longest_segment": 3462,
+      "exclusive_limit": 150,
+      "isolated_removed": 0,
+      "longest_removed": 0
+    },
+    "shortclean": {
+      "inputs": [
+        "b2a696694e5d910da93abfd91a9feae9f2bced5eb81ce57b666468d59528e296",
+        "9f47db11a833494ab2425d81856ab0697977ed6e27da3ccbff8c4c95135b624e"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "35a29592739f91812a88fee0075faf39a11d7afc42647347ec0e319cb256718b",
+          "graph.gfa": "8d9c593426c1d10214062a13470cd7ea13153a1bc12869a5b6945da015da4fd3",
+          "confidence.tsv": "24ada446a4afce6aaf9fc84c9705b2e3d88a7aeb7f22a42b2917de5a9cd408d2"
+        },
+        "B": {
+          "transcripts.fa": "eef4541934c5869ba2ab81a28fa16dcc990b856cb454bd6528d10d41ae5ed484",
+          "graph.gfa": "708a35c5d9c67bad1608dce3c107c1e2d7f5a2155f55547000e50b5481704f94",
+          "confidence.tsv": "f002d4227da4c81bb76fc21453961e488afa2495849c055fd48e0b3ad6d08596"
+        }
+      },
+      "ref": "9b12486891ee8d597e721af04e92eff9f35c71a039048bc9e4b982a634597d63",
+      "eligible": 5839,
+      "graph_without_paths_sha256": "065455c40cac6d02ed272eeab4970d7e960bd96e284416df5f1b0b1c02f2cf1f",
+      "paths_checked": 4182,
+      "original": {
+        "records": 4219,
+        "bases": 5976791,
+        "recovered": 3265,
+        "one_to_one": 2539,
+        "one_to_one95": 2162,
+        "strict_99_95": 2064,
+        "matched_queries": 2673,
+        "query90": 3747,
+        "aligned_fragment_queries": 1074,
+        "union_recovered": 3391,
+        "multi_complete": 244,
+        "exact": 60,
+        "f1": 50.487174
+      },
+      "final": {
+        "records": 4182,
+        "bases": 5970635,
+        "recovered": 3265,
+        "one_to_one": 2539,
+        "one_to_one95": 2162,
+        "strict_99_95": 2064,
+        "matched_queries": 2673,
+        "query90": 3746,
+        "aligned_fragment_queries": 1073,
+        "union_recovered": 3391,
+        "multi_complete": 244,
+        "exact": 60,
+        "f1": 50.673585
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 37,
+      "short_aligned": 37,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "44e1ae653c2a031fd39942aa5d1dc903608004e6195e5a25fdba67d4830f5075",
+          "length200": {
+            "records": 3986,
+            "one_to_one": 2539,
+            "f1": 51.684478
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "52549577926de3461d769e73d22b73fe8c41d5435c423f0b238b76bd84d1192f",
+          "length200": {
+            "records": 3985,
+            "one_to_one": 2539,
+            "f1": 51.689739
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "547005569bc67f71da1e417e7f92b2cdb4ceabe8d9c7ee164cf79c1fac27f5f2",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 37
+        }
+      },
+      "absolute_limit": 225,
+      "longest_segment": 3858,
+      "exclusive_limit": 225,
+      "isolated_removed": 37,
+      "longest_removed": 216
+    },
+    "shortdev": {
+      "inputs": [
+        "3b03caec5d9a27b29d682f711d92f9e74ab661f16ca25e66a69580316a65649d",
+        "a36d4715f8fe72e10f985d32d1e1705148bcd22a026c79429f86a1a5a97c3133"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "9af0abd1ee3e267e4b218e939344ccc7d82b03fa745c8ad7381f428432a515b6",
+          "graph.gfa": "7187f65d0c184e99a704b5c7135c2309f80b610d8f9c76c411ecb136d39e4adf",
+          "confidence.tsv": "03dd8274850e08983e65756f06fc526aeb984af21b06ef5670193e8d2ee4cd5d"
+        },
+        "B": {
+          "transcripts.fa": "4a3d86eb7edb93c7b1a3a6fcf7e398e94817241f942ff8cae919246d923ff8f6",
+          "graph.gfa": "717aaac1763f28697e589712ab5eb6a8e48a6d50408c83ff76405f1bc976201b",
+          "confidence.tsv": "85188cfc7c9198a844b1814762cfe29a3057cd4338357463970ddd6c7489cf7d"
+        }
+      },
+      "ref": "77741985525bdb57cf24758bebf2c076da0622c3062bf886d9e9b88377224581",
+      "eligible": 5826,
+      "graph_without_paths_sha256": "0360a7e55874aa6c031490174189d94969618d4b258998cc733f6b52a018ff7f",
+      "paths_checked": 4581,
+      "original": {
+        "records": 4605,
+        "bases": 6233230,
+        "recovered": 2991,
+        "one_to_one": 2399,
+        "one_to_one95": 2014,
+        "strict_99_95": 1910,
+        "matched_queries": 2709,
+        "query90": 4020,
+        "aligned_fragment_queries": 1311,
+        "union_recovered": 3155,
+        "multi_complete": 233,
+        "exact": 32,
+        "f1": 45.997507
+      },
+      "final": {
+        "records": 4581,
+        "bases": 6229426,
+        "recovered": 2991,
+        "one_to_one": 2399,
+        "one_to_one95": 2014,
+        "strict_99_95": 1910,
+        "matched_queries": 2709,
+        "query90": 4020,
+        "aligned_fragment_queries": 1311,
+        "union_recovered": 3155,
+        "multi_complete": 233,
+        "exact": 32,
+        "f1": 46.103584
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 24,
+      "short_aligned": 24,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "b18ffdad18b36bcb5f2080847e88fb1d7de465a32347b7f528b428b937530d20",
+          "length200": {
+            "records": 4329,
+            "one_to_one": 2399,
+            "f1": 47.247661
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "f7cf18a0ad6528f235e69ec07b1bf07ed51de675f50d74b5cfdcbe2809b861cc",
+          "length200": {
+            "records": 4329,
+            "one_to_one": 2399,
+            "f1": 47.247661
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "8caff951ebe2a992257b207465b08fc8b831ca8c5a5b180feb31f70d27606ef8",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 24
+        }
+      },
+      "absolute_limit": 225,
+      "longest_segment": 3689,
+      "exclusive_limit": 225,
+      "isolated_removed": 24,
+      "longest_removed": 178
+    },
+    "longdev": {
+      "inputs": [
+        "4e02e7cc7f4449e3cebbaafa26c069b690f8d01d2ee64a5276b72fdf8f9eaf20",
+        "e2c6bdf3f698054430708cab29cd5216cb26f5062a7afb0cfdf7ab4ecb402907"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "8fd59cb31c22fee9b84fa1cab8c00256494cbc826286508dc34c914e09a14b79",
+          "graph.gfa": "3e59ba8b5a83b85aaeb15e9f2e4cb5c7cfc2971ca11dc95f327f08d160b21aff",
+          "confidence.tsv": "864ba6cc94d8c3aa33b1323d592c35351a644f161fca41ce699c0de19ce0b13e"
+        },
+        "B": {
+          "transcripts.fa": "57e6a5d39dd802fea8fa8391546c48508bb60b7199edc5acc75c79a9e3d87dff",
+          "graph.gfa": "ccfbdb03bb3a6fe432dbb89adf43285248b15df936fe4284a892d35b8a5d75aa",
+          "confidence.tsv": "9861779e9f393d8f4bd4b14e4d678b40e73f225e553e3341ad5337df0010c98a"
+        }
+      },
+      "ref": "77ea715dea8db7047ec0b9385cba1a0f8a8368c1a91021158c6c8e83eca4f3fe",
+      "eligible": 5785,
+      "graph_without_paths_sha256": "fe0dec82775c4c73aa0454a2966e89c7a00e7c7b4d5d80f30caefb77c620fb65",
+      "paths_checked": 4325,
+      "original": {
+        "records": 4498,
+        "bases": 7384959,
+        "recovered": 3788,
+        "one_to_one": 3195,
+        "one_to_one95": 2695,
+        "strict_99_95": 2597,
+        "matched_queries": 3404,
+        "query90": 4040,
+        "aligned_fragment_queries": 636,
+        "union_recovered": 3853,
+        "multi_complete": 451,
+        "exact": 64,
+        "f1": 62.141398
+      },
+      "final": {
+        "records": 4325,
+        "bases": 7349696,
+        "recovered": 3788,
+        "one_to_one": 3195,
+        "one_to_one95": 2695,
+        "strict_99_95": 2597,
+        "matched_queries": 3404,
+        "query90": 3963,
+        "aligned_fragment_queries": 559,
+        "union_recovered": 3839,
+        "multi_complete": 451,
+        "exact": 64,
+        "f1": 63.204748
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 173,
+      "short_aligned": 173,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "e344a22859ab89deb7d4043b64f00c18761cfd628dbcc12e578041a5bd909ee7",
+          "length200": {
+            "records": 4329,
+            "one_to_one": 3195,
+            "f1": 63.179751
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "ef8203a58cbbcee702fab705b0e8bc6180d67657f5319f4b426d35f0384d33fc",
+          "length200": {
+            "records": 4245,
+            "one_to_one": 3195,
+            "f1": 63.708873
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "d99a27734815a39309fccb2f39298b64ad397976f322447734f5945c50650d15",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 173
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 3904,
+      "exclusive_limit": 300,
+      "isolated_removed": 173,
+      "longest_removed": 299
+    },
+    "transfer75": {
+      "inputs": [
+        "391007f9ede10cc6ef815e14743e97ba3b6d5bee45fca009f56c2501d42994b1",
+        "013b68634c913ac2039620aeb3cc39167410f42718ae7fe5488bd224a88de2c6"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "6c83727badcce2f8ac2000fae48898d3e4b88cb5be9cafc44950d6e839293922",
+          "graph.gfa": "b7ada60ffb2e0b83977dd8b5a0ffa10173abc33e1a9a7377ffcb9532b20c65ca",
+          "confidence.tsv": "f1b0f03f80fa8c599011a208be109d13e97b66bdc657a369c80832e89c112058"
+        },
+        "B": {
+          "transcripts.fa": "3d1e7963366b6333f87f37fa827924bddad50d6eae4947bed6457238beaa8ed2",
+          "graph.gfa": "632acfed6928b9567d5030a7409400fc5b99a9aa057e877263e32db59144534b",
+          "confidence.tsv": "218e0574d34fca8873dcd8529c1da8bf493dad22e84f8219bd0c345d0743dffc"
+        }
+      },
+      "ref": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+      "eligible": 3629,
+      "graph_without_paths_sha256": "88345a5e70cdf5515d5e0a7b3b0de715dc286c0615b6ef25be1c2a26ce7dcbe2",
+      "paths_checked": 2935,
+      "original": {
+        "records": 2971,
+        "bases": 4452786,
+        "recovered": 1854,
+        "one_to_one": 1457,
+        "one_to_one95": 1299,
+        "strict_99_95": 1280,
+        "matched_queries": 1561,
+        "query90": 2623,
+        "aligned_fragment_queries": 1062,
+        "union_recovered": 2024,
+        "multi_complete": 73,
+        "exact": 98,
+        "f1": 44.151515
+      },
+      "final": {
+        "records": 2935,
+        "bases": 4446914,
+        "recovered": 1854,
+        "one_to_one": 1457,
+        "one_to_one95": 1299,
+        "strict_99_95": 1280,
+        "matched_queries": 1561,
+        "query90": 2623,
+        "aligned_fragment_queries": 1062,
+        "union_recovered": 2024,
+        "multi_complete": 73,
+        "exact": 98,
+        "f1": 44.393662
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 36,
+      "short_aligned": 36,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "5738ae2b615610a839384c4db9470c4ef0a9db91881cefa0ef06f0cf783a34a5",
+          "length200": {
+            "records": 2741,
+            "one_to_one": 1457,
+            "f1": 45.745683
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "58af8e33f2df6e16d1b91e176a8a60a4eb65ec5408d1a4fa60e2d03a46b81d71",
+          "length200": {
+            "records": 2741,
+            "one_to_one": 1457,
+            "f1": 45.745683
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "94dfb2ca772f007cd3106f46a1e5027c6e2852db5fde21c4bba1658f4f01765b",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 36
+        }
+      },
+      "absolute_limit": 225,
+      "longest_segment": 5849,
+      "exclusive_limit": 225,
+      "isolated_removed": 36,
+      "longest_removed": 195
+    },
+    "transfer150": {
+      "inputs": [
+        "fb642dea556e835c6d0b057057eb9109dce39a8abd23b0f102ea7d3e402451dd",
+        "37f5d0bd7671b060d864344e5aaf1621e3ad7d308efedc16ea2dec61dd5c2714"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "9fc87407b40a09d4d6014125ddb335666b7a74163a080c50aff3bb344e515e0e",
+          "graph.gfa": "743f9e05927ba5bacd9295a96a3f8ca2c452bb0a6c616f6e8e15f4b76e2556de",
+          "confidence.tsv": "f5435352c7baf5a3cdd361f14befae16960cf0e5119cb211bd04b2725e7e8c27"
+        },
+        "B": {
+          "transcripts.fa": "3d2d900a3b5876ef47c95b0db58c2d768ba4269aafa9959e53f28be4aacf4e33",
+          "graph.gfa": "08ba1e8b589872d0eb2e1e2be6009ecaeafabe855aa99fee731bfa3e453e91a1",
+          "confidence.tsv": "ea39a465df6cd53e0c0362cc6af65f166875669fd78c0b190d80dfa84311498d"
+        }
+      },
+      "ref": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+      "eligible": 3628,
+      "graph_without_paths_sha256": "c9773907cb316653266a1ca778125122bed8e805d8a91855f0f37813ff6993db",
+      "paths_checked": 2804,
+      "original": {
+        "records": 3207,
+        "bases": 5454449,
+        "recovered": 2279,
+        "one_to_one": 1864,
+        "one_to_one95": 1689,
+        "strict_99_95": 1662,
+        "matched_queries": 1950,
+        "query90": 2832,
+        "aligned_fragment_queries": 882,
+        "union_recovered": 2365,
+        "multi_complete": 107,
+        "exact": 157,
+        "f1": 54.542794
+      },
+      "final": {
+        "records": 2804,
+        "bases": 5370052,
+        "recovered": 2279,
+        "one_to_one": 1864,
+        "one_to_one95": 1689,
+        "strict_99_95": 1662,
+        "matched_queries": 1950,
+        "query90": 2625,
+        "aligned_fragment_queries": 675,
+        "union_recovered": 2357,
+        "multi_complete": 107,
+        "exact": 157,
+        "f1": 57.960199
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 403,
+      "short_aligned": 403,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "4fab93b63a997e3ff22e94822cb18c62be21a3b634fcb9a4be4a1e2159120552",
+          "length200": {
+            "records": 2962,
+            "one_to_one": 1864,
+            "f1": 56.570561
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "c67fb0af7d0e3de714900d0f9bb39ebf28a2d56f455181b59fb3653b8d04d47a",
+          "length200": {
+            "records": 2735,
+            "one_to_one": 1864,
+            "f1": 58.588716
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "21eebaee116d02285e1711f5cbb339c7d86cb0dbb8c4569b794ab7edaf4ed040",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 403
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 6193,
+      "exclusive_limit": 300,
+      "isolated_removed": 403,
+      "longest_removed": 299
+    },
+    "transfer100": {
+      "inputs": [
+        "c9ba983d7258f91034baba001fcf4ca28abb65c9fde9757e94552bf8c3081ffb",
+        "fc25f44769cc12a1002861c4979dc4dedc232046f66d759cc6592fa63a4c0012"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "92b344424c7271831f17fd5299497610923c267f927e8b384f633d6220d027ce",
+          "graph.gfa": "d0680c0219dd37af0cd9536c21666894a32239980fde373be61b525363e0260a",
+          "confidence.tsv": "0fb53b7e508053cd5cd9bf56011932fde0c593be818115ad99de79e51fb103ad"
+        },
+        "B": {
+          "transcripts.fa": "a2f46d119b6ef80a8bfc21f539ba52943689b671fef8dc4bfe75a0ab619287bc",
+          "graph.gfa": "aa27ee4f54815238e7d2cec3b5cfc2ddd33f4a3b48dfe46546aa8d394551102a",
+          "confidence.tsv": "fac40cf5be11f75741a32a420161e49bcc0a076c218bf24c48017ab383b3b5ee"
+        }
+      },
+      "ref": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+      "eligible": 3626,
+      "graph_without_paths_sha256": "4964fa036689bd2bc58cbd1eb6a9d6bfe7133ecdce6f64219a1b84c976af85e1",
+      "paths_checked": 2838,
+      "original": {
+        "records": 3133,
+        "bases": 4935654,
+        "recovered": 2097,
+        "one_to_one": 1673,
+        "one_to_one95": 1524,
+        "strict_99_95": 1507,
+        "matched_queries": 1737,
+        "query90": 2629,
+        "aligned_fragment_queries": 892,
+        "union_recovered": 2196,
+        "multi_complete": 79,
+        "exact": 101,
+        "f1": 49.504365
+      },
+      "final": {
+        "records": 2838,
+        "bases": 4882718,
+        "recovered": 2097,
+        "one_to_one": 1673,
+        "one_to_one95": 1524,
+        "strict_99_95": 1507,
+        "matched_queries": 1737,
+        "query90": 2583,
+        "aligned_fragment_queries": 846,
+        "union_recovered": 2194,
+        "multi_complete": 79,
+        "exact": 101,
+        "f1": 51.763614
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 295,
+      "short_aligned": 295,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "f85998db1f9eb228f676bcaadbea882ecc6fa4645b9fb26cb04963b9ace4a655",
+          "length200": {
+            "records": 2753,
+            "one_to_one": 1673,
+            "f1": 52.453363
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "e6082742923f39483dbfbb64ecb62491e7d7991c7567938673720ee7edf183b8",
+          "length200": {
+            "records": 2694,
+            "one_to_one": 1673,
+            "f1": 52.943038
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "6213b2a564449642074eb051e10399710a492c686e311c5239958bd00fdf7bb9",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 295
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 5885,
+      "exclusive_limit": 300,
+      "isolated_removed": 295,
+      "longest_removed": 294
+    },
+    "transfer3p": {
+      "inputs": [
+        "b6a3a321173b44aa8a2e68505ee0903822d993529763d64515def9c878ae2aab",
+        "d82214550fe2c624e4247c60d2bee28bada7e8c24f2aef0deaedb6de305a186e"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "e08f327a9cbc9b2b6009d47b0848e6b77d518d6c9da40575f3ec1b057d024c41",
+          "graph.gfa": "34fb2b19641b470584351b9b19a1f185479307483faaef6eba421a8ae10ed203",
+          "confidence.tsv": "f573b167bd5f0daed340c72b4b2d5f81d4f6885a5cbf2ab12a4db471d201799c"
+        },
+        "B": {
+          "transcripts.fa": "4e1020fdf763a6254e961a941425bda64777428aee8f58b52dd087d235102b99",
+          "graph.gfa": "b68fdfad5d6ad64356d63ae2cfaed0a2b5bc823c3e401e6a2cf335e842f25a8a",
+          "confidence.tsv": "0be6e10dff60e7d1cc4f02e049df2bd66bd6c9b45390473749b1124eb74fb05d"
+        }
+      },
+      "ref": "29035c2af252922abcbf8a2ebc5a2571782a766ca74f54c1fced5a230d7269a4",
+      "eligible": 3629,
+      "graph_without_paths_sha256": "a4c35641ccf676211672f04731328acfd285628dad63c4cf023b328f2ec07e3d",
+      "paths_checked": 2713,
+      "original": {
+        "records": 3016,
+        "bases": 4253440,
+        "recovered": 1743,
+        "one_to_one": 1311,
+        "one_to_one95": 1100,
+        "strict_99_95": 1085,
+        "matched_queries": 1354,
+        "query90": 2502,
+        "aligned_fragment_queries": 1148,
+        "union_recovered": 1857,
+        "multi_complete": 54,
+        "exact": 16,
+        "f1": 39.458239
+      },
+      "final": {
+        "records": 2713,
+        "bases": 4198068,
+        "recovered": 1743,
+        "one_to_one": 1311,
+        "one_to_one95": 1100,
+        "strict_99_95": 1085,
+        "matched_queries": 1354,
+        "query90": 2446,
+        "aligned_fragment_queries": 1092,
+        "union_recovered": 1849,
+        "multi_complete": 54,
+        "exact": 16,
+        "f1": 41.343425
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 303,
+      "short_aligned": 303,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "7d4959a7dab26ed88beef1e7116a144821f5cf63866e0ddca38d11b29605e111",
+          "length200": {
+            "records": 2608,
+            "one_to_one": 1311,
+            "f1": 42.039442
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "b6f7498d5a06007401b4875dfa075b48799723da56f1b274747c1d58fde7717b",
+          "length200": {
+            "records": 2539,
+            "one_to_one": 1311,
+            "f1": 42.509728
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "d5cfc2ae598b594f029f0b7855c56ea833b574f60351eaa4884fa9ddad3a5224",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 303
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 5747,
+      "exclusive_limit": 300,
+      "isolated_removed": 303,
+      "longest_removed": 298
+    },
+    "shorttrial": {
+      "inputs": [
+        "ef2aa13905c3f4c731daeda2111cf9607594148b737687d04c3c679c7802058f",
+        "e943f17e63b95444e44664c1073015a0f7e7a518f21188ff08e038d35de12fa3"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "b900b138c29723abcf43344d28681c9a81bcbdea7b78835befd3a427f431af4b",
+          "graph.gfa": "a5fb1dd5e8b595ecc7cf56a572faa05e45594bea590acf3e45c068bbf690e22c",
+          "confidence.tsv": "fc351f6631451ba8ec9bfc36837c1352722dcd5ae7156afbc49615e8e9571227"
+        },
+        "B": {
+          "transcripts.fa": "32c42d3fd6cdc5739900f9ed491b6290e29191ec7efbb0983f9bdd7c71185baf",
+          "graph.gfa": "3e9dd6b06037ca9406bed202780c0279cb87b9172dbeb8a44436d4a9d4dced11",
+          "confidence.tsv": "12318bcb5b44cb574bdea59f4461ea346b70199ef9a07ecb39e2cae4e9226a2e"
+        }
+      },
+      "ref": "fe394b112b85d8ea210b8f80c52b1e5a806c3a7dbf07b4428b915000f0d704f4",
+      "eligible": 1591,
+      "graph_without_paths_sha256": "09394d479aa49a293cd37f147049b927b07468e354fe910259999a5a486cb0b0",
+      "paths_checked": 1164,
+      "original": {
+        "records": 1352,
+        "bases": 1550081,
+        "recovered": 722,
+        "one_to_one": 569,
+        "one_to_one95": 494,
+        "strict_99_95": 482,
+        "matched_queries": 589,
+        "query90": 1063,
+        "aligned_fragment_queries": 474,
+        "union_recovered": 780,
+        "multi_complete": 28,
+        "exact": 22,
+        "f1": 38.668026
+      },
+      "final": {
+        "records": 1164,
+        "bases": 1515967,
+        "recovered": 722,
+        "one_to_one": 569,
+        "one_to_one95": 494,
+        "strict_99_95": 482,
+        "matched_queries": 589,
+        "query90": 1035,
+        "aligned_fragment_queries": 446,
+        "union_recovered": 780,
+        "multi_complete": 28,
+        "exact": 22,
+        "f1": 41.306715
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 188,
+      "short_aligned": 188,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "54254b7fe041c3d0ccbadb9203bf395b0dfb443cb7b056dc3cad38f71a05b708",
+          "length200": {
+            "records": 1105,
+            "one_to_one": 569,
+            "f1": 42.210682
+          },
+          "short_targets": 44,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "1dbb696a021a5bfa105b0bb8eb17580db1ad5fe97b7b6fe98aa5053e2cc6d501",
+          "length200": {
+            "records": 1067,
+            "one_to_one": 569,
+            "f1": 42.814146
+          },
+          "short_targets": 44,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "0821842af3ed9466190a9f43013eb0fb955e21d58fa69b86880a3ac1a171ad91",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 188
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 5692,
+      "exclusive_limit": 300,
+      "isolated_removed": 188,
+      "longest_removed": 274,
+      "simulation": {
+        "genes": 869,
+        "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "85000",
+          "--read-len",
+          "100",
+          "--frag-mean",
+          "240",
+          "--error-rate",
+          "0.005",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "200",
+          "--seed",
+          "3247"
+        ],
+        "hashes": {
+          "templates.fa": "fe394b112b85d8ea210b8f80c52b1e5a806c3a7dbf07b4428b915000f0d704f4",
+          "genes.tsv": "2eb4e6182d10939357edab5b8ca1a5cefaed38c510520cc0db23aed5409522e6",
+          "sim.transcripts.fa": "d603301d05a3cff7229a8af9dcdc85f7884122cb41f053a57700036d85434a48",
+          "sim_1.fq": "ef2aa13905c3f4c731daeda2111cf9607594148b737687d04c3c679c7802058f",
+          "sim_2.fq": "e943f17e63b95444e44664c1073015a0f7e7a518f21188ff08e038d35de12fa3"
+        }
+      }
+    },
+    "test100": {
+      "inputs": [
+        "5b392f202705ea408027c39d5072e3f0e7f97c84b5ecf5abbe8ed5660bedc533",
+        "b619c96cd54e8183464a23858ae110f27194f86cbfb5b0cf7f8b880c724bec39"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "247d1cef515f3ace7e85337170630e13b0c2765018d5963a0d45c81c31826972",
+          "graph.gfa": "2d8e824cf6c5e56b82ac61e09d0d4380631b32aa6861618455cd1b56fe9af1f8",
+          "confidence.tsv": "07a9e2113d49419275dc08b6975dadbbf056997edb3d1fe5802336e963ba387c"
+        },
+        "B": {
+          "transcripts.fa": "4b6f6a558d4e62bb789c7abd7453a4f0da6b7d1a167026f3103b711027fde8df",
+          "graph.gfa": "0c7a8c06ec814d980043b41ec0cec054139c1369a989828055936d59287f4c4e",
+          "confidence.tsv": "c2ce102bc278cfd4c9e50ae665ea6b38226a5cb58e5129fe1f1e7522326af257"
+        }
+      },
+      "ref": "62a644b82688cea7c82d75bb967cd9d480f0c5ac01f16ec29378ef2e5995be58",
+      "eligible": 3036,
+      "graph_without_paths_sha256": "a86a743b0eb6adc9733626572068f135f12d90fea4ad59032041a1cd290a5fb1",
+      "paths_checked": 2429,
+      "original": {
+        "records": 2674,
+        "bases": 3714924,
+        "recovered": 1539,
+        "one_to_one": 1235,
+        "one_to_one95": 1127,
+        "strict_99_95": 1114,
+        "matched_queries": 1321,
+        "query90": 2136,
+        "aligned_fragment_queries": 815,
+        "union_recovered": 1658,
+        "multi_complete": 57,
+        "exact": 87,
+        "f1": 43.257443
+      },
+      "final": {
+        "records": 2429,
+        "bases": 3671503,
+        "recovered": 1539,
+        "one_to_one": 1235,
+        "one_to_one95": 1127,
+        "strict_99_95": 1114,
+        "matched_queries": 1321,
+        "query90": 2116,
+        "aligned_fragment_queries": 795,
+        "union_recovered": 1657,
+        "multi_complete": 57,
+        "exact": 87,
+        "f1": 45.196706
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 245,
+      "short_aligned": 245,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "661619c31051fdf6089809ff775364c9a6bc0b928e9bb86375a3ad7642837bc7",
+          "length200": {
+            "records": 2260,
+            "one_to_one": 1235,
+            "f1": 46.638973
+          },
+          "short_targets": 32,
+          "short_targets_recovered": 2
+        },
+        "final": {
+          "paf_sha256": "cf09e3d3cb8068ba7fe0ad371ccc02cc98b6d46715df7219d5b28bc51467cffe",
+          "length200": {
+            "records": 2225,
+            "one_to_one": 1235,
+            "f1": 46.949249
+          },
+          "short_targets": 32,
+          "short_targets_recovered": 2
+        },
+        "tl": {
+          "paf_sha256": "0581b28095ffe4cb8aece9bc3f52f01eb9997eddbbc791822ed04114a984d3c1",
+          "length200": {
+            "records": 1534,
+            "one_to_one": 1005,
+            "f1": 43.982495
+          },
+          "short_targets": 32,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "d2e6912b5035431bc1f03f331cc6dbfbafd75b0925571e5b26265ad5624d61c3",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 245
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 6607,
+      "exclusive_limit": 300,
+      "isolated_removed": 245,
+      "longest_removed": 275,
+      "translig": {
+        "records": 1534,
+        "bases": 2671477,
+        "recovered": 1369,
+        "one_to_one": 1005,
+        "one_to_one95": 895,
+        "strict_99_95": 878,
+        "matched_queries": 1024,
+        "query90": 1430,
+        "aligned_fragment_queries": 406,
+        "union_recovered": 1398,
+        "multi_complete": 26,
+        "exact": 65,
+        "f1": 43.982495,
+        "sha256": "16600d042441fc7ee41b532ae3e1587c161ad5bebac36644f069760b0b8d6f0d"
+      },
+      "first_pass": {
+        "final": {
+          "records": 2429,
+          "bases": 3671503,
+          "recovered": 1539,
+          "one_to_one": 1235,
+          "one_to_one95": 1127,
+          "strict_99_95": 1114,
+          "matched_queries": 1321,
+          "query90": 2116,
+          "aligned_fragment_queries": 795,
+          "union_recovered": 1657,
+          "multi_complete": 57,
+          "exact": 87,
+          "f1": 45.196706
+        },
+        "sha256": {
+          "transcripts.fa": "4b6f6a558d4e62bb789c7abd7453a4f0da6b7d1a167026f3103b711027fde8df",
+          "graph.gfa": "0c7a8c06ec814d980043b41ec0cec054139c1369a989828055936d59287f4c4e",
+          "confidence.tsv": "c2ce102bc278cfd4c9e50ae665ea6b38226a5cb58e5129fe1f1e7522326af257"
+        },
+        "short_full": 0
+      },
+      "simulation": {
+        "genes": 1568,
+        "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "300000",
+          "--read-len",
+          "100",
+          "--frag-mean",
+          "260",
+          "--error-rate",
+          "0.005",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "200",
+          "--seed",
+          "771201"
+        ],
+        "hashes": {
+          "templates.fa": "62a644b82688cea7c82d75bb967cd9d480f0c5ac01f16ec29378ef2e5995be58",
+          "genes.tsv": "5e2b0ff3e8249424145f0efa235bd0ad0e58a95b3a005605633754fec5551dc3",
+          "sim.transcripts.fa": "2e2b7a7feaed6334c3d0b57d48dd8bd4e7af9cdfeab7c34fa9d2df30ba4f8704",
+          "sim_1.fq": "5b392f202705ea408027c39d5072e3f0e7f97c84b5ecf5abbe8ed5660bedc533",
+          "sim_2.fq": "b619c96cd54e8183464a23858ae110f27194f86cbfb5b0cf7f8b880c724bec39"
+        }
+      }
+    },
+    "test75": {
+      "inputs": [
+        "ad702aad24bf85ca7966e4458ebc70e040258bf719e808fdd2e886ff5c5d1ab7",
+        "ec3c0006bd90be4cf6066db8861ac93c78f3d84e7106d373a70905197c704ddd"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "b29a097ce99dc7a675f3640b88427a3dddd9eff09d2f70436b1c1c46e774ca48",
+          "graph.gfa": "5fd62924370ecbf1d2bb361ebfd1d792a317df68b3034fd48ff20e19442d8a19",
+          "confidence.tsv": "91e24aa33126014db24442048bc0e6fff40202bfa1ffdfd6475d2007c9d6007f"
+        },
+        "B": {
+          "transcripts.fa": "c468d3a0da519827ff19d08259c85619970fc160c59bf43c3e5c0153eb97e855",
+          "graph.gfa": "9c164e619538e7ee15359b5a4a554af9f93e8c8079bda6fca32ac3ccda63b2da",
+          "confidence.tsv": "a16fad4694e0c2411d62328edabaab1e83635ccd81bdcb6ea7abbd09a9e2f501"
+        }
+      },
+      "ref": "049b3109da5188a20b1d3f77ea3f0b5ad65bb3c1d68e0a020fe67641dded77a9",
+      "eligible": 3558,
+      "graph_without_paths_sha256": "7c23b4c262d778d45469f2b891be5ed9319ec03fda2374676c5bcf690be036b0",
+      "paths_checked": 2753,
+      "original": {
+        "records": 2800,
+        "bases": 3704259,
+        "recovered": 1665,
+        "one_to_one": 1267,
+        "one_to_one95": 1118,
+        "strict_99_95": 1094,
+        "matched_queries": 1314,
+        "query90": 2467,
+        "aligned_fragment_queries": 1153,
+        "union_recovered": 1818,
+        "multi_complete": 40,
+        "exact": 79,
+        "f1": 39.8553
+      },
+      "final": {
+        "records": 2753,
+        "bases": 3696604,
+        "recovered": 1665,
+        "one_to_one": 1267,
+        "one_to_one95": 1118,
+        "strict_99_95": 1094,
+        "matched_queries": 1314,
+        "query90": 2465,
+        "aligned_fragment_queries": 1151,
+        "union_recovered": 1818,
+        "multi_complete": 40,
+        "exact": 79,
+        "f1": 40.152115
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 47,
+      "short_aligned": 47,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "62b6d2647a4e90257896ec839ad0b77ebe45c986d15e8cd11569469030bd098b",
+          "length200": {
+            "records": 2559,
+            "one_to_one": 1267,
+            "f1": 41.425535
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "923e3fa786773ca8b9453a07aa21e8ead2a49f78533639716a0b7162611faaa1",
+          "length200": {
+            "records": 2556,
+            "one_to_one": 1267,
+            "f1": 41.445862
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "tl": {
+          "paf_sha256": "45e233e50767777e915a72dd0b14a62340ac2e0ca9c83bb9e092946cc713f1f7",
+          "length200": {
+            "records": 1577,
+            "one_to_one": 932,
+            "f1": 36.299903
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "7cd5cad2be5de90cd70a464c7a410c1875cf139a4c2009bd203f9f69328a3b90",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 47
+        }
+      },
+      "absolute_limit": 225,
+      "longest_segment": 5651,
+      "exclusive_limit": 225,
+      "isolated_removed": 47,
+      "longest_removed": 221,
+      "translig": {
+        "records": 1577,
+        "bases": 2496349,
+        "recovered": 1321,
+        "one_to_one": 932,
+        "one_to_one95": 803,
+        "strict_99_95": 787,
+        "matched_queries": 944,
+        "query90": 1514,
+        "aligned_fragment_queries": 570,
+        "union_recovered": 1374,
+        "multi_complete": 12,
+        "exact": 56,
+        "f1": 36.299903,
+        "sha256": "12b64cf8b8b5280757d4e85656acf55bb0017eab382f9d9a62c8297e3d38ed17"
+      },
+      "first_pass": {
+        "final": {
+          "records": 2753,
+          "bases": 3696604,
+          "recovered": 1665,
+          "one_to_one": 1267,
+          "one_to_one95": 1118,
+          "strict_99_95": 1094,
+          "matched_queries": 1314,
+          "query90": 2465,
+          "aligned_fragment_queries": 1151,
+          "union_recovered": 1818,
+          "multi_complete": 40,
+          "exact": 79,
+          "f1": 40.152115
+        },
+        "sha256": {
+          "transcripts.fa": "c468d3a0da519827ff19d08259c85619970fc160c59bf43c3e5c0153eb97e855",
+          "graph.gfa": "9c164e619538e7ee15359b5a4a554af9f93e8c8079bda6fca32ac3ccda63b2da",
+          "confidence.tsv": "a16fad4694e0c2411d62328edabaab1e83635ccd81bdcb6ea7abbd09a9e2f501"
+        },
+        "short_full": 0
+      },
+      "simulation": {
+        "genes": 1800,
+        "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "300000",
+          "--read-len",
+          "75",
+          "--frag-mean",
+          "190",
+          "--error-rate",
+          "0.005",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "200",
+          "--seed",
+          "771202"
+        ],
+        "hashes": {
+          "templates.fa": "049b3109da5188a20b1d3f77ea3f0b5ad65bb3c1d68e0a020fe67641dded77a9",
+          "genes.tsv": "6539d5d3744794457b2673d243251046dd83871d38f1e133fcea7c1e78820e54",
+          "sim.transcripts.fa": "2e5974681384531b01747cbb180a21842baa8bebd2403a0ba6387f8efeb50d7f",
+          "sim_1.fq": "ad702aad24bf85ca7966e4458ebc70e040258bf719e808fdd2e886ff5c5d1ab7",
+          "sim_2.fq": "ec3c0006bd90be4cf6066db8861ac93c78f3d84e7106d373a70905197c704ddd"
+        }
+      }
+    },
+    "test125": {
+      "inputs": [
+        "c4d6620f0908ba6cce044aa18365d93e786a16506b1d428251cf9fcfe41dd20a",
+        "fc04250909f759bd03c537b72ec73ce0596af7b9af71e1ff223f0cdf8c5cbc11"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "d23d24a76480e9d8070e2b467bfafd1839506986df51502fb10ad779d091eaa0",
+          "graph.gfa": "bd7007b1832ca8cf14c8455fe9742a8410f1fb2a758cb0fd5d2a06eac6c52537",
+          "confidence.tsv": "2b83c0cc083f5a7cae8cea7bf24e0a31d3a8bd7761c5941c20de1f26b369ccd5"
+        },
+        "B": {
+          "transcripts.fa": "19eb5ba628ba66d60ccedbe4be7e6f91d8871a8c5d2595e1d24bb7510c307552",
+          "graph.gfa": "1f7b74e48eb5a492d8dba38a3bced4cd9117c2aa89bcfa7f6fe89d972f79de86",
+          "confidence.tsv": "c0fd3940a2cd104b0ebec4b35e03073b2bcd92e09ef1f36e8c1fa66fd2d4b224"
+        }
+      },
+      "ref": "c11413eaecee734d0f1bd8741e1879d1920fa747d73c103f6cb29331ccf043ce",
+      "eligible": 3087,
+      "graph_without_paths_sha256": "34edd93712e45ad8e829f50ffd2365274d9f5af8db0abf9d42859a46b198453e",
+      "paths_checked": 2854,
+      "original": {
+        "records": 3154,
+        "bases": 4946299,
+        "recovered": 1733,
+        "one_to_one": 1473,
+        "one_to_one95": 1315,
+        "strict_99_95": 1281,
+        "matched_queries": 1871,
+        "query90": 2630,
+        "aligned_fragment_queries": 759,
+        "union_recovered": 1810,
+        "multi_complete": 106,
+        "exact": 88,
+        "f1": 47.203974
+      },
+      "final": {
+        "records": 2854,
+        "bases": 4889475,
+        "recovered": 1733,
+        "one_to_one": 1473,
+        "one_to_one95": 1315,
+        "strict_99_95": 1281,
+        "matched_queries": 1871,
+        "query90": 2608,
+        "aligned_fragment_queries": 737,
+        "union_recovered": 1805,
+        "multi_complete": 106,
+        "exact": 88,
+        "f1": 49.587612
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 300,
+      "short_aligned": 300,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "42f0d85e993b8826853e491a058c88b04a71db3a2c60df260f97fdf7d619945a",
+          "length200": {
+            "records": 2818,
+            "one_to_one": 1473,
+            "f1": 49.889924
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "6c050bd2b62183366927d5376358a34d38a716c8767a055486a13329b9a127dc",
+          "length200": {
+            "records": 2725,
+            "one_to_one": 1473,
+            "f1": 50.688231
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "tl": {
+          "paf_sha256": "af28539b1ea90dcefd1ff0f5fa914480e8e534489c1c0010d70f3b011fc74008",
+          "length200": {
+            "records": 1627,
+            "one_to_one": 1087,
+            "f1": 46.117947
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "0d310e1a72f75bd95340af4a0e208df0168529a50415c967e864119227e813eb",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 300
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 5882,
+      "exclusive_limit": 300,
+      "isolated_removed": 300,
+      "longest_removed": 293,
+      "translig": {
+        "records": 1627,
+        "bases": 2792922,
+        "recovered": 1454,
+        "one_to_one": 1087,
+        "one_to_one95": 961,
+        "strict_99_95": 937,
+        "matched_queries": 1103,
+        "query90": 1530,
+        "aligned_fragment_queries": 427,
+        "union_recovered": 1492,
+        "multi_complete": 30,
+        "exact": 55,
+        "f1": 46.117947,
+        "sha256": "6c8da139deff141edee6ead357501e0fedc06cf0064be39ea4140820d6474291"
+      },
+      "simulation": {
+        "genes": 1600,
+        "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "300000",
+          "--read-len",
+          "125",
+          "--frag-mean",
+          "270",
+          "--error-rate",
+          "0.01",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "200",
+          "--seed",
+          "771203"
+        ],
+        "hashes": {
+          "templates.fa": "c11413eaecee734d0f1bd8741e1879d1920fa747d73c103f6cb29331ccf043ce",
+          "genes.tsv": "199322e99c0803466d05f40def750769f5f2456557498a122690c6efd0ab1b89",
+          "sim.transcripts.fa": "32817254a81bb39311a7d5d70c60ca34af2e52c0a99b125f7a479cf17c352610",
+          "sim_1.fq": "c4d6620f0908ba6cce044aa18365d93e786a16506b1d428251cf9fcfe41dd20a",
+          "sim_2.fq": "fc04250909f759bd03c537b72ec73ce0596af7b9af71e1ff223f0cdf8c5cbc11"
+        }
+      }
+    },
+    "bias": {
+      "inputs": [
+        "60140e214c7eaa2f027ebc3cb83bbeefdf0eae77b8024f67ffdad72e31984c13",
+        "128412007427a17c6b4eeed89dd4dcaf88796ac241656abd7d8f2b8d40452651"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "bc98fa4ee6bbb09541af208817d15fc747f7883849a96d8a1d5abfb0f18869e6",
+          "graph.gfa": "0749412026d147758e0baf68193090f11ac5800d286dc261614c21450ee22e7d",
+          "confidence.tsv": "214ff64a163974f030850b39537feb719d61af465fbb85b4f30c86ed3dfb75d3"
+        },
+        "B": {
+          "transcripts.fa": "01a57b5910eb21fdbcb94ed57e955f850f78322aebed1294ce0d3660361cba80",
+          "graph.gfa": "79b7fc9a9cbee1d7bac5f060a827418f78d66391e941c80ead13498ff6c1087a",
+          "confidence.tsv": "6d62221f6a0b880ae28de277c6316e68c8db271d9bc937d62d8000d3c019dc99"
+        }
+      },
+      "ref": "1365503126ecd48c6bc72b4179b7294e9a96199259f622bd6dfd7eefaf1392bb",
+      "eligible": 3955,
+      "graph_without_paths_sha256": "6f0eb11c8e5e510f9989ac49bdc3ccfd09f1d07fa53527206b73b30c07953c67",
+      "paths_checked": 2647,
+      "original": {
+        "records": 3054,
+        "bases": 3622786,
+        "recovered": 1475,
+        "one_to_one": 1114,
+        "one_to_one95": 917,
+        "strict_99_95": 900,
+        "matched_queries": 1147,
+        "query90": 2442,
+        "aligned_fragment_queries": 1295,
+        "union_recovered": 1613,
+        "multi_complete": 39,
+        "exact": 13,
+        "f1": 31.787702
+      },
+      "final": {
+        "records": 2647,
+        "bases": 3549297,
+        "recovered": 1475,
+        "one_to_one": 1114,
+        "one_to_one95": 917,
+        "strict_99_95": 900,
+        "matched_queries": 1147,
+        "query90": 2385,
+        "aligned_fragment_queries": 1238,
+        "union_recovered": 1604,
+        "multi_complete": 39,
+        "exact": 13,
+        "f1": 33.747349
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 407,
+      "short_aligned": 406,
+      "short_full": 0,
+      "short_targets": [],
+      "audit": {
+        "original": {
+          "paf_sha256": "94f593ab0985b35a7279a55543a345aa541e5eb0cc8db1fa898c3245606aa873",
+          "length200": {
+            "records": 2526,
+            "one_to_one": 1114,
+            "f1": 34.377411
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "final": {
+          "paf_sha256": "affc6df6927b82059fb71083231b0d5b4f78270d58c70384a8d721700c90d5fb",
+          "length200": {
+            "records": 2453,
+            "one_to_one": 1114,
+            "f1": 34.769039
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "tl": {
+          "paf_sha256": "0b9376f2836a48c68608bca18a50bff0cbca12a67fa9e8dc864e076e0a187b35",
+          "length200": {
+            "records": 1791,
+            "one_to_one": 891,
+            "f1": 31.012879
+          },
+          "short_targets": 0,
+          "short_targets_recovered": 0
+        },
+        "removed": {
+          "short_paf_sha256": "5aba3f480ceea92e9e7325893ae76262d6096cba23306d3f14600fe6f9aee301",
+          "near_full_any_reference": 0,
+          "near_full_eligible": 0,
+          "partial_only_eligible": 406
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 6124,
+      "exclusive_limit": 300,
+      "isolated_removed": 407,
+      "longest_removed": 289,
+      "translig": {
+        "records": 1791,
+        "bases": 2822780,
+        "recovered": 1230,
+        "one_to_one": 891,
+        "one_to_one95": 697,
+        "strict_99_95": 676,
+        "matched_queries": 904,
+        "query90": 1701,
+        "aligned_fragment_queries": 797,
+        "union_recovered": 1262,
+        "multi_complete": 12,
+        "exact": 10,
+        "f1": 31.012879,
+        "sha256": "d28f0a78939b53f18c5e7a37e0833dbbd59a75fd78c9b378eed6f90d4039341f"
+      },
+      "simulation": {
+        "genes": 2000,
+        "source": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "300000",
+          "--read-len",
+          "100",
+          "--frag-mean",
+          "250",
+          "--error-rate",
+          "0.003",
+          "--positional-bias",
+          "exponential-3prime",
+          "--degradation-strength",
+          "2.5",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "200",
+          "--seed",
+          "771205"
+        ],
+        "hashes": {
+          "templates.fa": "1365503126ecd48c6bc72b4179b7294e9a96199259f622bd6dfd7eefaf1392bb",
+          "genes.tsv": "a04cfccf6311ec6774549e60377071abb94dca148b0a056b1b61d4ab41972809",
+          "sim.transcripts.fa": "a82fcf5f156903bd9920b0b0ab016254641bb08593bffd497436e1f1f9ff9572",
+          "sim_1.fq": "60140e214c7eaa2f027ebc3cb83bbeefdf0eae77b8024f67ffdad72e31984c13",
+          "sim_2.fq": "128412007427a17c6b4eeed89dd4dcaf88796ac241656abd7d8f2b8d40452651"
+        }
+      }
+    },
+    "shortonly": {
+      "inputs": [
+        "a13c3b2f09e90f95d702da277ffd826b6b5b8c7db6dc562b583ed5a87e5a970c",
+        "994c93266a752682183140cb6149fc6acd90a7317a5c0f3a22fb6b2237d41244"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "7c0437228eae1804638ac7bf0688d0f797e94c065a8c95c13dc7a3f2992d0f2b",
+          "graph.gfa": "d475003d14cafd67c479413dcbf54fc0d47d5792d6d911530149c7a088d70748",
+          "confidence.tsv": "a3bdd588554cd233837a07eaf96e557b32328455dc04e3b788019f7820cb01c4"
+        },
+        "B": {
+          "transcripts.fa": "7c0437228eae1804638ac7bf0688d0f797e94c065a8c95c13dc7a3f2992d0f2b",
+          "graph.gfa": "d475003d14cafd67c479413dcbf54fc0d47d5792d6d911530149c7a088d70748",
+          "confidence.tsv": "a3bdd588554cd233837a07eaf96e557b32328455dc04e3b788019f7820cb01c4"
+        }
+      },
+      "ref": "7d16463c019ecaac88c194b55dbc313c1c1d7268f8370a07cf289e844cfeb312",
+      "eligible": 554,
+      "graph_without_paths_sha256": "8987b893ed36cd08d55e71188fc662e92503b43d4341fc4b0f008ffce548c805",
+      "paths_checked": 499,
+      "original": {
+        "records": 499,
+        "bases": 116851,
+        "recovered": 385,
+        "one_to_one": 376,
+        "one_to_one95": 360,
+        "strict_99_95": 360,
+        "matched_queries": 376,
+        "query90": 386,
+        "aligned_fragment_queries": 10,
+        "union_recovered": 385,
+        "multi_complete": 2,
+        "exact": 357,
+        "f1": 71.415005
+      },
+      "final": {
+        "records": 499,
+        "bases": 116851,
+        "recovered": 385,
+        "one_to_one": 376,
+        "one_to_one95": 360,
+        "strict_99_95": 360,
+        "matched_queries": 376,
+        "query90": 386,
+        "aligned_fragment_queries": 10,
+        "union_recovered": 385,
+        "multi_complete": 2,
+        "exact": 357,
+        "f1": 71.415005
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 0,
+      "audit": {
+        "original": {
+          "paf_sha256": "7279aef56822fe6ae20beeff10c77f185f81e65d06e789056acebe5d64cc3e6e",
+          "length200": {
+            "records": 398,
+            "one_to_one": 376,
+            "f1": 78.991597
+          },
+          "short_targets": 554,
+          "short_targets_recovered": 385
+        },
+        "final": {
+          "paf_sha256": "7279aef56822fe6ae20beeff10c77f185f81e65d06e789056acebe5d64cc3e6e",
+          "length200": {
+            "records": 398,
+            "one_to_one": 376,
+            "f1": 78.991597
+          },
+          "short_targets": 554,
+          "short_targets_recovered": 385
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 298,
+      "exclusive_limit": 149,
+      "isolated_removed": 0,
+      "longest_removed": 0,
+      "simulation": {
+        "genes": 597,
+        "source": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "12000",
+          "--read-len",
+          "100",
+          "--frag-mean",
+          "170",
+          "--error-rate",
+          "0.005",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "25",
+          "--seed",
+          "771204"
+        ],
+        "hashes": {
+          "templates.fa": "7d16463c019ecaac88c194b55dbc313c1c1d7268f8370a07cf289e844cfeb312",
+          "genes.tsv": "559fa3322ef4d8c81b769e058bd762cf508f5bdd42992edb433adc3b776d44d7",
+          "sim.transcripts.fa": "8fedf372008e6ec1516d63cbfc886e7ed771de54aff2a0271a51394d64102f9a",
+          "sim_1.fq": "a13c3b2f09e90f95d702da277ffd826b6b5b8c7db6dc562b583ed5a87e5a970c",
+          "sim_2.fq": "994c93266a752682183140cb6149fc6acd90a7317a5c0f3a22fb6b2237d41244"
+        }
+      },
+      "before_relative_limit": {
+        "final": {
+          "records": 453,
+          "bases": 107915,
+          "recovered": 378,
+          "one_to_one": 369,
+          "one_to_one95": 354,
+          "strict_99_95": 354,
+          "matched_queries": 369,
+          "query90": 378,
+          "aligned_fragment_queries": 9,
+          "union_recovered": 378,
+          "multi_complete": 2,
+          "exact": 320,
+          "f1": 73.286991
+        },
+        "lost": [
+          "AT1G68905.1",
+          "AT3G62695.1",
+          "AT3G63215.1",
+          "AT4G36510.1",
+          "AT5G12450.1",
+          "AT5G25995.1",
+          "AT5G35913.1"
+        ],
+        "short_full": 43,
+        "cut": 46
+      }
+    },
+    "shortblind": {
+      "inputs": [
+        "9359a89eca4ee71f66341c49c534944b895e1b663c4f2b849b4ac3adedac2748",
+        "c9ddbec4ffd06f736bb3af4817518b2817cef19ba3373f7cbd4e4110b50ac93a"
+      ],
+      "hashes": {
+        "A": {
+          "transcripts.fa": "3166375ead6b039b70cd80f7d26012c0ceaf4bc416b72efc61bd2bcb79a9c0fd",
+          "graph.gfa": "37b359b01b460ab14c4b554ba732fadefc5c5e547be0aae0dc4a32a344967b7c",
+          "confidence.tsv": "95ed0b8da0f7ebed379ec3a340a5bf01d0987b462a6a2809e5c7f12e6e6fd4cf"
+        },
+        "B": {
+          "transcripts.fa": "3166375ead6b039b70cd80f7d26012c0ceaf4bc416b72efc61bd2bcb79a9c0fd",
+          "graph.gfa": "37b359b01b460ab14c4b554ba732fadefc5c5e547be0aae0dc4a32a344967b7c",
+          "confidence.tsv": "95ed0b8da0f7ebed379ec3a340a5bf01d0987b462a6a2809e5c7f12e6e6fd4cf"
+        }
+      },
+      "ref": "6287260a33cfafa4122c31a9872128a6c6b0f21487c4f4cfad824fe516fa4403",
+      "eligible": 524,
+      "graph_without_paths_sha256": "a16428ede5db1cb004fbf98ded11e83d703b52abe5d4527346647baa844255cf",
+      "paths_checked": 499,
+      "original": {
+        "records": 499,
+        "bases": 115585,
+        "recovered": 374,
+        "one_to_one": 374,
+        "one_to_one95": 360,
+        "strict_99_95": 360,
+        "matched_queries": 374,
+        "query90": 376,
+        "aligned_fragment_queries": 2,
+        "union_recovered": 374,
+        "multi_complete": 0,
+        "exact": 382,
+        "f1": 73.11828
+      },
+      "final": {
+        "records": 499,
+        "bases": 115585,
+        "recovered": 374,
+        "one_to_one": 374,
+        "one_to_one95": 360,
+        "strict_99_95": 360,
+        "matched_queries": 374,
+        "query90": 376,
+        "aligned_fragment_queries": 2,
+        "union_recovered": 374,
+        "multi_complete": 0,
+        "exact": 382,
+        "f1": 73.11828
+      },
+      "lost": [],
+      "gained": [],
+      "cut": 0,
+      "audit": {
+        "original": {
+          "paf_sha256": "93c60d3089584cc8fac94d5003e5492b7baa3c8a046f46e152d94ac7acd868bc",
+          "length200": {
+            "records": 378,
+            "one_to_one": 374,
+            "f1": 82.926829
+          },
+          "short_targets": 524,
+          "short_targets_recovered": 374
+        },
+        "final": {
+          "paf_sha256": "93c60d3089584cc8fac94d5003e5492b7baa3c8a046f46e152d94ac7acd868bc",
+          "length200": {
+            "records": 378,
+            "one_to_one": 374,
+            "f1": 82.926829
+          },
+          "short_targets": 524,
+          "short_targets_recovered": 374
+        },
+        "tl": {
+          "paf_sha256": "3cc468a8c5d41a2fa52595fe21dfc6beb76f2ce2dd66a8d0c65c06fa5b419611",
+          "length200": {
+            "records": 283,
+            "one_to_one": 281,
+            "f1": 69.640644
+          },
+          "short_targets": 524,
+          "short_targets_recovered": 281
+        }
+      },
+      "absolute_limit": 300,
+      "longest_segment": 299,
+      "exclusive_limit": 150,
+      "isolated_removed": 0,
+      "longest_removed": 0,
+      "translig": {
+        "records": 283,
+        "bases": 70176,
+        "recovered": 281,
+        "one_to_one": 281,
+        "one_to_one95": 275,
+        "strict_99_95": 275,
+        "matched_queries": 281,
+        "query90": 281,
+        "aligned_fragment_queries": 0,
+        "union_recovered": 281,
+        "multi_complete": 0,
+        "exact": 214,
+        "f1": 69.640644,
+        "sha256": "22137fd2bc12a5cfc07a2b377019e2782b84c91b02553be75d160a2db637c21b"
+      },
+      "simulation": {
+        "genes": 600,
+        "source": "Python 3.11 random.Random(771206); 600 repeats of rng.choices(ACGT,k=rng.randrange(150,300))",
+        "command": [
+          "simulate",
+          "--transcript-fasta",
+          "templates.fa",
+          "--out-prefix",
+          "sim",
+          "--fragments",
+          "15000",
+          "--read-len",
+          "100",
+          "--frag-mean",
+          "170",
+          "--error-rate",
+          "0.005",
+          "--expression-model",
+          "geometric",
+          "--expression-dynamic-range",
+          "25",
+          "--seed",
+          "771207"
+        ],
+        "hashes": {
+          "templates.fa": "6287260a33cfafa4122c31a9872128a6c6b0f21487c4f4cfad824fe516fa4403",
+          "genes.tsv": "0db04996aae6a464de63f21ef0e780a8f669c12d9050c39c836d13af86fa0b08",
+          "sim.transcripts.fa": "4b08d3457d9e0761930993f53a3326fede2511925252b0c656367d9e74d71312",
+          "sim_1.fq": "9359a89eca4ee71f66341c49c534944b895e1b663c4f2b849b4ac3adedac2748",
+          "sim_2.fq": "c9ddbec4ffd06f736bb3af4817518b2817cef19ba3373f7cbd4e4110b50ac93a"
+        }
+      }
+    }
+  },
+  "timings": {
+    "fixed1m": [
+      [
+        {
+          "arm": "a",
+          "wall": 4.170037208124995,
+          "cpu": 7.993152,
+          "rss_mib": 384.578125,
+          "load1": [
+            41.03759765625,
+            51.2841796875
+          ],
+          "inference_ms": 464,
+          "n": 26926
+        },
+        {
+          "arm": "b",
+          "wall": 3.3746921247802675,
+          "cpu": 7.441756,
+          "rss_mib": 388.890625,
+          "load1": [
+            51.2841796875,
+            51.2841796875
+          ],
+          "inference_ms": 452,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 4.5547439167276025,
+          "cpu": 8.295511999999999,
+          "rss_mib": 382.578125,
+          "load1": [
+            51.2841796875,
+            58.06787109375
+          ],
+          "inference_ms": 440,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 4.384021291043609,
+          "cpu": 8.099666,
+          "rss_mib": 313.5625,
+          "load1": [
+            58.06787109375,
+            70.55419921875
+          ],
+          "inference_ms": 466,
+          "n": 20895
+        },
+        {
+          "arm": "B",
+          "wall": 4.292872667312622,
+          "cpu": 8.130433,
+          "rss_mib": 391.59375,
+          "load1": [
+            70.55419921875,
+            82.44140625
+          ],
+          "inference_ms": 340,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 4.1730526252649724,
+          "cpu": 7.96324,
+          "rss_mib": 390.09375,
+          "load1": [
+            82.44140625,
+            92.49560546875
+          ],
+          "inference_ms": 464,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 3.7525035832077265,
+          "cpu": 7.763873,
+          "rss_mib": 389.90625,
+          "load1": [
+            92.49560546875,
+            92.49560546875
+          ],
+          "inference_ms": 379,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 4.274274750147015,
+          "cpu": 8.094161,
+          "rss_mib": 395.171875,
+          "load1": [
+            92.49560546875,
+            93.65673828125
+          ],
+          "inference_ms": 355,
+          "n": 26926
+        },
+        {
+          "arm": "A",
+          "wall": 4.083906749729067,
+          "cpu": 8.015167,
+          "rss_mib": 383.265625,
+          "load1": [
+            93.65673828125,
+            99.60986328125
+          ],
+          "inference_ms": 426,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 4.282669749576598,
+          "cpu": 8.212554,
+          "rss_mib": 386.125,
+          "load1": [
+            99.60986328125,
+            106.52734375
+          ],
+          "inference_ms": 445,
+          "n": 20895
+        }
+      ],
+      [
+        {
+          "arm": "a",
+          "wall": 2.128981334157288,
+          "cpu": 5.0963590000000005,
+          "rss_mib": 407.546875,
+          "load1": [
+            18.85791015625,
+            18.85791015625
+          ],
+          "inference_ms": 345,
+          "n": 26926
+        },
+        {
+          "arm": "b",
+          "wall": 2.108761291950941,
+          "cpu": 5.1269409999999995,
+          "rss_mib": 300.9375,
+          "load1": [
+            18.85791015625,
+            18.1484375
+          ],
+          "inference_ms": 322,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 2.1198864998295903,
+          "cpu": 5.109597,
+          "rss_mib": 398.609375,
+          "load1": [
+            18.1484375,
+            18.1484375
+          ],
+          "inference_ms": 325,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 2.1620178748853505,
+          "cpu": 5.166826,
+          "rss_mib": 395.296875,
+          "load1": [
+            18.1484375,
+            17.25537109375
+          ],
+          "inference_ms": 328,
+          "n": 20895
+        },
+        {
+          "arm": "B",
+          "wall": 2.0968715003691614,
+          "cpu": 5.11553,
+          "rss_mib": 408.109375,
+          "load1": [
+            17.25537109375,
+            17.25537109375
+          ],
+          "inference_ms": 325,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 2.149815249722451,
+          "cpu": 5.174157999999999,
+          "rss_mib": 394.21875,
+          "load1": [
+            17.25537109375,
+            17.25537109375
+          ],
+          "inference_ms": 314,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 2.1445519169792533,
+          "cpu": 5.166487999999999,
+          "rss_mib": 398.484375,
+          "load1": [
+            17.25537109375,
+            16.59423828125
+          ],
+          "inference_ms": 332,
+          "n": 20895
+        },
+        {
+          "arm": "A",
+          "wall": 2.148160709068179,
+          "cpu": 5.1671830000000005,
+          "rss_mib": 388.421875,
+          "load1": [
+            16.59423828125,
+            16.59423828125
+          ],
+          "inference_ms": 336,
+          "n": 26926
+        },
+        {
+          "arm": "A",
+          "wall": 2.1787566249258816,
+          "cpu": 5.305723,
+          "rss_mib": 390.8125,
+          "load1": [
+            16.59423828125,
+            15.82568359375
+          ],
+          "inference_ms": 330,
+          "n": 26926
+        },
+        {
+          "arm": "B",
+          "wall": 2.113038375042379,
+          "cpu": 5.141393,
+          "rss_mib": 385.15625,
+          "load1": [
+            15.82568359375,
+            15.82568359375
+          ],
+          "inference_ms": 322,
+          "n": 20895
+        }
+      ]
+    ],
+    "real3m": [
+      [
+        {
+          "arm": "a",
+          "wall": 12.523533250205219,
+          "cpu": 25.299335,
+          "rss_mib": 741.015625,
+          "load1": [
+            106.52734375,
+            121.23583984375
+          ],
+          "inference_ms": 1912,
+          "n": 39282
+        },
+        {
+          "arm": "b",
+          "wall": 11.995423958171159,
+          "cpu": 24.59153,
+          "rss_mib": 569.46875,
+          "load1": [
+            121.23583984375,
+            126.970703125
+          ],
+          "inference_ms": 1851,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 10.892025457695127,
+          "cpu": 23.610865,
+          "rss_mib": 746.90625,
+          "load1": [
+            126.970703125,
+            120.25439453125
+          ],
+          "inference_ms": 1471,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 8.911877625156194,
+          "cpu": 22.604297000000003,
+          "rss_mib": 565.96875,
+          "load1": [
+            120.25439453125,
+            104.1328125
+          ],
+          "inference_ms": 1384,
+          "n": 33844
+        },
+        {
+          "arm": "B",
+          "wall": 8.542422582861036,
+          "cpu": 21.856408,
+          "rss_mib": 564.78125,
+          "load1": [
+            104.1328125,
+            91.24267578125
+          ],
+          "inference_ms": 1388,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 9.061306208372116,
+          "cpu": 22.525541,
+          "rss_mib": 739.3125,
+          "load1": [
+            91.24267578125,
+            83.40869140625
+          ],
+          "inference_ms": 1472,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 8.273823624942452,
+          "cpu": 21.205524,
+          "rss_mib": 716.359375,
+          "load1": [
+            83.40869140625,
+            77.68994140625
+          ],
+          "inference_ms": 1365,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 7.439132915809751,
+          "cpu": 18.76173,
+          "rss_mib": 735.28125,
+          "load1": [
+            77.68994140625,
+            67.3369140625
+          ],
+          "inference_ms": 1330,
+          "n": 39282
+        },
+        {
+          "arm": "A",
+          "wall": 7.262060292065144,
+          "cpu": 17.802204,
+          "rss_mib": 1056.265625,
+          "load1": [
+            67.3369140625,
+            64.5068359375
+          ],
+          "inference_ms": 1360,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 7.17314074980095,
+          "cpu": 17.316155000000002,
+          "rss_mib": 720.15625,
+          "load1": [
+            64.5068359375,
+            55.73193359375
+          ],
+          "inference_ms": 1361,
+          "n": 33844
+        }
+      ],
+      [
+        {
+          "arm": "a",
+          "wall": 7.498894790653139,
+          "cpu": 17.978661,
+          "rss_mib": 744.078125,
+          "load1": [
+            30.1328125,
+            29.60888671875
+          ],
+          "inference_ms": 1351,
+          "n": 39282
+        },
+        {
+          "arm": "b",
+          "wall": 7.353999916929752,
+          "cpu": 17.834653000000003,
+          "rss_mib": 738.9375,
+          "load1": [
+            29.60888671875,
+            28.35888671875
+          ],
+          "inference_ms": 1394,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 7.442447834182531,
+          "cpu": 17.997982999999998,
+          "rss_mib": 738.875,
+          "load1": [
+            28.35888671875,
+            27.4384765625
+          ],
+          "inference_ms": 1363,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 7.318862833082676,
+          "cpu": 17.900467,
+          "rss_mib": 559.25,
+          "load1": [
+            27.4384765625,
+            26.1220703125
+          ],
+          "inference_ms": 1300,
+          "n": 33844
+        },
+        {
+          "arm": "B",
+          "wall": 7.283929999917746,
+          "cpu": 17.776738,
+          "rss_mib": 559.15625,
+          "load1": [
+            26.1220703125,
+            23.97900390625
+          ],
+          "inference_ms": 1322,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 7.12880508415401,
+          "cpu": 17.347048,
+          "rss_mib": 739.75,
+          "load1": [
+            23.97900390625,
+            22.859375
+          ],
+          "inference_ms": 1277,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 7.215757624711841,
+          "cpu": 17.396242,
+          "rss_mib": 823.859375,
+          "load1": [
+            22.859375,
+            22.47021484375
+          ],
+          "inference_ms": 1262,
+          "n": 33844
+        },
+        {
+          "arm": "A",
+          "wall": 7.031019916757941,
+          "cpu": 17.050196,
+          "rss_mib": 735.578125,
+          "load1": [
+            22.47021484375,
+            20.92724609375
+          ],
+          "inference_ms": 1256,
+          "n": 39282
+        },
+        {
+          "arm": "A",
+          "wall": 7.031500999815762,
+          "cpu": 17.210486999999997,
+          "rss_mib": 753.203125,
+          "load1": [
+            20.92724609375,
+            20.5322265625
+          ],
+          "inference_ms": 1270,
+          "n": 39282
+        },
+        {
+          "arm": "B",
+          "wall": 7.355619707610458,
+          "cpu": 17.831485999999998,
+          "rss_mib": 560.0625,
+          "load1": [
+            20.5322265625,
+            18.85791015625
+          ],
+          "inference_ms": 1320,
+          "n": 33844
+        }
+      ]
+    ],
+    "longdev": [
+      [
+        {
+          "arm": "a",
+          "wall": 2.8269097497686744,
+          "cpu": 5.9272089999999995,
+          "rss_mib": 230.953125,
+          "load1": [
+            55.73193359375,
+            55.73193359375
+          ],
+          "inference_ms": 68,
+          "n": 4498
+        },
+        {
+          "arm": "b",
+          "wall": 2.906985458917916,
+          "cpu": 6.017087999999999,
+          "rss_mib": 233.3125,
+          "load1": [
+            55.73193359375,
+            53.4306640625
+          ],
+          "inference_ms": 66,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.880010792054236,
+          "cpu": 6.043838,
+          "rss_mib": 233.015625,
+          "load1": [
+            53.4306640625,
+            53.4306640625
+          ],
+          "inference_ms": 67,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.81179887522012,
+          "cpu": 5.9449309999999995,
+          "rss_mib": 235.671875,
+          "load1": [
+            53.4306640625,
+            49.95263671875
+          ],
+          "inference_ms": 66,
+          "n": 4325
+        },
+        {
+          "arm": "B",
+          "wall": 2.86188633274287,
+          "cpu": 6.018505,
+          "rss_mib": 233.984375,
+          "load1": [
+            49.95263671875,
+            47.1533203125
+          ],
+          "inference_ms": 69,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.7809976250864565,
+          "cpu": 5.927042,
+          "rss_mib": 235.296875,
+          "load1": [
+            47.1533203125,
+            47.1533203125
+          ],
+          "inference_ms": 66,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.8297650422900915,
+          "cpu": 5.975105,
+          "rss_mib": 232.84375,
+          "load1": [
+            47.1533203125,
+            44.2578125
+          ],
+          "inference_ms": 69,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.8133554169908166,
+          "cpu": 5.982305,
+          "rss_mib": 230.625,
+          "load1": [
+            44.2578125,
+            44.2578125
+          ],
+          "inference_ms": 67,
+          "n": 4498
+        },
+        {
+          "arm": "A",
+          "wall": 2.8624727078713477,
+          "cpu": 6.005326999999999,
+          "rss_mib": 226.34375,
+          "load1": [
+            44.2578125,
+            42.95556640625
+          ],
+          "inference_ms": 69,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.9157467908225954,
+          "cpu": 6.1649650000000005,
+          "rss_mib": 230.703125,
+          "load1": [
+            42.95556640625,
+            42.95556640625
+          ],
+          "inference_ms": 69,
+          "n": 4325
+        }
+      ],
+      [
+        {
+          "arm": "a",
+          "wall": 2.802160874940455,
+          "cpu": 5.926642,
+          "rss_mib": 233.515625,
+          "load1": [
+            42.95556640625,
+            40.236328125
+          ],
+          "inference_ms": 66,
+          "n": 4498
+        },
+        {
+          "arm": "b",
+          "wall": 2.8004357498139143,
+          "cpu": 5.867799,
+          "rss_mib": 228.90625,
+          "load1": [
+            40.236328125,
+            38.05517578125
+          ],
+          "inference_ms": 67,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.804871625266969,
+          "cpu": 5.957319,
+          "rss_mib": 229.546875,
+          "load1": [
+            38.05517578125,
+            38.05517578125
+          ],
+          "inference_ms": 69,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.840540833771229,
+          "cpu": 6.042374,
+          "rss_mib": 234.09375,
+          "load1": [
+            38.05517578125,
+            35.56787109375
+          ],
+          "inference_ms": 68,
+          "n": 4325
+        },
+        {
+          "arm": "B",
+          "wall": 2.818745084106922,
+          "cpu": 5.874269,
+          "rss_mib": 228.625,
+          "load1": [
+            35.56787109375,
+            35.56787109375
+          ],
+          "inference_ms": 74,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.8878965000621974,
+          "cpu": 6.097654,
+          "rss_mib": 230.59375,
+          "load1": [
+            35.56787109375,
+            33.27978515625
+          ],
+          "inference_ms": 69,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.8704178747721016,
+          "cpu": 6.00003,
+          "rss_mib": 238.234375,
+          "load1": [
+            33.27978515625,
+            33.27978515625
+          ],
+          "inference_ms": 67,
+          "n": 4325
+        },
+        {
+          "arm": "A",
+          "wall": 2.79882699996233,
+          "cpu": 5.915261,
+          "rss_mib": 230.703125,
+          "load1": [
+            33.27978515625,
+            31.01513671875
+          ],
+          "inference_ms": 68,
+          "n": 4498
+        },
+        {
+          "arm": "A",
+          "wall": 2.8139902502298355,
+          "cpu": 5.890483,
+          "rss_mib": 227.640625,
+          "load1": [
+            31.01513671875,
+            30.1328125
+          ],
+          "inference_ms": 66,
+          "n": 4498
+        },
+        {
+          "arm": "B",
+          "wall": 2.8439266667701304,
+          "cpu": 6.000866,
+          "rss_mib": 234.671875,
+          "load1": [
+            30.1328125,
+            30.1328125
+          ],
+          "inference_ms": 70,
+          "n": 4325
+        }
+      ]
+    ]
+  }
+}
