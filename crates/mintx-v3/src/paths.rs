@@ -354,18 +354,24 @@ impl Extender<'_> {
         })
     }
 
-    /// A few overlapping fragments can make a short contig with just
-    /// one observation at each end. Keep it if either end is confirmed
-    /// or if the graph connects it to a longer path.
+    /// Short isolated contigs can come from a shallow overlap or a pile
+    /// of copies of the same read. Neither needs a new graph traversal.
     fn weak_fragment(&self, id: Handle, limit: usize) -> bool {
         let g = self.graph;
         let segment = g.segment(id);
-        segment.sequence.len() < limit
-            && self.support.fragments[id.index()] <= 4
-            && segment.mass < 2 * g.span(id) as u64
-            && g.support(id) == 1
-            && g.support(id.rev()) == 1
-            && self.isolated(id)
+        if segment.sequence.len() >= limit {
+            return false;
+        }
+        let votes = self.support.fragments[id.index()];
+        let a = g.support(id);
+        let b = g.support(id.rev());
+        let shallow = votes <= 4 && segment.mass < 2 * g.span(id) as u64 && a == 1 && b == 1;
+        // Edge observations and fragment votes are different counts, so
+        // matching the larger end count is only a proxy for a shared end.
+        // Preserve high-depth pileups once we lose the exact vote count.
+        let anchored = a != b && a.max(b) == u32::from(votes);
+        let pileup = (2..u8::MAX).contains(&votes) && (segment.repeated_starts_only || anchored);
+        (shallow || pileup) && self.isolated(id)
     }
 
     fn supported(&self, span: u64, mass: u64) -> bool {
@@ -519,6 +525,11 @@ impl Extender<'_> {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
+        // In a library of short transcripts even the best-supported paths
+        // can be shorter than a typical insert. Only prune segments less
+        // than half the length of the longest segment in this graph.
+        let longest = order.first().map_or(0, |&id| g.segment(id).sequence.len());
+        let fragment_limit = fragment_limit.min(longest.div_ceil(2));
         let mut covered = vec![false; order.len()];
         let mut emitted = vec![false; order.len()];
         let mut transcripts = Vec::new();

@@ -45,6 +45,37 @@ fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Ass
     (assembly, pruned)
 }
 
+fn with_long_control(mut builder: Builder, read_len: Option<usize>, length: usize) -> Vec<Vec<u8>> {
+    let control = bases(9059, length);
+    add(&mut builder, 3, &[&control]);
+    let mut seqs = sequences(&assemble_with_pairs(builder, read_len).0);
+    let control = rc(&control).min(control);
+    let index = seqs.iter().position(|seq| seq == &control).unwrap();
+    seqs.remove(index);
+    seqs
+}
+
+#[test]
+fn short_molecules_need_a_longer_segment_for_comparison() {
+    let seq = bases(9061, 200);
+    for pileup in [false, true] {
+        let build = || {
+            let mut builder = Builder::new(25);
+            if pileup {
+                add(&mut builder, 6, &[&seq]);
+            } else {
+                add(&mut builder, 1, &[&seq[..152]]);
+                add(&mut builder, 1, &[&seq[48..]]);
+            }
+            builder
+        };
+        let keep = expected(&[&seq]);
+        assert_eq!(sequences(&assemble_with_pairs(build(), Some(100)).0), keep);
+        assert_eq!(with_long_control(build(), Some(100), 400), keep);
+        assert!(with_long_control(build(), Some(100), 401).is_empty());
+    }
+}
+
 #[test]
 fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
     let seq = bases(9061, 200);
@@ -55,7 +86,7 @@ fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
             add(&mut builder, left, &[&s[..152]]);
             add(&mut builder, middle, &[inner]);
             add(&mut builder, right, &[&s[48..]]);
-            sequences(&assemble_with_pairs(builder, Some(read_len)).0)
+            with_long_control(builder, Some(read_len), 600)
         };
         let inner = &s[80..120];
         assert!(build(1, 0, 1, 100, inner).is_empty());
@@ -67,6 +98,33 @@ fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
         assert_eq!(build(1, 3, 1, 100, inner), keep);
         assert_eq!(build(1, 2, 1, 100, &s[35..165]), keep);
         assert_eq!(build(1, 0, 1, 60, inner), keep);
+    }
+}
+
+#[test]
+fn paired_short_pileups_need_independent_evidence() {
+    let seq = bases(9062, 200);
+    for reverse in [false, true] {
+        let s = if reverse { rc(&seq) } else { seq.clone() };
+        let build = |copies, extra: Option<&[u8]>, paired| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, copies, &[&s]);
+            if let Some(read) = extra {
+                add(&mut builder, 1, &[read]);
+            }
+            with_long_control(builder, paired, 600)
+        };
+        let keep = expected(&[&s]);
+        assert!(build(6, None, Some(100)).is_empty());
+        assert_eq!(build(6, None, None), keep);
+        assert_eq!(build(6, None, Some(60)), keep);
+        assert!(build(6, Some(&s[40..]), Some(100)).is_empty());
+        assert!(build(6, Some(&s[..160]), Some(100)).is_empty());
+        assert_eq!(build(6, Some(&s[40..160]), Some(100)), keep);
+        // The counter saturates at 255. Do not mistake this for an
+        // exact match to the number of observations at one end.
+        assert_eq!(build(254, Some(&s[40..]), Some(100)), keep);
+        assert_eq!(build(255, None, Some(100)), keep);
     }
 }
 

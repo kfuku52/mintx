@@ -335,13 +335,25 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         "--component-confidence",
         "confidence.tsv",
     ];
+    // Tile a longer control so the 190-base segment is short relative
+    // to this library. The control must remain in every output.
+    let mut state = 9059_u64;
+    let control: String = (0..450)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect();
     // Two merged inserts overlap in the middle of a 190-base segment.
     // Repeating the first insert confirms its left end.
     for starts in [&[0, 40][..], &[0, 40, 0][..]] {
         let mut left = String::new();
         let mut right = String::new();
-        for (i, &start) in starts.iter().enumerate() {
-            let insert = &FRAGMENT[start..start + 150];
+        let inserts = (0..=300)
+            .step_by(50)
+            .map(|start| &control[start..start + 150])
+            .chain(starts.iter().map(|&start| &FRAGMENT[start..start + 150]));
+        for (i, insert) in inserts.enumerate() {
             left.push_str(&format!(">r{i}/1\n{}\n", &insert[..100]));
             right.push_str(&format!(">r{i}/2\n{}\n", reverse(&insert[50..])));
         }
@@ -350,9 +362,10 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         assert!(assemble(dir, &flags).status.success());
         let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
         let report = read("report.tsv");
-        let n = usize::from(starts.len() == 3);
-        assert!(report.contains(&format!("merged_pairs\t{}\n", starts.len())));
+        let n = 1 + usize::from(starts.len() == 3);
+        assert!(report.contains(&format!("merged_pairs\t{}\n", starts.len() + 7)));
         assert!(report.contains(&format!("output_records\t{n}\n")));
+        assert!(read("out.fa").starts_with(">tx1 len=450\n"));
         assert_eq!(read("out.fa").matches('>').count(), n);
         assert_eq!(read("confidence.tsv").lines().count(), n + 1);
         let graph = read("out.gfa");
@@ -361,12 +374,13 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         let mut keep = flags.to_vec();
         keep.push("--v3-keep-short-fragments");
         assert!(assemble(dir, &keep).status.success());
-        assert!(read("out.fa").starts_with(">tx1 len=190\n"));
-        assert!(read("confidence.tsv").contains("tx1\t190\t1\t0\t"));
-        assert!(read("out.gfa").contains("P\ttx1\t"));
+        assert!(read("out.fa").contains(">tx2 len=190\n"));
+        assert!(read("confidence.tsv").contains("tx2\t190\t1\t0\t"));
+        assert!(read("out.gfa").contains("P\ttx2\t"));
         keep.extend(["--min-len", "191"]);
         assert!(assemble(dir, &keep).status.success());
-        assert!(read("out.fa").is_empty());
+        assert!(read("out.fa").starts_with(">tx1 len=450\n"));
+        assert_eq!(read("out.fa").matches('>').count(), 1);
     }
 }
 
