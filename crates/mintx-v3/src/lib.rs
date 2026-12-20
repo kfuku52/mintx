@@ -220,7 +220,17 @@ pub fn run_with_correction(
         Compact::build(graph, std::mem::take(&mut fragments.tails));
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let assembly = paths::infer(&mut graph, translation, fragments, config.min_len);
+    let paired_read_len = config
+        .right
+        .as_ref()
+        .map(|_| (input.bases / input.records) as usize);
+    let assembly = paths::infer(
+        &mut graph,
+        translation,
+        fragments,
+        config.min_len,
+        paired_read_len,
+    );
     let inference_ms = stage.elapsed().as_millis();
     let stats = Stats {
         k,

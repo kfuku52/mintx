@@ -324,6 +324,44 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
 }
 
 #[test]
+fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let flags = [
+        "-2",
+        "mates.fa",
+        "--gfa",
+        "out.gfa",
+        "--component-confidence",
+        "confidence.tsv",
+    ];
+    // Two merged inserts overlap in the middle of a 190-base segment.
+    // Repeating the first insert confirms its left end.
+    for starts in [&[0, 40][..], &[0, 40, 0][..]] {
+        let mut left = String::new();
+        let mut right = String::new();
+        for (i, &start) in starts.iter().enumerate() {
+            let insert = &FRAGMENT[start..start + 150];
+            left.push_str(&format!(">r{i}/1\n{}\n", &insert[..100]));
+            right.push_str(&format!(">r{i}/2\n{}\n", reverse(&insert[50..])));
+        }
+        fs::write(dir.join("reads.fa"), left).unwrap();
+        fs::write(dir.join("mates.fa"), right).unwrap();
+        assert!(assemble(dir, &flags).status.success());
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        let report = read("report.tsv");
+        let n = usize::from(starts.len() == 3);
+        assert!(report.contains(&format!("merged_pairs\t{}\n", starts.len())));
+        assert!(report.contains(&format!("output_records\t{n}\n")));
+        assert_eq!(read("out.fa").matches('>').count(), n);
+        assert_eq!(read("confidence.tsv").lines().count(), n + 1);
+        let graph = read("out.gfa");
+        assert!(graph.contains(FRAGMENT) || graph.contains(&reverse(FRAGMENT)));
+        assert_eq!(graph.lines().filter(|s| s.starts_with("P\t")).count(), n);
+    }
+}
+
+#[test]
 fn v3_terminal_correction_leaves_exact_gfa_overlaps() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

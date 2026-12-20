@@ -34,11 +34,40 @@ fn add(builder: &mut Builder, count: usize, reads: &[&[u8]]) {
 }
 
 fn assemble(builder: Builder) -> (Assembly, Pruned) {
+    assemble_with_pairs(builder, None)
+}
+
+fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Assembly, Pruned) {
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
     let (mut compact, translation, _) = Compact::build(graph, std::mem::take(&mut fragments.tails));
-    let assembly = paths::infer(&mut compact, translation, fragments, 1);
+    let assembly = paths::infer(&mut compact, translation, fragments, 1, paired_read_len);
     (assembly, pruned)
+}
+
+#[test]
+fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
+    let seq = bases(9061, 200);
+    for reverse in [false, true] {
+        let s = if reverse { rc(&seq) } else { seq.clone() };
+        let build = |left, middle, right, read_len, inner: &[u8]| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, left, &[&s[..152]]);
+            add(&mut builder, middle, &[inner]);
+            add(&mut builder, right, &[&s[48..]]);
+            sequences(&assemble_with_pairs(builder, Some(read_len)).0)
+        };
+        let inner = &s[80..120];
+        assert!(build(1, 0, 1, 100, inner).is_empty());
+        assert!(build(1, 2, 1, 100, inner).is_empty());
+        let keep = expected(&[&s]);
+        assert_eq!(build(2, 0, 1, 100, inner), keep);
+        assert_eq!(build(1, 0, 2, 100, inner), keep);
+        // Five fragments at low depth or four fragments reaching 2x.
+        assert_eq!(build(1, 3, 1, 100, inner), keep);
+        assert_eq!(build(1, 2, 1, 100, &s[35..165]), keep);
+        assert_eq!(build(1, 0, 1, 60, inner), keep);
+    }
 }
 
 fn sequences(assembly: &Assembly) -> Vec<Vec<u8>> {

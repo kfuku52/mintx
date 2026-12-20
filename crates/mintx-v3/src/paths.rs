@@ -347,6 +347,27 @@ impl Extender<'_> {
         }
     }
 
+    fn isolated(&self, id: Handle) -> bool {
+        [id, id.rev()].into_iter().all(|x| {
+            let v = self.graph.end(x);
+            self.graph.outgoing(v).is_empty() && self.graph.outgoing(v.rev()).len() == 1
+        })
+    }
+
+    /// A few overlapping fragments can make a short contig with just
+    /// one observation at each end. Keep it if either end is confirmed
+    /// or if the graph connects it to a longer path.
+    fn weak_fragment(&self, id: Handle, limit: usize) -> bool {
+        let g = self.graph;
+        let segment = g.segment(id);
+        segment.sequence.len() < limit
+            && self.support.fragments[id.index()] <= 4
+            && segment.mass < 2 * g.span(id) as u64
+            && g.support(id) == 1
+            && g.support(id.rev()) == 1
+            && self.isolated(id)
+    }
+
     fn supported(&self, span: u64, mass: u64) -> bool {
         if 2 * mass >= 3 * span {
             return true;
@@ -359,10 +380,7 @@ impl Extender<'_> {
         };
         (3 * mass >= 4 * span || self.graph.segment(*id).supported_overlap)
             && self.support.fragments[id.index()] >= 2
-            && [*id, id.rev()].into_iter().all(|x| {
-                let v = self.graph.end(x);
-                self.graph.outgoing(v).is_empty() && self.graph.outgoing(v.rev()).len() == 1
-            })
+            && self.isolated(*id)
     }
 
     /// One or two fragments can create a short crossover between otherwise
@@ -497,7 +515,7 @@ impl Extender<'_> {
         Some(pos - start)
     }
 
-    fn assemble(mut self, min_len: usize) -> Assembly {
+    fn assemble(mut self, min_len: usize, fragment_limit: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
@@ -520,6 +538,9 @@ impl Extender<'_> {
                 covered[x.index()] = true;
             }
             if self.isolated_cross(seed_pos, &emitted) {
+                continue;
+            }
+            if self.path.len() == 1 && self.weak_fragment(id, fragment_limit) {
                 continue;
             }
             if let Some(t) = self.transcript(min_len) {
@@ -554,6 +575,7 @@ pub(crate) fn infer(
     translation: Translation,
     reads: Fragments,
     min_len: usize,
+    paired_read_len: Option<usize>,
 ) -> Assembly {
     let support = Support::build(reads, translation, graph.segments.len());
     let bridges = Bridges::build(graph, &support);
@@ -564,5 +586,8 @@ pub(crate) fn infer(
         on_path: vec![false; graph.segments.len()],
         path: Vec::new(),
     }
-    .assemble(min_len)
+    .assemble(
+        min_len,
+        paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
+    )
 }
