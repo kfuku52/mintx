@@ -722,3 +722,197 @@ fn v3_automatic_correction_is_deterministic_across_batches() {
         expected = Some(files);
     }
 }
+
+#[test]
+fn representatives_keep_the_original_transcript_ids_and_main_assembly() {
+    use std::fmt::Write;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut state = 856_u64;
+    let seq: String = (0..390)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect();
+    let shorter = format!("{}{}", &seq[..175], &seq[176..]);
+    let mut input = String::new();
+    for i in 0..8 {
+        writeln!(input, ">a{i}\n{seq}\n>b{i}\n{shorter}").unwrap();
+    }
+    fs::write(dir.join("reads.fa"), input).unwrap();
+    assert!(assemble(dir, &["-k", "25"]).status.success());
+    let all = fs::read_to_string(dir.join("out.fa")).unwrap();
+    assert_eq!(all.matches('>').count(), 2);
+    assert!(!fs::read_to_string(dir.join("report.tsv"))
+        .unwrap()
+        .contains("representative_records"));
+    let mut expected = None;
+    for (threads, option) in [("1", "--representatives"), ("4", "--representative-set")] {
+        let out = assemble(
+            dir,
+            &[
+                "-k",
+                "25",
+                "--v3-threads",
+                threads,
+                option,
+                "rep.fa",
+                "--representative-map",
+                "groups.tsv",
+            ],
+        );
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(fs::read_to_string(dir.join("out.fa")).unwrap(), all);
+        let rep = fs::read_to_string(dir.join("rep.fa")).unwrap();
+        let map = fs::read_to_string(dir.join("groups.tsv")).unwrap();
+        assert_eq!(rep.matches('>').count(), 1);
+        assert!(all.contains(&rep));
+        let id = rep[1..].split_whitespace().next().unwrap();
+        let mut rows = map.lines();
+        assert_eq!(
+            rows.next(),
+            Some("transcript\trepresentative\tlength\torf_aa")
+        );
+        for i in 1..=2 {
+            assert!(rows.next().unwrap().starts_with(&format!("tx{i}\t{id}\t")));
+        }
+        assert!(rows.next().is_none());
+        assert!(fs::read_to_string(dir.join("report.tsv"))
+            .unwrap()
+            .contains("representative_records\t1\n"));
+        let pair = (rep, map);
+        if let Some(previous) = &expected {
+            assert_eq!(previous, &pair);
+        }
+        expected = Some(pair);
+    }
+}
+
+#[test]
+fn reject_conflicting_representative_paths_and_unsupported_engines() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("reads.fa"), b"preserved").unwrap();
+    fs::hard_link(dir.join("reads.fa"), dir.join("alias.fa")).unwrap();
+    for flags in [
+        &["--representatives", "./out.fa"][..],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--representative-map",
+            "rep.fa",
+        ],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--representative-map",
+            "alias.fa",
+        ],
+        &["--representative-map", "groups.tsv"],
+    ] {
+        let result = assemble(dir, flags);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("representative"));
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "assemble",
+            "--engine",
+            "v2",
+            "-1",
+            "reads.fa",
+            "-o",
+            "out.fa",
+            "--representatives",
+            "rep.fa",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("requires --engine v3"));
+    assert_eq!(fs::read(dir.join("reads.fa")).unwrap(), b"preserved");
+    assert!(!dir.join("out.fa").exists() && !dir.join("rep.fa").exists());
+}
+
+fn mapped(dir: &Path, flags: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "representatives",
+            "-i",
+            "input.fa",
+            "--gene-map",
+            "genes.tsv",
+            "-o",
+            "rep.fa",
+        ])
+        .args(flags)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn mapped_representatives_use_strand_and_preserve_full_sequences() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let cds = format!("ATG{}TAA", "GCT".repeat(99));
+    let rev = reverse(&format!("CC{cds}G"));
+    let input = format!(">z\n{rev}\n>longer\n{}\n>tx annotation\n{rev}\n>short\nAGCT\n>fallback\nAACGT\n>other\n{cds}\n","C".repeat(400));
+    fs::write(dir.join("input.fa"), input).unwrap();
+    fs::write(
+        dir.join("genes.tsv"),
+        "# comment\nz\tg\nlonger\tg\t+\ntx\tg\t-\nshort\th\nfallback\th\n",
+    )
+    .unwrap();
+    for coding in [false, true] {
+        let result = mapped(dir, if coding { &["--coding-only"] } else { &[] });
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("5 mapped transcripts (1 unmapped)")
+        );
+        let mut reader = Reader::from_path(&dir.join("rep.fa")).unwrap();
+        let first = reader.next_record().unwrap().unwrap();
+        assert_eq!(first.id, "tx");
+        assert_eq!(first.seq, rev.as_bytes());
+        if !coding {
+            assert_eq!(reader.next_record().unwrap().unwrap().id, "fallback");
+        }
+        assert!(reader.next_record().unwrap().is_none());
+    }
+}
+
+#[test]
+fn malformed_gene_assignments_leave_existing_results_intact() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("rep.fa"), "old").unwrap();
+    fs::write(dir.join("input.fa"), ">a\nACGT\n").unwrap();
+    for bad in [
+        "",
+        "a",
+        "b\tg",
+        "a\t",
+        "a\tg\t?",
+        "a\tg\na\tg2",
+        "a\tg\t+\tx",
+    ] {
+        fs::write(dir.join("genes.tsv"), bad).unwrap();
+        assert!(!mapped(dir, &[]).status.success());
+    }
+    fs::write(dir.join("genes.tsv"), "a\tg").unwrap();
+    for bad in [">a\nA\n>a\nC\n", "@a\nA\n+\nI\n", ">a\n"] {
+        fs::write(dir.join("input.fa"), bad).unwrap();
+        assert!(!mapped(dir, &[]).status.success());
+    }
+    assert_eq!(fs::read(dir.join("rep.fa")).unwrap(), b"old");
+}

@@ -6,6 +6,7 @@ mod input;
 mod output;
 mod overlap;
 mod paths;
+pub mod representatives;
 mod simplify;
 
 use std::io::Write;
@@ -56,8 +57,14 @@ pub struct Config {
     pub min_len: usize,
 }
 
+/// Optional additional files. The main assembly always retains all isoforms.
+pub struct RepresentativeOutput {
+    pub fasta: PathBuf,
+    pub map: Option<PathBuf>,
+}
+
 impl Config {
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, representatives: Option<&RepresentativeOutput>) -> Result<()> {
         ensure!(
             self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
             "v3 k must be 0 (automatic) or odd between 15 and 31"
@@ -73,6 +80,14 @@ impl Config {
                 ("report", self.report.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
+                (
+                    "representatives",
+                    representatives.map(|r| r.fasta.as_path()),
+                ),
+                (
+                    "representative-map",
+                    representatives.and_then(|r| r.map.as_deref()),
+                ),
             ],
             None,
         )
@@ -87,6 +102,7 @@ pub struct Stats {
     pub segments: usize,
     pub output_records: usize,
     pub output_bases: usize,
+    pub representative_records: Option<usize>,
     pub total_ms: u128,
     input: InputStats,
     pruned: Pruned,
@@ -168,6 +184,9 @@ impl Stats {
         writeln!(out, "tandem_paths\t{}", self.tandem_paths)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
+        if let Some(count) = self.representative_records {
+            writeln!(out, "representative_records\t{count}")?;
+        }
         writeln!(out, "build_ms\t{}", self.build_ms)?;
         writeln!(out, "simplify_ms\t{}", self.simplify_ms)?;
         writeln!(out, "compact_ms\t{}", self.compact_ms)?;
@@ -209,7 +228,18 @@ pub fn run_with_options(
     correction: Correction,
     keep_short_fragments: bool,
 ) -> Result<Stats> {
-    config.validate()?;
+    run_with_outputs(config, threads, correction, keep_short_fragments, None)
+}
+
+/// Assemble and optionally select representatives using the inferred paths.
+pub fn run_with_outputs(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+    keep_short_fragments: bool,
+    representatives: Option<RepresentativeOutput>,
+) -> Result<Stats> {
+    config.validate(representatives.as_ref())?;
     ensure!(threads > 0, "v3 thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
@@ -242,7 +272,20 @@ pub fn run_with_options(
         paired_read_len,
     );
     let inference_ms = stage.elapsed().as_millis();
+    let selection = representatives.as_ref().map(|paths| {
+        (
+            paths,
+            representatives::select(&graph, &assembly.transcripts),
+        )
+    });
     let stats = Stats {
+        representative_records: selection.as_ref().map(|(_, choices)| {
+            choices
+                .iter()
+                .enumerate()
+                .filter(|(i, choice)| *i == choice.representative)
+                .count()
+        }),
         k,
         threads,
         vertices,
@@ -276,7 +319,7 @@ pub fn run_with_options(
         compact_ms,
         inference_ms,
     };
-    output::publish(&config, &stats, &graph, &assembly)?;
+    output::publish(&config, &stats, &graph, &assembly, selection)?;
     Ok(stats)
 }
 

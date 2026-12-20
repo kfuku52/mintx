@@ -25,6 +25,21 @@ struct Cli {
 enum Command {
     /// Assemble transcript fragments from short reads.
     Assemble(Box<assembler::AssembleArgs>),
+    /// Select one full transcript per gene from an existing FASTA and gene map.
+    Representatives {
+        /// Transcript FASTA (optionally gzipped).
+        #[arg(short, long)]
+        input: std::path::PathBuf,
+        /// Headerless TSV: transcript ID, gene ID, optional strand (+ or -). Only mapped IDs compete.
+        #[arg(long)]
+        gene_map: std::path::PathBuf,
+        /// Representative transcript FASTA, retaining input IDs.
+        #[arg(short, long)]
+        output: std::path::PathBuf,
+        /// Require a complete ORF of at least 100 amino acids.
+        #[arg(long)]
+        coding_only: bool,
+    },
     /// Manage optional reference databases.
     Db(swissprot::DbArgs),
     /// Run Swiss-Prot evidence utilities.
@@ -60,6 +75,8 @@ fn main() -> Result<()> {
                             | "v3_threads"
                             | "v3_correction"
                             | "v3_keep_short_fragments"
+                            | "representatives"
+                            | "representative_map"
                             | "output"
                             | "report"
                             | "gfa"
@@ -77,6 +94,20 @@ fn main() -> Result<()> {
     let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|err| err.exit());
     match cli.command {
         Command::Assemble(args) => assembler::run(*args),
+        Command::Representatives {
+            input,
+            gene_map,
+            output,
+            coding_only,
+        } => {
+            let stats =
+                mintx_v3::representatives::from_gene_map(&input, &gene_map, &output, coding_only)?;
+            eprintln!(
+                "{} representatives from {} mapped transcripts ({} unmapped)",
+                stats.selected, stats.mapped, stats.unmapped
+            );
+            Ok(())
+        }
         Command::Db(args) => swissprot::run_db(args),
         Command::Swissprot(args) => swissprot::run(args),
         Command::Simulate(args) => simulate::run(args),

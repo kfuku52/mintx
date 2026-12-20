@@ -8,9 +8,13 @@ use tempfile::NamedTempFile;
 use crate::compact::Compact;
 use crate::graph::Handle;
 use crate::paths::{key, Assembly};
-use crate::{Config, Stats};
+use crate::representatives::Choice;
+use crate::{Config, RepresentativeOutput, Stats};
 
-fn atomic(path: &Path, emit: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>) -> Result<()> {
+pub(crate) fn atomic(
+    path: &Path,
+    emit: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>,
+) -> Result<()> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -94,7 +98,26 @@ fn gfa(out: &mut impl Write, g: &Compact, assembly: &Assembly) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn publish(cfg: &Config, stats: &Stats, g: &Compact, assembly: &Assembly) -> Result<()> {
+pub(crate) fn fasta_record(
+    out: &mut impl Write,
+    id: impl std::fmt::Display,
+    seq: &[u8],
+) -> Result<()> {
+    writeln!(out, ">{id} len={}", seq.len())?;
+    for chunk in seq.chunks(80) {
+        out.write_all(chunk)?;
+        writeln!(out)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn publish(
+    cfg: &Config,
+    stats: &Stats,
+    g: &Compact,
+    assembly: &Assembly,
+    selection: Option<(&RepresentativeOutput, Vec<Choice>)>,
+) -> Result<()> {
     if let Some(path) = &cfg.gfa {
         atomic(path, |out| gfa(out, g, assembly))?;
     }
@@ -119,16 +142,42 @@ pub(crate) fn publish(cfg: &Config, stats: &Stats, g: &Compact, assembly: &Assem
             Ok(())
         })?;
     }
+    if let Some((paths, choices)) = selection {
+        if let Some(map) = &paths.map {
+            atomic(map, |out| {
+                writeln!(out, "transcript\trepresentative\tlength\torf_aa")?;
+                for (i, c) in choices.iter().enumerate() {
+                    writeln!(
+                        out,
+                        "tx{}\ttx{}\t{}\t{}",
+                        i + 1,
+                        c.representative + 1,
+                        assembly.transcripts[i].sequence.len(),
+                        c.orf_aa
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
+        atomic(&paths.fasta, |out| {
+            for (i, c) in choices.iter().enumerate() {
+                if i == c.representative {
+                    fasta_record(
+                        out,
+                        format_args!("tx{}", i + 1),
+                        &assembly.transcripts[i].sequence,
+                    )?;
+                }
+            }
+            Ok(())
+        })?;
+    }
     if let Some(path) = &cfg.report {
         atomic(path, |out| stats.report(out, cfg))?;
     }
     atomic(&cfg.output, |out| {
         for (i, t) in assembly.transcripts.iter().enumerate() {
-            writeln!(out, ">tx{} len={}", i + 1, t.sequence.len())?;
-            for chunk in t.sequence.chunks(80) {
-                out.write_all(chunk)?;
-                writeln!(out)?;
-            }
+            fasta_record(out, format_args!("tx{}", i + 1), &t.sequence)?;
         }
         Ok(())
     })

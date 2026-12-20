@@ -96,6 +96,14 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v3_keep_short_fragments: bool,
 
+    /// Also write one full transcript per inferred isoform group (v3 only).
+    #[arg(long, visible_alias = "representative-set", value_name = "FASTA")]
+    pub representatives: Option<PathBuf>,
+
+    /// Write group membership and ORF lengths for all v3 transcripts.
+    #[arg(long, requires = "representatives", value_name = "TSV")]
+    pub representative_map: Option<PathBuf>,
+
     /// v2 k-mer length; defaults to the validated k=27 profile.
     #[arg(long, default_value_t = 27)]
     pub v2_k: usize,
@@ -3643,7 +3651,13 @@ fn edge_mask(to: u64) -> u8 {
 pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.engine == AssemblyEngine::V3 {
         // V3 validates normalized mate IDs while reading the fragments.
-        let stats = mintx_v3::run_with_options(
+        let representatives = args
+            .representatives
+            .map(|fasta| mintx_v3::RepresentativeOutput {
+                fasta,
+                map: args.representative_map,
+            });
+        let stats = mintx_v3::run_with_outputs(
             mintx_v3::Config {
                 left: args.left,
                 right: args.right,
@@ -3657,12 +3671,19 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             args.v3_threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             args.v3_correction.unwrap_or_default(),
             args.v3_keep_short_fragments,
+            representatives,
         )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
             stats.k, stats.output_records, stats.output_bases
         );
+        if let Some(count) = stats.representative_records {
+            eprintln!("mintx v3: {count} representatives");
+        }
         return Ok(());
+    }
+    if args.representatives.is_some() || args.representative_map.is_some() {
+        bail!("--representatives requires --engine v3");
     }
     if args.v3_keep_short_fragments {
         bail!("--v3-keep-short-fragments requires --engine v3");
@@ -51370,6 +51391,8 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            representatives: None,
+            representative_map: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -51848,6 +51871,8 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            representatives: None,
+            representative_map: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
@@ -52340,6 +52365,8 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            representatives: None,
+            representative_map: None,
             v2_long_reads: Vec::new(),
             v2_tier_prefix: None,
             v2_low_k_gfa: None,
