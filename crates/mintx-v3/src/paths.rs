@@ -403,21 +403,27 @@ impl Extender<'_> {
         (shallow || pileup) && self.isolated(id)
     }
 
-    /// A short walk may stop at an ambiguous fork or at a gap between
-    /// mates. Evidence beyond either end makes that endpoint suspect.
-    fn incomplete(&self, tx: &Transcript) -> bool {
+    /// A walk can stop at a fork or a gap between mates. For longer
+    /// walks require low depth and either a majority continuing past one
+    /// end or evidence of continuation at both ends.
+    fn incomplete(&self, tx: &Transcript, short_limit: usize) -> bool {
         let g = self.graph;
+        let short = tx.sequence.len() < short_limit;
         let shallow = tx.mass < 4 * (tx.sequence.len() - g.k) as u64;
-        // Weak internal links also occur in complete short isoforms.
-        // Require evidence pointing out of the path, on the same side.
-        [tx.path[0].rev(), *tx.path.last().unwrap()]
-            .into_iter()
-            .any(|end| {
-                let votes = &self.support.segments[end.index()];
-                votes.extends(end.strand())
-                    || (shallow
-                        && (votes.onward[end.strand()] > 0 || !g.outgoing(g.end(end)).is_empty()))
-            })
+        if !short && !shallow {
+            return false;
+        }
+        let mut open = 0;
+        for end in [tx.path[0].rev(), *tx.path.last().unwrap()] {
+            let votes = &self.support.segments[end.index()];
+            if votes.extends(end.strand()) {
+                return true;
+            }
+            if shallow && (votes.onward[end.strand()] > 0 || !g.outgoing(g.end(end)).is_empty()) {
+                open += 1;
+            }
+        }
+        open == 2 || (short && open == 1)
     }
 
     fn supported(&self, span: u64, mass: u64) -> bool {
@@ -567,6 +573,61 @@ impl Extender<'_> {
         Some(pos - start)
     }
 
+    /// Revisit a minor arm that stopped before an already assembled
+    /// stem. Keep the first traversal and its coverage decisions intact.
+    fn recover_minor_arms(
+        &mut self,
+        paths: &mut Vec<Transcript>,
+        covered: &[bool],
+        emitted: &mut [bool],
+        min_len: usize,
+    ) {
+        let g = self.graph;
+        emitted.fill(false);
+        for tx in paths.iter() {
+            for id in &tx.path {
+                emitted[id.index()] = true;
+            }
+        }
+        for (i, &visited) in covered.iter().enumerate() {
+            let id = Handle::new(i);
+            if !visited || emitted[i] || g.span(id) < 2 * g.k || g.segment(id).repeated_starts_only
+            {
+                continue;
+            }
+            for arm in [id, id.rev()] {
+                let v = g.end(arm);
+                let [stem] = *g.outgoing(v) else { continue };
+                let incoming = g.outgoing(v.rev());
+                if !emitted[stem.index()] || !(2..=MAX_BRANCHES).contains(&incoming.len()) {
+                    continue;
+                }
+                // Four links already qualify in continuation(). Here
+                // require more distinct fragments than edge observations,
+                // so at least one pair must span the junction indirectly.
+                let depth = g.support(arm.rev());
+                if depth > 2 || self.strongest_other(incoming, arm.rev()) < 3 * depth {
+                    continue;
+                }
+                let links = self.support.get(arm, stem);
+                if !(2..4).contains(&links) || links <= depth {
+                    continue;
+                }
+                self.walk(&[arm, stem]);
+                if !self.witnessed() {
+                    continue;
+                }
+                if let Some(tx) = self.transcript(min_len) {
+                    for h in &tx.path {
+                        emitted[h.index()] = true;
+                    }
+                    paths.push(tx);
+                    break;
+                }
+            }
+        }
+    }
+
     fn assemble(mut self, min_len: usize, fragment_limit: usize) -> Assembly {
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
@@ -575,6 +636,7 @@ impl Extender<'_> {
         // can be shorter than a typical insert. Only prune segments less
         // than half the length of the longest segment in this graph.
         let longest = order.first().map_or(0, |&id| g.segment(id).sequence.len());
+        let walk_limit = (2 * fragment_limit).min(longest.div_ceil(2));
         let fragment_limit = fragment_limit.min(longest.div_ceil(2));
         let mut covered = vec![false; order.len()];
         let mut emitted = vec![false; order.len()];
@@ -620,13 +682,21 @@ impl Extender<'_> {
         let splice_paths = transcripts.len() - phased;
         // Let the full set of walks inform phasing and splice recovery.
         // Only filter the original walks, keeping their relative order.
-        if fragment_limit > min_len {
+        if walk_limit > min_len {
             let mut index = 0;
             transcripts.retain(|tx| {
                 let original = index < initial;
                 index += 1;
-                !original || tx.sequence.len() >= fragment_limit || !self.incomplete(tx)
+                !original || tx.sequence.len() >= walk_limit || !self.incomplete(tx, fragment_limit)
             });
+        }
+        if fragment_limit > 0 {
+            self.recover_minor_arms(
+                &mut transcripts,
+                &covered,
+                &mut emitted,
+                min_len.max(2 * fragment_limit),
+            );
         }
         Assembly {
             phased_paths: phased - initial,

@@ -161,6 +161,31 @@ fn paired_short_walks_use_directional_votes_at_both_ends() {
 }
 
 #[test]
+fn intermediate_walks_need_low_depth_and_stronger_exit_evidence() {
+    let seq = bases(9067, 360);
+    let keep = expected(&[&seq]);
+    for s in [seq.clone(), rc(&seq)] {
+        let build = |forward, backward, inner, paired, longest| {
+            let mut builder = Builder::new(25);
+            let control = bases(9059, longest);
+            add(&mut builder, forward, &[&s, &control]);
+            add(&mut builder, backward, &[&control, &s]);
+            add(&mut builder, inner, &[&s[20..340]]);
+            with_long_control(builder, paired, longest)
+        };
+        // One weak exit can also be an alternative transcript end.
+        assert_eq!(build(1, 0, 2, Some(100), 1000), keep);
+        assert!(build(1, 1, 1, Some(100), 1000).is_empty());
+        assert!(build(2, 0, 1, Some(100), 1000).is_empty());
+        assert_eq!(build(3, 0, 2, Some(100), 1000), keep);
+        assert_eq!(build(1, 1, 1, None, 1000), keep);
+        assert_eq!(build(1, 1, 1, Some(60), 1000), keep);
+        assert_eq!(build(1, 1, 1, Some(100), 720), keep);
+        assert!(build(1, 1, 1, Some(100), 721).is_empty());
+    }
+}
+
+#[test]
 fn a_shallow_walk_can_end_at_a_fork_without_a_spanning_fragment() {
     // The last syncmer of the stem is the first of every arm. No
     // fragment links the stem to a particular continuation.
@@ -602,6 +627,35 @@ fn spanning_pairs_can_back_a_long_minor_arm_at_a_simple_fork() {
             assert!(seqs.contains(&expected(&[&major])[0]));
             assert_eq!(seqs.contains(&expected(&[&minor])[0]), extra_pair);
         }
+    }
+}
+
+#[test]
+fn paired_retry_requires_a_spanning_fragment_and_preserves_the_major_arm() {
+    let stem = bases(451, 650);
+    let major = [stem.clone(), bases(452, 204)].concat();
+    let minor = [stem, bases(453, 211)].concat();
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        let build = |spanning, paired| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 11, &[&orient(&major)]);
+            add(&mut builder, 1, &[&orient(&minor)]);
+            add(&mut builder, 1, &[&orient(&minor[15..])]);
+            if spanning {
+                let left = &minor[485..615];
+                let right = &minor[685..815];
+                if reverse {
+                    add(&mut builder, 1, &[&rc(right), &rc(left)]);
+                } else {
+                    add(&mut builder, 1, &[left, right]);
+                }
+            }
+            sequences(&assemble_with_pairs(builder, paired).0)
+        };
+        assert_eq!(build(false, Some(100)), expected(&[&major]));
+        assert_eq!(build(true, Some(100)), expected(&[&major, &minor]));
+        assert!(!build(true, None).contains(&minor.clone().min(rc(&minor))));
     }
 }
 
