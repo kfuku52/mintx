@@ -1,0 +1,1310 @@
+{
+  "date_jst": "2026-12-21",
+  "baseline": "45538f7ddd2ef00468f83b95879a176a3182d0e1",
+  "representatives": "22fd28b33766719257040d341c8cb9e1d22d48a4",
+  "baseline_sha256": "a2a8ebc976f81ac36d99481e0cdc92184405a3e99397bc00cc0668ae4880a085",
+  "candidate_sha256": "ee96761ab6c7f77011b7656be0792a2b7bb3d78f70d680e200d4db913d91a201",
+  "build": "cargo build --release --locked --offline --bin mintx",
+  "environment": "macOS 27.0.1, Apple M2 Max, rustc 1.94.0 (4a4ef493e 2026-03-02), Python 3.14",
+  "source": "v3_shirokane_busco_2026-12-20.json",
+  "assignments": "v3_shirokane_longest_cds_2026-12-21.json",
+  "align": "minimap2 2.31-r1302 -x asm5 -c --secondary=yes -N 20 -t 4 reference.fa.gz transcripts.fa",
+  "quality": "bench/one_to_one_recovery.py summarize on TAIR10 cDNA, TPM >= 1. F1 in percent = 200 * matching / (eligible + records).",
+  "times": "wall and cpu seconds, peak RSS MiB via wait4, one run on decompressed input. Names base, keep, uncorrected, fixed and v2 use baseline. fixed is the extra k=25 off run for SRR5285482. For the other two samples uncorrected has the same k as base.",
+  "budget_order": "Discard queries shorter than 200 nt. Longest first, ties in FASTA order. Per sample, use the smallest count or smallest summed length among the six methods. Stop before the first record exceeding the cap. Filter PAF by query ID and recompute matching.",
+  "rep_validation": "Full FASTA, GFA, confidence TSV identical to baseline. Checked complete map coverage, representative IDs, sequence and order. Known IDs exactly match prior strand-aware longest.tsv. Gene counts are per sample.",
+  "overhead_sample": "SRR11214545",
+  "overhead_variants": {
+    "A": "v3 standard",
+    "B": "v3 standard --representatives timing.rep.fa --representative-map timing.rep.tsv"
+  },
+  "overhead": [
+    {
+      "variant": "A",
+      "warmup": true,
+      "wall": 5.675669834017754,
+      "cpu": 12.069716999999999,
+      "rss_mib": 838.28125
+    },
+    {
+      "variant": "B",
+      "warmup": true,
+      "wall": 6.107366708107293,
+      "cpu": 12.37286,
+      "rss_mib": 678.375
+    },
+    {
+      "variant": "A",
+      "warmup": false,
+      "wall": 5.652496709022671,
+      "cpu": 11.841088,
+      "rss_mib": 799.15625
+    },
+    {
+      "variant": "B",
+      "warmup": false,
+      "wall": 6.135801209136844,
+      "cpu": 12.380972,
+      "rss_mib": 861.859375
+    },
+    {
+      "variant": "B",
+      "warmup": false,
+      "wall": 6.270159624982625,
+      "cpu": 12.678707000000001,
+      "rss_mib": 783.28125
+    },
+    {
+      "variant": "A",
+      "warmup": false,
+      "wall": 5.716415457893163,
+      "cpu": 12.004451,
+      "rss_mib": 819.921875
+    },
+    {
+      "variant": "A",
+      "warmup": false,
+      "wall": 5.677441166713834,
+      "cpu": 11.984767,
+      "rss_mib": 778.953125
+    },
+    {
+      "variant": "B",
+      "warmup": false,
+      "wall": 6.086162541992962,
+      "cpu": 12.382861,
+      "rss_mib": 785.796875
+    },
+    {
+      "variant": "B",
+      "warmup": false,
+      "wall": 6.106349042151123,
+      "cpu": 12.353821,
+      "rss_mib": 816.09375
+    },
+    {
+      "variant": "A",
+      "warmup": false,
+      "wall": 5.77234433311969,
+      "cpu": 12.118413,
+      "rss_mib": 814.671875
+    }
+  ],
+  "samples": {
+    "SRR5285482": {
+      "input_sha256": {
+        "1.fq": "5e0b228c11e4fe7eeb1e304aaa44edc40d9a1123c230554611332cf14403c0e7",
+        "2.fq": "436c5e8712ca3b2f878041501255f73a38bfd6f9722c23da0312e91715c38aa8"
+      },
+      "quant_sha256": "4d8229773d4685676e9e2c495086e95e17d2bdb2f6cad60a501c6d7a9db128e0",
+      "ref_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 20555,
+      "selection": {
+        "full": 15139,
+        "kept": 11687,
+        "assigned": 13530,
+        "genes": 8576,
+        "genes_kept": 8526,
+        "dropped_both_assigned": 2791,
+        "same_gene": 2758,
+        "exact_coding_ids": 4266,
+        "groups_with_orf": 4744,
+        "hashes": {
+          "known.fa": "dd6e61d8fc5610f32a38db17c25ec1cdbad13a53f53c213957fd7e95be91d414",
+          "mapped.fa": "9b642ebfb7b1d621573d207c898880388110856a0f2358005132df8378980794",
+          "rep.tsv": "3e1dfe8b2cc81bbceb05b16a9e98bc05791a09a67c31f4b6ac285e5a7932d45b",
+          "full.gfa": "00373673abbb8b1964a2df67786446f39afb0f03a6c944faa4beb4f2999f5f36",
+          "full.tsv": "1a1e1632550ce841383972c40165a512117b3af1384b46699796ccdd4debf6e6"
+        },
+        "reference_map_sha256": "1b7321002d665ed8fa237b22ec7d9da61fab72d2cb43c67445fe0794ff91e2a7",
+        "longest_tsv_sha256": "45adbfbfba760013195503b71304f74cca9dd34513b322b32a2ce9a4cffdcde4"
+      },
+      "outputs": {
+        "base": {
+          "records": 15139,
+          "bases": 10534517,
+          "n50": 830,
+          "sha256": "442c44857e7add2bf213b3bc7942978143ef3a9d58518495832a857a0a92ac07",
+          "paf_sha256": "7bd636067111d601551b46b4f80646eeb32ca94db53bac03d356bda22f0f5e6d",
+          "f1": 5.014848433910461,
+          "bi90": 895,
+          "bi95": 280,
+          "run": {
+            "cpu": 10.466117,
+            "wall": 5.261081957723945,
+            "rss_mib": 688.375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "standard.fa",
+              "--report",
+              "standard.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2671572,
+              "input_bases": 198275630,
+              "merged_pairs": 392959,
+              "corrected_bases": 310520,
+              "build_ms": 3639,
+              "simplify_ms": 323,
+              "compact_ms": 419,
+              "inference_ms": 838,
+              "total_ms": 5221
+            }
+          }
+        },
+        "keep": {
+          "records": 26209,
+          "bases": 13023866,
+          "n50": 706,
+          "sha256": "fd74da156a2b6d736a3710663b1e5ecb5f5a35f198255c857b30924f3f178427",
+          "paf_sha256": "4b5a6fc9e95934a79e42e9451fd9785dc601a6b97472cb64a2bca0466250a467",
+          "f1": 3.8149003506971173,
+          "bi90": 892,
+          "bi95": 279,
+          "run": {
+            "cpu": 10.691201,
+            "wall": 5.329499416984618,
+            "rss_mib": 737.53125,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-keep-short-fragments",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "keep.fa",
+              "--report",
+              "keep.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2671572,
+              "input_bases": 198275630,
+              "merged_pairs": 392959,
+              "corrected_bases": 310520,
+              "build_ms": 3724,
+              "simplify_ms": 343,
+              "compact_ms": 375,
+              "inference_ms": 849,
+              "total_ms": 5292
+            }
+          }
+        },
+        "uncorrected": {
+          "records": 15340,
+          "bases": 10539321,
+          "n50": 820,
+          "sha256": "1ec46e27512baba49f7d33f7260e4a5be2686e34fcb0d6e48351f467dc30ffb3",
+          "paf_sha256": "a9e6ed3bd9f339dd44811a4e47b0c8aec0c86575580ff010687e7c2806dda28b",
+          "f1": 4.8196127594372475,
+          "bi90": 865,
+          "bi95": 278,
+          "run": {
+            "cpu": 6.345897,
+            "wall": 3.59844325017184,
+            "rss_mib": 359.0625,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-correction",
+              "off",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "uncorrected.fa",
+              "--report",
+              "uncorrected.report"
+            ],
+            "stages": {
+              "k": 23,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2671572,
+              "input_bases": 198275630,
+              "merged_pairs": 392959,
+              "corrected_bases": 0,
+              "build_ms": 1736,
+              "simplify_ms": 491,
+              "compact_ms": 416,
+              "inference_ms": 920,
+              "total_ms": 3565
+            }
+          }
+        },
+        "fixed": {
+          "records": 15004,
+          "bases": 10257187,
+          "n50": 817,
+          "sha256": "d739c1019913fbbe66aad8427a2dde91645adfed8f331adc2fb397e5c884c900",
+          "paf_sha256": "87ad65a38a0ff7da8ea98365ddf81b7da2c82c54ed326d43fcb08fe5753d0552",
+          "f1": 4.758289040749178,
+          "bi90": 846,
+          "bi95": 263,
+          "run": {
+            "cpu": 6.468796,
+            "wall": 3.6844374584034085,
+            "rss_mib": 517.71875,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-correction",
+              "off",
+              "-k",
+              "25",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "fixed.fa",
+              "--report",
+              "fixed.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2671572,
+              "input_bases": 198275630,
+              "merged_pairs": 392959,
+              "corrected_bases": 0,
+              "build_ms": 1867,
+              "simplify_ms": 488,
+              "compact_ms": 426,
+              "inference_ms": 868,
+              "total_ms": 3650
+            }
+          }
+        },
+        "v2": {
+          "records": 43972,
+          "bases": 19849902,
+          "n50": 621,
+          "sha256": "4c83b0e2b3bc71e19d640cc3db7b2a406e0cdb628d095e7454b16cf2f27e5ef9",
+          "paf_sha256": "323c7fcbd4b91e10642686382378f6b6ae8398cd7bf13dfa510848fef78c4921",
+          "f1": 1.7760007438746572,
+          "bi90": 573,
+          "bi95": 170,
+          "run": {
+            "cpu": 179.38341000000003,
+            "wall": 104.66058683302253,
+            "rss_mib": 1054.59375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v2",
+              "--v2-balanced",
+              "--v2-threads",
+              "4",
+              "--work-dir",
+              "tmp",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "v2.fa",
+              "--report",
+              "v2.report"
+            ],
+            "stages": {
+              "k": 27,
+              "threads": 4,
+              "input_records": 2671572,
+              "input_bases": 198275630,
+              "corrected_bases": 333209,
+              "count_ms": 14084,
+              "graph_ms": 19644,
+              "multi_k_rescue_ms": 13245,
+              "evidence_ms": 2022,
+              "paired_terminal_extension_ms": 58419,
+              "inference_ms": 68681,
+              "total_ms": 104633
+            }
+          }
+        },
+        "rep": {
+          "records": 11687,
+          "bases": 7718552,
+          "n50": 811,
+          "sha256": "f4bbca8cc0b96aba5b3e551b761a632f86c5cf4aa0a3810da289578a70571a1a",
+          "paf_sha256": "83d54fbb15b2440f4e7a1d6775f41aca2018b1f8fda681b3204184dbb01a6c23",
+          "f1": 4.99968984554308,
+          "bi90": 806,
+          "bi95": 240
+        },
+        "translig": {
+          "records": 6145,
+          "bases": 5102597,
+          "n50": 911,
+          "sha256": "80b73b205d018ffd2af63acd293be5f8330fdbd323235cbc9e93356bf741f06c",
+          "paf_sha256": "a4d6fde5cce7e768add6b3b29a9b758346f126285f975f46f8c414e83b352b23",
+          "f1": 4.164794007490637,
+          "bi90": 556,
+          "bi95": 163
+        },
+        "spades": {
+          "records": 24293,
+          "bases": 10108286,
+          "n50": 630,
+          "sha256": "72ce65d6bce01cbe7a333b93e4442991361e1aab01470cf857754cd9b9c163a2",
+          "paf_sha256": "6136bcc52b3a9249520ed92a26295dfc90254302b4bed286352e60bafb60f7d5",
+          "f1": 3.6434177666785588,
+          "bi90": 817,
+          "bi95": 243
+        },
+        "trinity": {
+          "records": 16692,
+          "bases": 9019359,
+          "n50": 704,
+          "sha256": "edf7d55fd7bb1a5a80689cbb8e931f06b226fe43f3cfa177b1490801e6496746",
+          "paf_sha256": "d0f98a3772cd888fdf814ff4cea7c9428c06fca44b6180a41e394ca62c8f3079",
+          "f1": 3.753322415228072,
+          "bi90": 699,
+          "bi95": 212
+        },
+        "bloomrc": {
+          "records": 14253,
+          "bases": 8790221,
+          "n50": 783,
+          "sha256": "d97e18707f48547b120130615d2186fac38231ddaf583a069bee44a93fe35afe",
+          "paf_sha256": "66ad7e043a783b5d2fc710371a3e4f3bf54053948a1a8f74300158307ab5dfb7",
+          "f1": 3.2693633647437372,
+          "bi90": 569,
+          "bi95": 181
+        }
+      },
+      "budgets": {
+        "max_records": 6145,
+        "max_bases": 5102597,
+        "scores": {
+          "base": {
+            "min200": {
+              "records": 14628,
+              "bases": 10445094,
+              "rec90": 895,
+              "rec95": 280
+            },
+            "records": {
+              "records": 6145,
+              "bases": 6743995,
+              "rec90": 798,
+              "rec95": 257
+            },
+            "bases": {
+              "records": 3994,
+              "bases": 5102281,
+              "rec90": 661,
+              "rec95": 212
+            }
+          },
+          "v2": {
+            "min200": {
+              "records": 34964,
+              "bases": 18360689,
+              "rec90": 573,
+              "rec95": 170
+            },
+            "records": {
+              "records": 6145,
+              "bases": 7030226,
+              "rec90": 415,
+              "rec95": 129
+            },
+            "bases": {
+              "records": 3906,
+              "bases": 5102385,
+              "rec90": 315,
+              "rec95": 103
+            }
+          },
+          "translig": {
+            "min200": {
+              "records": 6145,
+              "bases": 5102597,
+              "rec90": 556,
+              "rec95": 163
+            },
+            "records": {
+              "records": 6145,
+              "bases": 5102597,
+              "rec90": 556,
+              "rec95": 163
+            },
+            "bases": {
+              "records": 6145,
+              "bases": 5102597,
+              "rec90": 556,
+              "rec95": 163
+            }
+          },
+          "spades": {
+            "min200": {
+              "records": 15485,
+              "bases": 8671044,
+              "rec90": 817,
+              "rec95": 243
+            },
+            "records": {
+              "records": 6145,
+              "bases": 5790196,
+              "rec90": 801,
+              "rec95": 241
+            },
+            "bases": {
+              "records": 4942,
+              "bases": 5102256,
+              "rec90": 760,
+              "rec95": 227
+            }
+          },
+          "trinity": {
+            "min200": {
+              "records": 16691,
+              "bases": 9019164,
+              "rec90": 699,
+              "rec95": 212
+            },
+            "records": {
+              "records": 6145,
+              "bases": 5781548,
+              "rec90": 684,
+              "rec95": 209
+            },
+            "bases": {
+              "records": 4943,
+              "bases": 5102053,
+              "rec90": 646,
+              "rec95": 198
+            }
+          },
+          "bloomrc": {
+            "min200": {
+              "records": 14253,
+              "bases": 8790221,
+              "rec90": 569,
+              "rec95": 181
+            },
+            "records": {
+              "records": 6145,
+              "bases": 6210851,
+              "rec90": 551,
+              "rec95": 177
+            },
+            "bases": {
+              "records": 4294,
+              "bases": 5102524,
+              "rec90": 476,
+              "rec95": 152
+            }
+          }
+        }
+      }
+    },
+    "SRR11214545": {
+      "input_sha256": {
+        "1.fq": "d881357a9e2db4b942d7d2754de1ff83f02d9373a8099926cfac5552c7ed719f",
+        "2.fq": "a33800b6d8897f310b520266ac7dad03783476579a345559db8c288f3bcca36f"
+      },
+      "quant_sha256": "e4a7c06da05300f47f5a65b8084fb07068002cfe1350bc5a01c7143081954bb3",
+      "ref_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 22619,
+      "selection": {
+        "full": 24971,
+        "kept": 21369,
+        "assigned": 22062,
+        "genes": 12982,
+        "genes_kept": 12863,
+        "dropped_both_assigned": 2227,
+        "same_gene": 2158,
+        "exact_coding_ids": 7114,
+        "groups_with_orf": 8142,
+        "hashes": {
+          "known.fa": "4962fee4cfbd1048174c4eba9d72aa8b6ed142e3c348a872f6141ccd24a14b10",
+          "mapped.fa": "87194dfbe9194d96d7939febb615a5b7ca5e1bad1e302449884f9a1c8ecd08cd",
+          "rep.tsv": "c025d44654e7f961c5b6fbe279ed197cd5cc5dea1fa462606a933699dada4dda",
+          "full.gfa": "ce834286e1f1d5899d2f3e7adbb841884100b3b7b2b417e46f4ccd84a48a6ca0",
+          "full.tsv": "1389f284b6720f7abf0632752e827f691dbeade9ab64619c7c3e7ce4dc18acd5"
+        },
+        "reference_map_sha256": "b68ee4878c57dc9f1520b4dc10c105fbeaff87e744d07efe89cb052750304a8c",
+        "longest_tsv_sha256": "8eaa400b0e5eb25fd49fab994b020e83a9bd58fad9a13f21583e7e1f5c6fe01d"
+      },
+      "outputs": {
+        "base": {
+          "records": 24971,
+          "bases": 19609573,
+          "n50": 1001,
+          "sha256": "0c32480ee3dd0c11a82ea413c9cbbf42ed1581f160b0999a3e85bbfe471cbf7d",
+          "paf_sha256": "33c49a598a48d8455a8724b1c4eb9cf3e60eb1a4fdd031c5d9e88f89e90dff6f",
+          "f1": 5.34145828955663,
+          "bi90": 1271,
+          "bi95": 394,
+          "run": {
+            "cpu": 12.077061,
+            "wall": 5.797602749895304,
+            "rss_mib": 863.296875,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "standard.fa",
+              "--report",
+              "standard.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2474644,
+              "input_bases": 249939044,
+              "merged_pairs": 703536,
+              "corrected_bases": 544905,
+              "build_ms": 4743,
+              "simplify_ms": 189,
+              "compact_ms": 360,
+              "inference_ms": 461,
+              "total_ms": 5755
+            }
+          }
+        },
+        "keep": {
+          "records": 38874,
+          "bases": 22935304,
+          "n50": 853,
+          "sha256": "7ea47b11a600fa97e9a48278531f680f1a377692e0b3ff63e0274608f7d1fba8",
+          "paf_sha256": "91b94415a5dda7a918d37d19450be1bd9cdeec75d3d58cd57e86c17845179c16",
+          "f1": 4.120794236742394,
+          "bi90": 1267,
+          "bi95": 394,
+          "run": {
+            "cpu": 12.412884,
+            "wall": 5.96124754101038,
+            "rss_mib": 702.09375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-keep-short-fragments",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "keep.fa",
+              "--report",
+              "keep.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2474644,
+              "input_bases": 249939044,
+              "merged_pairs": 703536,
+              "corrected_bases": 544905,
+              "build_ms": 4923,
+              "simplify_ms": 215,
+              "compact_ms": 360,
+              "inference_ms": 419,
+              "total_ms": 5919
+            }
+          }
+        },
+        "uncorrected": {
+          "records": 25467,
+          "bases": 19726928,
+          "n50": 982,
+          "sha256": "066c62ad1a2e15eba9f8da1624f75a4ff9c99617e3e2237babd519f5bd6c16a7",
+          "paf_sha256": "1bdba7e8415dcfd21e72369665b06d66f6df1ab73ed50df9b4a9b1ea2b69fd97",
+          "f1": 4.953624755646134,
+          "bi90": 1191,
+          "bi95": 375,
+          "run": {
+            "cpu": 6.494366,
+            "wall": 3.162351790815592,
+            "rss_mib": 494.609375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-correction",
+              "off",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "uncorrected.fa",
+              "--report",
+              "uncorrected.report"
+            ],
+            "stages": {
+              "k": 25,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 2474644,
+              "input_bases": 249939044,
+              "merged_pairs": 703536,
+              "corrected_bases": 0,
+              "build_ms": 1718,
+              "simplify_ms": 418,
+              "compact_ms": 444,
+              "inference_ms": 541,
+              "total_ms": 3123
+            }
+          }
+        },
+        "v2": {
+          "records": 75619,
+          "bases": 40742535,
+          "n50": 711,
+          "sha256": "8df6f0e2d146806f0ffe32b2057532cbb2fe72546474f584657ca4856ab8c93a",
+          "paf_sha256": "0520f1dbe375d535ad0394189b113bdd654c4a62ba9076c22a1dd4bfde9517af",
+          "f1": 1.7467782324558725,
+          "bi90": 858,
+          "bi95": 258,
+          "run": {
+            "cpu": 135.58751099999998,
+            "wall": 63.03405712498352,
+            "rss_mib": 1298.640625,
+            "command": [
+              "assemble",
+              "--engine",
+              "v2",
+              "--v2-balanced",
+              "--v2-threads",
+              "4",
+              "--work-dir",
+              "tmp",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "v2.fa",
+              "--report",
+              "v2.report"
+            ],
+            "stages": {
+              "k": 27,
+              "threads": 4,
+              "input_records": 2474644,
+              "input_bases": 249939044,
+              "corrected_bases": 597658,
+              "count_ms": 22331,
+              "graph_ms": 21395,
+              "multi_k_rescue_ms": 12196,
+              "evidence_ms": 2062,
+              "paired_terminal_extension_ms": 3531,
+              "inference_ms": 16864,
+              "total_ms": 63001
+            }
+          }
+        },
+        "rep": {
+          "records": 21369,
+          "bases": 15735690,
+          "n50": 937,
+          "sha256": "a74d5597d897fde30a30d5af8b5dcb9f7a836724a159066ee9b893404c4d612a",
+          "paf_sha256": "b5f0727d3d34a6cf2802824a97e58093c74373047270e5f2c85e138b0d507a4f",
+          "f1": 5.174138401382195,
+          "bi90": 1138,
+          "bi95": 360
+        },
+        "translig": {
+          "records": 13261,
+          "bases": 12691939,
+          "n50": 1115,
+          "sha256": "e03f902acdfe47144f4e33df8250e472699deabdc6c72b208bd3187b716abb96",
+          "paf_sha256": "972c6f920f63f9564f1960072327abc8e2e23c383de3f50520bf2d39034e79b5",
+          "f1": 5.033444816053512,
+          "bi90": 903,
+          "bi95": 274
+        },
+        "spades": {
+          "records": 37730,
+          "bases": 19028996,
+          "n50": 726,
+          "sha256": "f1e568c127d7eab0da6e9ccee33d064d07eb4d189defebf3a24719a6d2b700ad",
+          "paf_sha256": "91a1f40e2e997b1ad3c5dbfaf3d76f8be5c2b357b492712564da6f831882d7a5",
+          "f1": 3.3770236457936336,
+          "bi90": 1019,
+          "bi95": 299
+        },
+        "trinity": {
+          "records": 32599,
+          "bases": 21391625,
+          "n50": 908,
+          "sha256": "96525dfc3353c46f33a6ddfc55301835089e51c11adb476afcfe3d662eeaaa0c",
+          "paf_sha256": "36850c0efc407e18177a844a42317118300926ab80a4f4459044d7affb85bab0",
+          "f1": 3.871925821290159,
+          "bi90": 1069,
+          "bi95": 326
+        },
+        "bloomrc": {
+          "records": 24555,
+          "bases": 15208258,
+          "n50": 795,
+          "sha256": "32b3d04a33d02baeae748208b2cf45edcc795617ce3a604c5acd8de7c122d04d",
+          "paf_sha256": "920a89d910ef8b1809e55cad475826a7d48488881f393007a78bc35f767b27d5",
+          "f1": 3.145800652902022,
+          "bi90": 742,
+          "bi95": 218
+        }
+      },
+      "budgets": {
+        "max_records": 13261,
+        "max_bases": 12691939,
+        "scores": {
+          "base": {
+            "min200": {
+              "records": 24414,
+              "bases": 19510005,
+              "rec90": 1271,
+              "rec95": 394
+            },
+            "records": {
+              "records": 13261,
+              "bases": 15181067,
+              "rec90": 1241,
+              "rec95": 384
+            },
+            "bases": {
+              "records": 9512,
+              "bases": 12691666,
+              "rec90": 1195,
+              "rec95": 367
+            }
+          },
+          "v2": {
+            "min200": {
+              "records": 66461,
+              "bases": 39169106,
+              "rec90": 858,
+              "rec95": 258
+            },
+            "records": {
+              "records": 13261,
+              "bases": 18193359,
+              "rec90": 752,
+              "rec95": 230
+            },
+            "bases": {
+              "records": 7454,
+              "bases": 12691907,
+              "rec90": 621,
+              "rec95": 197
+            }
+          },
+          "translig": {
+            "min200": {
+              "records": 13261,
+              "bases": 12691939,
+              "rec90": 903,
+              "rec95": 274
+            },
+            "records": {
+              "records": 13261,
+              "bases": 12691939,
+              "rec90": 903,
+              "rec95": 274
+            },
+            "bases": {
+              "records": 13261,
+              "bases": 12691939,
+              "rec90": 903,
+              "rec95": 274
+            }
+          },
+          "spades": {
+            "min200": {
+              "records": 29787,
+              "bases": 17627785,
+              "rec90": 1019,
+              "rec95": 299
+            },
+            "records": {
+              "records": 13261,
+              "bases": 12797112,
+              "rec90": 1013,
+              "rec95": 296
+            },
+            "bases": {
+              "records": 13029,
+              "bases": 12691591,
+              "rec90": 1012,
+              "rec95": 296
+            }
+          },
+          "trinity": {
+            "min200": {
+              "records": 32599,
+              "bases": 21391625,
+              "rec90": 1069,
+              "rec95": 326
+            },
+            "records": {
+              "records": 13261,
+              "bases": 15094993,
+              "rec90": 1053,
+              "rec95": 321
+            },
+            "bases": {
+              "records": 9420,
+              "bases": 12691513,
+              "rec90": 1010,
+              "rec95": 308
+            }
+          },
+          "bloomrc": {
+            "min200": {
+              "records": 24555,
+              "bases": 15208258,
+              "rec90": 742,
+              "rec95": 218
+            },
+            "records": {
+              "records": 13261,
+              "bases": 11909217,
+              "rec90": 739,
+              "rec95": 217
+            },
+            "bases": {
+              "records": 15283,
+              "bases": 12691626,
+              "rec90": 742,
+              "rec95": 218
+            }
+          }
+        }
+      }
+    },
+    "SRR15294172": {
+      "input_sha256": {
+        "1.fq": "cb4b6265a658a643f4b1b128879369f53731460a0dd40e97330bfe5552a030e1",
+        "2.fq": "92c3db0362d1f78311e542007d8b674b3ab4c167f2f42aec74d920f3c14ec94b"
+      },
+      "quant_sha256": "743222acf595108158552733698a6e09859c6b709dab076ec9750ca256f96b04",
+      "ref_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "eligible": 21853,
+      "selection": {
+        "full": 21269,
+        "kept": 19173,
+        "assigned": 19965,
+        "genes": 11679,
+        "genes_kept": 11614,
+        "dropped_both_assigned": 1581,
+        "same_gene": 1505,
+        "exact_coding_ids": 5991,
+        "groups_with_orf": 6677,
+        "hashes": {
+          "known.fa": "0000cc4c7ca42be10b3f773b6fea1ed6c98f5921c4fd0893bceb8165a159e17f",
+          "mapped.fa": "2fc444107579934474bf29a52b298845f859a6815afed686f0b278a7b5d270a4",
+          "rep.tsv": "4c62127614652e31c2012552e8fb6d20eb2bf2df37658189a11496643fddce18",
+          "full.gfa": "d9ad542f2de2eb4da3dfdb30383e37c650babcbee11a440f740d95a00d627397",
+          "full.tsv": "3c3acb5b376aef75766cee5e689210841c9e6b1f2ccb38d4157205b9b2e9e9b0"
+        },
+        "reference_map_sha256": "b9d3505a57dc2d5cb52a30f8c71a4edd512636f665ce07ec9a6d9826e207e1ad",
+        "longest_tsv_sha256": "33893bfb89eed5e96266209d24809cf1e8e30a02b05017b38edf5d506b7f5c4f"
+      },
+      "outputs": {
+        "base": {
+          "records": 21269,
+          "bases": 15536759,
+          "n50": 970,
+          "sha256": "f83672cde187c53dab780047fd8c3a685a25eb36b604ce9291b884f92abc6dc8",
+          "paf_sha256": "a7a9fcd02aff444c60250fc6cc0da865fc06db7b5075af362cc7bad31a41da7f",
+          "f1": 5.282686331802792,
+          "bi90": 1139,
+          "bi95": 371,
+          "run": {
+            "cpu": 12.076203999999999,
+            "wall": 5.747483124956489,
+            "rss_mib": 813.484375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "standard.fa",
+              "--report",
+              "standard.report"
+            ],
+            "stages": {
+              "k": 23,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 3140770,
+              "input_bases": 226135440,
+              "merged_pairs": 483909,
+              "corrected_bases": 470296,
+              "build_ms": 4590,
+              "simplify_ms": 194,
+              "compact_ms": 405,
+              "inference_ms": 511,
+              "total_ms": 5701
+            }
+          }
+        },
+        "keep": {
+          "records": 32996,
+          "bases": 18147972,
+          "n50": 815,
+          "sha256": "ba8ba1051480e8c9419756f1540511503ef09120de70396c9a585a12a578bc6f",
+          "paf_sha256": "b4da583a7dbab7c68e4d2911a04357ba0d3a737148429c5b716a6d946bd6b021",
+          "f1": 4.153220660358438,
+          "bi90": 1139,
+          "bi95": 370,
+          "run": {
+            "cpu": 12.189115,
+            "wall": 5.806137999985367,
+            "rss_mib": 807.109375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-keep-short-fragments",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "keep.fa",
+              "--report",
+              "keep.report"
+            ],
+            "stages": {
+              "k": 23,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 3140770,
+              "input_bases": 226135440,
+              "merged_pairs": 483909,
+              "corrected_bases": 470296,
+              "build_ms": 4554,
+              "simplify_ms": 232,
+              "compact_ms": 463,
+              "inference_ms": 508,
+              "total_ms": 5758
+            }
+          }
+        },
+        "uncorrected": {
+          "records": 21286,
+          "bases": 15258162,
+          "n50": 941,
+          "sha256": "5c378a14c0eef043baafab23193f29d1a62cb53c4da6191f1876b21b2f313009",
+          "paf_sha256": "bee6e813fdcad51858e836147383f9f2ce588951bba713b3929038d332bb859f",
+          "f1": 5.10442986624632,
+          "bi90": 1101,
+          "bi95": 348,
+          "run": {
+            "cpu": 6.37936,
+            "wall": 3.1081052091903985,
+            "rss_mib": 453.28125,
+            "command": [
+              "assemble",
+              "--engine",
+              "v3",
+              "--v3-threads",
+              "4",
+              "--v3-correction",
+              "off",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "uncorrected.fa",
+              "--report",
+              "uncorrected.report"
+            ],
+            "stages": {
+              "k": 23,
+              "min_len": 150,
+              "threads": 4,
+              "input_records": 3140770,
+              "input_bases": 226135440,
+              "merged_pairs": 483909,
+              "corrected_bases": 0,
+              "build_ms": 1703,
+              "simplify_ms": 353,
+              "compact_ms": 493,
+              "inference_ms": 521,
+              "total_ms": 3073
+            }
+          }
+        },
+        "v2": {
+          "records": 60962,
+          "bases": 30579779,
+          "n50": 724,
+          "sha256": "cae13b96b0fe529928aab3d6816036ce01cc6d78afbd0f1fc673f8b4b5aa4554",
+          "paf_sha256": "2a386b48314e302c8d6a92953a0843d52a5d41bb0cc63d95458d15f170e23269",
+          "f1": 1.6615347461208718,
+          "bi90": 688,
+          "bi95": 232,
+          "run": {
+            "cpu": 119.55381,
+            "wall": 55.85054295929149,
+            "rss_mib": 1141.09375,
+            "command": [
+              "assemble",
+              "--engine",
+              "v2",
+              "--v2-balanced",
+              "--v2-threads",
+              "4",
+              "--work-dir",
+              "tmp",
+              "-1",
+              "1.fq",
+              "-2",
+              "2.fq",
+              "-o",
+              "v2.fa",
+              "--report",
+              "v2.report"
+            ],
+            "stages": {
+              "k": 27,
+              "threads": 4,
+              "input_records": 3140770,
+              "input_bases": 226135440,
+              "corrected_bases": 411255,
+              "count_ms": 20622,
+              "graph_ms": 21396,
+              "multi_k_rescue_ms": 13879,
+              "evidence_ms": 1662,
+              "paired_terminal_extension_ms": 2275,
+              "inference_ms": 11912,
+              "total_ms": 55802
+            }
+          }
+        },
+        "rep": {
+          "records": 19173,
+          "bases": 13352248,
+          "n50": 913,
+          "sha256": "79f9cf9eeaf6bfefe5bd2de3cd78f35400b752eb3a9efda6a5910a69fb7f5082",
+          "paf_sha256": "562f1b0c24bf2fc2a84d1c89e22ec876e095cf7e3637ba6308e735296b885c5f",
+          "f1": 5.17720469945888,
+          "bi90": 1062,
+          "bi95": 339
+        },
+        "translig": {
+          "records": 8818,
+          "bases": 8816274,
+          "n50": 1161,
+          "sha256": "73b8ed06fff46c897361a6bd959ede315493193b1f7cf1828fa8540415a9c0a0",
+          "paf_sha256": "1fa498130ae7c6df7f96660f21952c13e94b95467f59cca90296c82ea10578fe",
+          "f1": 4.825405105800267,
+          "bi90": 740,
+          "bi95": 239
+        },
+        "spades": {
+          "records": 32565,
+          "bases": 15732401,
+          "n50": 754,
+          "sha256": "eac05ee278b1b6517319fbea9a0af2c51c58dae668455ec413ab9812024b5b09",
+          "paf_sha256": "31751df8fe727a97c94218f6dca6af08dbd7d45150390d5745ade17b4cf01c30",
+          "f1": 3.5172185673857914,
+          "bi90": 957,
+          "bi95": 303
+        },
+        "trinity": {
+          "records": 24522,
+          "bases": 14725435,
+          "n50": 818,
+          "sha256": "0bf9a9435ee7fcf0f2b7a1d100aa08a7bf8d2b67365f282f92dcb15c118c7140",
+          "paf_sha256": "5d25105a0f32c99138bff4353bf4f78deef953483e3adc8013656680c4147e80",
+          "f1": 3.782210242587601,
+          "bi90": 877,
+          "bi95": 293
+        },
+        "bloomrc": {
+          "records": 19628,
+          "bases": 11800383,
+          "n50": 812,
+          "sha256": "82a9cb25ea7298fac53c42db04ab6d54da4d15293285960c134dee3020c70846",
+          "paf_sha256": "4ea7841dd46599b45c6a33596f6a211bdc61489dcd88c4e56f5e0c5fda789eab",
+          "f1": 3.4570044116583496,
+          "bi90": 717,
+          "bi95": 222
+        }
+      },
+      "budgets": {
+        "max_records": 8818,
+        "max_bases": 8816274,
+        "scores": {
+          "base": {
+            "min200": {
+              "records": 20541,
+              "bases": 15408834,
+              "rec90": 1139,
+              "rec95": 371
+            },
+            "records": {
+              "records": 8818,
+              "bases": 10836942,
+              "rec90": 1113,
+              "rec95": 359
+            },
+            "bases": {
+              "records": 6072,
+              "bases": 8816130,
+              "rec90": 1034,
+              "rec95": 339
+            }
+          },
+          "v2": {
+            "min200": {
+              "records": 48648,
+              "bases": 28525968,
+              "rec90": 688,
+              "rec95": 232
+            },
+            "records": {
+              "records": 8818,
+              "bases": 13017769,
+              "rec90": 600,
+              "rec95": 206
+            },
+            "bases": {
+              "records": 4776,
+              "bases": 8815808,
+              "rec90": 472,
+              "rec95": 163
+            }
+          },
+          "translig": {
+            "min200": {
+              "records": 8818,
+              "bases": 8816274,
+              "rec90": 740,
+              "rec95": 239
+            },
+            "records": {
+              "records": 8818,
+              "bases": 8816274,
+              "rec90": 740,
+              "rec95": 239
+            },
+            "bases": {
+              "records": 8818,
+              "bases": 8816274,
+              "rec90": 740,
+              "rec95": 239
+            }
+          },
+          "spades": {
+            "min200": {
+              "records": 22507,
+              "bases": 14075432,
+              "rec90": 957,
+              "rec95": 303
+            },
+            "records": {
+              "records": 8818,
+              "bases": 9744186,
+              "rec90": 950,
+              "rec95": 298
+            },
+            "bases": {
+              "records": 7215,
+              "bases": 8816233,
+              "rec90": 934,
+              "rec95": 292
+            }
+          },
+          "trinity": {
+            "min200": {
+              "records": 24522,
+              "bases": 14725435,
+              "rec90": 877,
+              "rec95": 293
+            },
+            "records": {
+              "records": 8818,
+              "bases": 9780577,
+              "rec90": 871,
+              "rec95": 289
+            },
+            "bases": {
+              "records": 7167,
+              "bases": 8815901,
+              "rec90": 856,
+              "rec95": 283
+            }
+          },
+          "bloomrc": {
+            "min200": {
+              "records": 19628,
+              "bases": 11800383,
+              "rec90": 717,
+              "rec95": 222
+            },
+            "records": {
+              "records": 8818,
+              "bases": 8626139,
+              "rec90": 715,
+              "rec95": 220
+            },
+            "bases": {
+              "records": 9254,
+              "bases": 8816041,
+              "rec90": 717,
+              "rec95": 222
+            }
+          }
+        }
+      }
+    }
+  }
+}
