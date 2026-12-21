@@ -1,0 +1,587 @@
+{
+  "date": "2026-12-21",
+  "scope": "Public metadata only. No reads from the proposed panel were used for assembly or scoring. Absence of a match is not a certificate of independence.",
+  "candidates_sha256": "e690a044ce5e5fda436e80b0fc0551767a0e386c22a11e24e6dd1bd6f15999d2",
+  "comparison_sha256": "fb8553861de6e54651429b3f4cbb39c3ca17683aebd0ed3affe476004aaec521",
+  "previous_accessions": [
+    {
+      "run_accession": "DRR016127",
+      "sample_accession": "SAMD00012350",
+      "experiment_accession": "DRX014496",
+      "study_accession": "PRJDB2508",
+      "tax_id": "3702",
+      "fastq_md5": "9db96b4fe9a7da99e0242c26d37da924;384726264a3867f7f25d9d4f9d3fb482",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=DRR016127&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "ERR16803549",
+      "sample_accession": "SAMEA121928836",
+      "experiment_accession": "ERX16195829",
+      "study_accession": "PRJEB109258",
+      "tax_id": "3702",
+      "fastq_md5": "ae76caeef0cc888374b89b3d3711b46e;c1fddb9ddde85bdf6c59c9beb7c24d17",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=ERR16803549&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "ERR16804251",
+      "sample_accession": "SAMEA121928944",
+      "experiment_accession": "ERX16196531",
+      "study_accession": "PRJEB109258",
+      "tax_id": "3702",
+      "fastq_md5": "49f85463de2cb3cf716f4b91eecba1f8;768c22c8053d20c0b039a4000b2445b3",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=ERR16804251&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "ERR6140987",
+      "sample_accession": "SAMEA9295758",
+      "experiment_accession": "ERX5777829",
+      "study_accession": "PRJEB45993",
+      "tax_id": "7227",
+      "fastq_md5": "fa88b60f0d905cb017e2a8f622857544;4f58e2db3380964bf3847f4c358ebd6c",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=ERR6140987&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR10137291",
+      "sample_accession": "SAMN12781314",
+      "experiment_accession": "SRX6865372",
+      "study_accession": "PRJNA566150",
+      "tax_id": "3702",
+      "fastq_md5": "de6555d3aea67b9f674b1c2fa806f3c9;6361f9775fc4c71b282381f66b10a868",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR10137291&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR10825176",
+      "sample_accession": "SAMN13719598",
+      "experiment_accession": "SRX7498549",
+      "study_accession": "PRJNA598873",
+      "tax_id": "7227",
+      "fastq_md5": "442a8f8aae96f86ffb1a08377fbb275a;74ce7e9f5748c3414d2b4c1c1c6ff243",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR10825176&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR11214545",
+      "sample_accession": "SAMN14258221",
+      "experiment_accession": "SRX7827038",
+      "study_accession": "PRJNA609704",
+      "tax_id": "3702",
+      "fastq_md5": "ca1733629713084ec2c74bc50b3a5564;3d3e602d4b31d3620b9291b5c9ef4d15",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR11214545&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR11541883",
+      "sample_accession": "SAMN14595639",
+      "experiment_accession": "SRX8111981",
+      "study_accession": "PRJNA625242",
+      "tax_id": "7227",
+      "fastq_md5": "b5efb129906357a8e05a704054604618;aa73728f17f45052d6d68c34ee1a90a9",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR11541883&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR12141748",
+      "sample_accession": "SAMN15437026",
+      "experiment_accession": "SRX8663036",
+      "study_accession": "PRJNA643885",
+      "tax_id": "3702",
+      "fastq_md5": "c326b4402279f394b93d980fd03b221b;1c652f6637f566fee9d7a116ce908fac",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR12141748&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR15294172",
+      "sample_accession": "SAMN20475479",
+      "experiment_accession": "SRX11598944",
+      "study_accession": "PRJNA750649",
+      "tax_id": "3702",
+      "fastq_md5": "c44db0679818ba39ad634a1bb2678a06;54ad5eb837b5cd2808d63c9c06da0827",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR15294172&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR22878494",
+      "sample_accession": "SAMN32386535",
+      "experiment_accession": "SRX18837012",
+      "study_accession": "PRJNA915338",
+      "tax_id": "3702",
+      "fastq_md5": "e601318b8fa7b9022e2048a5260bf167;7ff77ea76d128e7875c4e5e32cf8e5a5",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR22878494&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR27930027",
+      "sample_accession": "SAMN39905238",
+      "experiment_accession": "SRX23587058",
+      "study_accession": "PRJNA1075112",
+      "tax_id": "7227",
+      "fastq_md5": "85b7b7c4d2d451fbd78a1e086890ceed;7e198746c26371ea52a9a7b18de954d7",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR27930027&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR4733601",
+      "sample_accession": "SAMN05954800",
+      "experiment_accession": "SRX2310877",
+      "study_accession": "PRJNA351827",
+      "tax_id": "7227",
+      "fastq_md5": "b520769e74830b9137a5dd0ffb845b27;d0f394f8a332addaa4b7eb0080797b0d",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR4733601&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR5262995",
+      "sample_accession": "SAMN06342340",
+      "experiment_accession": "SRX2567359",
+      "study_accession": "PRJNA375085",
+      "tax_id": "3702",
+      "fastq_md5": "2342e00edf18153014dfa6596f416ced;942bacb732cc987459b06d475cdb9160",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR5262995&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR5285482",
+      "sample_accession": "SAMN06465201",
+      "experiment_accession": "SRX2589015",
+      "study_accession": "PRJNA376779",
+      "tax_id": "3702",
+      "fastq_md5": "8249ed99387773a90c715e2709b214c2;9deded4dd3caf1fd9280f4d84d51820a",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR5285482&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR5285888",
+      "sample_accession": "SAMN06465146",
+      "experiment_accession": "SRX2589036",
+      "study_accession": "PRJNA376779",
+      "tax_id": "3702",
+      "fastq_md5": "aeb03bf7541f8ff67357bf3cbc9c6288;8345d917552cdbda425ae748917a1b72",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR5285888&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR5304369",
+      "sample_accession": "SAMN06470115",
+      "experiment_accession": "SRX2606428",
+      "study_accession": "PRJNA377558",
+      "tax_id": "3702",
+      "fastq_md5": "616fdc533bfae8f33ab5bdfc0b2873e5;4679e6840dfa773eea6dcc65a2176e76",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR5304369&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    },
+    {
+      "run_accession": "SRR8270463",
+      "sample_accession": "SAMN10511390",
+      "experiment_accession": "SRX5087238",
+      "study_accession": "PRJNA507893",
+      "tax_id": "7227",
+      "fastq_md5": "2b448b0a1b35b88eaf38bb05e21c4ffe;a1d022786b564a1b66137c1489b677df",
+      "source": "https://www.ebi.ac.uk/ena/portal/api/filereport?result=read_run&accession=SRR8270463&format=json&fields=run_accession%2Csample_accession%2Cexperiment_accession%2Cstudy_accession%2Cscientific_name%2Ctax_id%2Cfastq_md5"
+    }
+  ],
+  "overlap": {
+    "run_accession": [],
+    "sample_accession": [],
+    "experiment_accession": [],
+    "study_accession": [],
+    "tax_id": [
+      "3702",
+      "7227"
+    ],
+    "file_md5": []
+  },
+  "pre_plan_snapshot": "46609bbfd1e66a007ef905c1cd6381f2f281ae6f",
+  "search": "git grep -I -F -o for candidate Run, BioSample, experiment, project and both MD5 strings in tracked text files at the snapshot",
+  "match_files": {
+    "docs/evidence/holdout_input_qc_2026-10-04.json": 6,
+    "docs/sota_benchmark-storage_migration_plan_2026-10-03.md": 7,
+    "docs/sota_holdout_candidates_2026-10-02.json": 30,
+    "docs/sota_holdout_preparation_2026-10-02.md": 24,
+    "docs/sota_progress_2026-10-02.md": 7,
+    "docs/sota_publication_status_2026-10-04.md": 6
+  },
+  "historical_qc_runs": [
+    "SRR30855151",
+    "SRR31588239",
+    "SRR32139880",
+    "SRR32903297",
+    "SRR33339778",
+    "SRR7741229"
+  ],
+  "experiment_records": [
+    {
+      "run": "SRR33339778",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX28584072",
+      "sha256": "5fd8680a3ea5faee9b833222dc599db120672c959e8f9d828a955713331db8a9",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR30855151",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX26253501",
+      "sha256": "35f23f8a41d333701cb0172d557bd76e8329914f9e54d51e9a55aadb199852eb",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR12023559",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8555370",
+      "sha256": "b4faf789101ea6b8429174615789ac3b6eb2c1220078a936e6b28f65d266dcbd",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "DRR400705",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX386408",
+      "sha256": "e45344c9399abcb5c0966489b5e7254b5502fc111aac149c6aad35695b1aa2b2",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "DRR351377",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX337366",
+      "sha256": "40f0396bed62558c356e48f440f395b3f7c6233a0785dcff87c2cb9b38adbb43",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "ERR2196293",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/ERX2252503",
+      "sha256": "6f10a1c95ea48182117a45b42c1a752aaaaf44492acd6f47ea6799d336948c6d",
+      "protocol": false,
+      "design": false
+    },
+    {
+      "run": "SRR1050780",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX392705",
+      "sha256": "a7896e3461f8ce1afcda8515ede33f6d811b9de554e40fadce338db80a1a3107",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR19423254",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX15477390",
+      "sha256": "a4864c7c6593e4bbe8363268f4e04611b27b93df8a5da9d337bd99310322c55e",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR2029856",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX1030037",
+      "sha256": "fde7b38334cdbadb910f1e2f26158aba7c4051205a6fa8f17679e0e836236d69",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR20651077",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX16674140",
+      "sha256": "4e9a669cadd937c99c1e3c2a43467842a347c4addea39dcb14c94cab0147d6d3",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR32903297",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX28178498",
+      "sha256": "b74e5b8a7a426abe09622f1e6f1ec13d0a94c3efc3bb474004ff871588126f98",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR31588239",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX26953684",
+      "sha256": "dba0ff34615328f10b7fcff1b9c33afeac91c38f39a9681303ee718b6b0da7ce",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR32139880",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27485949",
+      "sha256": "d71e4bf12d469b25fc3ed70150f1e36a0ea3863a846b391e0254126c6cf7e043",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR7741229",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX4597519",
+      "sha256": "20eb3154368528aa8e1d594783ca4765326e727c0971525c7a4a770ba02ab8c3",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR14208249",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX10574932",
+      "sha256": "632766d640dd8d58c6e88a3faaefb09844b9e26b3c49f3b92a358bcb8db510c0",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR7696781",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX4555075",
+      "sha256": "a0854d0f1774358b388a794ccb064e819a1c334bba6ffcb33e563fd1b76f1141",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR8306012",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX5120531",
+      "sha256": "ac800a630a9ff9f7a78ee05b31eb166d940fc1ac84c3ccf10cd1d5f7a769713d",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR13355914",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX9780249",
+      "sha256": "55f310cb812a90736dfac65e44e7b406288dce922f47c444af2c1dccc1c6e838",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR5742239",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX2947182",
+      "sha256": "60b2c9479635eb81c332e82d45e9197082a77742b3964b88452bf2f8a0430774",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR17295767",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX13473066",
+      "sha256": "490a63be36be0a323520803d3de806cfc8346e54a401fab8673b2b1ceac6ee11",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "ERR3487429",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/ERX3508889",
+      "sha256": "93be3b04dd85c89ff6e420a760bee6a3973363af51653e0f6e4689c2b879acee",
+      "protocol": false,
+      "design": false
+    },
+    {
+      "run": "SRR11829735",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8380258",
+      "sha256": "3e7d52be7a9df69a5fed89c4623a41f3e5ebbac0308000711de1e606070b71d8",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR3593897",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX1803288",
+      "sha256": "607973e16f05596caa08c91b9cf008cdf3cb0c69e0d795fb42237f60c7fc2305",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR32001602",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27354522",
+      "sha256": "049b61a479e84b64cad16a61d84618959fa49a911501e92c8d16dbadf441796a",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR26924267",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX22618106",
+      "sha256": "0ccc80b705dbe259758c2ec48109e41ad4d89c225f09537889d7f190e3d7ea7c",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR12091722",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8617628",
+      "sha256": "fb7d41ca4c8f20cbc703295475eab4a96411da169cf5ac1b9e528e64f09db242",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "DRR059017",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX053596",
+      "sha256": "4ba950a9d06938960a5be2173dbdc1fb709a82380e692508ffae1be2f5c9e761",
+      "protocol": false,
+      "design": false
+    },
+    {
+      "run": "SRR7309405",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX4211773",
+      "sha256": "771aa82d2aaed3f08ebca74556c920f9c2eb18c499ac3bd7265c22e5eedccf38",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR31059543",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX26443856",
+      "sha256": "9f82a00da0c3cc68346e9eb01e4770130035cc60e3bf57b5b7937c1985d0575b",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR31609129",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX26973754",
+      "sha256": "ff2dd6cf9e7bad1db654a36aa93620672f23fc0bd981b29cab2aa70c19f72f0f",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR9945457",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX6694022",
+      "sha256": "6f5f5633a36db7e181a8cd035dabbbba17b4447d2169f96475b1c1797c4068c4",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR29012926",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX24539548",
+      "sha256": "518a154eff0cbb6a31fef3ed43ee5a6018bceafe4bfee07f428e268422f9074b",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR10584696",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX7265024",
+      "sha256": "ab21b9e6a5127d680fa03271916f6006a82517209e09082b17418b26a1ad5228",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR8501276",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX5305271",
+      "sha256": "07dba507bafbce1168e0d90d0084c53a674d2a692cc0ad5abbf701e92d170d7e",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR6475615",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX3565485",
+      "sha256": "2919947477ef7507daf44ecfb7bdbc18270683ef9830dd934236bdc7febe7318",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR1294409",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX549023",
+      "sha256": "fa03740307bec77fbbada81ce98d0c21b733ab0e88a6e9ca59e293cee510e4c9",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR32097004",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27444674",
+      "sha256": "61f4921e5596c1dad270159788a3770ec3560a1268a55f77d39486f92b25207f",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR33446579",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX28686895",
+      "sha256": "cc2088c33bd2312a14ab62bfd761d6959c241cc12266f538f24aa06e2436fce7",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR32251897",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27589862",
+      "sha256": "326cc44c1006aef2bc7c27b7608d6afbb20c24f92a43593fb467fbb06d4f4318",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR21629287",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX17629906",
+      "sha256": "bef08bc263840a01a8647ef871dc32f6c7fd7dcc5794f48e5b155959eb867e01",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "DRR191208",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX181663",
+      "sha256": "81801f3234b279dcd37d04dbcb60bd83492ec1f7dcd87b67af41f832818d9287",
+      "protocol": false,
+      "design": false
+    },
+    {
+      "run": "SRR15049592",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX11360063",
+      "sha256": "8b6491c831524eb4ccf5a02fc90daea56f68821c7d3ad734b3b3dd6e7d405294",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR14352896",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX10706746",
+      "sha256": "f1c6c4fff5d0c50ae6be47355e5c44ebeee5c8e8c3de408791e2cde25cf4e98a",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR12344729",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8844419",
+      "sha256": "8eb751832799e669cf8b5ef28063050b4c8f06094901c80b342cdbc7692a9e8c",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR24874357",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX20638207",
+      "sha256": "a53f6a2b96698939b93512f3a597c57358501a686348eb9cb15eaf75fe6c5a0a",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR22328213",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX18301216",
+      "sha256": "f60ad845b9239e2f28e18a87c50907270a28190ac974ac790b2a973d50f7f78c",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "SRR5441788",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX2731648",
+      "sha256": "e03851879d819b7f892eedf843100d83e259b477869f3f8cbea058e28579f91d",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR2006114",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX1016227",
+      "sha256": "b131febde4cdc0cf6f86dd40dd231f4c68e9ae33c494660ba8fd31a863882096",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR11747727",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8301053",
+      "sha256": "efbe609aba0a6c4d49f4d467c98f442906c09080060a769f0522283528892691",
+      "protocol": false,
+      "design": true
+    },
+    {
+      "run": "DRR213974",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX204311",
+      "sha256": "cc6972acd6d1605ee72b4658c551066f253f1dd0ecf01ef5722a016c28237484",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "DRR1063495",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX1039094",
+      "sha256": "37d63d31d79d28c6b390a0d006738b845b32874ed5dc2d6e4449caffa50166f4",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR6372035",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX3467357",
+      "sha256": "893cf898dd4d01aad3ae26f15e52be41a5753a16920a170cf5351612ba848214",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR10586505",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX7266835",
+      "sha256": "4e19bf1c2835618ee0f7b51997a1b1e2f081d0b0b07a2e87a40b3bcf263e2a83",
+      "protocol": true,
+      "design": false
+    },
+    {
+      "run": "SRR4136264",
+      "xml": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX2118853",
+      "sha256": "a56f51c64208e2a8de0df3a28df0f4cb2e351d424405f9b0c02d71150dc9e58c",
+      "protocol": true,
+      "design": false
+    }
+  ],
+  "protocol_present": 29,
+  "design_present": 21,
+  "neither_present": [
+    "ERR2196293",
+    "ERR3487429",
+    "DRR059017",
+    "DRR191208"
+  ]
+}
