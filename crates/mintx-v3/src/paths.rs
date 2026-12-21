@@ -57,7 +57,7 @@ impl Support {
         translation: Translation,
         segments: usize,
         deep_support: bool,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let mut support = Self {
             segments: vec![SegmentVotes::default(); segments],
             // Preserve the original decisions unless exact deep votes were requested.
@@ -71,60 +71,62 @@ impl Support {
         let mut path = Vec::new();
         let mut mirrored = Vec::new();
         let translation = translation.runs();
-        for steps in reads.runs() {
-            path.clear();
-            let mut fold = false;
-            for segment in steps.flat_map(|(first, n)| translation.segments(first, n)) {
-                if !path.contains(&segment) {
-                    fold |= path.contains(&segment.rev());
-                    path.push(segment);
-                    if path.len() > MAX_FRAGMENT_SEGMENTS {
-                        break;
-                    }
-                }
-            }
-            // Dense repeats are not persuasive linking evidence. Bound both
-            // runtime and the number of votes any one fragment can cast.
-            if path.len() > MAX_FRAGMENT_SEGMENTS {
-                support.dense_fragments += 1;
-                continue;
-            }
-            mirrored.clear();
-            for (i, &a) in path.iter().enumerate() {
-                if !fold || !path[..i].contains(&a.rev()) {
-                    let votes = &mut support.segments[a.index()];
-                    votes.total = votes.total.saturating_add(1);
-                    // A fragment seen on both strands has no unambiguous
-                    // exit direction. It still contributes to the total.
-                    if !fold && path.len() > 1 {
-                        if i != 0 {
-                            let n = &mut votes.onward[a.rev().strand()];
-                            *n = n.saturating_add(1);
-                        }
-                        if i + 1 < path.len() {
-                            let n = &mut votes.onward[a.strand()];
-                            *n = n.saturating_add(1);
+        reads.visit_batches(|batch| {
+            for steps in batch.runs() {
+                path.clear();
+                let mut fold = false;
+                for segment in steps.flat_map(|(first, n)| translation.segments(first, n)) {
+                    if !path.contains(&segment) {
+                        fold |= path.contains(&segment.rev());
+                        path.push(segment);
+                        if path.len() > MAX_FRAGMENT_SEGMENTS {
+                            break;
                         }
                     }
                 }
-                for &b in &path[i + 1..] {
-                    let pair = key(a, b);
-                    if fold {
-                        mirrored.push(pair);
-                    } else {
+                // Dense repeats are not persuasive linking evidence. Bound both
+                // runtime and the number of votes any one fragment can cast.
+                if path.len() > MAX_FRAGMENT_SEGMENTS {
+                    support.dense_fragments += 1;
+                    continue;
+                }
+                mirrored.clear();
+                for (i, &a) in path.iter().enumerate() {
+                    if !fold || !path[..i].contains(&a.rev()) {
+                        let votes = &mut support.segments[a.index()];
+                        votes.total = votes.total.saturating_add(1);
+                        // A fragment seen on both strands has no unambiguous
+                        // exit direction. It still contributes to the total.
+                        if !fold && path.len() > 1 {
+                            if i != 0 {
+                                let n = &mut votes.onward[a.rev().strand()];
+                                *n = n.saturating_add(1);
+                            }
+                            if i + 1 < path.len() {
+                                let n = &mut votes.onward[a.strand()];
+                                *n = n.saturating_add(1);
+                            }
+                        }
+                    }
+                    for &b in &path[i + 1..] {
+                        let pair = key(a, b);
+                        if fold {
+                            mirrored.push(pair);
+                        } else {
+                            support.add(pair);
+                        }
+                    }
+                }
+                if fold {
+                    mirrored.sort_unstable();
+                    mirrored.dedup();
+                    for &pair in &mirrored {
                         support.add(pair);
                     }
                 }
             }
-            if fold {
-                mirrored.sort_unstable();
-                mirrored.dedup();
-                for &pair in &mirrored {
-                    support.add(pair);
-                }
-            }
-        }
-        support
+        })?;
+        Ok(support)
     }
 
     fn fragments(&self, id: Handle) -> u32 {
@@ -794,15 +796,15 @@ pub(crate) fn infer(
     paired_read_len: Option<usize>,
     audit: &mut Audit,
     options: &crate::Options,
-) -> Assembly {
+) -> anyhow::Result<Assembly> {
     let support = Support::build(
         reads,
         translation,
         graph.segments.len(),
         options.deep_support,
-    );
+    )?;
     let bridges = Bridges::build(graph, &support);
-    Extender {
+    Ok(Extender {
         audit,
         graph,
         support,
@@ -814,5 +816,5 @@ pub(crate) fn infer(
         min_len,
         paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
         options.organism,
-    )
+    ))
 }

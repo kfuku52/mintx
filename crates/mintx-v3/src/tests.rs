@@ -57,7 +57,8 @@ fn assemble_with_model(
         paired_read_len,
         &mut filters::Audit::default(),
         options,
-    );
+    )
+    .unwrap();
     (assembly, pruned)
 }
 

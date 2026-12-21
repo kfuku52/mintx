@@ -1028,3 +1028,42 @@ fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
     .status
     .success());
 }
+
+#[test]
+fn scratch_mode_checks_directory_and_leaves_no_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let scratch = dir.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let mut reads = String::new();
+    for i in 0..100 {
+        reads.push_str(&format!(">r{i}\n{FRAGMENT}\n"));
+    }
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    assert!(!assemble(dir, &["--v3-scratch", "missing"]).status.success());
+    for mode in [false, true] {
+        let mut flags = vec!["--v3-threads", "4", "--v3-correction", "off"];
+        if mode {
+            flags.extend(["--v3-scratch", "scratch"]);
+        }
+        let result = assemble(dir, &flags);
+        assert!(result.status.success(), "{:?}", result.stderr);
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        let bytes = report
+            .lines()
+            .find_map(|line| line.strip_prefix("fragment_scratch_bytes\t"))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        assert_eq!(bytes, 0); // no full block for this input
+        if mode {
+            assert_eq!(
+                fs::read(dir.join("out.fa")).unwrap(),
+                fs::read(dir.join("control.fa")).unwrap()
+            );
+        } else {
+            fs::rename(dir.join("out.fa"), dir.join("control.fa")).unwrap();
+        }
+    }
+    assert_eq!(scratch.read_dir().unwrap().count(), 0);
+}

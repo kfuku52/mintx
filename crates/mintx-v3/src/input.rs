@@ -158,6 +158,7 @@ pub(crate) fn load(
     requested_k: usize,
     threads: usize,
     correction: Correction,
+    scratch: Option<&Path>,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input {
         left: Reader::from_path(left)?,
@@ -197,6 +198,9 @@ pub(crate) fn load(
         Ok((!records.is_empty()).then_some(records))
     };
     let mut builder = Builder::new(k);
+    if let Some(dir) = scratch {
+        builder.fragments.use_scratch(dir)?;
+    }
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.

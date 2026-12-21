@@ -100,6 +100,10 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "FASTA")]
     pub v3_filtered: Option<PathBuf>,
 
+    /// Stage fragment observations in an existing scratch directory to reduce RAM use (v3).
+    #[arg(long, value_name = "DIR")]
+    pub v3_scratch: Option<PathBuf>,
+
     /// Assembly model for v3 (default eukaryote).
     #[arg(long, value_name = "eukaryote|prokaryote")]
     pub organism: Option<mintx_v3::Organism>,
@@ -3690,6 +3694,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             representatives,
             mintx_v3::Options {
                 filtered: args.v3_filtered,
+                scratch: args.v3_scratch,
                 organism: args.organism.unwrap_or_default(),
                 genetic_code: args.genetic_code.unwrap_or_default(),
                 deep_support: args.v3_deep_support,
@@ -3712,6 +3717,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     if args.v3_deep_support {
         bail!("--v3-deep-support requires --engine v3");
+    }
+    if args.v3_scratch.is_some() {
+        bail!("--v3-scratch requires --engine v3");
     }
     if args.v3_filtered.is_some() {
         bail!("--v3-filtered requires --engine v3");
@@ -51423,6 +51431,7 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            v3_scratch: None,
             organism: None,
             genetic_code: None,
             v3_deep_support: false,
@@ -51907,6 +51916,7 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            v3_scratch: None,
             organism: None,
             genetic_code: None,
             v3_deep_support: false,
@@ -52405,6 +52415,7 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            v3_scratch: None,
             organism: None,
             genetic_code: None,
             v3_deep_support: false,

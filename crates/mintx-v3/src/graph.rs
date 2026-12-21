@@ -201,7 +201,7 @@ impl Builder {
             }
             start = read.end;
         }
-        Ok(())
+        self.fragments.flush_batch()
     }
 
     pub fn finish(mut self) -> (Graph, Fragments) {

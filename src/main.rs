@@ -78,6 +78,7 @@ fn main() -> Result<()> {
                             | "v3_threads"
                             | "v3_correction"
                             | "v3_filtered"
+                            | "v3_scratch"
                             | "organism"
                             | "genetic_code"
                             | "v3_deep_support"

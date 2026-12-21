@@ -91,6 +91,7 @@ pub struct Options {
     pub genetic_code: representatives::GeneticCode,
     pub deep_support: bool,
     pub filtered: Option<PathBuf>,
+    pub scratch: Option<PathBuf>,
 }
 
 impl Config {
@@ -146,6 +147,7 @@ pub struct Stats {
     high_depth_segments: usize,
     saturated_segments: usize,
     dense_fragments: usize,
+    scratch_bytes: usize,
     retry_paths: usize,
     filtered: filters::Counts,
     input: InputStats,
@@ -236,6 +238,7 @@ impl Stats {
         writeln!(out, "segments_ge255\t{}", self.high_depth_segments)?;
         writeln!(out, "segments_saturated\t{}", self.saturated_segments)?;
         writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
+        writeln!(out, "fragment_scratch_bytes\t{}", self.scratch_bytes)?;
         writeln!(out, "retry_paths\t{}", self.retry_paths)?;
         self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
@@ -326,7 +329,9 @@ pub fn assemble(
         config.k,
         threads,
         correction,
+        options.scratch.as_deref(),
     )?;
+    let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
     let vertices = graph.vertices();
     let edges = graph.edges();
@@ -349,7 +354,7 @@ pub fn assemble(
         paired_read_len,
         &mut audit,
         &options,
-    );
+    )?;
     let filtered = audit.finish(options.filtered.as_deref())?;
     let inference_ms = stage.elapsed().as_millis();
     let selection = representatives.as_ref().map(|paths| {
@@ -368,6 +373,7 @@ pub fn assemble(
         dense_fragments: assembly.dense_fragments,
         retry_paths: assembly.retry_paths,
         filtered,
+        scratch_bytes,
         representative_records: selection.as_ref().map(|(_, choices)| {
             choices
                 .iter()
