@@ -233,6 +233,17 @@ CDS長別の結果を点検し、短い配列向けの整列設定でも感度�
 - **出力量**　通常出力の本数・総塩基数・N50・長さ分布と、入力リードの再マッピング時の適正ペア率を示す。
   [共通上限での比較](v3_representatives_2026-12-21.md#出力量をそろえた比較)を再現し、
   200塩基以上、同じ本数、同じ総塩基数の各条件で再採点する。復元率の上昇と過剰出力を分けて読む。
+  [真核生物の集計スクリプト](../bench/transcript_output.py)には同じ試料で完走した比較手法の
+  最小出力本数と最小総塩基数を別々に渡す。長い順で同長は元の順、最初に上限を超える直前で止める。
+  非核由来を除く追加集計では、出力の90%以上が非核RNAに整列し、核RNAには同じ基準で
+  整列しないものだけを除く。核由来を判定する段階では発現量の閾値を使わない。
+  RNA参照の全IDを核と非核に分類できたときに限り、この集計を行う。
+
+  ```sh
+  python3 bench/transcript_output.py --assembly transcripts.fa --paf assembly-to-rna.paf \
+    --nuclear nuclear.txt --quant quant.sf --records "$min_records" --bases "$min_bases"
+  ```
+
 - **完全性と重複**　主比較と全量では[BUSCOのtranscriptomeモード](https://busco.ezlab.org/busco_userguide)を使い、
   ドメインに応じた処理を選ぶ。同一種の全手法で系統・版を固定し、C/S/D/F/Mの実数と割合を示す。
   真核生物では発現参照の完全群のうち復元した割合も報告する。異なる系統の群数は合算しない。
