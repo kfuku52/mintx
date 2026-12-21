@@ -7,9 +7,9 @@
 | 症状 | 修正 |
 |---|---|
 | 入力と出力に同じファイルを指定すると、入力を空にして成功終了する。未作成の出力同士も衝突する | 主出力・派生ファイル・診断出力を開く前にまとめて検査。ツール間で重複していた検査を削除した。Unixのハードリンク、リンク先が未作成のシンボリックリンク、未作成の名前の大小文字・Unicode正規化による衝突にも対応。曖昧な名前は出力先のファイルシステムで照合する。[共通の検査](../crates/mintx-io/src/paths.rs) |
-| 作業ディレクトリを共有すると別の実行や利用者のファイルを上書き・削除し得る | カウント、GGCAT連携、ダウンロードを実行ごとの一時ディレクトリに分離。v2のFASTA出力と診断出力の一時ファイル処理を共通化した。[legacy](../src/assembler.rs)・[v2](../crates/mintx-v2/src/lib.rs) |
-| legacyの `--merge-fan-in 1` でマージが進まない。v2では分割数や同時ワーカー数に応じてファイル上限を超える | legacyは無効値を開始前に拒否。v2は分割ファイルを段階的にマージし、既定のバケット数とマージ並列数にOSの上限を反映。balancedでも明示したバケット数を使う。[カウンター](../crates/mintx-kmer/src/lib.rs)・[CLI回帰テスト](../tests/cli_io.rs) |
-| FASTQの品質長やペア件数の不一致を見落とす。書き込みやgzip終端の失敗を成功扱いする経路がある | legacyは複数行FASTQの配列長と品質長を照合。ペアを前提とする処理で片方の余りを検出し、単独リードも証拠に使う解析には残す。出力バッファの書き込み失敗を返し、Swiss-Protの新規取得ではgzip終端まで読む。[FASTX](../src/fastx.rs)・[Swiss-Prot](../src/swissprot.rs)・[公開リード取得](../bench/prepare_public_reads.py) |
+| 作業ディレクトリを共有すると別の実行や利用者のファイルを上書き・削除し得る | カウント、GGCAT連携、ダウンロードを実行ごとの一時ディレクトリに分離。v2のFASTA出力と診断出力の一時ファイル処理を共通化した。[legacy](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/src/assembler.rs)・[v2](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-v2/src/lib.rs) |
+| legacyの `--merge-fan-in 1` でマージが進まない。v2では分割数や同時ワーカー数に応じてファイル上限を超える | legacyは無効値を開始前に拒否。v2は分割ファイルを段階的にマージし、既定のバケット数とマージ並列数にOSの上限を反映。balancedでも明示したバケット数を使う。[カウンター](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-kmer/src/lib.rs)・[CLI回帰テスト](../tests/cli_io.rs) |
+| FASTQの品質長やペア件数の不一致を見落とす。書き込みやgzip終端の失敗を成功扱いする経路がある | legacyは複数行FASTQの配列長と品質長を照合。ペアを前提とする処理で片方の余りを検出し、単独リードも証拠に使う解析には残す。出力バッファの書き込み失敗を返し、Swiss-Protの新規取得ではgzip終端まで読む。[FASTX](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/src/fastx.rs)・[Swiss-Prot](../src/swissprot.rs)・[公開リード取得](../bench/prepare_public_reads.py) |
 | シミュレーターの不正な発現条件で既存出力が消える。ドットを含む出力接頭辞が短くなる。抽選のたびに全転写産物を走査する | 入力と抽選対象を出力前に検証。接頭辞全体を保持し、累積重みを一度だけ作って二分探索する。曖昧塩基では座標を保持する。[シミュレーター](../src/simulate.rs) |
 | 末端リプレイで同一リード中の反復k-merを1回しか数えない | 同名関数の後の定義が出現回数を集合に置き換えていた。重複定義を削除し、集合が必要な呼び出しだけで変換する。ベンチマーク群の未使用関数、未使用の計算・importも削除した。[対象コード](../bench/run_near_full_terminal_walk_replay.py)・[反復の回帰テスト](../bench/test_run_near_full_terminal_walk_replay.py) |
 
@@ -32,7 +32,7 @@ READMEのv2バケット方式、Pythonの最低バージョン、新規チェッ
 | 高 | **Swiss-Prot共有キャッシュの排他**。既定の期限は6時間。稼働中のPIDを記した7時間前のロックを別プロセスが削除して取得を続行することを確認した。元の所有者が終了すると、後継のロックを消し得る。壊れた非空ファイルも既存キャッシュとして再利用された。複数ホストや旧版との同時利用を保証するか、配布済みキャッシュをいつ再検証するかを決める必要がある。[ロックと再利用処理](../src/swissprot.rs) |
 | 高 | **複数ファイルの途中失敗**。シミュレーションの左右FASTQと正解FASTA、公開リードの左右FASTQとメタデータなどは別々に公開される。ディスク満杯やプロセス停止で世代が混在し得る。既存の固定パスを保つ運用で、どの出力群に一括更新・復旧が必要かを指定する必要がある。[シミュレーター](../src/simulate.rs)・[取得スクリプト](../bench/prepare_public_reads.py) |
 | 中 | **Windowsのハードリンク**。既存ファイルのデバイス番号・inode照合はUnix実装に限られる。Windowsで別名のハードリンクが入力と出力に渡される場合の保護が残る。Windowsをサポート範囲に含める場合は、ファイルIDに基づく検証が必要。[パス検査](../crates/mintx-io/src/paths.rs) |
-| 中 | **legacyのペア順**。同数で順番だけがずれた左右FASTQは件数検査を通る。IDが対応しない既存データも受け入れてきたため、ID照合を必須にするか選択制にするかは互換性の判断になる。[legacyの読み込み](../src/fastx.rs) |
+| 中 | **legacyのペア順**。同数で順番だけがずれた左右FASTQは件数検査を通る。IDが対応しない既存データも受け入れてきたため、ID照合を必須にするか選択制にするかは互換性の判断になる。[legacyの読み込み](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/src/fastx.rs) |
 | 中 | **過去のリプレイ指標**。反復k-merの過少計数はベンチマーク側で発生していた。修正した関数に依存する過去の指標を比較に使う場合は、入力・設定・版を固定した再集計が必要。[回数を使う解析](../bench/run_near_full_terminal_walk_replay.py) |
 | 中 | **公開資料の再現性**。18文書の128リンクがGit対象外の `work/` 内の115パスを指す。今回の端末ではすべて存在するが、新規クローンには含まれない。公開アーカイブやハッシュ付き目録で提供する対象を決める必要がある。[保管方針](sota_publication_status_2026-10-04.md)・[参照例](sota_holdout_preparation_2026-10-02.md) |
 | 中 | **削除・既定値変更の根拠**。元の塩基品質を保った複数種の独立評価は未完了。さらに実験的な末端修正は既存の10万・100万ペア試験の両方で適用0件だった。legacyや実験機能の廃止には、残すCLI互換性と採否に使うデータを選ぶ必要がある。[評価の限界](sota_recovery_fixes_2026-10-13.md)・[末端修正の実測](cycle1006_benchmarkable_terminal_refinement.md) |

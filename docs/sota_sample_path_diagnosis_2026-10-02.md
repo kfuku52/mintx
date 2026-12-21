@@ -95,7 +95,7 @@ raw exact支持がある多くの比較配列でも、数の少ないキーが�
 
 ## 位置別profileの追加
 
-[native targeted audit](../crates/mintx-v2/src/bin/mintx-v2-targeted-kmer-audit.rs)に任意の `--positions-out` を追加した。出力は各target塩基座標 `position0` と、その位置から始まるk/k+1 windowのraw occurrence countを持つ。
+[native targeted audit](https://github.com/kfuku52/mintx/blob/0ede5f66bcaebe9c3637a4caea48d880ed395f5e/crates/mintx-v2/src/bin/mintx-v2-targeted-kmer-audit.rs)に任意の `--positions-out` を追加した。出力は各target塩基座標 `position0` と、その位置から始まるk/k+1 windowのraw occurrence countを持つ。
 
 - `read_surface=raw_uncorrected` と `identifiability=not_measured` を明記する。
 - `valid/count0`、`invalid_bases/NA`、配列端を越える `outside_target/NA` を分ける。

@@ -62,7 +62,7 @@ minimap2 2.30-r1287、固定 Docker image、`asm5 -c --secondary=yes -N 20` の�
 | AT4G12800.2 / whole | 976 | [3,944) | 208 | 205 / 0 | 941 | 0.749 / 1.000 |
 | AT4G27830.2 / aligned | 1516 | 1386 bp | 24 | 24 / 0 | 1386 | 0.799 / 0.978 |
 
-[`extend_right_variants`](../crates/mintx-infer/src/lib.rs) と `extend_left_variants` は
+[`extend_right_variants`](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-infer/src/lib.rs) と `extend_left_variants` は
 path length を unitig 数で切り、`path.contains(next/previous)` で oriented-unitig revisit を
 棄却する。632/293/494 units の exact path は塩基長に比べて多数の storage units を含む。
 AT1G56660.2 は u23482- に 219 bp 後、AT1G70850.3 は u40129+ に 468 bp 後、
@@ -123,7 +123,7 @@ SRA-lite quality はこの cohort で一定 Q30 であり、元の instrument qu
 
 ## Additive API の契約と残る評価
 
-実装は [thread_gaps.rs](../crates/mintx-evidence/src/thread_gaps.rs) にある。
+実装は [thread_gaps.rs](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-evidence/src/thread_gaps.rs) にある。
 既存 `PlacementIndex::thread_with_offsets` の body/default は変えず、新 API は opt-in で使う。
 unique hits を read/graph offset が同じ +1 の場合だけまとめ、internal gap を既存 graph の
 exact sequence、orientation、read advance、endpoint coordinate によって検証する。
@@ -140,7 +140,7 @@ walk states/edge inspections は全 gaps 共通の per-read cap=20,000、read ad
 単位が unitig hops の旧 FR bridge max_hops=16 は維持し、physical bp の制限と混同しない。
 partial evidence は whole-read/candidate/PCR/FR certificate ではない。
 
-[版管理した fixture](../crates/mintx-evidence/src/thread_gaps_tests.rs) は native dense-boundary graph、
+[版管理した fixture](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-evidence/src/thread_gaps_tests.rs) は native dense-boundary graph、
 forward/reverse、同一-unitig return、mismatch/N/offset drift、positive paralog competition、
 zero chain/diamond/cycle、palindromic seed、共有 budget を検証する。
 [対象 crate log](historical_evidence.md#receipt-5d922a1d8eaa) は 23/23 pass、

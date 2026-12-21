@@ -67,7 +67,7 @@ RNA-Bloomの発現bi90は466、キメラ候補は2件、Trinityの発現bi90は5
 
 **既存設定の一方向末端補完では、認証に十分な証拠が集まらなかった。** 100万ペア実験ではproper mateのwitnessが2,077ペア、witnessed regionが2,066件あったが、1領域の最大supportは2、certifiedとappliedはともに0だった。2ペアがある11領域のうち10領域は延長prefixが競合し、残り1領域も独立開始位置が不足した。[実験結果](cycle1006_benchmarkable_terminal_refinement.md#fixed-panel-result)。ただし本提案の実装中に、`--revcomp-right` を渡すbenchmarkでactive-regionのR2向き合わせがprimary threadingと異なり、二度反転する不一致を発見した。この観測をraw retrievalの能力限界とは解釈せず、primaryと同じFR契約へ修正して再監査する。支持閾値を下げる前に、この原因を解消する。
 
-**推定器にも改善余地はあるが、この回収差に対する第一原因ではない。** `component_flow` は残余coverageから一本ずつ選ぶwalkで、経路と発現量を同時に解くsolverではない。既存のweighted set coverは100k実RNAで回収を23/21から21/19に落とした。共有エクソンのfragmentを一つの候補が説明しただけで消費済みとすると、低発現の別isoformを失う。グラフ修復後に経路不足が増えるかを再測定してから、本格的なflowへ投資する。[推定実装](../crates/mintx-infer/src/lib.rs)、[joint path coverの失敗](v2-architecture.md)。
+**推定器にも改善余地はあるが、この回収差に対する第一原因ではない。** `component_flow` は残余coverageから一本ずつ選ぶwalkで、経路と発現量を同時に解くsolverではない。既存のweighted set coverは100k実RNAで回収を23/21から21/19に落とした。共有エクソンのfragmentを一つの候補が説明しただけで消費済みとすると、低発現の別isoformを失う。グラフ修復後に経路不足が増えるかを再測定してから、本格的なflowへ投資する。[推定実装](https://github.com/kfuku52/mintx/blob/0ede5f66bcaebe9c3637a4caea48d880ed395f5e/crates/mintx-infer/src/lib.rs)、[joint path coverの失敗](v2-architecture.md)。
 
 **候補を増やす対策は、回収とキメラを一緒に増やしやすい。** 3回の通常末端延長は発現bi90を455から457に増やしたが、全参照bi90を575から574に減らし、キメラ候補を77から88に増やした。完全包含された全配列の削除も回収を失った。global high-k 55は発現回収を455から457に増やす一方、既存測定のwall timeを287.74秒から403.65秒に増やした。これらの再試行は、失敗条件を解消する新しい証拠モデルができてから行う。[採否の記録](v2-architecture.md#real-rna-first-implementation-decisions-2026-07-22)。
 
@@ -85,7 +85,7 @@ RNA-Bloomの発現bi90は466、キメラ候補は2件、Trinityの発現bi90は5
 | inference | 63.952 | 18.6% |
 | total | 344.112 | 100% |
 
-count内の3つのingestは94.1%を占める。これは解凍だけの時間ではなく、補正、キー探索、品質窓の処理、bucketへの書き出しも含む。ソート完了処理だけを高速化しても改善範囲が小さい。[補正処理](../crates/mintx-v2/src/lib.rs)はlow-kとprimary-kで別々に入力を読み直し、補正と再countを行っている。
+count内の3つのingestは94.1%を占める。これは解凍だけの時間ではなく、補正、キー探索、品質窓の処理、bucketへの書き出しも含む。ソート完了処理だけを高速化しても改善範囲が小さい。[補正処理](https://github.com/kfuku52/mintx/blob/0ede5f66bcaebe9c3637a4caea48d880ed395f5e/crates/mintx-v2/src/lib.rs)はlow-kとprimary-kで別々に入力を読み直し、補正と再countを行っている。
 
 graphの100.599秒にはlow-k候補生成とその推定も含まれ、inferenceの63.952秒には末端補完を含む。細分化タイマーを合計して二重計上しない。出力を同一に保って測定された補正最適化の約7.1% total短縮はすでに導入済みであり、今後の追加改善に重ねて計上しない。このA/BのRSSは約1.7%増の観測で、メモリ改善は確認されていない。[既存のA/B](cycle1004_local_evidence_boundary.md#correction-hot-path-promotion)。
 
@@ -136,7 +136,7 @@ graphの100.599秒にはlow-k候補生成とその推定も含まれ、inference
 
 **P2では、最終的に出した配列そのものをfragmentで評価する。**
 
-現EMはgraph pathの包含に対して責任を割り当て、主にabundanceがほぼゼロの非High候補を除く。末端延長、stitch、別k候補の最終配列をfreshに評価するEMではない。現confidenceもsupportの対数と分岐数から作るheuristicで、校正された正答確率ではない。[現EMとconfidence](../crates/mintx-infer/src/lib.rs)。
+現EMはgraph pathの包含に対して責任を割り当て、主にabundanceがほぼゼロの非High候補を除く。末端延長、stitch、別k候補の最終配列をfreshに評価するEMではない。現confidenceもsupportの対数と分岐数から作るheuristicで、校正された正答確率ではない。[現EMとconfidence](https://github.com/kfuku52/mintx/blob/0ede5f66bcaebe9c3637a4caea48d880ed395f5e/crates/mintx-infer/src/lib.rs)。
 
 曖昧なjoinや修復を含む領域から、最終候補へのerror-tolerant mappingを実装する。readを独立に割り当てず、物理fragmentごとに塩基誤り、orientation、insert分布、複数の配置を扱う。繰り返しk-merが一意でない場合も、少数の配置候補を局所alignmentで検証し、唯一の配置を早期に選ばない。
 

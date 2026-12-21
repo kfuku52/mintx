@@ -1,9 +1,8 @@
 # MinTx v2 architecture and completion contract
 
-MinTx v2 is a new engine inside the existing MinTx product and repository. It
-is selected with `mintx assemble --engine v2`. The implementation is split
-into small workspace crates and is evaluated against established external
-assemblers; the previous MinTx engine is not part of the comparison set.
+This document records the retired v2 assembler. For the current CLI,
+implementation and Rust API see [sparse transcript assembly](v3.md).
+The [historical benchmarks](benchmarking.md) refer to the original builds.
 
 ## Data flow
 

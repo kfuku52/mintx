@@ -8,7 +8,7 @@ new API が長い exact read paths を返すと、evidence classes、phase windo
 
 ## 固定 production のコスト
 
-[thread_gaps.rs](../crates/mintx-evidence/src/thread_gaps.rs) は報告用 legacy span を旧 method で
+[thread_gaps.rs](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-evidence/src/thread_gaps.rs) は報告用 legacy span を旧 method で
 計算し、その後新 method の unique hits を収集する。canonical stream と placement lookup が
 二度走る。また、成功した gap ごとに伸びた `current.path` を `best` へ clone する。
 
@@ -104,7 +104,7 @@ process peakは2,000,650,240 bytes、corrected primary evidence＋exact gapsは
 を保存した。whole-path witnessを全nomination後、short phase supportをmaterialization後に
 解放する変更と、low-k推論をprimary count/DBG解放後へ移す変更をwork内で検証している。
 
-[PhaseIndex/WitnessIndex](../crates/mintx-infer/src/lib.rs) は evidence class と reverse path を
+[PhaseIndex/WitnessIndex](https://github.com/kfuku52/mintx/blob/a3a73d6c4d5606cd5dcd6ab4a0d8f3bcf4c7b986/crates/mintx-infer/src/lib.rs) は evidence class と reverse path を
 処理する。5 units を超える path は whole-path witnesses の対象になり、最大 64 units の prefix
 trie を構築する。全 O(L²) substrings を展開する方式ではない。
 new read paths が長くなると、この対象と distinct prefix nodes が増える。

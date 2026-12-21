@@ -1,10 +1,8 @@
 # MinTx Design
 
-MinTx is a low-memory de novo transcriptome assembler for short RNA-seq reads.
-
-The next-generation engine is implemented behind `--engine v2` while the
-established implementation remains the default control. Its architecture and
-promotion gates are specified in [v2-architecture.md](v2-architecture.md).
+This document records the legacy design. See [sparse transcript assembly](v3.md)
+for the current assembler and [v2 architecture](v2-architecture.md) for the
+intermediate design.
 
 ## Name
 

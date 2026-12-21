@@ -1,9 +1,16 @@
-# Benchmarking Plan
+# Historical benchmarks
 
-Current development builds use v3 for `mintx assemble`. For the historical
-component and counter examples below, specify `--engine legacy`. See
-[v3 command changes](v3.md#migrating-development-commands) and
-[running a comparison](v3.md#compare-assemblies) for current usage.
+For the current assembler see [running a comparison](v3.md#compare-assemblies)
+and the [multispecies plan](v3_multispecies_plan.md). The entries below
+record earlier development cycles. The [v2 comparison table](v2-architecture.md#current-measured-status-2026-07-27)
+retains the measurements from the earlier README.
+
+To reproduce a historical result, check out the recorded revision and use
+its binary and runner together. Revision `5f2f3906` was the last checkout
+with all three assemblers. Historical component, counter and stitch drivers
+in this tree look for a separate `mintx-legacy` executable or accept its
+path through `--mintx-bin`. The Linux v2 protocol and the evidence validators
+retain the original command format for archived runs.
 
 MinTx should be evaluated in cycles against:
 
