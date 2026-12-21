@@ -1,0 +1,532 @@
+{
+  "source": "12343293902772fdfff147b45878e9ad79f981cf",
+  "runner": "484bee69a5a75ac14ee33cef5de53ae9bdbef37a",
+  "inputs": {
+    "SRR5285482": {
+      "sample": "SRR5285482",
+      "reference": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+      "ref_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "quant_sha256": "e9d5a97f6314323bc623c8b097b83ff5eb1df0a77facbdb73b845b98854a6c0d",
+      "left_sha256": "836c6a81077d5b87ffb90cf30a536f9de28b3ee7262ba54afd3a101fba99f5c9",
+      "right_sha256": "054742f33dc9f2b52c25c7bebb63f0a3a60ae5135a532eda3d06693beb934b77",
+      "original_fastq_sha256": [
+        "d1425f8591dbe95a3eda866a4b8419364839e8809e201a12e5aea5ab92632368",
+        "2b3eb18525b762d84ec2667cd072e808b3c300dfef6b8c0eb2462b0271b2ccb2"
+      ]
+    },
+    "SRR11541883": {
+      "sample": "SRR11541883",
+      "reference": "Drosophila_melanogaster.BDGP6.54.cdna.all.fa",
+      "ref_sha256": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+      "quant_sha256": "637655257b7ec24d0bba6d01d54bc43d3f8dd0640218843faaa7937712f98825",
+      "left_sha256": "2bc46c4e02729314759ce376ec98fbd1c37295b9cacd48a98a70c5532ae712d8",
+      "right_sha256": "6fa7475fa265ef334c7423e61b658b387110f1fa30ff1c7e57857f472ff11660",
+      "original_fastq_sha256": [
+        "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+        "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+      ]
+    }
+  },
+  "runs": [
+    {
+      "sample": "SRR5285482",
+      "tool": "translig",
+      "job": "136749941.1",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc007i",
+        "taskid": "1",
+        "start_time": "12/21/2026 16:02:31.109",
+        "end_time": "12/21/2026 16:12:51.690",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "620.581",
+        "ru_maxrss": "2617416",
+        "cpu": "605.484",
+        "maxvmem": "4.611G"
+      },
+      "status": "ok",
+      "command": "/bench/tl/TransLiG -s fq -p pair -l /bench/r1.fq -r /bench/r2.fq -o /bench/run/tmp/assembler-work/translig/output -t 200 -k 31",
+      "tool_sha256": "45cdcc7c5f448c61d99371bfe7160b10e5751a1c28676c347a560fb540a480d7",
+      "assembly_sha256": "e7a29dc80fde479e7626f84a22ce5558c667c539961a8b59e297a928d35ada17",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "597.245",
+      "cpu_seconds": 591.032244,
+      "peak_rss_bytes": 2680233984,
+      "sampled_group_rss_bytes": 2687127552,
+      "peak_work_bytes": 233021440,
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 416,
+          "targets": 425,
+          "one_to_one": 404
+        },
+        "bi95": {
+          "queries": 127,
+          "targets": 133,
+          "one_to_one": 126
+        },
+        "f1": 3.270328,
+        "records": 4755,
+        "bases": 3875070,
+        "sha256": "e7a29dc80fde479e7626f84a22ce5558c667c539961a8b59e297a928d35ada17",
+        "paf_sha256": "fe2f6b61e7499bc6f64c3619a408c12a8f1dd9138f25cd3724f1f45b6c458c81"
+      }
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "translig",
+      "job": "136749941.2",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc011i",
+        "taskid": "2",
+        "start_time": "12/21/2026 16:02:35.099",
+        "end_time": "12/21/2026 16:11:43.103",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "548.004",
+        "ru_maxrss": "2288136",
+        "cpu": "546.696",
+        "maxvmem": "4.274G"
+      },
+      "status": "ok",
+      "command": "/bench/tl/TransLiG -s fq -p pair -l /bench/r1.fq -r /bench/r2.fq -o /bench/run/tmp/assembler-work/translig/output -t 200 -k 31",
+      "tool_sha256": "45cdcc7c5f448c61d99371bfe7160b10e5751a1c28676c347a560fb540a480d7",
+      "assembly_sha256": "f8d2716b6059b05a8db5b73643afb6153017f7ab7c46334b72f153b3214e653f",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "536.889",
+      "cpu_seconds": 532.558228,
+      "peak_rss_bytes": 2343051264,
+      "sampled_group_rss_bytes": 2346852352,
+      "peak_work_bytes": 236531712,
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 625,
+          "targets": 683,
+          "one_to_one": 605
+        },
+        "bi95": {
+          "queries": 322,
+          "targets": 331,
+          "one_to_one": 309
+        },
+        "f1": 9.432491,
+        "records": 5096,
+        "bases": 3896503,
+        "sha256": "f8d2716b6059b05a8db5b73643afb6153017f7ab7c46334b72f153b3214e653f",
+        "paf_sha256": "45b8d7ed296d0382b39ba1643f6e650e6aac431faa6831713ef63e6677cff77d"
+      }
+    },
+    {
+      "sample": "SRR5285482",
+      "tool": "rnabloom",
+      "job": "136749941.5",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc017i",
+        "taskid": "5",
+        "start_time": "12/21/2026 16:04:00.419",
+        "end_time": "12/21/2026 16:05:31.493",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "91.074",
+        "ru_maxrss": "1999808",
+        "cpu": "341.974",
+        "maxvmem": "14.171G"
+      },
+      "status": "ok",
+      "command": "/opt/conda/bin/rnabloom -left /bench/r1.fq -right /bench/r2.fq -rcr -t 4 -outdir /bench/run/tmp/assembler-work/rnabloom/run",
+      "tool_sha256": "aa3b6c4c2049f47abcf23309f8c560bfd9f5b5eb496f14c37d96b36d451960ce",
+      "assembly_sha256": "1be7b954c39e5dfd83688a9aa392cad74505e444b0660d16bf881a28f8804e57",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "81.476",
+      "cpu_seconds": 334.12986,
+      "peak_rss_bytes": 2047803392,
+      "sampled_group_rss_bytes": 2074738688,
+      "peak_work_bytes": 31645696,
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 504,
+          "targets": 421,
+          "one_to_one": 399
+        },
+        "bi95": {
+          "queries": 152,
+          "targets": 132,
+          "one_to_one": 128
+        },
+        "f1": 2.573115,
+        "records": 11061,
+        "bases": 6834255,
+        "sha256": "1be7b954c39e5dfd83688a9aa392cad74505e444b0660d16bf881a28f8804e57",
+        "paf_sha256": "605609da655da8e70bccea7f9e75932e9f08fac8bdc601c9cbd4d70a2f3ed174"
+      }
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "rnabloom",
+      "job": "136749941.6",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc001i",
+        "taskid": "6",
+        "start_time": "12/21/2026 16:05:07.336",
+        "end_time": "12/21/2026 16:07:07.469",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "120.133",
+        "ru_maxrss": "1797012",
+        "cpu": "462.486",
+        "maxvmem": "13.988G"
+      },
+      "status": "ok",
+      "command": "/opt/conda/bin/rnabloom -left /bench/r1.fq -right /bench/r2.fq -rcr -t 4 -outdir /bench/run/tmp/assembler-work/rnabloom/run",
+      "tool_sha256": "aa3b6c4c2049f47abcf23309f8c560bfd9f5b5eb496f14c37d96b36d451960ce",
+      "assembly_sha256": "6bf9338aa82cff41d8443e2c9797019a6e6703ea6361ccd143b44df1fa1576ac",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "109.546",
+      "cpu_seconds": 454.716978,
+      "peak_rss_bytes": 1840140288,
+      "sampled_group_rss_bytes": 1885696000,
+      "peak_work_bytes": 34996224,
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 894,
+          "targets": 681,
+          "one_to_one": 634
+        },
+        "bi95": {
+          "queries": 504,
+          "targets": 382,
+          "one_to_one": 366
+        },
+        "f1": 7.067611,
+        "records": 10209,
+        "bases": 6718335,
+        "sha256": "6bf9338aa82cff41d8443e2c9797019a6e6703ea6361ccd143b44df1fa1576ac",
+        "paf_sha256": "7bd5270935595fe9e74121c80e423cc73c8b2b8c65cf00a611d83109b437ccb3"
+      }
+    },
+    {
+      "sample": "SRR5285482",
+      "tool": "rnaspades",
+      "job": "136749941.7",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc015i",
+        "taskid": "7",
+        "start_time": "12/21/2026 16:06:58.512",
+        "end_time": "12/21/2026 16:09:39.931",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "161.419",
+        "ru_maxrss": "1758040",
+        "cpu": "360.759",
+        "maxvmem": "5.422G"
+      },
+      "status": "ok",
+      "command": "/opt/conda/bin/rnaspades.py -1 /bench/r1.fq -2 /bench/r2.fq -t 4 -m 12 -o /bench/run/tmp/assembler-work/rnaspades/run",
+      "tool_sha256": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8",
+      "assembly_sha256": "317c2388908fe91235c737c98392cb23d7b77ce9b9cc1648a25dc420cfce7168",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "152.416",
+      "cpu_seconds": 352.587995,
+      "peak_rss_bytes": 1800232960,
+      "sampled_group_rss_bytes": 1824059392,
+      "peak_work_bytes": 762564608,
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 579,
+          "targets": 615,
+          "one_to_one": 578
+        },
+        "bi95": {
+          "queries": 174,
+          "targets": 182,
+          "one_to_one": 174
+        },
+        "f1": 2.830142,
+        "records": 20894,
+        "bases": 8232530,
+        "sha256": "317c2388908fe91235c737c98392cb23d7b77ce9b9cc1648a25dc420cfce7168",
+        "paf_sha256": "e78fcbf4cf9ccfd3a4fd5a04fdddec6b16e3b0a704a357c42e93b4d67e374740"
+      }
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "rnaspades",
+      "job": "136749941.8",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc023i",
+        "taskid": "8",
+        "start_time": "12/21/2026 16:07:15.428",
+        "end_time": "12/21/2026 16:09:50.338",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "154.910",
+        "ru_maxrss": "1502208",
+        "cpu": "415.086",
+        "maxvmem": "5.402G"
+      },
+      "status": "ok",
+      "command": "/opt/conda/bin/rnaspades.py -1 /bench/r1.fq -2 /bench/r2.fq -t 4 -m 12 -o /bench/run/tmp/assembler-work/rnaspades/run",
+      "tool_sha256": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8",
+      "assembly_sha256": "95932c0d6c5fac88dd58573d6657e1b25759596f3ee4c10b7e69fd0c3d62c40c",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "133.969",
+      "cpu_seconds": 406.725752,
+      "peak_rss_bytes": 1538260992,
+      "sampled_group_rss_bytes": 1553743872,
+      "peak_work_bytes": 744370176,
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 636,
+          "targets": 717,
+          "one_to_one": 633
+        },
+        "bi95": {
+          "queries": 272,
+          "targets": 291,
+          "one_to_one": 271
+        },
+        "f1": 4.812407,
+        "records": 18575,
+        "bases": 7061198,
+        "sha256": "95932c0d6c5fac88dd58573d6657e1b25759596f3ee4c10b7e69fd0c3d62c40c",
+        "paf_sha256": "f3be3993e188a61415f2228b633278dc88a31dc93b6599a0753e79633631b26c"
+      }
+    },
+    {
+      "sample": "SRR5285482",
+      "tool": "mintx-v2",
+      "job": "136749941.9",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc016i",
+        "taskid": "9",
+        "start_time": "12/21/2026 16:08:48.106",
+        "end_time": "12/21/2026 16:10:07.861",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "79.755",
+        "ru_maxrss": "515668",
+        "cpu": "159.005",
+        "maxvmem": "2.797G"
+      },
+      "status": "ok",
+      "command": "/project/mintx assemble --engine v2 --left /bench/r1.fq --right /bench/r2.fq --revcomp-right --v2-k 27 --v2-min-len 100 --v2-min-count 3 --v2-rescue-min-count 3 --v2-buckets 64 --v2-threads 4 --v2-max-pair-bridge-hops 16 --v2-max-pair-bridge-bases 1000 --v2-max-pair-fragment-bases 700 --v2-max-weak-tip-kmers 16 --v2-dominant-edge-min-support 2 --v2-dominant-edge-ratio 1.5 --v2-max-extension-unitigs 256 --v2-max-path-variants 4 --v2-discovery-min-read-support 8 --v2-discovery-min-pair-support 2 --work-dir /bench/run/tmp/assembler-work/mintx-v2/tmp --output /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.fa --report /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.report.tsv --component-confidence /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.confidence.tsv --v2-tier-prefix /bench/run/tmp/assembler-work/mintx-v2/mintx-v2 --v2-spectral-correction --v2-corrected-min-count 2 --v2-correction-min-gain 2 --v2-correction-min-solid-windows 2 --v2-correction-max-weak-run 64 --v2-correction-anchor-quality 30 --v2-correction-rescue-mean-quality 30 --v2-correction-rescue-min-anchor-count 0 --v2-balanced --v2-component-flow --v2-component-flow-min-coverage 1.0 --v2-component-flow-max-paths 16384 --v2-component-flow-max-non-dominant 6 --v2-component-flow-max-unsupported 4",
+      "tool_sha256": "16745aacf84641e936bd7aa2becd270e8238be61a9af02a7564a915c671fcc49",
+      "assembly_sha256": "88f60f5b5c072182b5018f729f9bcbfdb08efa20cc6af90806539a5540cf9f01",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "71.932",
+      "cpu_seconds": 151.475997,
+      "peak_rss_bytes": 528044032,
+      "sampled_group_rss_bytes": 540450816,
+      "peak_work_bytes": 1840467968,
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 1213,
+          "targets": 427,
+          "one_to_one": 423
+        },
+        "bi95": {
+          "queries": 244,
+          "targets": 119,
+          "one_to_one": 117
+        },
+        "f1": 1.575771,
+        "records": 33736,
+        "bases": 14915546,
+        "sha256": "88f60f5b5c072182b5018f729f9bcbfdb08efa20cc6af90806539a5540cf9f01",
+        "paf_sha256": "b0af02a8cdaa5a4883ffb56ac0d057b6539b52ae1971d0e68eac0c7c4d2a1dcb"
+      },
+      "macos_sha256": "88f60f5b5c072182b5018f729f9bcbfdb08efa20cc6af90806539a5540cf9f01"
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "mintx-v2",
+      "job": "136749941.10",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc014i",
+        "taskid": "10",
+        "start_time": "12/21/2026 16:09:55.832",
+        "end_time": "12/21/2026 16:11:52.293",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "116.461",
+        "ru_maxrss": "854340",
+        "cpu": "236.303",
+        "maxvmem": "3.112G"
+      },
+      "status": "ok",
+      "command": "/project/mintx assemble --engine v2 --left /bench/r1.fq --right /bench/r2.fq --revcomp-right --v2-k 27 --v2-min-len 100 --v2-min-count 3 --v2-rescue-min-count 3 --v2-buckets 64 --v2-threads 4 --v2-max-pair-bridge-hops 16 --v2-max-pair-bridge-bases 1000 --v2-max-pair-fragment-bases 700 --v2-max-weak-tip-kmers 16 --v2-dominant-edge-min-support 2 --v2-dominant-edge-ratio 1.5 --v2-max-extension-unitigs 256 --v2-max-path-variants 4 --v2-discovery-min-read-support 8 --v2-discovery-min-pair-support 2 --work-dir /bench/run/tmp/assembler-work/mintx-v2/tmp --output /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.fa --report /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.report.tsv --component-confidence /bench/run/tmp/assembler-work/mintx-v2/mintx-v2.confidence.tsv --v2-tier-prefix /bench/run/tmp/assembler-work/mintx-v2/mintx-v2 --v2-spectral-correction --v2-corrected-min-count 2 --v2-correction-min-gain 2 --v2-correction-min-solid-windows 2 --v2-correction-max-weak-run 64 --v2-correction-anchor-quality 30 --v2-correction-rescue-mean-quality 30 --v2-correction-rescue-min-anchor-count 0 --v2-balanced --v2-component-flow --v2-component-flow-min-coverage 1.0 --v2-component-flow-max-paths 16384 --v2-component-flow-max-non-dominant 6 --v2-component-flow-max-unsupported 4",
+      "tool_sha256": "16745aacf84641e936bd7aa2becd270e8238be61a9af02a7564a915c671fcc49",
+      "assembly_sha256": "90820a094b3c3e938faded9579456ded956fde78efbcd02d55b003650573d96c",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "107.543",
+      "cpu_seconds": 228.239594,
+      "peak_rss_bytes": 874844160,
+      "sampled_group_rss_bytes": 926011392,
+      "peak_work_bytes": 1888329728,
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 2208,
+          "targets": 598,
+          "one_to_one": 590
+        },
+        "bi95": {
+          "queries": 949,
+          "targets": 271,
+          "one_to_one": 266
+        },
+        "f1": 2.442407,
+        "records": 40581,
+        "bases": 22512168,
+        "sha256": "90820a094b3c3e938faded9579456ded956fde78efbcd02d55b003650573d96c",
+        "paf_sha256": "638ba2ddb866eba5dbc5e28723a62ce6e7dbcee61683addc231aa9ff19a9fd5d"
+      },
+      "macos_sha256": "90820a094b3c3e938faded9579456ded956fde78efbcd02d55b003650573d96c"
+    },
+    {
+      "sample": "SRR5285482",
+      "tool": "mintx-v3",
+      "job": "136749941.11",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc016i",
+        "taskid": "11",
+        "start_time": "12/21/2026 16:10:04.861",
+        "end_time": "12/21/2026 16:10:20.003",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "15.142",
+        "ru_maxrss": "458492",
+        "cpu": "21.729",
+        "maxvmem": "2.464G"
+      },
+      "status": "ok",
+      "command": "/project/mintx assemble --engine v3 --threads 4 --high-depth auto --fragment-storage auto --scratch-dir /bench/tmp -1 /bench/r1.fq -2 /bench/r2.fq -o /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.fa --report /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.report.tsv --component-confidence /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.confidence.tsv",
+      "tool_sha256": "16745aacf84641e936bd7aa2becd270e8238be61a9af02a7564a915c671fcc49",
+      "assembly_sha256": "c0935c869fc169c147fac6dc9e9b09bcf48783ea83817c59274afb6f720a8034",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "6.892",
+      "cpu_seconds": 14.654282,
+      "peak_rss_bytes": 469495808,
+      "sampled_group_rss_bytes": 434679808,
+      "peak_work_bytes": 8863744,
+      "fragment_storage_mode": "auto",
+      "fragment_storage": "memory",
+      "fragment_scratch_bytes": "0",
+      "high_depth_mode": "auto",
+      "high_depth_incomplete_records": "18",
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 993,
+          "targets": 672,
+          "one_to_one": 655
+        },
+        "bi95": {
+          "queries": 289,
+          "targets": 214,
+          "one_to_one": 209
+        },
+        "f1": 4.086598,
+        "records": 12104,
+        "bases": 8252675,
+        "sha256": "c0935c869fc169c147fac6dc9e9b09bcf48783ea83817c59274afb6f720a8034",
+        "paf_sha256": "8ef51c90ea4f784bdacf9165c1dbaaba3bce3429787ac9244489b69d6bad8a0b"
+      },
+      "macos_sha256": "c0935c869fc169c147fac6dc9e9b09bcf48783ea83817c59274afb6f720a8034"
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "mintx-v3",
+      "job": "136749941.12",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc016i",
+        "taskid": "12",
+        "start_time": "12/21/2026 16:10:19.425",
+        "end_time": "12/21/2026 16:10:29.680",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "10.255",
+        "ru_maxrss": "191400",
+        "cpu": "14.304",
+        "maxvmem": "2.368G"
+      },
+      "status": "ok",
+      "command": "/project/mintx assemble --engine v3 --threads 4 --high-depth auto --fragment-storage auto --scratch-dir /bench/tmp -1 /bench/r1.fq -2 /bench/r2.fq -o /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.fa --report /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.report.tsv --component-confidence /bench/run/tmp/assembler-work/mintx-v3/mintx-v3.confidence.tsv",
+      "tool_sha256": "16745aacf84641e936bd7aa2becd270e8238be61a9af02a7564a915c671fcc49",
+      "assembly_sha256": "4446385b4e0c9d4f4c25b73903eee0055a77f9d6ddc0f7d8430f74b04e5253f8",
+      "runner_sha256": "bb8dd13c99545143e078a37a09815a29a289276264514c05ab9921c51048d5bc",
+      "seconds": "3.242",
+      "cpu_seconds": 7.465901000000001,
+      "peak_rss_bytes": 195993600,
+      "sampled_group_rss_bytes": 160661504,
+      "peak_work_bytes": 9523200,
+      "fragment_storage_mode": "auto",
+      "fragment_storage": "memory",
+      "fragment_scratch_bytes": "0",
+      "high_depth_mode": "auto",
+      "high_depth_incomplete_records": "4",
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 1452,
+          "targets": 1002,
+          "one_to_one": 947
+        },
+        "bi95": {
+          "queries": 885,
+          "targets": 589,
+          "one_to_one": 571
+        },
+        "f1": 9.295249,
+        "records": 12644,
+        "bases": 8881984,
+        "sha256": "4446385b4e0c9d4f4c25b73903eee0055a77f9d6ddc0f7d8430f74b04e5253f8",
+        "paf_sha256": "e04cb1dfba565cb758b40742618c9bc9c391cda2f45aa6a65ea198c2b538343e"
+      },
+      "macos_sha256": "4446385b4e0c9d4f4c25b73903eee0055a77f9d6ddc0f7d8430f74b04e5253f8"
+    }
+  ],
+  "date": "2026-12-21",
+  "protocol": {
+    "scope": "Two previously used inputs. One paired subset per sample. Excluded from 27-species scoring.",
+    "samples": "Read both mates in order. Drop a set of indices obtained by random.Random(20261221).sample(range(n), n - 1000000), per sample. n is 1335786 for SRR5285482, 1298333 for SRR11541883.",
+    "platform": "SHIROKANE mjobs.q, 4 slots, 5G per slot, one run, wait4 process RSS and CPU. Group RSS and working directory sizes sampled (bytes). Scheduler maxvmem is separate. Assembly time excludes staging, hashes and scoring.",
+    "tools": {
+      "mintx": "0.3.11 at the recorded source revision",
+      "rnaSPAdes": "4.3.0",
+      "TransLiG": "1.3",
+      "RNA-Bloom": "2.0.1",
+      "Trinity": "2.15.2"
+    },
+    "scoring": "Salmon 2.1.2 quant -l A -p 2 on the exact subsets, nuclear TPM >=1. Exclude reference sequence regions Mt, Pt, mitochondrion_genome. minimap2 2.30-r1287 -x asm5 -c --secondary=yes -N 20 -t 3, identity >=95%, block >=100, reciprocal coverage >=90% or >=95%. bench/one_to_one_recovery.py. F1 = 200 * bi90.one_to_one / (eligible_targets + records).",
+    "job_id": "136749941",
+    "timeout_minutes": 80
+  }
+}
