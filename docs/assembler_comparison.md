@@ -1,0 +1,29 @@
+# Mintx v3と他のRNA-seqアセンブラの違い
+
+**closed syncmerはv2でリード検索用の索引に、v3で組み立てグラフの頂点に採用した。**
+v2の[オプションの索引](cycle1005_queryable_local_refinement.md)（`--v2-read-store`）は、
+選んだk-merからリードペアのIDを引く。v3ではリード上で連続して選ばれたk-mer同士を辺で結ぶ。
+
+## グラフと経路の選び方
+
+ペアエンドのショートリードを参照なしで組み立てる場合を比較する。
+
+| 手法 | グラフの作り方 | 分岐での経路選択 |
+|---|---|---|
+| [Mintx v3](v3.md#how-paths-are-selected) | closed syncmerを頂点とし、リード上で観測した遷移を記録 | 同じ断片が通った区間の組を数え、長い区間から両方向へ延長 |
+| [Mintx v2 balanced](../README.md#how-v2-works) | 全k-merを外部集計し、品質と頻度を考慮してde Bruijnグラフを構築・圧縮 | リードとペアをグラフに通して候補を絞り、小さいkでも再探索 |
+| [rnaSPAdes](https://pmc.ncbi.nlm.nih.gov/articles/PMC6736328/) | 複数のkを使い、RNA向けにグラフを簡略化 | 改良版exSPAnderでペアの支持を評価し、複数の延長先を許す |
+| [Trinity](https://pmc.ncbi.nlm.nih.gov/articles/PMC3571712/) | Inchwormでコンティグを作り、Chrysalisで関連するものをまとめて群ごとにグラフを構築 | Butterflyでリードとペアが支持する経路を復元 |
+| [TransLiG](https://pmc.ncbi.nlm.nih.gov/articles/PMC6480747/) | スプライシンググラフの辺を次のグラフの頂点にする操作を反復 | 深度とペア情報から、各分岐の入口と出口の組を最適化 |
+| [RNA-Bloom](https://pmc.ncbi.nlm.nih.gov/articles/PMC7462077/) | Bloomフィルタにk-merを格納し、ペアから断片を復元 | 離れた位置のk-merの組を手がかりに断片を延長 |
+
+## closed syncmerの由来
+
+[Edgar（2021）](https://peerj.com/articles/10805/)が定義した選択規則の一つ。
+[v3では](../crates/mintx-v3/src/graph/prepare.rs) `s = k − 8` とし、例えばkが25なら、
+内部の9個の17-merにスコアを付ける。先頭か末尾が最小なら、その25-merを選ぶ。
+[Mintxの実装](../crates/mintx-store/src/seed.rs)では、逆相補鎖でも対応する位置が選ばれるように、端が同点で最小の場合も採用する。
+
+- **Mintx内の経緯**　v2の索引に導入（`5cc9c76d`）後、位置と向きを渡せるようにし（`9e96c83f`）、v3のグラフ構築に再利用した（`68f621f4`）。
+- **先行例**　[Verkkoで使われるMBG](https://pmc.ncbi.nlm.nih.gov/articles/PMC10427740/)も、長い高精度リードからclosed syncmerで疎なグラフを作る。MintxがMBGを直接参考にしたという記録は確認できない。
+- **記録に残る着想元**　[TransLiGを参考にしたのは分岐の処理](v3_paired_flanks_2026-12-20.md#接続を許す条件)。v3では通常の延長が止まったときに、入口と出口の組を複数の断片が一貫して支持するかを局所的に調べる。

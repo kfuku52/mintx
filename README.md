@@ -11,6 +11,8 @@
 
 > **Project status** — The CLI defaults to the legacy engine. Select a research engine explicitly with `--engine v3` or `--engine v2 --v2-balanced`.
 
+See [how Mintx v3 compares with v2 and four RNA-seq assemblers](docs/assembler_comparison.md) for a short guide in Japanese to graph construction, path selection and closed syncmers.
+
 ## Highlights
 
 - Paired-end or single-end FASTA/FASTQ input, including `.gz` files.
