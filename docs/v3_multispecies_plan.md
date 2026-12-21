@@ -126,7 +126,7 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
 ### 細菌・古細菌の発現CDS
 
 [細菌](https://pubmed.ncbi.nlm.nih.gov/25006232/)と[古細菌](https://pubmed.ncbi.nlm.nih.gov/19884261/)では、
-複数のCDSを含む転写産物がある。1出力で複数CDSの復元を認める。以下の採点処理は本試験までに実装・検証する。
+複数のCDSを含む転写産物がある。1出力で複数CDSの復元を認める。[採点スクリプト](../bench/prokaryotic_recovery.py)で次の基準を使う。
 
 - **評価対象**　各深度の入力を株に対応した参照ゲノムへ整列し、固有に整列したリードが塩基の80%以上を覆う
   注釈済みCDS（100塩基以上）を数える。rRNAは除く。多重マッピングで評価から外れたCDS数も示す。
@@ -138,6 +138,22 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
   同一鎖の遠隔結合はこの定義では検出できない。真核生物のキメラ率とは別表にする。
 - **採点の検証**　正解付きの単一CDS、複数CDS、重複、分断、環状配列の原点通過、別染色体の結合を含む小規模な模擬例で、
   各CDSの復元数とキメラ候補が事前の期待値と一致することを確認する。
+
+CDSのBEDは参照名、開始、終了、CDS IDの順（0始まり、終了を含まない）。環状配列の原点をまたぐCDSは同じIDで2行に分ける。
+リードの固有整列はMAPQ 20以上（255を除く）を代理指標とする。深度は同じ座標順の主整列BAMとその固有整列部分から作り、
+全リードと固有リードの列をこの順に置く。アセンブリ整列にも同じMAPQ条件を適用し、二次整列を除く。
+塩基ごとの一致と不一致が分かる `--eqx` を必須とする。別々の整列をつなぐのは、同一出力・同一方向で
+ゲノムの原点を挟み、出力座標上で隙間も重複もない場合に限る。
+
+```sh
+samtools depth primary.bam unique.bam > depth.tsv
+minimap2 -x asm5 -c --eqx -t 4 genome.fa transcripts.fa > assembly.paf
+python3 bench/prokaryotic_recovery.py --assembly transcripts.fa --bed cds.bed \
+  --depth depth.tsv --paf assembly.paf --circular chromosome > cds.json
+```
+
+`--circular` は参照中の該当IDごとに指定し、線状配列には付けない。短いCDSでは整列感度にも左右されるため、
+CDS長別の結果を点検し、短い配列向けの整列設定でも感度分析する。
 
 ### 全手法の比較と集計
 
