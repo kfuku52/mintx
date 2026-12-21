@@ -947,3 +947,26 @@ fn v3_filtered_fasta_is_optional_and_does_not_change_primary_output() {
         .success());
     assert_eq!(fs::read_to_string(dir.join("removed.fa")).unwrap(), removed);
 }
+
+#[test]
+fn v3_models_are_explicit_and_deep_votes_are_reported() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let reads: String = (0..300).map(|i| format!(">r{i}\n{FRAGMENT}\n")).collect();
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+    assert!(assemble(dir, &[]).status.success());
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(report.contains("organism\teukaryote\n"));
+    assert!(report.contains("deep_support\tfalse\n"));
+    assert!(report.contains("segments_ge255\t1\n"));
+    assert!(
+        assemble(dir, &["--organism", "prokaryote", "--v3-deep-support"])
+            .status
+            .success()
+    );
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(report.contains("organism\tprokaryote\n"));
+    assert!(report.contains("deep_support\ttrue\n"));
+    assert!(report.contains("segments_saturated\t0\n"));
+    assert!(!assemble(dir, &["--organism", "bogus"]).status.success());
+}

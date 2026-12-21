@@ -25,7 +25,7 @@ impl Extender<'_> {
     fn splice_seed(&self, id: Handle, emitted: &[bool]) -> bool {
         let g = self.graph;
         let n = self.support.fragments(id);
-        if n < 2 || n == u8::MAX {
+        if n < 2 || n >= self.support.limit {
             return false;
         }
         let left = g.end(id.rev());
@@ -47,7 +47,7 @@ impl Extender<'_> {
 
         // Each fragment votes at most once per pair. If the two sets of
         // voters total more than the unsaturated count on id, they overlap.
-        if self.support.get(a, id) + self.support.get(id, b) <= u32::from(n)
+        if u64::from(self.support.get(a, id)) + u64::from(self.support.get(id, b)) <= u64::from(n)
             || self.support.get(a, b) < 2
             || self.support.get(a, other) == 0
             || self.support.get(other, b) == 0

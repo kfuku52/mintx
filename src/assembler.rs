@@ -100,6 +100,14 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "FASTA")]
     pub v3_filtered: Option<PathBuf>,
 
+    /// Assembly model for v3 (default eukaryote).
+    #[arg(long, value_name = "eukaryote|prokaryote")]
+    pub organism: Option<mintx_v3::Organism>,
+
+    /// Use exact support above 254 fragments for path decisions (v3 only).
+    #[arg(long)]
+    pub v3_deep_support: bool,
+
     /// Also write one full transcript per inferred isoform group (v3 only).
     #[arg(long, visible_alias = "representative-set", value_name = "FASTA")]
     pub representatives: Option<PathBuf>,
@@ -3678,6 +3686,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             representatives,
             mintx_v3::Options {
                 filtered: args.v3_filtered,
+                organism: args.organism.unwrap_or_default(),
+                deep_support: args.v3_deep_support,
             },
         )?;
         eprintln!(
@@ -3691,6 +3701,12 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     if args.representatives.is_some() || args.representative_map.is_some() {
         bail!("--representatives requires --engine v3");
+    }
+    if args.organism.is_some() {
+        bail!("--organism requires --engine v3");
+    }
+    if args.v3_deep_support {
+        bail!("--v3-deep-support requires --engine v3");
     }
     if args.v3_filtered.is_some() {
         bail!("--v3-filtered requires --engine v3");
@@ -51402,6 +51418,8 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            organism: None,
+            v3_deep_support: false,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -51883,6 +51901,8 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            organism: None,
+            v3_deep_support: false,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -52378,6 +52398,8 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
+            organism: None,
+            v3_deep_support: false,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),

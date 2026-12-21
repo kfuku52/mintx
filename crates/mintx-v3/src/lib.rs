@@ -64,9 +64,31 @@ pub struct RepresentativeOutput {
     pub map: Option<PathBuf>,
 }
 
+/// Library model for path inference. No taxonomic information is inferred.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Organism {
+    #[default]
+    Eukaryote,
+    Prokaryote,
+}
+
+impl std::str::FromStr for Organism {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "eukaryote" => Ok(Self::Eukaryote),
+            "prokaryote" => Ok(Self::Prokaryote),
+            _ => Err("expected eukaryote or prokaryote"),
+        }
+    }
+}
+
 /// Optional v3 settings. Default values preserve the ordinary assembly.
 #[derive(Default)]
 pub struct Options {
+    pub organism: Organism,
+    pub deep_support: bool,
     pub filtered: Option<PathBuf>,
 }
 
@@ -116,6 +138,13 @@ pub struct Stats {
     pub output_bases: usize,
     pub representative_records: Option<usize>,
     pub total_ms: u128,
+    organism: Organism,
+    deep_support: bool,
+    keep_short_fragments: bool,
+    high_depth_segments: usize,
+    saturated_segments: usize,
+    dense_fragments: usize,
+    retry_paths: usize,
     filtered: filters::Counts,
     input: InputStats,
     pruned: Pruned,
@@ -195,6 +224,17 @@ impl Stats {
         writeln!(out, "phased_paths\t{}", self.phased_paths)?;
         writeln!(out, "splice_paths\t{}", self.splice_paths)?;
         writeln!(out, "tandem_paths\t{}", self.tandem_paths)?;
+        let organism = match self.organism {
+            Organism::Eukaryote => "eukaryote",
+            Organism::Prokaryote => "prokaryote",
+        };
+        writeln!(out, "organism\t{organism}")?;
+        writeln!(out, "deep_support\t{}", self.deep_support)?;
+        writeln!(out, "keep_short_fragments\t{}", self.keep_short_fragments)?;
+        writeln!(out, "segments_ge255\t{}", self.high_depth_segments)?;
+        writeln!(out, "segments_saturated\t{}", self.saturated_segments)?;
+        writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
+        writeln!(out, "retry_paths\t{}", self.retry_paths)?;
         self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
@@ -305,6 +345,7 @@ pub fn assemble(
         config.min_len,
         paired_read_len,
         &mut audit,
+        &options,
     );
     let filtered = audit.finish(options.filtered.as_deref())?;
     let inference_ms = stage.elapsed().as_millis();
@@ -315,6 +356,13 @@ pub fn assemble(
         )
     });
     let stats = Stats {
+        organism: options.organism,
+        deep_support: options.deep_support,
+        keep_short_fragments,
+        high_depth_segments: assembly.high_depth_segments,
+        saturated_segments: assembly.saturated_segments,
+        dense_fragments: assembly.dense_fragments,
+        retry_paths: assembly.retry_paths,
         filtered,
         representative_records: selection.as_ref().map(|(_, choices)| {
             choices

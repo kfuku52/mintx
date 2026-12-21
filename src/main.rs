@@ -75,6 +75,8 @@ fn main() -> Result<()> {
                             | "v3_threads"
                             | "v3_correction"
                             | "v3_filtered"
+                            | "organism"
+                            | "v3_deep_support"
                             | "v3_keep_short_fragments"
                             | "representatives"
                             | "representative_map"

@@ -26,16 +26,16 @@ const REJOIN_BASES: usize = 2_000;
 
 #[derive(Clone, Copy, Default)]
 struct SegmentVotes {
-    total: u8,
+    total: u32,
     // Fragments that continue past this segment, by outgoing strand.
-    onward: [u8; 2],
+    onward: [u32; 2],
 }
 
 impl SegmentVotes {
-    fn extends(&self, strand: usize) -> bool {
+    fn extends(&self, strand: usize, limit: u32) -> bool {
         let count = self.onward[strand];
         // Once the denominator saturates the fraction is unknown.
-        self.total < u8::MAX && count >= 2 && count > self.total / 2
+        self.total < limit && count >= 2 && count > self.total / 2
     }
 }
 
@@ -43,6 +43,8 @@ impl SegmentVotes {
 struct Support {
     links: HashMap<(Handle, Handle), u32>,
     segments: Vec<SegmentVotes>,
+    limit: u32,
+    dense_fragments: usize,
 }
 
 pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
@@ -50,9 +52,20 @@ pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
 }
 
 impl Support {
-    fn build(reads: Fragments, translation: Translation, segments: usize) -> Self {
+    fn build(
+        reads: Fragments,
+        translation: Translation,
+        segments: usize,
+        deep_support: bool,
+    ) -> Self {
         let mut support = Self {
             segments: vec![SegmentVotes::default(); segments],
+            // Preserve the original decisions unless exact deep votes were requested.
+            limit: if deep_support {
+                u32::MAX
+            } else {
+                u8::MAX.into()
+            },
             ..Self::default()
         };
         let mut path = Vec::new();
@@ -73,6 +86,7 @@ impl Support {
             // Dense repeats are not persuasive linking evidence. Bound both
             // runtime and the number of votes any one fragment can cast.
             if path.len() > MAX_FRAGMENT_SEGMENTS {
+                support.dense_fragments += 1;
                 continue;
             }
             mirrored.clear();
@@ -113,7 +127,7 @@ impl Support {
         support
     }
 
-    fn fragments(&self, id: Handle) -> u8 {
+    fn fragments(&self, id: Handle) -> u32 {
         self.segments[id.index()].total
     }
 
@@ -138,6 +152,10 @@ pub(crate) struct Assembly {
     pub transcripts: Vec<Transcript>,
     pub phased_paths: usize,
     pub splice_paths: usize,
+    pub high_depth_segments: usize,
+    pub saturated_segments: usize,
+    pub dense_fragments: usize,
+    pub retry_paths: usize,
     pub links: usize,
     pub bridges: Bridges,
 }
@@ -400,8 +418,9 @@ impl Extender<'_> {
         // Edge observations and fragment votes are different counts, so
         // matching the larger end count is only a proxy for a shared end.
         // Preserve high-depth pileups once we lose the exact vote count.
-        let anchored = a != b && a.max(b) == u32::from(votes);
-        let pileup = (2..u8::MAX).contains(&votes) && (segment.repeated_starts_only || anchored);
+        let anchored = a != b && a.max(b) == votes;
+        let pileup =
+            (2..self.support.limit).contains(&votes) && (segment.repeated_starts_only || anchored);
         (shallow || pileup) && self.isolated(id)
     }
 
@@ -418,7 +437,7 @@ impl Extender<'_> {
         let mut open = 0;
         for end in [tx.path[0].rev(), *tx.path.last().unwrap()] {
             let votes = &self.support.segments[end.index()];
-            if votes.extends(end.strand()) {
+            if votes.extends(end.strand(), self.support.limit) {
                 return true;
             }
             if shallow && (votes.onward[end.strand()] > 0 || !g.outgoing(g.end(end)).is_empty()) {
@@ -442,7 +461,7 @@ impl Extender<'_> {
             .any(|end| {
                 let votes = &self.support.segments[end.index()];
                 let onward = votes.onward[end.strand()];
-                votes.total < u8::MAX
+                votes.total < self.support.limit
                     && onward >= votes.total.div_ceil(3)
                     && (onward >= 2 || (onward == 1 && tx.mass < 2 * span))
                     && g.unconfirmed_end(end) >= STEP
@@ -650,7 +669,13 @@ impl Extender<'_> {
         }
     }
 
-    fn assemble(mut self, min_len: usize, fragment_limit: usize) -> Assembly {
+    fn assemble(
+        mut self,
+        min_len: usize,
+        fragment_limit: usize,
+        organism: crate::Organism,
+    ) -> Assembly {
+        let eukaryote = organism == crate::Organism::Eukaryote;
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
@@ -681,7 +706,9 @@ impl Extender<'_> {
             if self.isolated_cross(seed_pos, &emitted) {
                 continue;
             }
-            if self.path.len() == 1 && self.weak_fragment(id, fragment_limit) {
+            // Isolated short transcription units can be complete in the
+            // prokaryotic model. Still check length, depth and continuation.
+            if eukaryote && self.path.len() == 1 && self.weak_fragment(id, fragment_limit) {
                 self.audit
                     .record(Reason::Singleton, &g.segment(id).sequence);
                 continue;
@@ -702,10 +729,13 @@ impl Extender<'_> {
                 emitted[id.index()] = true;
             }
         }
-        self.add_splice_paths(&mut transcripts, min_len, &mut emitted);
+        if eukaryote {
+            self.add_splice_paths(&mut transcripts, min_len, &mut emitted);
+        }
         let splice_paths = transcripts.len() - phased;
         // Let the full set of walks inform phasing and splice recovery.
         // Only filter the original walks, keeping their relative order.
+        let mut retry_paths = 0;
         if fragment_limit > 0 {
             emitted.fill(false);
             let mut index = 0;
@@ -727,14 +757,26 @@ impl Extender<'_> {
                 }
                 true
             });
+            let before_retry = transcripts.len();
             self.recover_minor_arms(
                 &mut transcripts,
                 &covered,
                 &mut emitted,
                 min_len.max(2 * fragment_limit),
             );
+            retry_paths = transcripts.len() - before_retry;
+        }
+        let mut high_depth_segments = 0;
+        let mut saturated_segments = 0;
+        for votes in &self.support.segments {
+            high_depth_segments += usize::from(votes.total >= 255);
+            saturated_segments += usize::from(votes.total == u32::MAX);
         }
         Assembly {
+            high_depth_segments,
+            saturated_segments,
+            dense_fragments: self.support.dense_fragments,
+            retry_paths,
             phased_paths: phased - initial,
             splice_paths,
             transcripts,
@@ -751,8 +793,14 @@ pub(crate) fn infer(
     min_len: usize,
     paired_read_len: Option<usize>,
     audit: &mut Audit,
+    options: &crate::Options,
 ) -> Assembly {
-    let support = Support::build(reads, translation, graph.segments.len());
+    let support = Support::build(
+        reads,
+        translation,
+        graph.segments.len(),
+        options.deep_support,
+    );
     let bridges = Bridges::build(graph, &support);
     Extender {
         audit,
@@ -765,5 +813,6 @@ pub(crate) fn infer(
     .assemble(
         min_len,
         paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
+        options.organism,
     )
 }

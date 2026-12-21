@@ -38,6 +38,14 @@ fn assemble(builder: Builder) -> (Assembly, Pruned) {
 }
 
 fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Assembly, Pruned) {
+    assemble_with_model(builder, paired_read_len, &Options::default())
+}
+
+fn assemble_with_model(
+    builder: Builder,
+    paired_read_len: Option<usize>,
+    options: &Options,
+) -> (Assembly, Pruned) {
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
     let (mut compact, translation, _) = Compact::build(graph, std::mem::take(&mut fragments.tails));
@@ -48,6 +56,7 @@ fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Ass
         1,
         paired_read_len,
         &mut filters::Audit::default(),
+        options,
     );
     (assembly, pruned)
 }
@@ -128,8 +137,7 @@ fn paired_short_pileups_need_independent_evidence() {
         assert!(build(6, Some(&s[40..]), Some(100)).is_empty());
         assert!(build(6, Some(&s[..160]), Some(100)).is_empty());
         assert_eq!(build(6, Some(&s[40..160]), Some(100)), keep);
-        // The counter saturates at 255. Do not mistake this for an
-        // exact match to the number of observations at one end.
+        // The compatibility profile preserves high-depth pileups.
         assert_eq!(build(254, Some(&s[40..]), Some(100)), keep);
         assert_eq!(build(255, None, Some(100)), keep);
     }
@@ -752,7 +760,11 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
             full[283..285].copy_from_slice(b"AG");
             let skipped = [&full[..202], &full[285..]].concat();
             let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
-            for second_mate in [false, true] {
+            for (second_mate, organism) in [
+                (false, Organism::Eukaryote),
+                (true, Organism::Eukaryote),
+                (true, Organism::Prokaryote),
+            ] {
                 let mut builder = Builder::new(25);
                 // Reads covering the retained interval stop inside it. They
                 // support both boundaries but cannot link the outer exons.
@@ -768,8 +780,15 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
                 } else {
                     add(&mut builder, 1, &[&left, &right]);
                 }
-                let (assembly, _) = assemble(builder);
-                let rescued = canonical && second_mate;
+                let (assembly, _) = assemble_with_model(
+                    builder,
+                    None,
+                    &Options {
+                        organism,
+                        ..Options::default()
+                    },
+                );
+                let rescued = canonical && second_mate && organism == Organism::Eukaryote;
                 assert_eq!(assembly.splice_paths, usize::from(rescued));
                 let want = if rescued {
                     expected(&[&full, &skipped])
@@ -1437,5 +1456,60 @@ fn cycles_and_hairpins_never_reuse_a_segment_in_one_path() {
             assert!(t.sequence.len() <= seq.len());
             assert!(t.bridges < t.path.len());
         }
+    }
+}
+
+#[test]
+fn deep_votes_distinguish_a_majority_from_a_tie_beyond_255() {
+    let short = bases(9063, 200);
+    let long = bases(9064, 600);
+    for linked in [200, 201] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, linked, &[&short, &long]);
+        add(&mut builder, 400 - linked, &[&short[20..180]]);
+        add(&mut builder, 3, &[&long]);
+        let (assembly, _) = assemble_with_model(
+            builder,
+            Some(100),
+            &Options {
+                deep_support: true,
+                ..Options::default()
+            },
+        );
+        assert_eq!(assembly.high_depth_segments, 1);
+        assert_eq!(assembly.saturated_segments, 0);
+        let want = if linked == 200 {
+            expected(&[&short, &long])
+        } else {
+            expected(&[&long])
+        };
+        assert_eq!(sequences(&assembly), want);
+    }
+}
+
+#[test]
+fn prokaryote_retains_supported_short_isolated_units() {
+    let short = bases(9062, 200);
+    let long = bases(9059, 600);
+    for organism in [Organism::Eukaryote, Organism::Prokaryote] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 6, &[&short]);
+        add(&mut builder, 3, &[&long]);
+        let (assembly, _) = assemble_with_model(
+            builder,
+            Some(100),
+            &Options {
+                organism,
+                ..Options::default()
+            },
+        );
+        assert_eq!(
+            sequences(&assembly),
+            if organism == Organism::Prokaryote {
+                expected(&[&long, &short])
+            } else {
+                expected(&[&long])
+            }
+        );
     }
 }
