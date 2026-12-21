@@ -108,7 +108,7 @@ impl Bridges {
         let mut extended = Choices::new();
         let mut flanks = Flanks::default();
         let (mut left, mut right) = (Vec::new(), Vec::new());
-        for (&(a, b), &fragments) in &support.links {
+        for (a, b, fragments) in support.links.iter() {
             if a.index() == b.index() {
                 continue;
             }

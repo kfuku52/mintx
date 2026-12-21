@@ -2,14 +2,15 @@
 //! exons may be reused by distinct isoforms. Block cycles except for a
 //! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
+mod links;
 mod phase;
 mod prefix;
 mod splice;
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
 
 use self::bridges::Bridges;
+use self::links::Links;
 use crate::compact::{Compact, Translation};
 use crate::filters::{Audit, Reason};
 use crate::graph::{Fragments, Handle, STEP};
@@ -54,7 +55,7 @@ impl SegmentVotes {
 
 #[derive(Default)]
 struct Support {
-    links: HashMap<(Handle, Handle), u32>,
+    links: Links,
     segments: Vec<SegmentVotes>,
     high_depth: HighDepth,
     dense_fragments: usize,
@@ -71,6 +72,7 @@ impl Support {
         segments: usize,
         high_depth: HighDepth,
     ) -> anyhow::Result<Self> {
+        let mut links = links::Counter::new(segments);
         let mut support = Self {
             segments: vec![SegmentVotes::default(); segments],
             high_depth,
@@ -121,7 +123,7 @@ impl Support {
                         if fold {
                             mirrored.push(pair);
                         } else {
-                            support.add(pair);
+                            links.add(pair);
                         }
                     }
                 }
@@ -129,11 +131,12 @@ impl Support {
                     mirrored.sort_unstable();
                     mirrored.dedup();
                     for &pair in &mirrored {
-                        support.add(pair);
+                        links.add(pair);
                     }
                 }
             }
         })?;
+        support.links = links.finish();
         Ok(support)
     }
 
@@ -151,13 +154,8 @@ impl Support {
         self.segments[id.index()].total
     }
 
-    fn add(&mut self, pair: (Handle, Handle)) {
-        let count = self.links.entry(pair).or_default();
-        *count = count.saturating_add(1);
-    }
-
     fn get(&self, a: Handle, b: Handle) -> u32 {
-        self.links.get(&key(a, b)).copied().unwrap_or(0)
+        self.links.get(key(a, b))
     }
 }
 

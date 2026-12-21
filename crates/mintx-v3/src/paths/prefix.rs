@@ -59,7 +59,7 @@ pub(super) fn remove_supported_prefixes(
 
 #[cfg(test)]
 mod tests {
-    use super::super::key;
+    use super::super::{key, links};
     use super::*;
 
     fn tx(path: &[Handle]) -> Transcript {
@@ -71,11 +71,17 @@ mod tests {
         }
     }
 
-    fn votes(a: Handle, b: Handle, c: Handle) -> Support {
-        let mut support = Support::default();
-        support.links.insert(key(a, c), 2);
-        support.links.insert(key(b, c), 2);
-        support
+    fn votes(pairs: &[(Handle, Handle, usize)]) -> Support {
+        let mut counter = links::Counter::new(5);
+        for &(a, b, n) in pairs {
+            for _ in 0..n {
+                counter.add(key(a, b));
+            }
+        }
+        Support {
+            links: counter.finish(),
+            ..Support::default()
+        }
     }
 
     #[test]
@@ -89,8 +95,7 @@ mod tests {
             tx(&[c, d]),
             tx(&[d]),
         ];
-        let mut support = votes(a, b, c);
-        support.links.extend(votes(d.rev(), c.rev(), b.rev()).links);
+        let support = votes(&[(a, c, 2), (b, c, 2), (d.rev(), b.rev(), 2)]);
         remove_supported_prefixes(&mut paths, &support, &mut Audit::default());
         assert_eq!(
             paths.into_iter().map(|tx| tx.path).collect::<Vec<_>>(),
@@ -102,8 +107,10 @@ mod tests {
     fn requires_repeated_links_to_both_terminal_segments() {
         let [a, b, c] = [0, 1, 2].map(Handle::new);
         for arm in [a, b] {
-            let mut support = votes(a, b, c);
-            support.links.insert(key(arm, c), 1);
+            let support = votes(&[
+                (a, c, if arm == a { 1 } else { 2 }),
+                (b, c, if arm == b { 1 } else { 2 }),
+            ]);
             let mut paths = vec![tx(&[a, b]), tx(&[a, b, c])];
             remove_supported_prefixes(&mut paths, &support, &mut Audit::default());
             assert_eq!(paths.len(), 2);
@@ -114,7 +121,11 @@ mod tests {
     fn considers_every_extension_of_the_complete_path() {
         let [a, b, c, d, x] = [0, 1, 2, 3, 4].map(Handle::new);
         let mut paths = vec![tx(&[a, b, c]), tx(&[a, b]), tx(&[x, b]), tx(&[a, b, d])];
-        remove_supported_prefixes(&mut paths, &votes(a, b, d), &mut Audit::default());
+        remove_supported_prefixes(
+            &mut paths,
+            &votes(&[(a, d, 2), (b, d, 2)]),
+            &mut Audit::default(),
+        );
         assert_eq!(
             paths.into_iter().map(|tx| tx.path).collect::<Vec<_>>(),
             [vec![a, b, c], vec![x, b], vec![a, b, d]]
