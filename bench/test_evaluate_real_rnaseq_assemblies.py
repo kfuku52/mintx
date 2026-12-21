@@ -101,6 +101,21 @@ class RealRnaseqEvaluationTests(unittest.TestCase):
             ["t1", "t2"],
         )
 
+    def test_refseq_exons_match_quantified_accessions(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            gff = Path(root) / "genomic.gff"
+            gff.write_text(
+                "ctg\tRefSeq\texon\t101\t150\t.\t-\t.\tParent=rna-XM_1.1;transcript_id=XM_1.1\n"
+                "ctg\tRefSeq\texon\t251\t300\t.\t-\t.\ttranscript_id=XM_1.1;Parent=rna-XM_1.1\n"
+            )
+            annotated, by_transcript = evaluate.read_annotated_junctions(gff)
+            self.assertEqual(annotated, {("ctg", 150, 250)})
+            self.assertEqual(by_transcript, {"XM_1.1": annotated})
+        self.assertEqual(evaluate.annotation_transcript_ids("Parent=rna-t1"), ["rna-t1"])
+        self.assertEqual(
+            evaluate.annotation_transcript_ids("Parent=t1,t2;transcript_id=t1"), ["t1", "t2"]
+        )
+
     def test_chimera_diagnostics_include_incompatible_alignment_pair(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)
@@ -356,7 +371,7 @@ class RealRnaseqEvaluationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             args = self.manifest_inputs(Path(root))
             manifest = evaluate.evaluation_input_manifest(args)
-            self.assertEqual(manifest["evaluation_schema_version"], 4)
+            self.assertEqual(manifest["evaluation_schema_version"], 5)
             before = evaluate.genome_index_signature(manifest)
             manifest["alignment_parameters"]["genome"] = ["different-query-mode"]
             self.assertEqual(before, evaluate.genome_index_signature(manifest))

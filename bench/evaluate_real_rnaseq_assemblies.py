@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Iterable, Iterator, TextIO
 
 
-EVALUATION_SCHEMA_VERSION = 4
+EVALUATION_SCHEMA_VERSION = 5
 REFERENCE_ALIGNMENT_OPTIONS = ("-x", "asm5", "-c", "--secondary=yes", "-N", "20")
 GENOME_ALIGNMENT_PRESET = "splice:hq"
 GENOME_INDEX_OPTIONS = ("-x", GENOME_ALIGNMENT_PRESET, "-d")
@@ -483,11 +483,19 @@ def annotation_transcript_ids(attributes: str) -> list[str]:
     match = re.search(r'(?:^|;)\s*transcript_id\s+"([^"]+)"', attributes)
     if match:
         return [match.group(1)]
+    # RefSeq GFF3 exon parents refer to local feature IDs such as
+    # rna-XM_004998501.1. The cDNA FASTA and Salmon use XM_004998501.1.
+    # Use the explicit accession without rewriting arbitrary parent names.
     values: list[str] = []
+    accession = ""
     for field in attributes.split(";"):
         if field.startswith("Parent="):
             for value in field.removeprefix("Parent=").split(","):
                 values.append(value.removeprefix("transcript:"))
+        elif field.startswith("transcript_id="):
+            accession = field.removeprefix("transcript_id=")
+    if accession and len(values) <= 1:
+        return [accession]
     return values
 
 
