@@ -1,0 +1,185 @@
+{
+  "date": "2026-12-22",
+  "scope": "Second retry, new processes on the same two 1M pair samples. Excluded from the proposed 27-species comparison.",
+  "prior": "v3_default_pilot_2026-12-21.json",
+  "prior_sha256": "ebaec8e3b6e29d874b171e1b608a9bfca843b4c7772d0510984ff169c5b1cfed",
+  "protocol": {
+    "previous_timeout_minutes": 80,
+    "timeout_minutes": 960,
+    "scheduler_hours": 17,
+    "slots": 4,
+    "queue": "mjobs.q",
+    "gib_per_slot": 5,
+    "version": "Trinity 2.15.2",
+    "flags": "--no_version_check --bflyHeapSpaceInit 16M --bflyHeapSpaceMax 2G",
+    "soft_stack_kib": 8192,
+    "MALLOC_ARENA_MAX": 2,
+    "java_tool_options": "-Xmx2g -Xms8m -XX:MaxDirectMemorySize=256m",
+    "_JAVA_OPTIONS": "-Xss8m -XX:ActiveProcessorCount=1 -XX:+UseSerialGC",
+    "scoring": "Salmon 2.1.2 quant -l A -p 2 on the exact subsets, nuclear TPM >=1. Exclude reference sequence regions Mt, Pt, mitochondrion_genome. minimap2 (SHIROKANE 2.31-r1302 and local rescore 2.30-r1287) -x asm5 -c --secondary=yes -N 20 -t 3, identity >=95%, block >=100, reciprocal coverage >=90% or >=95%. bench/one_to_one_recovery.py. F1 = 200 * bi90.one_to_one / (eligible_targets + records).",
+    "local_minimap2": "2.30-r1287",
+    "jobs": {
+      "assembly": "136771128",
+      "scoring": "136772968",
+      "control": "136772918"
+    },
+    "scripts": {
+      "Trinity": "f2fc99750fa87c981af6c81f81f5fec11dc55c7c5304caefc2608b6c33b79c34",
+      "trinity.py": "c8edd4c7ae0b930b7d634f702a3fa2c55e85a50f7ccb69341f39ff3eebfea913",
+      "trinity.sh": "644e62d401aa0ac45683ca8c94de555f4836be08b3c0493725782d829ab0fcde",
+      "score.sh": "1b953722c2eddd626e16036bd09b0ee125d745fa9fd8a922378f21598bb2a877",
+      "scoring/score.py": "961d4073920c0d7e15acb3f16fd800cf1ed966fdadcaa318675f7632e0168a16",
+      "scoring/one_to_one_recovery.py": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+      "scoring/evaluate_real_rnaseq_assemblies.py": "542009f96663a519782596b6aa251761662d5d9dba7145b7964314a0279d7963",
+      "bench/run_real_rnaseq_assemblers.py": "fc343bedd1b2cffaf36da5af4543f70ca286dca27557f7210dce88186dc077ae"
+    }
+  },
+  "runs": [
+    {
+      "sample": "SRR5285482",
+      "tool": "trinity",
+      "job": "136771128.3",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc014i",
+        "jobnumber": "136771128",
+        "taskid": "3",
+        "start_time": "12/21/2026 19:10:26.023",
+        "end_time": "12/22/2026 02:58:02.146",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "28056.123",
+        "ru_maxrss": "1405536",
+        "cpu": "15917.822",
+        "maxvmem": "9.326G"
+      },
+      "partitions_succeeded": 11321,
+      "assembler_log_sha256": "55b82733367230f3106589072077ca6c6211cac4e70ade0308db3bf5b311d587",
+      "scores": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 527,
+          "targets": 540,
+          "one_to_one": 512
+        },
+        "bi95": {
+          "queries": 156,
+          "targets": 161,
+          "one_to_one": 152
+        },
+        "f1": 3.043362,
+        "records": 13695,
+        "bases": 7117495,
+        "sha256": "3e13563eb9101a39432f71476518549f90fe5a5f143809685f1b99efbf2d7110",
+        "paf_sha256": "182df6d58eb2698f7f917e207d5450222828614f78438a4de0d025f2de2314fd"
+      },
+      "minimap2": "2.31-r1302",
+      "independent_rescore_matched": true,
+      "thread_failures": 0,
+      "score_control_mintx": {
+        "eligible_targets": 19952,
+        "bi90": {
+          "queries": 993,
+          "targets": 672,
+          "one_to_one": 655
+        },
+        "bi95": {
+          "queries": 289,
+          "targets": 214,
+          "one_to_one": 209
+        },
+        "f1": 4.086598,
+        "records": 12104,
+        "bases": 8252675,
+        "sha256": "c0935c869fc169c147fac6dc9e9b09bcf48783ea83817c59274afb6f720a8034",
+        "paf_sha256": "8ef51c90ea4f784bdacf9165c1dbaaba3bce3429787ac9244489b69d6bad8a0b"
+      },
+      "command": "/project/Trinity --seqType fq --left /bench/r1.fq --right /bench/r2.fq --CPU 4 --max_memory 12G --no_salmon --output /bench/run/tmp/assembler-work/trinity/trinity_out",
+      "status": "ok",
+      "left_sha256": "836c6a81077d5b87ffb90cf30a536f9de28b3ee7262ba54afd3a101fba99f5c9",
+      "right_sha256": "054742f33dc9f2b52c25c7bebb63f0a3a60ae5135a532eda3d06693beb934b77",
+      "tool_sha256": "f2fc99750fa87c981af6c81f81f5fec11dc55c7c5304caefc2608b6c33b79c34",
+      "runner_sha256": "fc343bedd1b2cffaf36da5af4543f70ca286dca27557f7210dce88186dc077ae",
+      "assembly_sha256": "3e13563eb9101a39432f71476518549f90fe5a5f143809685f1b99efbf2d7110",
+      "seconds": 28045.162,
+      "cpu_seconds": 15132.094533,
+      "peak_rss_bytes": 1439268864,
+      "peak_work_bytes": 2127073280,
+      "sampled_group_rss_bytes": 1451098112
+    },
+    {
+      "sample": "SRR11541883",
+      "tool": "trinity",
+      "job": "136771128.4",
+      "scheduler": {
+        "qname": "mjobs.q",
+        "hostname": "hc015i",
+        "jobnumber": "136771128",
+        "taskid": "4",
+        "start_time": "12/21/2026 19:10:25.879",
+        "end_time": "12/22/2026 01:35:49.223",
+        "slots": "4",
+        "failed": "0",
+        "exit_status": "0",
+        "ru_wallclock": "23123.344",
+        "ru_maxrss": "2063492",
+        "cpu": "13206.624",
+        "maxvmem": "9.304G"
+      },
+      "partitions_succeeded": 9716,
+      "assembler_log_sha256": "84f139cc48a685bb5becb2d60c1c6e0c430b4342698b659cd2f14b35c6055b31",
+      "scores": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 748,
+          "targets": 727,
+          "one_to_one": 654
+        },
+        "bi95": {
+          "queries": 316,
+          "targets": 319,
+          "one_to_one": 295
+        },
+        "f1": 6.155584,
+        "records": 13517,
+        "bases": 7554191,
+        "sha256": "3943f05a9a0ad7212e36c87fa4ea44d736146d607451cda30baf41408da07ff6",
+        "paf_sha256": "c32280054da95c913a6b1dfb587596b99ebe0b3de3c26f34f7be5bed20d35089"
+      },
+      "minimap2": "2.31-r1302",
+      "independent_rescore_matched": true,
+      "thread_failures": 0,
+      "score_control_mintx": {
+        "eligible_targets": 7732,
+        "bi90": {
+          "queries": 1452,
+          "targets": 1002,
+          "one_to_one": 947
+        },
+        "bi95": {
+          "queries": 885,
+          "targets": 589,
+          "one_to_one": 571
+        },
+        "f1": 9.295249,
+        "records": 12644,
+        "bases": 8881984,
+        "sha256": "4446385b4e0c9d4f4c25b73903eee0055a77f9d6ddc0f7d8430f74b04e5253f8",
+        "paf_sha256": "e04cb1dfba565cb758b40742618c9bc9c391cda2f45aa6a65ea198c2b538343e"
+      },
+      "command": "/project/Trinity --seqType fq --left /bench/r1.fq --right /bench/r2.fq --CPU 4 --max_memory 12G --no_salmon --output /bench/run/tmp/assembler-work/trinity/trinity_out",
+      "status": "ok",
+      "left_sha256": "2bc46c4e02729314759ce376ec98fbd1c37295b9cacd48a98a70c5532ae712d8",
+      "right_sha256": "6fa7475fa265ef334c7423e61b658b387110f1fa30ff1c7e57857f472ff11660",
+      "tool_sha256": "f2fc99750fa87c981af6c81f81f5fec11dc55c7c5304caefc2608b6c33b79c34",
+      "runner_sha256": "fc343bedd1b2cffaf36da5af4543f70ca286dca27557f7210dce88186dc077ae",
+      "assembly_sha256": "3943f05a9a0ad7212e36c87fa4ea44d736146d607451cda30baf41408da07ff6",
+      "seconds": 23112.367,
+      "cpu_seconds": 12650.155472999999,
+      "peak_rss_bytes": 2113015808,
+      "peak_work_bytes": 2197942272,
+      "sampled_group_rss_bytes": 2174279680
+    }
+  ]
+}
