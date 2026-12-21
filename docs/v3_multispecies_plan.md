@@ -75,14 +75,18 @@
 
 [従来の実行条件](v3_shirokane_busco_2026-12-20.md)を基に、`mjobs.q` の4スロットで予備試験を行う。
 比較する6手法は Mintx v3（`--engine v3`）、v2（`--engine v2 --v2-balanced`）、
-rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintx本体は[全27遺伝暗号表に対応した版](v3.md#genetic-codes)の `b7d939d0`、原核生物の採点は `d4b7886e`、外部4手法は順に
+rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintx本体は[全27遺伝暗号表](v3.md#genetic-codes)と
+[2種類の自動判定](v3_auto_2026-12-21.md)を含む `b3b5e161`、原核生物の採点は `d4b7886e`、外部4手法は順に
 4.3.0、2.15.2、1.3、2.0.1を候補とする。アセンブラには参照情報を渡さない。
 
 既評価の2試料での新旧v3の計測は完了した。6手法を通した予備試験はこれから行う。
 比較ランナーには `--threads 4 --v2-threads 4 --rnabloom-rcr` を指定し、反復ごとに出力先を分ける。
 v3の主比較は真核生物で標準設定、細菌・古細菌で `--v3-organism prokaryote`（本体の `--organism prokaryote`）とする。
-原核生物での標準設定と、全群での `--v3-deep-support` は追加検証に分ける。
-主比較では `--v3-scratch` を使わない。メモリ不足時の一時ディスク併用結果は元の失敗を残して別集計する。
+両群とも `--high-depth auto --fragment-storage auto` を明示する。ノードの一時領域を指定する場合は
+`--scratch-dir "$TMPDIR"` を併記する。各試行のレポートから高深度で追加除外した本数、実際の保存方式、書き出しバイト数を記録する。
+原核生物での真核生物モデル、高深度判定を `off` または `on` に固定した場合、
+保存方式だけを `memory` または `disk` に固定した場合は追加検証に分ける。
+資源不足で再実行した場合は、元の失敗を残して別集計する。
 
 | 段階 | 入力 | 目的 | 6手法の条件数 |
 |---|---|---|---:|
