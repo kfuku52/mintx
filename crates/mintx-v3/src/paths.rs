@@ -487,6 +487,49 @@ impl Extender<'_> {
             })
     }
 
+    /// Classify very shallow paired-end walks after recording their segments
+    /// for minor-arm recovery. Removing a walk must not create a new seed.
+    fn partial_walk(&self, tx: &Transcript, short_limit: usize) -> Option<Reason> {
+        let g = self.graph;
+        if tx.mass >= 2 * (tx.sequence.len() - g.k) as u64 {
+            return None;
+        }
+        if tx.sequence.len() < short_limit {
+            // A pileup on just one side can hide an entire k-mer covered
+            // once on the opposite side. Leave symmetric ends alone.
+            let &[id] = tx.path.as_slice() else {
+                return None;
+            };
+            if self.support.fragments(id) >= 255 || !self.isolated(id) {
+                return None;
+            }
+            let weak = match (g.support(id), g.support(id.rev())) {
+                (1, 1) => return None,
+                (1, _) => id.rev(),
+                (_, 1) => id,
+                _ => return None,
+            };
+            return (g.unconfirmed_end(weak) >= g.k).then_some(Reason::Singleton);
+        }
+        for end in [tx.path[0].rev(), *tx.path.last().unwrap()] {
+            if !g.outgoing(g.end(end)).is_empty() {
+                return Some(Reason::Incomplete);
+            }
+            // Interior votes need not reach the final k-mer. On walks
+            // crossing a segment boundary, check for a mate continuing
+            // beyond that same unconfirmed end.
+            let votes = &self.support.segments[end.index()];
+            if tx.path.len() > 1
+                && votes.total < self.support.limit()
+                && votes.onward[end.strand()] > 0
+                && g.unconfirmed_end(end) >= g.k
+            {
+                return Some(Reason::Tail);
+            }
+        }
+        None
+    }
+
     fn supported(&self, span: u64, mass: u64) -> bool {
         if 2 * mass >= 3 * span {
             return true;
@@ -778,6 +821,12 @@ impl Extender<'_> {
                 if check && tx.sequence.len() >= fragment_limit && self.weak_tail(tx) {
                     self.audit.record(Reason::Tail, &tx.sequence);
                     return false;
+                }
+                if check && eukaryote {
+                    if let Some(reason) = self.partial_walk(tx, fragment_limit) {
+                        self.audit.record(reason, &tx.sequence);
+                        return false;
+                    }
                 }
                 true
             });

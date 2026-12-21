@@ -125,6 +125,29 @@ fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
 }
 
 #[test]
+fn a_one_sided_pileup_can_hide_a_full_kmer_of_single_observations() {
+    let seq = bases(9061, 200);
+    for s in [seq.clone(), rc(&seq)] {
+        let build = |paired, organism, extra| {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 2, &[&s[..144]]);
+            add(&mut builder, extra, &[&s[100..]]);
+            add(&mut builder, 3, &[&bases(9059, 600)]);
+            let options = Config {
+                organism,
+                ..test_config()
+            };
+            sequences(&assemble_with_model(builder, paired, &options).0)
+                .contains(&s.clone().min(rc(&s)))
+        };
+        assert!(!build(Some(100), Organism::Eukaryote, 1));
+        assert!(build(Some(100), Organism::Eukaryote, 2));
+        assert!(build(None, Organism::Eukaryote, 1));
+        assert!(build(Some(100), Organism::Prokaryote, 1));
+    }
+}
+
+#[test]
 fn paired_short_pileups_need_independent_evidence() {
     let seq = bases(9062, 200);
     for reverse in [false, true] {
@@ -267,6 +290,60 @@ fn a_shallow_walk_can_end_at_a_fork_without_a_spanning_fragment() {
     assert!(build(3, None));
     assert!(!build(3, Some(100)));
     assert!(build(4, Some(100)));
+}
+
+#[test]
+fn very_shallow_intermediate_walks_stop_at_unresolved_graph_edges() {
+    let stem = bases(21, 240);
+    let build = |end, organism| {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 1, &[&stem]);
+        add(&mut builder, 1, &[&stem[..end]]);
+        for seed in 821..=830 {
+            add(
+                &mut builder,
+                3,
+                &[&[&stem[215..], &bases(seed, 120)].concat()],
+            );
+        }
+        add(&mut builder, 3, &[&bases(9059, 600)]);
+        let options = Config {
+            organism,
+            ..test_config()
+        };
+        sequences(&assemble_with_model(builder, Some(60), &options).0)
+            .contains(&stem.clone().min(rc(&stem)))
+    };
+    assert!(!build(180, Organism::Eukaryote));
+    assert!(build(240, Organism::Eukaryote));
+    assert!(build(180, Organism::Prokaryote));
+}
+
+#[test]
+fn a_mate_beyond_a_bridged_walk_needs_a_weak_tail_on_that_side() {
+    let seq = bases(1337, 360);
+    let control = bases(9059, 1000);
+    let build = |exit, organism| {
+        let mut builder = Builder::new(25);
+        add(&mut builder, 2, &[&seq[..190], &seq[180..255]]);
+        add(&mut builder, 1, &[&seq[180..255]]);
+        if exit {
+            add(&mut builder, 1, &[&seq[180..], &control]);
+        } else {
+            add(&mut builder, 1, &[&seq[180..]]);
+        }
+        add(&mut builder, 3, &[&control]);
+        let options = Config {
+            organism,
+            ..test_config()
+        };
+        let assembly = assemble_with_model(builder, Some(100), &options).0;
+        assert_eq!(assembly.bridges.len(), 1);
+        sequences(&assembly).contains(&seq.clone().min(rc(&seq)))
+    };
+    assert!(!build(true, Organism::Eukaryote));
+    assert!(build(false, Organism::Eukaryote));
+    assert!(build(true, Organism::Prokaryote));
 }
 
 #[test]
