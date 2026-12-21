@@ -88,9 +88,11 @@ def read_cds(bed, circular, targets):
             continue
         parts.sort()
         chrom, start, end = parts[0]
+        # No PAF target length is available for an entirely missed replicon.
+        # Its expressed CDSs must still count towards the denominator.
         if (len(parts) != 2 or chrom not in circular or start != 0
                 or parts[1][0] != chrom or end > parts[1][1]
-                or parts[1][2] != targets.get(chrom)):
+                or (chrom in targets and parts[1][2] != targets[chrom])):
             raise ValueError(f"unsupported multi-part CDS {name}")
     return features, spans
 

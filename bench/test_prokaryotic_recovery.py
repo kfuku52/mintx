@@ -62,6 +62,15 @@ class RecoveryTest(unittest.TestCase):
         gap = hit("q", 410, 0, 200, 800) + hit("q", 410, 210, 200, 0)
         self.assertEqual(self.run_case(gap, ["c"])["recovered"], 0)
 
+    def test_circular_cds_is_still_eligible_without_a_hit_on_its_replicon(self):
+        self.bed.write_text("c\t900\t1000\twrap\nc\t0\t100\twrap\np\t0\t200\tx\n")
+        for rows in ["", hit("r", 200, 0, 200, 0, chrom="p")]:
+            x = self.run_case(rows, ["c"])
+            self.assertEqual((x["eligible"], x["recovered"], x["recovery"]), (1, 0, 0))
+        self.bed.write_text("c\t900\t999\twrap\nc\t0\t100\twrap\n")
+        with self.assertRaisesRegex(ValueError, "multi-part"):
+            self.run_case(hit("r", 200, 0, 200, 0), ["c"])
+
     def test_chimeras_require_two_distinct_reliable_pieces(self):
         rows = ""
         for name in ("op", "inv", "join", "repeat", "overlap"):
