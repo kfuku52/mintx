@@ -1,35 +1,73 @@
 # Mintx v3の多生物種ベンチマーク計画
 
-**提案段階。8種16試料で、同一入力を与えたときの転写産物の復元、誤結合、実行コストを比較する。**
-主評価は各試料500万ペアでの一対一F1。種ごとの得意・不得意を示し、代表配列への絞り込みは別に評価する。
-候補のメタデータを確認した段階で、試料の未見性、実験条件の固定、アセンブリの実行は未完了。
+**真核生物19種・細菌5種・古細菌3種の計27種54試料で、6手法の復元性能、誤結合、実行コストを比較する。**
+主比較は各試料500万ペア。真核生物は転写産物の一対一F1、細菌・古細菌はそれぞれ発現CDSの復元率で評価する。
+現段階では公開データの候補を選定した。未見性の判定、参照・実験条件の固定、アセンブリと採点は未実施。
 
 ## 1. 試料候補
 
-[候補TSV](v3_multispecies_candidates.tsv)にRun、BioSample、研究、FASTQのURL・サイズ・公開MD5を記録した。
-各種2研究から1試料ずつ選ぶ。表の右端は各種でENAの登録リード数が少ない方を事前に選んだ全量試験の候補（TSVの `full_depth=1`）。
+当初の8種をすべて残し、イネとシロイヌナズナに加えて緑藻のクラミドモナス、紅藻、灰色藻を含める。
+[真核生物の分類](https://doi.org/10.1111/jeu.12691)を参考に、離れた系統を含む7群に分けた。
+ここでの群は集計用で、系統樹上の枝長による距離は推定していない。
 
-| 生物種 | 試料A | 試料B | 全量 |
-|---|---|---|---|
-| シロイヌナズナ | SRR33339778 | SRR30855151 | B |
-| イネ（ジャポニカ） | SRR12023559 | DRR400705 | B |
-| キイロショウジョウバエ | DRR351377 | ERR2196293 | B |
-| 線虫 *C. elegans* | SRR1050780 | SRR19423254 | B |
-| ゼブラフィッシュ | SRR2029856 | SRR20651077 | B |
-| マウス | SRR32903297 | SRR31588239 | A |
-| ヒト | SRR32139880 | SRR7741229 | A |
-| 出芽酵母 | SRR14208249 | SRR7696781 | A |
+各種2研究から1試料ずつ選び、[候補TSV](v3_multispecies_candidates.tsv)にRun、BioSample、研究、FASTQのURL・サイズ・公開MD5を記録した。
+「全量」は種内でENAの登録リード数が少ない方（TSVの `full_depth=1`）。参照欄は[NCBI Datasets](https://www.ncbi.nlm.nih.gov/datasets/genome/)のゲノム候補。
+
+### 真核生物
+
+| 集計群 | 生物種 | 試料A | 試料B | 全量 | 参照候補 |
+|---|---|---|---|---|---|
+| Archaeplastida | シロイヌナズナ | SRR33339778 | SRR30855151 | B | [GCF_000001735.4](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000001735.4/) |
+| Archaeplastida | イネ（ジャポニカ） | SRR12023559 | DRR400705 | B | [GCF_034140825.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_034140825.1/) |
+| Archaeplastida | 緑藻 *Chlamydomonas reinhardtii* | SRR8306012 | SRR13355914 | A | [GCF_000002595.2](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000002595.2/) |
+| Archaeplastida | 紅藻 *Cyanidioschyzon merolae* | SRR5742239 | SRR17295767 | A | [GCF_000091205.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000091205.1/) |
+| Archaeplastida | 灰色藻 *Cyanophora paradoxa* | ERR3487429 | SRR11829735 | A | [GCA_004431415.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCA_004431415.1/) |
+| Opisthokonta | キイロショウジョウバエ | DRR351377 | ERR2196293 | B | [GCF_000001215.4](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000001215.4/) |
+| Opisthokonta | 線虫 *Caenorhabditis elegans* | SRR1050780 | SRR19423254 | B | [GCF_000002985.6](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000002985.6/) |
+| Opisthokonta | ゼブラフィッシュ | SRR2029856 | SRR20651077 | B | [GCF_052040795.2](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_052040795.2/) |
+| Opisthokonta | マウス | SRR32903297 | SRR31588239 | A | [GCF_000001635.27](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000001635.27/) |
+| Opisthokonta | ヒト | SRR32139880 | SRR7741229 | A | [GCF_000001405.40](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000001405.40/) |
+| Opisthokonta | 出芽酵母 | SRR14208249 | SRR7696781 | A | [GCF_000146045.2](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000146045.2/) |
+| Opisthokonta | 襟鞭毛虫 *Salpingoeca rosetta* | SRR9945457 | SRR29012926 | A | [GCF_000188695.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000188695.1/) |
+| SAR | 珪藻 *Phaeodactylum tricornutum* | SRR3593897 | SRR32001602 | A | [GCF_000150955.2](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000150955.2/) |
+| SAR | 繊毛虫 *Tetrahymena thermophila* | SRR26924267 | SRR12091722 | A | [GCF_000189635.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000189635.1/) |
+| SAR | リザリア *Bigelowiella natans* | DRR059017 | SRR7309405 | A | [GCA_000320545.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCA_000320545.1/) |
+| Amoebozoa | 細胞性粘菌 *Dictyostelium discoideum* | SRR31059543 | SRR31609129 | A | [GCF_000004695.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000004695.1/) |
+| Haptista | ハプト藻 *Emiliania huxleyi* | SRR10584696 | SRR8501276 | A | [GCF_000372725.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000372725.1/) |
+| Cryptista | クリプト藻 *Guillardia theta* | SRR6475615 | SRR1294409 | A | [GCF_000315625.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000315625.1/) |
+| Discoba | ヘテロロボサ *Naegleria gruberi* | SRR32097004 | SRR33446579 | A | [GCF_000004985.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000004985.1/) |
+
+### 細菌・古細菌
+
+| ドメイン | 生物種 | 試料A | 試料B | 全量 | 参照候補 |
+|---|---|---|---|---|---|
+| 細菌 | 大腸菌 *Escherichia coli* K-12 MG1655 | SRR32251897 | SRR21629287 | A | [GCF_000005845.2](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000005845.2/) |
+| 細菌 | 枯草菌 *Bacillus subtilis* 168 | DRR191208 | SRR15049592 | A | [GCF_000009045.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000009045.1/) |
+| 細菌 | シアノバクテリア *Synechocystis* sp. PCC 6803 | SRR14352896 | SRR12344729 | A | [GCF_000009725.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000009725.1/) |
+| 細菌 | 放線菌 *Streptomyces coelicolor* A3(2) | SRR24874357 | SRR22328213 | A | [GCF_000203835.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000203835.1/) |
+| 細菌 | *Deinococcus radiodurans* R1 | SRR5441788 | SRR2006114 | A | [GCF_020546685.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_020546685.1/) |
+| 古細菌 | 好塩性 *Haloferax volcanii* | SRR11747727 | DRR213974 | A | [GCF_000025685.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000025685.1/) |
+| 古細菌 | 好熱好酸性 *Sulfolobus acidocaldarius* | DRR1063495 | SRR6372035 | A | [GCF_000012285.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000012285.1/) |
+| 古細菌 | メタン生成菌 *Methanococcus maripaludis* S2 | SRR10586505 | SRR4136264 | A | [GCF_000011585.1](https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000011585.1/) |
+
+### 選定時の確認と採点前の条件
 
 - [ENAのファイルレポート](https://ena-docs.readthedocs.io/en/latest/retrieval/programmatic-access/file-reports.html)で
-  全件がIlluminaのペアエンドRNA-seqであり、BioSample IDと研究IDがそれぞれ16件あることを確認した（2026年12月21日）。
-  圧縮FASTQは32ファイル、計42,134,021,975バイト。全URLのHTTP HEADでサイズが一致した。
+  全件がIlluminaのペアエンドRNA-seqで、BioSample IDと研究IDがそれぞれ54件あることを確認した（2026年12月21日）。
+  圧縮FASTQは108ファイル、計106,157,569,951バイト。全URLのHTTP HEADでサイズが一致した。
   [過去の入力QC](evidence/holdout_input_qc_2026-10-04.json)がある6試料は旧記録のMD5とも一致。
-  追加10試料のFASTQ本体は未取得。登録リード数から実際のリード長や鎖方向は断定しない。
+  残る48試料のFASTQ本体は未取得。登録リード数から実際のリード長や鎖方向は断定しない。
+- 25種ではNCBIでタンパク質コード遺伝子の注釈件数を確認した。*B. natans* の注釈候補は[EnsemblのBigna1](https://jun2026-protists.ensembl.org/Bigelowiella_natans/Info/Annotation/)。
+  灰色藻は[ゲノム論文](https://pmc.ncbi.nlm.nih.gov/articles/PMC6704402/)の遺伝子モデルと登録アセンブリの対応が未確認。
+  同一リリースのゲノムと注釈を確保できない場合は参照依存の指標を欠測とし、速度や再マッピングなどを探索用に報告する。
+- 株・品種と参照の対応を確認する。特に *E. huxleyi* は試料がUNC1419とCCMP 371、参照がCCMP1516で、
+  *H. volcanii* も試料がH26、参照がDS2。株差の影響を切り分けられない試料は探索用に分ける。
+  共培養由来のリード、rRNA残存率、オルガネラ由来の割合を記録し、真核生物の核転写産物と細胞小器官・ヌクレオモルフ由来の出力を区別する。
 - 開発で使ったRun・BioSample・研究・FASTQのハッシュを過去の実験記録と突合する。
   シロイヌナズナとハエは[既評価の種](v3_transfer_2026-12-20.md)。種、研究、試料の各レベルで既知・未見・不明を分ける。
   組織、株、ライブラリ調製が異なるため、種ごとの結果には試料差も含まれる。
-- 採点前にバルクRNA-seqであることと参照との適合を原記録で確認し、公開MD5、gzip、ペアID、
-  ペア数、長さ分布、鎖方向を検査する。開発と重なる試料や不適格な試料は理由を記録し、
+- 採点前にバルクRNA-seqであることを原記録で確認し、公開MD5、gzip、ペアID、
+  500万組以上の有効ペア、長さ分布、鎖方向を検査する。開発と重なる試料や不適格な試料は理由を記録し、
   測定前に同種の別研究から補充する。独立性の確認ができない試料は探索用に分ける。
 
 ## 2. SHIROKANEでの実施順
@@ -42,20 +80,24 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
 | 段階 | 入力 | 目的 | 6手法の条件数 |
 |---|---|---|---:|
 | 予備試験 | 既評価のSRR5285482、SRR11541883から各100万ペア | 入出力・採点・必要資源の確認。集計外 | 12 |
-| 低深度 | 全16試料 × 100万ペア | 少ないリードでの断片化と再現率 | 96 |
-| 主比較 | 全16試料 × 500万ペア | 復元、誤結合、BUSCO、時間とメモリ | 96 |
-| 全量 | 各種1試料 × 全ペア | 深度を増やしたときの品質と資源の変化 | 48 |
+| 低深度・先行 | 16試料 × 100万ペア | 真核7群と細菌・古細菌で採点と資源の確認 | 96 |
+| 低深度・残り | 38試料 × 100万ペア | 少ないリードでの断片化と復元率 | 228 |
+| 主比較 | 全54試料 × 500万ペア | 復元、誤結合、BUSCO、時間とメモリ | 324 |
+| 全量 | 各種1試料 × 全ペア | 深度を増やしたときの品質と資源の変化 | 162 |
+
+低深度ではイネ、クラミドモナス、襟鞭毛虫、繊毛虫、細胞性粘菌、ハプト藻、クリプト藻、*N. gruberi* と
+細菌・古細菌全8種の試料Aを先に処理する。先行分は低深度の集計に一度だけ含める。
 
 1. 予備試験で[比較ランナー](../bench/run_real_rnaseq_assemblers.py)の実コマンドと出力対象を確認する。
    全手法で鎖方向指定なしを基本とし、RNA-Bloomの右リードの向き（`-rcr`）を確認する。
-   種別のゲノム・注釈・cDNAを同一リリースでそろえ、索引、BUSCO系統データ、バイナリ、
+   種別のゲノム・注釈と真核生物のcDNAまたは原核生物のCDSを同一リリースでそろえ、索引、BUSCO系統データ、バイナリ、
    引数、乱数シード、試料、除外規則、時間・メモリ上限をハッシュ付きで固定してから本試験に入る。
 2. ペア単位で無作為抽出し（シード `20261221`）、100万組は500万組に含める。各深度で入力順を戻し、
    展開済みの同じFASTQを全手法に渡す。共通の前処理以外は各手法の標準処理に任せる。
    リード長の違いを確認できるよう入力塩基数も記録する。
 3. 主比較では同じノード種・資源上限で実行順を入れ替え、各条件で予熱1回、計測3回。
    初回計測のFASTAを採点し、ハッシュが変わればその出力も採点して変動を示す。
-   他の深度は各1回の参考値。主比較384回と他深度144回で計528回。予備試験、追加検証、採点は別枠。
+   他の深度は各1回の参考値。全候補を実行すると主比較1,296回と他深度486回で計1,782回。予備試験、追加検証、採点は別枠。
    予備試験と低深度の実績から必要なスロット時間と保存容量を見積もり、同時実行数を決める。
 4. 壁時計時間、CPU時間、ジョブ全体のピークメモリ、一時ディスク使用量を記録する。
    キュー待ち・展開・採点は分離し、中央値と範囲を示す。プロセス単体の最大RSSとジョブ全体のメモリは分ける。
@@ -64,25 +106,54 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
 
 ## 3. 評価と集計
 
-- **主指標**　各深度の入力をSalmonで共通参照に定量し、TPM ≥ 1の転写産物を評価対象とする。
+### 真核生物の転写産物
+
+- **一対一F1**　各深度の入力をSalmonで共通参照に定量し、TPM ≥ 1の核転写産物を評価対象とする。
   全出力をminimap2（`-x asm5 -c --secondary=yes -N 20`）で整列し、同一率 ≥ 95%、
   整列長 ≥ 100塩基、出力と参照の双方を90%以上覆うヒットで[一対一の最大対応](../bench/one_to_one_recovery.py)を求める。
-  F1（%）は復元数の200倍を「出力数＋評価対象数」で割る。復元数、適合率、再現率、両側95%も併記する。
-  実データでは未注釈の正しい出力も未一致になり得る。
-- **出力量と誤結合**　出力本数・総塩基数・N50・長さ分布を示す。[共通上限での比較](v3_representatives_2026-12-21.md#出力量をそろえた比較)を再現し、
-  200塩基以上、同じ本数、同じ総塩基数の各条件で再採点する。
-  [ゲノム整列と再マッピング](../bench/evaluate_real_rnaseq_assemblies.py)で接合部の適合率・再現率と適正ペア率を測る。
+  F1（%）は復元数の200倍を「出力数＋評価対象数」で割る。復元数、適合率、再現率、双方の被覆閾値を95%にした結果も併記する。
+  主表では全出力を分母に含める。未注釈の正しい出力も未一致になり得るため、非核由来と判定できた出力を除いた値も示す。
+- **接合部と誤結合**　[ゲノム整列](../bench/evaluate_real_rnaseq_assemblies.py)で接合部の適合率・再現率を測る。
   [キメラ候補](v3_shirokane_longest_cds_2026-12-21.md)は全出力と400塩基以上で件数・割合・Mb当たり件数を示し、
   [厳格な閾値](../bench/augment_real_rnaseq_chimera_thresholds.py)でも確認する。
-- **完全性と重複**　主比較と全量ではBUSCOのtranscriptomeモードを使い、同一種の全手法で同じ系統・版を使う。
-  C/S/D/F/Mの実数と割合、発現参照の完全群のうち復元した割合を報告する。異なる系統の群数は合算しない。
-  全手法の通常出力を主表にする。別途v3で `--representatives` を指定し、通常出力のハッシュが一致することを確認する。
+- **代表配列**　別途v3で `--representatives` を指定し、通常出力のハッシュが一致することを確認する。
   [代表FASTAを再採点](v3_representatives_2026-12-21.md#代表セットのbusco)し、選択前後を同一BUSCO IDで対応させ、
   D→S、D→断片・欠損、失った完全群、新規の完全群、遺伝子の保持率を調べる。
   全手法に同じ[参照依存の最長CDS選択](v3_shirokane_longest_cds_2026-12-21.md)を施す比較は、タンパク質モードで別集計する。
-- **比較単位**　主比較でv3と各手法のF1差を試料ごとに計算し、種内平均を取ってから8種を等重みで平均する。
-  種別の差、勝敗・同点、1種ずつ外したときの範囲を示す。欠測時は対応の取れる試料数を明記し、
-  完走した試料だけで8種全体の優位を主張しない。深度違いと実行反復は独立試料に数えない。
+  *T. thermophila* は大核を参照にし、[核の遺伝暗号表6](https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi?chapter=tgencodes#SG6)で
+  TAAとTAGがグルタミンを指定するため、[標準の終止コドンを使う代表選択](v3.md#representative-transcripts)の比較から外す。塩基配列のF1は評価する。
+
+### 細菌・古細菌の発現CDS
+
+[細菌](https://pubmed.ncbi.nlm.nih.gov/25006232/)と[古細菌](https://pubmed.ncbi.nlm.nih.gov/19884261/)では、
+複数のCDSを含む転写産物がある。1出力で複数CDSの復元を認める。以下の採点処理は本試験までに実装・検証する。
+
+- **評価対象**　各深度の入力を株に対応した参照ゲノムへ整列し、固有に整列したリードが塩基の80%以上を覆う
+  注釈済みCDS（100塩基以上）を数える。rRNAは除く。多重マッピングで評価から外れたCDS数も示す。
+- **復元率**　単一の出力の連続したゲノム整列が、対象CDSの90%以上を同一率95%以上で覆えば復元とする。
+  CDS内で被覆と同一率を計算し、別々の出力の断片は合算しない。同じCDSの重複復元は1件にまとめ、
+  復元数を対象数で割る。分母が0なら欠測。転写単位の全長復元は境界の独立した注釈がある場合のみ別に採点する。
+- **誤結合**　同じ鎖で隣接する複数CDSをまたぐだけではキメラに数えない。環状配列の原点をまたぐ整列をつないだ上で、
+  それぞれ200塩基以上の重ならない2区間が別の染色体・プラスミド、または互いに逆向きに固有整列する出力を候補とする。
+  同一鎖の遠隔結合はこの定義では検出できない。真核生物のキメラ率とは別表にする。
+- **採点の検証**　正解付きの単一CDS、複数CDS、重複、分断、環状配列の原点通過、別染色体の結合を含む小規模な模擬例で、
+  各CDSの復元数とキメラ候補が事前の期待値と一致することを確認する。
+
+### 全手法の比較と集計
+
+- **出力量**　通常出力の本数・総塩基数・N50・長さ分布と、入力リードの再マッピング時の適正ペア率を示す。
+  [共通上限での比較](v3_representatives_2026-12-21.md#出力量をそろえた比較)を再現し、
+  200塩基以上、同じ本数、同じ総塩基数の各条件で再採点する。復元率の上昇と過剰出力を分けて読む。
+- **完全性と重複**　主比較と全量では[BUSCOのtranscriptomeモード](https://busco.ezlab.org/busco_userguide)を使い、
+  ドメインに応じた処理を選ぶ。同一種の全手法で系統・版を固定し、C/S/D/F/Mの実数と割合を示す。
+  真核生物では発現参照の完全群のうち復元した割合も報告する。異なる系統の群数は合算しない。
+  遺伝暗号や系統に対応しない翻訳依存の評価は欠測とする。
+- **比較単位**　主比較でv3と各手法の主指標の差（ポイント）を同一試料内で取り、種内平均を求める。
+  真核生物は群内で各種の平均を取り、次に7群を等重みで平均する。19種の等重み平均、元の8種と追加11種の内訳も示す。
+  細菌5種、古細菌3種はそれぞれ種を等重みで平均する。3ドメインを横断する総合順位は付けない。
+- **頑健性**　種別の差、勝敗・同点に加え、種の等重み平均は1種ずつ、群の等重み平均は1群ずつ外したときの範囲を示す。
+  欠測時は対応の取れる試料・種・群の数と除外理由を明記し、
+  所定の種が欠けた集計は部分集計とする。1種だけの群からその系統全体への一般化はしない。深度違いと実行反復は独立試料に数えない。
 
 ## 4. 新規性の検証と成果物
 
@@ -99,7 +170,7 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
 正解付きの追加試験では、既知の[模擬データでの弱点](v3_simulations_2026-12-20.md)を踏まえ、
 類似遺伝子、共有エクソン、発現量の偏りを含む未使用の鋳型群・シードとSIRV・ERCCを事前に指定する。
 
-成果物は固定した試料・設定一覧、試行別ログとハッシュ、試料別・種別の比較表、
-F1対実行時間の図、BUSCO遷移表、失敗一覧とする。
+成果物は固定した試料・設定一覧、試行別ログとハッシュ、試料別・種別・系統別の比較表、
+F1またはCDS復元率と実行時間の関係図、BUSCO遷移表、失敗一覧とする。
 [既存のSOTA判定](sota_evidence_protocol.md)は[v2専用](../bench/validate_sota_evidence.py)。
 この比較の目的は、v3の利点と損失がどの生物種・条件で再現するかを示すことに置く。
