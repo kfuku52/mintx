@@ -110,17 +110,29 @@ pub fn decode_kmer(mut bits: u128, k: usize) -> Vec<u8> {
     seq
 }
 
+/// Return the uppercase DNA complement, mapping non-canonical bases to N.
+#[inline]
+pub fn complement_base(base: u8) -> u8 {
+    const COMPLEMENT: [u8; 256] = {
+        let mut table = [b'N'; 256];
+        let mut i = 0;
+        while i < 256 {
+            table[i] = match i as u8 {
+                b'A' | b'a' => b'T',
+                b'C' | b'c' => b'G',
+                b'G' | b'g' => b'C',
+                b'T' | b't' | b'U' | b'u' => b'A',
+                _ => b'N',
+            };
+            i += 1;
+        }
+        table
+    };
+    COMPLEMENT[base as usize]
+}
+
 pub fn reverse_complement_sequence(seq: &[u8]) -> Vec<u8> {
-    seq.iter()
-        .rev()
-        .map(|&base| match base {
-            b'A' | b'a' => b'T',
-            b'C' | b'c' => b'G',
-            b'G' | b'g' => b'C',
-            b'T' | b't' | b'U' | b'u' => b'A',
-            _ => b'N',
-        })
-        .collect()
+    seq.iter().rev().copied().map(complement_base).collect()
 }
 
 // Use a single machine word per strand whenever the entire k-mer fits.
@@ -179,6 +191,12 @@ mod tests {
 
     #[test]
     fn reverse_complement_accepts_lowercase_and_rna() {
+        for base in 0..=u8::MAX {
+            assert_eq!(
+                complement_base(base),
+                encode_base(base).map_or(b'N', |x| decode_base(x ^ 3))
+            );
+        }
         assert_eq!(reverse_complement_sequence(b"aacgtnu"), b"ANACGTT");
     }
 

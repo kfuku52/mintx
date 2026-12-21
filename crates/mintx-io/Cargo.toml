@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 anyhow = "1.0"
 flate2.workspace = true
+mintx-kmer = { path = "../mintx-kmer" }
 tempfile = { version = "3.20", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

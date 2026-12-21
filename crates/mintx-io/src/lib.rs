@@ -18,13 +18,7 @@ impl Record {
     pub fn reverse_complement_in_place(&mut self) {
         self.seq.reverse();
         for base in &mut self.seq {
-            *base = match *base {
-                b'A' | b'a' => b'T',
-                b'C' | b'c' => b'G',
-                b'G' | b'g' => b'C',
-                b'T' | b't' | b'U' | b'u' => b'A',
-                _ => b'N',
-            };
+            *base = mintx_kmer::complement_base(*base);
         }
         if let Some(qual) = &mut self.qual {
             qual.reverse();

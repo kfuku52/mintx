@@ -136,18 +136,29 @@ impl GeneticCode {
 }
 
 /// NCBI lists triplets in TCAG order, with the third base changing fastest.
+#[inline]
 pub(crate) fn index(codon: &[u8]) -> Option<usize> {
-    fn digit(base: u8) -> Option<usize> {
-        match base.to_ascii_uppercase() {
-            b'T' | b'U' => Some(0),
-            b'C' => Some(1),
-            b'A' => Some(2),
-            b'G' => Some(3),
-            _ => None,
+    // A value outside the two-bit alphabet sets a bit above the six
+    // index bits in any of the three positions. Check ambiguity once.
+    const DIGIT: [u8; 256] = {
+        let mut table = [u8::MAX; 256];
+        let mut i = 0;
+        while i < 256 {
+            table[i] = match i as u8 {
+                b'T' | b't' | b'U' | b'u' => 0,
+                b'C' | b'c' => 1,
+                b'A' | b'a' => 2,
+                b'G' | b'g' => 3,
+                _ => u8::MAX,
+            };
+            i += 1;
         }
-    }
+        table
+    };
     let &[a, b, c] = codon else { return None };
-    Some(16 * digit(a)? + 4 * digit(b)? + digit(c)?)
+    let digit = |base: u8| usize::from(DIGIT[base as usize]);
+    let idx = (digit(a) << 4) | (digit(b) << 2) | digit(c);
+    (idx < 64).then_some(idx)
 }
 
 #[cfg(test)]
@@ -171,6 +182,13 @@ mod tests {
 
     #[test]
     fn triplets_use_tcag_order_and_allow_rna() {
+        for pos in 0..3 {
+            for raw in 0..=u8::MAX {
+                let mut codon = *b"TCG";
+                codon[pos] = raw;
+                assert_eq!(index(&codon).is_some(), b"TCAGUtcagu".contains(&raw));
+            }
+        }
         let mut expected = 0;
         for &a in b"TCAG" {
             for &b in b"TCAG" {

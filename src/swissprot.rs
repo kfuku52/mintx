@@ -1840,7 +1840,7 @@ fn translated_frame(
             code.translate(&seq[pos..pos + 3])
         } else {
             let end = seq.len() - pos;
-            let codon = [seq[end - 1], seq[end - 2], seq[end - 3]].map(complement_dna_base);
+            let codon = [seq[end - 1], seq[end - 2], seq[end - 3]].map(mintx_kmer::complement_base);
             code.translate(&codon)
         }
     })
@@ -1887,16 +1887,6 @@ fn peptide_kmer_mask(k: usize) -> u64 {
         u64::MAX
     } else {
         (1_u64 << (8 * k)) - 1
-    }
-}
-
-fn complement_dna_base(base: u8) -> u8 {
-    match base.to_ascii_uppercase() {
-        b'A' => b'T',
-        b'C' => b'G',
-        b'G' => b'C',
-        b'T' | b'U' => b'A',
-        _ => b'N',
     }
 }
 

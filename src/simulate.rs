@@ -7,7 +7,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
 
 use mintx_io::paths::{append_suffix, validate_paths};
-use mintx_kmer::reverse_complement_sequence;
+use mintx_kmer::complement_base;
 
 #[derive(Args, Debug, Clone)]
 pub struct SimulateArgs {
@@ -688,6 +688,10 @@ fn write_reads(
     );
 
     let mut fragment_counts = vec![0_usize; transcripts.len()];
+    // Reuse the mate buffers and emit the constant FASTQ quality line in one write.
+    let mut r1 = Vec::with_capacity(args.read_len);
+    let mut r2 = Vec::with_capacity(args.read_len);
+    let quality = vec![b'I'; args.read_len];
     for frag_id in 0..args.fragments {
         let target = rng.f64() * total;
         let pos = cumulative.partition_point(|&(_, end)| end < target);
@@ -705,12 +709,20 @@ fn write_reads(
         );
         let frag = &tx[start..start + frag_len];
 
-        let mut r1 = frag[..args.read_len].to_vec();
-        let mut r2 = reverse_complement_sequence(&frag[frag_len - args.read_len..]);
+        r1.clear();
+        r1.extend_from_slice(&frag[..args.read_len]);
+        r2.clear();
+        r2.extend(
+            frag[frag_len - args.read_len..]
+                .iter()
+                .rev()
+                .copied()
+                .map(complement_base),
+        );
         mutate(&mut r1, args.error_rate, rng);
         mutate(&mut r2, args.error_rate, rng);
-        write_fastq(&mut left, frag_id, "/1", &r1)?;
-        write_fastq(&mut right, frag_id, "/2", &r2)?;
+        write_fastq(&mut left, frag_id, "/1", &r1, &quality)?;
+        write_fastq(&mut right, frag_id, "/2", &r2, &quality)?;
     }
 
     left.flush()?;
@@ -756,13 +768,17 @@ fn mutate(seq: &mut [u8], error_rate: f64, rng: &mut XorShift64) {
     }
 }
 
-fn write_fastq<W: Write>(writer: &mut W, id: usize, suffix: &str, seq: &[u8]) -> Result<()> {
+fn write_fastq<W: Write>(
+    writer: &mut W,
+    id: usize,
+    suffix: &str,
+    seq: &[u8],
+    quality: &[u8],
+) -> Result<()> {
     writeln!(writer, "@read{}{}", id + 1, suffix)?;
     writer.write_all(seq)?;
     writer.write_all(b"\n+\n")?;
-    for _ in seq {
-        writer.write_all(b"I")?;
-    }
+    writer.write_all(quality)?;
     writer.write_all(b"\n")?;
     Ok(())
 }
