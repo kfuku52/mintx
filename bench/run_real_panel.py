@@ -312,7 +312,10 @@ def main() -> int:
         default="split",
         help="How gene-level expression is projected to transcripts.",
     )
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument(
         "--tools",
         default="mintx",

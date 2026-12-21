@@ -33,7 +33,10 @@ def main() -> int:
     parser.add_argument("--left", required=True)
     parser.add_argument("--right")
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="mintx")
+    parser.add_argument(
+        "--mintx-bin", default="mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--revcomp-left", action="store_true")
     parser.add_argument("--revcomp-right", action="store_true")
     parser.add_argument("--ratio-cutoff", type=float, default=0.06)

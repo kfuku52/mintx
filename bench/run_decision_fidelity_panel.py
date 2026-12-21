@@ -35,7 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--outdir", required=True, type=Path)
     parser.add_argument("--tools", default=DEFAULT_TOOLS)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument(
         "--mintx-min-count",
         type=int,

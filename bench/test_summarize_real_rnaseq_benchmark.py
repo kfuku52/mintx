@@ -23,6 +23,10 @@ class RealRnaSummaryTests(unittest.TestCase):
             "busco_duplicated_percent": "10", "busco_fragmented_percent": "0", "busco_missing_percent": "10",
         }
 
+    def test_default_summary_uses_current_runner_tools(self) -> None:
+        self.assertEqual(summary.ORDER, ["mintx-v3", "rnaspades", "rnabloom"])
+        self.assertEqual(summary.DISPLAY["mintx-v3"], "MinTx v3")
+
     def test_recovery_count_rate_mismatch_is_rejected(self) -> None:
         row = self.row()
         summary.validate_row(row)

@@ -63,7 +63,10 @@ def main() -> int:
     parser.add_argument("--right")
     parser.add_argument("--truth")
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="mintx")
+    parser.add_argument(
+        "--mintx-bin", default="mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--variants", default="memory,bucket,tight-chunk,tight-split")
     parser.add_argument(
         "--per-transcript-details",

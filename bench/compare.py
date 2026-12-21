@@ -719,7 +719,10 @@ def main() -> int:
         default="bowtie2-build",
         help="bowtie2-build executable used by --read-remap; may be a path or PATH-resolved name",
     )
-    parser.add_argument("--mintx-bin", default="mintx")
+    parser.add_argument(
+        "--mintx-bin", default="mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--mintx-revcomp-right", action="store_true")
     parser.add_argument("--mintx-revcomp-left", action="store_true")
     parser.add_argument(

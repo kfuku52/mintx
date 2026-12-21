@@ -17,7 +17,10 @@ from pathlib import Path
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--seeds", default="17,19,23")
     parser.add_argument("--variants", default="same,cross")
     parser.add_argument("--reuse-inputs", action="store_true")

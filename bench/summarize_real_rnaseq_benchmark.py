@@ -12,11 +12,12 @@ from pathlib import Path
 
 
 ORDER = [
-    "mintx-v2",
+    "mintx-v3",
     "rnaspades",
     "rnabloom",
 ]
 DISPLAY = {
+    "mintx-v3": "MinTx v3",
     "mintx-v2": "MinTx v2",
     "rnaspades": "rnaSPAdes",
     "rnabloom": "RNA-Bloom",

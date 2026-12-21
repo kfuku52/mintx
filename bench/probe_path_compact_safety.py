@@ -287,7 +287,10 @@ PRESETS = {
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--input-template", default="work/isoform-seed{seed}")
     parser.add_argument("--seeds", default="7,11,13,17,19,23")
     parser.add_argument("--variants", default="d16-density,d16-density-aggressive")

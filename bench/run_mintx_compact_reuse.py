@@ -26,7 +26,10 @@ def main() -> int:
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--left", required=True, type=Path)
     parser.add_argument("--right", required=True, type=Path)
-    parser.add_argument("--mintx-bin", required=True, type=Path)
+    parser.add_argument(
+        "--mintx-bin", required=True, type=Path,
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--standard-work", required=True, type=Path)
     args = parser.parse_args()
 

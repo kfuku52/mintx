@@ -65,7 +65,8 @@ def main() -> int:
     parser.add_argument(
         "--mintx-bin",
         type=Path,
-        default=ROOT / "target" / "release" / "mintx",
+        default=ROOT / "target" / "release" / "mintx-legacy",
+        help="historical binary with the stitch command (revision 5f2f3906)",
     )
     parser.add_argument(
         "--measure-materializer-resources",

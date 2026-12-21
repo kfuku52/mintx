@@ -16,7 +16,10 @@ from pathlib import Path
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--scenario-label", default="")
     parser.add_argument("--seeds", default="7,11,13,17,19,23")
     parser.add_argument("--low-fit-fractions", default="0,0.002,0.005,0.01,0.02,0.05")

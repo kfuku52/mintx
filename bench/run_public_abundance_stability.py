@@ -64,7 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bootstrap-pairs", type=int, default=20000)
     parser.add_argument("--seed", type=int, default=20260716)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--mintx-bin", default="target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument(
         "--conda-prefix",
         type=Path,

@@ -31,7 +31,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(result["returncode"], 0)
 
-    def test_v3_is_isolated_from_v2_and_selects_external_tool_directory(self) -> None:
+    def test_mintx_and_external_tools_receive_only_their_own_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             args = [
@@ -57,8 +57,9 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 self.assertEqual(env["PATH"].split(os.pathsep)[0], str(root / "native"))
                 calls.append(command)
                 dest = Path(flag_value(command, "-o"))
-                if "--engine" in command:
-                    self.assertEqual(flag_value(command, "--engine"), "v3")
+                self.assertNotIn("--engine", command)
+                if command[0] == str(root / "mintx"):
+                    self.assertEqual(command[1], "assemble")
                     self.assertEqual(flag_value(command, "--organism"), "prokaryote")
                     self.assertEqual(flag_value(command, "--high-depth"), "on")
                     self.assertEqual(flag_value(command, "--fragment-storage"), "auto")
@@ -145,67 +146,21 @@ echo AC >> "$2/TransLiG.fa"
                 self.assertEqual(runner.main(), 0)
             self.assertEqual((root / "assemblies/translig.fa").read_text(), ">ok\nAC\n")
 
-    def test_single_path_profile_adds_no_component_flow_flags(self) -> None:
-        self.assertEqual(runner.v2_path_profile_flags("single", 1.0, 16_384), [])
-
-    def test_balanced_profile_uses_measured_risk_limits(self) -> None:
-        flags = runner.v2_path_profile_flags("balanced", 1.5, 8_192)
-        self.assertIn("--v2-balanced", flags)
-        self.assertIn("--v2-component-flow", flags)
-        self.assertEqual(flag_value(flags, "--v2-component-flow-min-coverage"), "1.5")
-        self.assertEqual(flag_value(flags, "--v2-component-flow-max-paths"), "8192")
-        self.assertEqual(
-            flag_value(flags, "--v2-component-flow-max-non-dominant"), "6"
-        )
-        self.assertEqual(
-            flag_value(flags, "--v2-component-flow-max-unsupported"), "4"
-        )
-
-    def test_conservative_profile_uses_stricter_risk_limits(self) -> None:
-        flags = runner.v2_path_profile_flags("conservative", 1.0, 16_384)
-        self.assertEqual(
-            flag_value(flags, "--v2-component-flow-max-non-dominant"), "3"
-        )
-        self.assertEqual(
-            flag_value(flags, "--v2-component-flow-max-unsupported"), "2"
-        )
-
-    def test_unknown_profile_is_rejected(self) -> None:
-        with self.assertRaises(ValueError):
-            runner.v2_path_profile_flags("unknown", 1.0, 16_384)
-
-    def test_spectral_correction_opt_out_is_forwarded_to_v2(self) -> None:
-        self.assertEqual(
-            runner.v2_spectral_correction_flag(False),
-            "--v2-no-spectral-correction",
-        )
-        self.assertEqual(
-            runner.v2_spectral_correction_flag(True),
-            "--v2-spectral-correction",
-        )
-
-    def test_local_refinement_modes_are_forwarded_with_isolated_artifacts(self) -> None:
-        output = Path("/benchmark/mintx-v2-local")
-        self.assertEqual(runner.v2_local_refinement_flags("off", output), [])
-        audit = runner.v2_local_refinement_flags("audit", output)
-        self.assertEqual(flag_value(audit, "--v2-read-store"), str(output / "read-store"))
-        self.assertEqual(
-            flag_value(audit, "--v2-active-regions"),
-            str(output / "active-regions.tsv"),
-        )
-        self.assertNotIn("--v2-apply-active-regions", audit)
-        apply = runner.v2_local_refinement_flags("apply", output)
-        self.assertIn("--v2-apply-active-regions", apply)
-        graph_audit = runner.v2_local_refinement_flags("graph-audit", output)
-        self.assertEqual(flag_value(graph_audit, "--v2-local-repair"), str(output / "local-repair.tsv"))
-        self.assertEqual(flag_value(graph_audit, "--v2-weak-tip-regions"), str(output / "weak-tip-regions.tsv"))
-        self.assertNotIn("--v2-apply-local-repair", graph_audit)
-        self.assertNotIn("--v2-active-regions", graph_audit)
-        self.assertIn("--v2-apply-local-repair", runner.v2_local_refinement_flags("graph-apply", output))
-
-    def test_unknown_local_refinement_mode_is_rejected(self) -> None:
-        with self.assertRaises(ValueError):
-            runner.v2_local_refinement_flags("unsafe", Path("/benchmark"))
+    def test_retired_profiles_are_rejected_before_creating_work(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "output"
+            args = ["runner", "--left", __file__, "--right", __file__,
+                    "--mintx-bin", __file__, "--root", str(root)]
+            for tool in ("mintx-standard", "mintx-compact", "mintx-v2"):
+                with self.subTest(tool=tool), patch.object(sys, "argv", [*args, "--tools", tool]):
+                    with self.assertRaisesRegex(SystemExit, "unknown tools"):
+                        runner.main()
+            for flag in ("--v2-threads", "--v2-path-profile", "--mintx-v2-label", "--mintx-standard-label"):
+                with self.subTest(flag=flag), patch.object(sys, "argv", [*args, flag, "4"]), patch.object(sys, "stderr"):
+                    with self.assertRaises(SystemExit) as error:
+                        runner.main()
+                    self.assertEqual(error.exception.code, 2)
+            self.assertFalse(root.exists())
 
 
 def flag_value(command: list[str], flag: str) -> str:

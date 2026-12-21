@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Freeze and execute native Linux RNA benchmarks without changing the Mac runner."""
+"""Reproduce historical Linux benchmarks with the frozen v2 template and image."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,6 @@ import csv
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
-import inspect
 import json
 import math
 from pathlib import Path
@@ -65,16 +64,12 @@ def import_runner(path: Path):
 
 def external_specs(repo: Path, left: Path, right: Path, work_root: Path) -> list[object]:
     runner = import_runner(repo / "bench/run_real_rnaseq_assemblers.py")
-    # Unselected MinTx specs still need constructor arguments; zero/off values
-    # here never change the selected external commands.
-    kwargs = {name: 0 for name, parameter in inspect.signature(runner.build_specs).parameters.items()
-              if parameter.default is inspect.Parameter.empty and name.startswith("v2_")}
-    kwargs.update(v2_path_profile="single", v2_local_refinement_mode="off")
-    kwargs.update(selected=EXTERNAL_TOOLS, repo=repo, env_bin=Path("/opt/bench/bin"),
-                  left=left, right=right, mintx_bin=Path("/opt/mintx/bin/mintx"),
-                  work_root=work_root, threads=CPU_CAP, memory_gb=TOOL_MEMORY_GB,
-                  translig_bin=Path("/opt/TransLiG_1.3/TransLiG"))
-    return runner.build_specs(**kwargs)
+    return runner.build_specs(
+        selected=EXTERNAL_TOOLS, env_bin=Path("/opt/bench/bin"),
+        left=left, right=right, mintx_bin=Path("/opt/mintx/bin/mintx"),
+        work_root=work_root, threads=CPU_CAP, memory_gb=TOOL_MEMORY_GB,
+        translig_bin=Path("/opt/TransLiG_1.3/TransLiG"),
+    )
 
 
 def candidate_spec(template: Path, left: Path, right: Path, work: Path) -> dict[str, object]:

@@ -91,7 +91,10 @@ def main() -> int:
         ),
     )
     parser.add_argument("--outdir", required=True)
-    parser.add_argument("--mintx-bin", default="./target/release/mintx")
+    parser.add_argument(
+        "--mintx-bin", default="./target/release/mintx-legacy",
+        help="historical binary with the legacy assembler (revision 5f2f3906)",
+    )
     parser.add_argument("--eval-k", default="25")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
