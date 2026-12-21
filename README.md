@@ -57,7 +57,7 @@ mintx assemble --engine v3 \
 
 Use synchronized inward-facing pairs or omit `-2` for single-end reads. V3 uses up to four threads by default and emits sequences of at least 150 bases. The graph and fragment evidence must fit in RAM. See [v3 options, limitations and evaluation](docs/v3.md).
 
-Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and also write one transcript per inferred isoform group. With known gene IDs, use [`mintx representatives`](docs/v3.md#representative-transcripts) on an existing FASTA to select one transcript per assigned gene.
+Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and also write one transcript per inferred isoform group. With known gene IDs, use [`mintx representatives`](docs/v3.md#representative-transcripts) on an existing FASTA to select one transcript per assigned gene. Both modes accept [all 27 NCBI genetic codes](docs/v3.md#genetic-codes) with `--genetic-code ID` (default 1).
 
 In the [December comparison](docs/v3_transfer_2026-12-20.md), v3 recovered more expressed reference transcripts than v2 balanced and rnaSPAdes in all seven real-data conditions. Splice-junction precision was lower than rnaSPAdes in six. The [simulations](docs/v3_simulations_2026-12-20.md) also show losses against v2 when each reference must match a distinct output.
 

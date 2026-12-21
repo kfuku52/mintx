@@ -9,38 +9,50 @@ use mintx_kmer::reverse_complement_sequence;
 use crate::{compact::Compact, graph::Handle, paths::Transcript};
 
 mod mapped;
-pub use mapped::{from_gene_map, from_gene_map_with_code, MappedStats};
+pub use crate::genetic_code::GeneticCode;
+pub use mapped::{from_gene_map, from_gene_map_with_code, from_gene_map_with_starts, MappedStats};
 
-/// Nuclear stop codons for representative ranking. Starts remain ATG.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum GeneticCode {
-    #[default]
-    Standard,
-    Ciliate,
+/// The standard-code default is ATG-only for compatibility with earlier rankings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrfStarts {
+    Atg,
+    Table,
 }
 
-impl std::str::FromStr for GeneticCode {
+impl std::str::FromStr for OrfStarts {
     type Err = &'static str;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
-            "1" => Ok(Self::Standard),
-            "6" => Ok(Self::Ciliate),
-            _ => Err("expected genetic code 1 or 6"),
+            "atg" => Ok(Self::Atg),
+            "table" => Ok(Self::Table),
+            _ => Err("expected atg or table"),
         }
     }
 }
 
 impl GeneticCode {
-    pub fn number(self) -> u8 {
-        match self {
-            Self::Standard => 1,
-            Self::Ciliate => 6,
+    pub fn default_starts(self) -> OrfStarts {
+        if self == Self::Standard {
+            OrfStarts::Atg
+        } else {
+            OrfStarts::Table
         }
     }
+}
 
-    fn stop(self, codon: &[u8]) -> bool {
-        codon == b"TGA" || (self == Self::Standard && matches!(codon, b"TAA" | b"TAG"))
+#[derive(Clone, Copy)]
+struct Rules {
+    code: GeneticCode,
+    starts: OrfStarts,
+}
+
+impl From<GeneticCode> for Rules {
+    fn from(code: GeneticCode) -> Self {
+        Self {
+            code,
+            starts: code.default_starts(),
+        }
     }
 }
 
@@ -48,15 +60,24 @@ const MIN_AA: usize = 100;
 const MIN_NT: usize = (MIN_AA + 1) * 3;
 
 /// Include the stop codon. Ties prefer the earliest start in this orientation.
-fn longest(seq: &[u8], code: GeneticCode) -> &[u8] {
+fn longest(seq: &[u8], rules: Rules) -> &[u8] {
+    let table = rules.code.table();
+    let atg = crate::genetic_code::index(b"ATG").unwrap();
     let mut best = 0..0;
     for frame in 0..3 {
         let mut start = None;
         for i in (frame..seq.len().saturating_sub(2)).step_by(3) {
-            match &seq[i..i + 3] {
-                b"ATG" if start.is_none() => start = Some(i),
-                codon if code.stop(codon) => {
-                    if let Some(begin) = start.take() {
+            let codon = &seq[i..i + 3];
+            let Some(idx) = crate::genetic_code::index(codon) else {
+                start = None;
+                continue;
+            };
+            match table.signals[idx] {
+                b'M' if start.is_none() && (rules.starts == OrfStarts::Table || idx == atg) => {
+                    start = Some(i);
+                }
+                b'*' => {
+                    if let Some(begin) = start {
                         let candidate = begin..i + 3;
                         if candidate.len() >= MIN_NT
                             && (candidate.len(), Reverse(begin)) > (best.len(), Reverse(best.start))
@@ -64,9 +85,11 @@ fn longest(seq: &[u8], code: GeneticCode) -> &[u8] {
                             best = candidate;
                         }
                     }
-                }
-                codon if !codon.iter().all(|b| matches!(b, b'A' | b'C' | b'G' | b'T')) => {
-                    start = None;
+                    // A dual-use codon is a possible end and may also be
+                    // internal to a longer ORF. Only a definite stop resets.
+                    if table.amino[idx] == b'*' {
+                        start = None;
+                    }
                 }
                 _ => {}
             }
@@ -82,18 +105,18 @@ enum Strand {
     Both,
 }
 
-fn cds(seq: &[u8], strand: Strand, code: GeneticCode) -> Cow<'_, [u8]> {
+fn cds(seq: &[u8], strand: Strand, rules: Rules) -> Cow<'_, [u8]> {
     if seq.len() < MIN_NT {
         return Cow::Borrowed(&[]);
     }
     let forward = if strand == Strand::Reverse {
         &[]
     } else {
-        longest(seq, code)
+        longest(seq, rules)
     };
     if strand != Strand::Forward {
         let rc = reverse_complement_sequence(seq);
-        let reverse = longest(&rc, code);
+        let reverse = longest(&rc, rules);
         if reverse.len() > forward.len() {
             return Cow::Owned(reverse.to_vec());
         }
@@ -106,26 +129,26 @@ pub(crate) struct Choice {
     pub orf_aa: usize,
 }
 
-pub(crate) fn select(g: &Compact, tx: &[Transcript], code: GeneticCode) -> Vec<Choice> {
-    group(tx, g.k, code, |id| g.span(id))
+pub(crate) fn select(
+    g: &Compact,
+    tx: &[Transcript],
+    code: GeneticCode,
+    starts: OrfStarts,
+) -> Vec<Choice> {
+    group(tx, g.k, Rules { code, starts }, |id| g.span(id))
 }
 
 // A segment shared by many paths is weak evidence for one locus. Excluding
 // these also bounds the work of looking up candidates at repeat hubs.
 const MAX_PATHS: usize = 64;
 
-fn group(
-    tx: &[Transcript],
-    k: usize,
-    code: GeneticCode,
-    span: impl Fn(Handle) -> usize,
-) -> Vec<Choice> {
+fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usize) -> Vec<Choice> {
     let mut choices: Vec<_> = tx
         .iter()
         .enumerate()
         .map(|(i, t)| Choice {
             representative: i,
-            orf_aa: (cds(&t.sequence, Strand::Both, code).len() / 3).saturating_sub(1),
+            orf_aa: (cds(&t.sequence, Strand::Both, rules).len() / 3).saturating_sub(1),
         })
         .collect();
     let length = |i: usize| tx[i].sequence.len() - k;
@@ -204,15 +227,47 @@ mod tests {
         let seq = [b"ATGTAATAG".to_vec(), b"GCT".repeat(97), b"TGA".to_vec()].concat();
         let rc = reverse_complement_sequence(&seq);
         for s in [&seq, &rc] {
-            assert!(cds(s, Strand::Both, GeneticCode::Standard).is_empty());
-            assert_eq!(cds(s, Strand::Both, GeneticCode::Ciliate).as_ref(), seq);
+            assert!(cds(s, Strand::Both, GeneticCode::Standard.into()).is_empty());
+            assert_eq!(
+                cds(s, Strand::Both, GeneticCode::Ciliate.into()).as_ref(),
+                seq
+            );
         }
         let mut tx = tx(&[0, 1]);
         tx.sequence = seq;
         assert_eq!(
-            group(&[tx], 25, GeneticCode::Ciliate, |_| 100)[0].orf_aa,
+            group(&[tx], 25, GeneticCode::Ciliate.into(), |_| 100)[0].orf_aa,
             100
         );
+    }
+
+    #[test]
+    fn dual_stops_can_end_a_complete_orf_or_extend_it_to_a_later_stop() {
+        for (code, stop) in [("27", "TGA"), ("28", "TAG"), ("31", "TAA")] {
+            let rules = Rules::from(code.parse::<GeneticCode>().unwrap());
+            let orf = format!("ATG{}{stop}GCT{stop}", "GCT".repeat(99));
+            assert_eq!(longest(orf.as_bytes(), rules), orf.as_bytes());
+            assert_eq!(
+                longest(&orf.as_bytes()[..306], rules),
+                &orf.as_bytes()[..303]
+            );
+            let rc = reverse_complement_sequence(orf.as_bytes());
+            assert_eq!(cds(&rc, Strand::Reverse, rules).as_ref(), orf.as_bytes());
+            assert_eq!(
+                longest(orf.as_bytes(), GeneticCode::Standard.into()),
+                &orf.as_bytes()[..303]
+            );
+        }
+    }
+
+    #[test]
+    fn graph_ranking_honors_mitochondrial_and_noncanonical_stops() {
+        for (id, stop) in [("2", "AGA"), ("22", "TCA"), ("23", "TTA"), ("33", "TAG")] {
+            let mut t = tx(&[0, 1]);
+            t.sequence = format!("ATG{}{stop}", "GCT".repeat(99)).into_bytes();
+            let rules = Rules::from(id.parse::<GeneticCode>().unwrap());
+            assert_eq!(group(&[t], 25, rules, |_| 100)[0].orf_aa, 100);
+        }
     }
 
     fn coding(aa: usize) -> Vec<u8> {
@@ -226,23 +281,26 @@ mod tests {
             let seq = [vec![b'C'; offset], gene.clone(), b"GG".to_vec()].concat();
             let rc = reverse_complement_sequence(&seq);
             assert_eq!(
-                cds(&seq, Strand::Both, GeneticCode::Standard).as_ref(),
+                cds(&seq, Strand::Both, GeneticCode::Standard.into()).as_ref(),
                 gene
             );
-            assert_eq!(cds(&rc, Strand::Both, GeneticCode::Standard).as_ref(), gene);
             assert_eq!(
-                cds(&rc, Strand::Reverse, GeneticCode::Standard).as_ref(),
+                cds(&rc, Strand::Both, GeneticCode::Standard.into()).as_ref(),
                 gene
             );
-            assert!(cds(&rc, Strand::Forward, GeneticCode::Standard).is_empty());
+            assert_eq!(
+                cds(&rc, Strand::Reverse, GeneticCode::Standard.into()).as_ref(),
+                gene
+            );
+            assert!(cds(&rc, Strand::Forward, GeneticCode::Standard.into()).is_empty());
         }
-        assert!(longest(&coding(99), GeneticCode::Standard).is_empty());
-        assert!(longest(&gene[..gene.len() - 1], GeneticCode::Standard).is_empty());
+        assert!(longest(&coding(99), GeneticCode::Standard.into()).is_empty());
+        assert!(longest(&gene[..gene.len() - 1], GeneticCode::Standard.into()).is_empty());
         let mut ambiguous = gene.clone();
         ambiguous[60] = b'N';
-        assert!(longest(&ambiguous, GeneticCode::Standard).is_empty());
+        assert!(longest(&ambiguous, GeneticCode::Standard.into()).is_empty());
         let tandem = [gene.as_slice(), &coding(113)].concat();
-        assert_eq!(longest(&tandem, GeneticCode::Standard), coding(113));
+        assert_eq!(longest(&tandem, GeneticCode::Standard.into()), coding(113));
     }
 
     fn tx(path: &[usize]) -> Transcript {
@@ -255,7 +313,7 @@ mod tests {
     }
 
     fn reps(tx: &[Transcript]) -> Vec<usize> {
-        group(tx, 25, GeneticCode::Standard, |_| 100)
+        group(tx, 25, GeneticCode::Standard.into(), |_| 100)
             .iter()
             .map(|c| c.representative)
             .collect()

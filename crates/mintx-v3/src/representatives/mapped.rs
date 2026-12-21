@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{bail, ensure, Context, Result};
 use mintx_io::{paths::validate_paths, Reader, Record};
 
-use super::{cds, GeneticCode, Strand};
+use super::{cds, GeneticCode, OrfStarts, Rules, Strand};
 use crate::output::{atomic, fasta_record};
 
 pub struct MappedStats {
@@ -82,7 +82,7 @@ pub fn from_gene_map(
     from_gene_map_with_code(input, gene_map, output, coding_only, GeneticCode::Standard)
 }
 
-/// Select representative transcripts under the specified nuclear code.
+/// Select representative transcripts under the specified NCBI genetic code.
 pub fn from_gene_map_with_code(
     input: &Path,
     gene_map: &Path,
@@ -90,6 +90,26 @@ pub fn from_gene_map_with_code(
     coding_only: bool,
     code: GeneticCode,
 ) -> Result<MappedStats> {
+    from_gene_map_with_starts(
+        input,
+        gene_map,
+        output,
+        coding_only,
+        code,
+        code.default_starts(),
+    )
+}
+
+/// Select representatives with an explicit initiation policy.
+pub fn from_gene_map_with_starts(
+    input: &Path,
+    gene_map: &Path,
+    output: &Path,
+    coding_only: bool,
+    code: GeneticCode,
+    starts: OrfStarts,
+) -> Result<MappedStats> {
+    let rules = Rules { code, starts };
     validate_paths(
         &[("input", Some(input)), ("gene-map", Some(gene_map))],
         &[("output", Some(output))],
@@ -114,7 +134,7 @@ pub fn from_gene_map_with_code(
         let Some((gene, strand)) = genes.remove(&record.id) else {
             continue;
         };
-        let coding = cds(&record.seq, strand, code);
+        let coding = cds(&record.seq, strand, rules);
         if coding_only && coding.is_empty() {
             continue;
         }

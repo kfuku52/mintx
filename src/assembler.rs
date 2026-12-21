@@ -108,9 +108,13 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "eukaryote|prokaryote")]
     pub organism: Option<mintx_v3::Organism>,
 
-    /// Nuclear code for representative ORF ranking (1 standard, 6 ciliate).
-    #[arg(long, requires = "representatives", value_name = "1|6")]
+    /// NCBI genetic code for representative ORFs (1-6, 9-16, 21-33, default 1).
+    #[arg(long, requires = "representatives", value_name = "ID")]
     pub genetic_code: Option<mintx_v3::representatives::GeneticCode>,
+
+    /// ORF starts (default atg for code 1, table for other codes).
+    #[arg(long, requires = "representatives", value_name = "atg|table")]
+    pub orf_starts: Option<mintx_v3::representatives::OrfStarts>,
 
     /// Use exact support above 254 fragments for path decisions (v3 only).
     #[arg(long)]
@@ -3677,7 +3681,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 fasta,
                 map: args.representative_map,
             });
-        let stats = mintx_v3::assemble(
+        let genetic_code = args.genetic_code.unwrap_or_default();
+        let stats = mintx_v3::assemble_with_starts(
             mintx_v3::Config {
                 left: args.left,
                 right: args.right,
@@ -3696,9 +3701,11 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 filtered: args.v3_filtered,
                 scratch: args.v3_scratch,
                 organism: args.organism.unwrap_or_default(),
-                genetic_code: args.genetic_code.unwrap_or_default(),
+                genetic_code,
                 deep_support: args.v3_deep_support,
             },
+            args.orf_starts
+                .unwrap_or_else(|| genetic_code.default_starts()),
         )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
@@ -51434,6 +51441,7 @@ mod tests {
             v3_scratch: None,
             organism: None,
             genetic_code: None,
+            orf_starts: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,
@@ -51919,6 +51927,7 @@ mod tests {
             v3_scratch: None,
             organism: None,
             genetic_code: None,
+            orf_starts: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,
@@ -52418,6 +52427,7 @@ mod tests {
             v3_scratch: None,
             organism: None,
             genetic_code: None,
+            orf_starts: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,

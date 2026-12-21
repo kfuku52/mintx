@@ -2,6 +2,7 @@
 
 mod compact;
 mod filters;
+pub mod genetic_code;
 mod graph;
 mod input;
 mod output;
@@ -142,6 +143,7 @@ pub struct Stats {
     pub total_ms: u128,
     organism: Organism,
     genetic_code: representatives::GeneticCode,
+    orf_starts: representatives::OrfStarts,
     deep_support: bool,
     keep_short_fragments: bool,
     high_depth_segments: usize,
@@ -245,6 +247,11 @@ impl Stats {
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         if let Some(count) = self.representative_records {
             writeln!(out, "genetic_code\t{}", self.genetic_code.number())?;
+            let starts = match self.orf_starts {
+                representatives::OrfStarts::Atg => "atg",
+                representatives::OrfStarts::Table => "table",
+            };
+            writeln!(out, "orf_starts\t{starts}")?;
             writeln!(out, "representative_records\t{count}")?;
         }
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -318,6 +325,28 @@ pub fn assemble(
     representatives: Option<RepresentativeOutput>,
     options: Options,
 ) -> Result<Stats> {
+    let starts = options.genetic_code.default_starts();
+    assemble_with_starts(
+        config,
+        threads,
+        correction,
+        keep_short_fragments,
+        representatives,
+        options,
+        starts,
+    )
+}
+
+/// Assemble with an explicit initiation policy for representative selection.
+pub fn assemble_with_starts(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+    keep_short_fragments: bool,
+    representatives: Option<RepresentativeOutput>,
+    options: Options,
+    orf_starts: representatives::OrfStarts,
+) -> Result<Stats> {
     config.validate(representatives.as_ref(), &options)?;
     let mut audit = filters::Audit::new(options.filtered.as_deref())?;
     ensure!(threads > 0, "v3 thread count must be positive");
@@ -360,12 +389,18 @@ pub fn assemble(
     let selection = representatives.as_ref().map(|paths| {
         (
             paths,
-            representatives::select(&graph, &assembly.transcripts, options.genetic_code),
+            representatives::select(
+                &graph,
+                &assembly.transcripts,
+                options.genetic_code,
+                orf_starts,
+            ),
         )
     });
     let stats = Stats {
         organism: options.organism,
         genetic_code: options.genetic_code,
+        orf_starts,
         deep_support: options.deep_support,
         keep_short_fragments,
         high_depth_segments: assembly.high_depth_segments,

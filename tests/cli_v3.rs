@@ -984,8 +984,9 @@ fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
     )
     .unwrap();
     let mut first = None;
-    for code in ["1", "6"] {
-        let status = Command::new(env!("CARGO_BIN_EXE_mintx"))
+    for id in (1..=6).chain(9..=16).chain(21..=33) {
+        let code = id.to_string();
+        let output = Command::new(env!("CARGO_BIN_EXE_mintx"))
             .current_dir(dir)
             .args([
                 "representatives",
@@ -995,22 +996,24 @@ fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
                 "map.tsv",
                 "--coding-only",
                 "--genetic-code",
-                code,
+                &code,
                 "-o",
                 "mapped-rep.fa",
             ])
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        assert!(output.status.success(), "{id}: {output:?}");
+        // Internal TAA and TAG must be readable and TGA a possible stop.
         assert_eq!(
             fs::read_to_string(dir.join("mapped-rep.fa"))
                 .unwrap()
                 .starts_with(">tx "),
-            code == "6"
+            matches!(id, 6 | 27..=30),
+            "code {id}"
         );
         assert!(assemble(
             dir,
-            &["--representatives", "reps.fa", "--genetic-code", code]
+            &["--representatives", "reps.fa", "--genetic-code", &code]
         )
         .status
         .success());
@@ -1027,6 +1030,51 @@ fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
     )
     .status
     .success());
+}
+
+#[test]
+fn representative_starts_follow_the_selected_policy_on_both_strands() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let orf = format!("CTG{}TAA", "GCT".repeat(99));
+    fs::write(
+        dir.join("input.fa"),
+        format!(">f\n{orf}\n>r\n{}\n", reverse(&orf)),
+    )
+    .unwrap();
+    fs::write(dir.join("genes.tsv"), "f\tg1\t+\nr\tg2\t-\n").unwrap();
+    for (flags, count) in [
+        (vec![], 0),
+        (vec!["--genetic-code", "1"], 0),
+        (vec!["--orf-starts", "table"], 2),
+        (vec!["--genetic-code", "11"], 2),
+        (vec!["--genetic-code", "11", "--orf-starts", "atg"], 0),
+        (vec!["--genetic-code", "2"], 0),
+    ] {
+        let mut args = vec!["--coding-only"];
+        args.extend(flags);
+        let out = mapped(dir, &args);
+        assert!(out.status.success(), "{args:?} {out:?}");
+        let reps = fs::read_to_string(dir.join("rep.fa")).unwrap();
+        assert_eq!(reps.matches('>').count(), count, "{args:?}");
+    }
+    assert!(!mapped(dir, &["--orf-starts", "invalid"]).status.success());
+    assert!(!mapped(dir, &["--genetic-code", "8"]).status.success());
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    assert!(!assemble(dir, &["--orf-starts", "table"]).status.success());
+    assert!(assemble(
+        dir,
+        &["--representatives", "reps.fa", "--orf-starts", "table"]
+    )
+    .status
+    .success());
+    assert!(fs::read_to_string(dir.join("report.tsv"))
+        .unwrap()
+        .contains("orf_starts\ttable\n"));
 }
 
 #[test]
