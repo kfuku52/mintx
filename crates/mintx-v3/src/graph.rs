@@ -10,7 +10,7 @@ use index::Index;
 pub(crate) use prepare::Prepared;
 
 use anyhow::{ensure, Result};
-use mintx_kmer::{decode_base, decode_kmer, reverse_complement_bits};
+use mintx_kmer::{decode_base, reverse_complement_bits};
 
 /// Consecutive closed syncmers in unambiguous sequence are at most k - s
 /// bases apart. Set s = k - 8 so either endpoint contains all new bases.
@@ -339,8 +339,13 @@ impl Graph {
         }
     }
 
-    pub fn sequence(&self, v: Handle) -> Vec<u8> {
-        decode_kmer(self.bits(v), self.k)
+    pub fn append_vertex(&self, v: Handle, seq: &mut Vec<u8>) {
+        let bits = self.bits(v);
+        seq.extend(
+            (0..self.k)
+                .rev()
+                .map(|i| decode_base((bits >> (2 * i)) as u8)),
+        );
     }
 
     pub fn append(&self, edge: Handle, seq: &mut Vec<u8>) {

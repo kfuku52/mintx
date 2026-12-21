@@ -47,7 +47,7 @@ fn gfa(out: &mut impl Write, g: &Compact, assembly: &Assembly) -> Result<()> {
     writeln!(out, "H\tVN:Z:1.0")?;
     for (i, seg) in g.segments.iter().enumerate() {
         write!(out, "S\tu{}\t", i + 1)?;
-        out.write_all(&seg.sequence)?;
+        out.write_all(g.bases(seg))?;
         writeln!(out, "\tKC:i:{}", seg.mass)?;
     }
     for i in 0..g.segments.len() {

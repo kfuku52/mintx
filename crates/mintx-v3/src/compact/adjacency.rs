@@ -85,7 +85,8 @@ mod tests {
         let b = Handle::new(2);
         let c = Handle::new(10).rev();
         let segment = |start: Handle, end: Handle| Segment {
-            sequence: Vec::new(),
+            block: 0,
+            sequence: 0..0,
             mass: 0,
             supported_overlap: false,
             repeated_starts_only: false,

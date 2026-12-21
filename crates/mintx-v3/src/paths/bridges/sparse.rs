@@ -72,7 +72,7 @@ impl Bridges {
             }
             let len = (g.k + STEP - 1)
                 .min(31)
-                .min(segment.sequence.len().saturating_sub(MIN_FLANK));
+                .min(segment.len().saturating_sub(MIN_FLANK));
             if len < ANCHOR {
                 continue;
             }
@@ -150,7 +150,7 @@ fn count_anchors(g: &Compact, counts: &mut HashMap<u64, u8>) {
         present[slot(key)] = true;
     }
     for segment in &g.segments {
-        for_each_canonical_kmer(&segment.sequence, ANCHOR, |_, word| {
+        for_each_canonical_kmer(g.bases(segment), ANCHOR, |_, word| {
             let key = word.bits as u64;
             if present[slot(key)] {
                 if let Some(count) = counts.get_mut(&key) {

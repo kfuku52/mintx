@@ -66,8 +66,8 @@ struct Flanks {
 
 impl Flanks {
     fn load(&mut self, graph: &Compact, a: Handle, b: Handle) {
-        let len = graph.segment(a).sequence.len();
-        let shorter = len.min(graph.segment(b).sequence.len());
+        let len = graph.segment(a).len();
+        let shorter = len.min(graph.segment(b).len());
         let n = (graph.k + 2 * STEP).min(shorter.saturating_sub(MIN_FLANK));
         self.left.clear();
         self.right.clear();

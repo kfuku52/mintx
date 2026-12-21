@@ -427,7 +427,7 @@ impl Extender<'_> {
     fn weak_fragment(&self, id: Handle, limit: usize) -> bool {
         let g = self.graph;
         let segment = g.segment(id);
-        if segment.sequence.len() >= limit {
+        if segment.len() >= limit {
             return false;
         }
         let votes = self.support.fragments(id);
@@ -701,7 +701,7 @@ impl Extender<'_> {
         // In a library of short transcripts even the best-supported paths
         // can be shorter than a typical insert. Only prune segments less
         // than half the length of the longest segment in this graph.
-        let longest = order.first().map_or(0, |&id| g.segment(id).sequence.len());
+        let longest = order.first().map_or(0, |&id| g.segment(id).len());
         let walk_limit = (2 * fragment_limit).min(longest.div_ceil(2));
         let fragment_limit = fragment_limit.min(longest.div_ceil(2));
         let mut covered = vec![false; order.len()];
@@ -728,8 +728,7 @@ impl Extender<'_> {
             // Isolated short transcription units can be complete in the
             // prokaryotic model. Still check length, depth and continuation.
             if eukaryote && self.path.len() == 1 && self.weak_fragment(id, fragment_limit) {
-                self.audit
-                    .record(Reason::Singleton, &g.segment(id).sequence);
+                self.audit.record(Reason::Singleton, g.bases(g.segment(id)));
                 continue;
             }
             if let Some(t) = self.transcript(min_len) {

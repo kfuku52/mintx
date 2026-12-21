@@ -1434,6 +1434,39 @@ fn weak_or_higher_copy_evidence_does_not_assert_two_copies() {
 }
 
 #[test]
+fn completing_and_clipping_ends_preserves_neighbors_across_sequence_blocks() {
+    let mut builder = Builder::new(31);
+    let reads: Vec<_> = (0..40).map(|seed| bases(seed + 11000, 8192)).collect();
+    for read in &reads {
+        add(&mut builder, 1, &[read]);
+    }
+    let (graph, fragments) = builder.finish();
+    let (mut compact, _, (ends, _)) = Compact::build(graph, fragments.tails);
+    assert!(ends > reads.len());
+    assert_eq!(compact.segments.len(), reads.len());
+    let mut original: Vec<_> = compact
+        .segments
+        .iter()
+        .map(|s| compact.bases(s).to_vec())
+        .collect();
+    let mut observed: Vec<_> = original.iter().map(|s| rc(s).min(s.clone())).collect();
+    observed.sort();
+    let mut expected: Vec<_> = reads.iter().map(|s| rc(s).min(s.clone())).collect();
+    expected.sort();
+    assert_eq!(observed, expected);
+    for (i, seq) in original.iter_mut().enumerate().step_by(2) {
+        let id = graph::Handle::new(i);
+        compact.clip_end(id, 2);
+        compact.clip_end(id.rev(), 3);
+        seq.truncate(seq.len() - 2);
+        seq.drain(..3);
+    }
+    for (segment, seq) in compact.segments.iter().zip(original) {
+        assert_eq!(compact.bases(segment), seq);
+    }
+}
+
+#[test]
 fn a_hairpin_can_become_a_dead_end_only_after_compaction() {
     let left = bases(3, 49);
     let read = [left.as_slice(), &rc(&left)[..18]].concat();
@@ -1450,8 +1483,8 @@ fn a_hairpin_can_become_a_dead_end_only_after_compaction() {
         let (compact, _, completed) = Compact::build(graph, fragments.tails);
         assert_eq!(completed, (1, 4));
         assert_eq!(compact.segments.len(), 1);
-        let sequence = &compact.segments[0].sequence;
-        assert!(sequence == &read || sequence == &reverse);
+        let sequence = compact.bases(&compact.segments[0]);
+        assert!(sequence == read || sequence == reverse);
     }
 }
 

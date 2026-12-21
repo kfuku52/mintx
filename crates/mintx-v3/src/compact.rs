@@ -9,7 +9,8 @@ use self::adjacency::Adjacency;
 use crate::graph::{Graph, Handle, Overhang, STEP};
 
 pub(crate) struct Segment {
-    pub sequence: Vec<u8>,
+    block: u32,
+    sequence: std::ops::Range<usize>,
     pub mass: u64,
     pub supported_overlap: bool,
     pub repeated_starts_only: bool,
@@ -17,6 +18,12 @@ pub(crate) struct Segment {
     support: [u32; 2],
     // Consecutive bases at the start of each orientation observed once.
     unconfirmed: [u8; 2],
+}
+
+impl Segment {
+    pub fn len(&self) -> usize {
+        self.sequence.len()
+    }
 }
 
 /// A short pileup at one end of an isolated segment does not support
@@ -69,6 +76,7 @@ impl Coverage {
 pub(crate) struct Compact {
     pub k: usize,
     pub segments: Vec<Segment>,
+    blocks: Vec<Vec<u8>>,
     outgoing: Adjacency,
 }
 
@@ -91,6 +99,10 @@ impl Compact {
     pub fn build(graph: Graph, mut tails: Vec<Overhang>) -> (Self, Translation, (usize, usize)) {
         let k = graph.k;
         let mut segments = Vec::new();
+        // Keep the sequence storage in small reusable allocations while the
+        // original graph is still live. Never split a segment across blocks.
+        const BLOCK: usize = 256 * 1024;
+        let mut blocks = vec![Vec::new()];
         let mut translation = Translation(vec![Handle::NONE; graph.edges()]);
         // Pure cycles have no boundary vertex. Process them only after the
         // ordinary segments, so a walk never starts halfway along a chain.
@@ -104,14 +116,25 @@ impl Compact {
                         continue;
                     }
                     let id = Handle::new(segments.len());
-                    let mut sequence = graph.sequence(v);
+                    if blocks.last().unwrap().len() >= BLOCK {
+                        blocks.push(Vec::new());
+                    }
+                    // At most one block per segment, bounded by the edge count.
+                    let block = (blocks.len() - 1) as u32;
+                    let bases = &mut blocks[block as usize];
+                    // A hairpin can become a dead end only after compaction.
+                    // Leave room on both sides for the longest overhang so
+                    // consensus never moves this sequence or its neighbors.
+                    bases.extend([0; STEP - 1]);
+                    let start = bases.len();
+                    graph.append_vertex(v, bases);
                     let mut coverage = Coverage::default();
                     let mut edge = first;
                     loop {
                         translation.0[edge.index()] =
                             if edge.strand() == 0 { id } else { id.rev() };
-                        coverage.observe(&graph, edge, sequence.len() - k);
-                        graph.append(edge, &mut sequence);
+                        coverage.observe(&graph, edge, bases.len() - start - k);
+                        graph.append(edge, bases);
                         let end = graph.end(edge);
                         if !graph.linear(end) || translation.get(graph.first(end)).is_some() {
                             break;
@@ -119,6 +142,8 @@ impl Compact {
                         edge = graph.first(end);
                     }
                     let end = graph.end(edge);
+                    let sequence = start..bases.len();
+                    bases.extend([0; STEP - 1]);
                     // Overlap searches inspect at most k + 2 * STEP bases.
                     // Keep another step to locate the drop in coverage.
                     let unconfirmed =
@@ -126,6 +151,7 @@ impl Compact {
                     segments.push(Segment {
                         supported_overlap: coverage.supported_overlap(sequence.len() - k),
                         repeated_starts_only: !coverage.has_other_evidence,
+                        block,
                         sequence,
                         mass: coverage.mass,
                         ends: [end, v.rev()],
@@ -144,6 +170,7 @@ impl Compact {
         let mut compact = Self {
             k,
             segments,
+            blocks,
             outgoing,
         };
         let completed = compact.complete_ends(tails);
@@ -156,6 +183,11 @@ impl Compact {
 
     pub fn segment(&self, id: Handle) -> &Segment {
         &self.segments[id.index()]
+    }
+
+    /// Sequence in storage orientation, independent of the handle strand.
+    pub fn bases(&self, segment: &Segment) -> &[u8] {
+        &self.blocks[segment.block as usize][segment.sequence.clone()]
     }
 
     pub fn end(&self, id: Handle) -> Handle {
@@ -176,7 +208,7 @@ impl Compact {
     }
 
     pub fn append_range(&self, id: Handle, range: std::ops::Range<usize>, seq: &mut Vec<u8>) {
-        let bases = &self.segment(id).sequence;
+        let bases = self.bases(self.segment(id));
         if id.strand() == 0 {
             seq.extend_from_slice(&bases[range]);
         } else {
@@ -206,9 +238,9 @@ impl Compact {
     pub fn clip_end(&mut self, id: Handle, n: usize) {
         let seg = &mut self.segments[id.index()];
         if id.strand() == 0 {
-            seg.sequence.truncate(seg.sequence.len() - n);
+            seg.sequence.end -= n;
         } else {
-            seg.sequence.drain(..n);
+            seg.sequence.start += n;
         }
         seg.mass -= n as u64;
         seg.unconfirmed[id.rev().strand()] -= n as u8;
@@ -255,13 +287,16 @@ impl Compact {
                 } else {
                     (n - confirmed) as u8
                 };
+                let bases = &mut self.blocks[seg.block as usize];
                 if reverse.strand() == 0 {
-                    let mut seq = Vec::with_capacity(seg.sequence.len() + n);
-                    seq.extend(ext[..n].iter().rev().copied().map(complement));
-                    seq.extend_from_slice(&seg.sequence);
-                    seg.sequence = seq;
+                    for &base in &ext[..n] {
+                        seg.sequence.start -= 1;
+                        bases[seg.sequence.start] = complement(base);
+                    }
                 } else {
-                    seg.sequence.extend_from_slice(&ext[..n]);
+                    let start = seg.sequence.end;
+                    seg.sequence.end += n;
+                    bases[start..seg.sequence.end].copy_from_slice(&ext[..n]);
                 }
                 seg.mass += n as u64;
                 completed += 1;

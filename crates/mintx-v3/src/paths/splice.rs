@@ -56,7 +56,7 @@ impl Extender<'_> {
         }
         let mut long = Vec::new();
         g.append(other, 0, &mut long);
-        canonical_gap(&g.segment(id).sequence, &long)
+        canonical_gap(g.bases(g.segment(id)), &long)
     }
 
     pub(super) fn add_splice_paths(
