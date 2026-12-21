@@ -2,7 +2,9 @@
 //! without covering all observed combinations of their arms.
 use std::collections::{HashMap, HashSet};
 
-use super::{key, Extender, Handle, Transcript, MAX_BRANCHES, MAX_CONTEXT, PHASE_BASES};
+use super::{
+    key, Extender, Handle, Transcript, MAX_BRANCHES, MAX_CONTEXT, MAX_CONTEXT_BASES, PHASE_BASES,
+};
 
 impl Extender<'_> {
     /// A rare transcript can be shallow at both sides of a repeat. Rescue
@@ -85,7 +87,7 @@ impl Extender<'_> {
                 } else {
                     (w[2].rev(), w[1].rev(), w[0].rev())
                 };
-                if g.span(mid) > PHASE_BASES {
+                if g.span(mid) > MAX_CONTEXT_BASES {
                     continue;
                 }
                 let left = g.end(mid.rev());
@@ -126,6 +128,19 @@ impl Extender<'_> {
                         continue;
                     }
                     let votes = self.support.get(a, b);
+                    // Pairs can span a longer shared exon even when neither
+                    // read covers both forks. Require a simple two-by-two
+                    // junction and extra evidence on both flanks.
+                    if g.span(mid) > PHASE_BASES
+                        && (incoming.len() != 2
+                            || outgoing.len() != 2
+                            || g.span(a).min(g.span(b)) <= g.k
+                            || votes < 3
+                            || self.support.get(a, mid) < 2
+                            || self.support.get(mid, b) < 2)
+                    {
+                        continue;
+                    }
                     if votes >= 2
                         && self.support.get(mid, b) > 0
                         && self.rejoins(back, incoming, 1)

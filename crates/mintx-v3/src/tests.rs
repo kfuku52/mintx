@@ -1513,3 +1513,47 @@ fn prokaryote_retains_supported_short_isolated_units() {
         );
     }
 }
+
+#[test]
+fn longer_shared_exons_need_multiple_spanning_fragments() {
+    let isoform = |left, right| {
+        [
+            bases(817, 162),
+            bases(left, 95),
+            bases(811, 290),
+            bases(right, 115),
+            bases(819, 180),
+        ]
+        .concat()
+    };
+    let a = isoform(812, 813);
+    let b = isoform(814, 815);
+    let c = isoform(812, 815);
+    for reverse in [false, true] {
+        let orient = |s: &[u8]| if reverse { rc(s) } else { s.to_vec() };
+        for votes in 0..=3 {
+            let mut builder = Builder::new(25);
+            add(&mut builder, 9, &[&orient(&a)]);
+            add(&mut builder, 7, &[&orient(&b)]);
+            // Both sides have separate coverage. Only the paired reads
+            // distinguish C from the unobserved fourth combination.
+            for i in 0..votes {
+                let left = orient(&c[150 + i..290 + i]);
+                let right = orient(&c[520 + i..660 + i]);
+                if reverse {
+                    add(&mut builder, 1, &[&right, &left]);
+                } else {
+                    add(&mut builder, 1, &[&left, &right]);
+                }
+            }
+            let (assembly, _) = assemble(builder);
+            let want = if votes >= 3 {
+                expected(&[&a, &b, &c])
+            } else {
+                expected(&[&a, &b])
+            };
+            assert_eq!(assembly.transcripts.len(), want.len(), "{votes} {reverse}");
+            assert_eq!(sequences(&assembly), want);
+        }
+    }
+}
