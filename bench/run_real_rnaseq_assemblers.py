@@ -4,13 +4,16 @@
 Each tool gets an isolated working directory.  The final FASTA and small
 diagnostic files are retained, while bulky intermediates are removed after a
 successful run.  Wall time, maximum RSS (macOS time or Linux wait4), and peak
-working-directory size are recorded under the benchmark root.
+working-directory size are recorded under the benchmark root. A completed
+run is reusable only with matching commands, inputs, tools and retained FASTA.
+Mintx fragment writes are recorded separately from the sampled work directory.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
@@ -56,8 +59,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--tools",
-        default="mintx-v2,rnaspades,rnabloom",
-        help="comma-separated tools, including the optional mintx-v3 profile",
+        default="mintx-v3,rnaspades,rnabloom",
+        help="comma-separated tools (default mintx-v3,rnaspades,rnabloom)",
     )
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--organism", choices=("eukaryote", "prokaryote"))
@@ -239,11 +242,13 @@ def main() -> int:
         ("--mintx-standard-label", args.mintx_standard_label),
         ("--mintx-v2-label", args.mintx_v2_label),
     ):
-        if not label or any(
+        if label in {"", ".", ".."} or any(
             not (character.isalnum() or character in "-_.") for character in label
         ):
             parser.error(f"{option} must contain only letters, digits, '-', '_', or '.'")
-    if len({args.mintx_standard_label, "mintx-compact", args.mintx_v2_label, "mintx-v3"}) != 4:
+    reserved = {"mintx-compact", "mintx-v3", "rnaspades", "rnabloom", "translig", "trinity"}
+    labels = {args.mintx_standard_label, args.mintx_v2_label}
+    if labels & reserved or len(labels) != 2:
         parser.error("MinTx benchmark labels must be distinct")
 
     root = args.root.resolve()
@@ -252,7 +257,6 @@ def main() -> int:
     mintx_bin = args.mintx_bin.resolve()
     repo = Path(__file__).resolve().parents[1]
     env_bin = args.tool_bin_dir.resolve()
-    base_bin = Path("/opt/benchmark/user/miniforge3/bin")
     translig_bin = args.translig_bin.resolve() if args.translig_bin else None
 
     for path in (left, right, mintx_bin):
@@ -271,6 +275,8 @@ def main() -> int:
         "trinity",
     }
     unknown = set(selected) - allowed
+    if not selected or len(selected) != len(set(selected)):
+        parser.error("select at least one tool and specify each tool only once")
     if unknown:
         raise SystemExit(f"unknown tools: {', '.join(sorted(unknown))}")
 
@@ -334,20 +340,36 @@ def main() -> int:
     )
 
     env = os.environ.copy()
-    env["PATH"] = os.pathsep.join([str(env_bin), str(base_bin), env.get("PATH", "")])
+    env["PATH"] = os.pathsep.join([str(env_bin), env.get("PATH", "")])
     env["PYTHONNOUSERSITE"] = "1"
     resource_path = root / "metrics" / "assembler_resources.tsv"
     rows = read_rows(resource_path)
     timeout_seconds = args.timeout_minutes * 60.0 if args.timeout_minutes > 0 else None
 
+    # Fingerprinting is outside the per-tool timing window. Read the large
+    # FASTQs only once, even in a multi-tool invocation.
+    inputs = {
+        "left_sha256": sha256_file(left),
+        "right_sha256": sha256_file(right),
+        "runner_sha256": sha256_file(Path(__file__)),
+    }
+    completed = set()
     for spec in specs:
-        previous = [row for row in rows if row.get("tool") == spec.name
-                    and row.get("status") == "ok" and Path(str(row.get("assembly", ""))).is_file()]
-        if previous:
-            if previous[-1].get("command") != shlex.join(spec.command):
+        identity = {**inputs, **tool_hashes(spec, env)}
+        previous = next((row for row in reversed(rows) if row.get("tool") == spec.name), None)
+        if previous is not None and previous.get("status") == "ok":
+            cached = assembly_root / f"{spec.name}.fa"
+            if previous.get("command") != shlex.join(spec.command):
                 raise SystemExit(f"{spec.name}: command changed; use a fresh --root for each condition")
-            print(f"[{spec.name}] already complete; skipping", flush=True)
-            continue
+            for key, value in identity.items():
+                if previous.get(key) != value:
+                    raise SystemExit(f"{spec.name}: {key} changed or missing; use a fresh --root")
+            if cached.is_file():
+                if str(cached) != previous.get("assembly") or sha256_file(cached) != previous.get("assembly_sha256"):
+                    raise SystemExit(f"{spec.name}: cached assembly changed; use a fresh --root")
+                completed.add(spec.name)
+                print(f"[{spec.name}] already complete; skipping", flush=True)
+                continue
         free_bytes = shutil.disk_usage(root).free
         if free_bytes < args.min_free_gb * 1_000_000_000:
             print(
@@ -361,14 +383,15 @@ def main() -> int:
         tool_work.mkdir(parents=True)
         log_path = log_root / f"{spec.name}.log"
         print(f"[{spec.name}] starting", flush=True)
-        version = probe_version(spec.version_command, env)
+        # Native TransLiG uses (and deletes) fixed names in its cwd, even
+        # for -v. Only the repository container wrapper needs a repo mount.
+        wrapper = repo / "bench" / "run_translig_container.sh"
+        cwd = repo if spec.command[0] == str(wrapper) else tool_work
+        version = probe_version(spec.version_command, env, cwd)
         started = time.time()
         result = run_timed(
             command=spec.command,
-            # The TransLiG container wrapper mounts the current working tree
-            # and therefore needs repository-relative inputs and outputs to
-            # remain inside that mount, just like the other wrappers.
-            cwd=repo,
+            cwd=cwd,
             log_path=log_path,
             monitored_dir=tool_work,
             env=env,
@@ -381,10 +404,12 @@ def main() -> int:
             status = "timeout"
 
         retained = ""
+        assembly_hash = ""
         if assembly is not None:
             retained_path = assembly_root / f"{spec.name}.fa"
             shutil.copy2(assembly, retained_path)
             retained = str(retained_path)
+            assembly_hash = sha256_file(retained_path)
             retain_small_artifacts(tool_work, artifact_root / spec.name)
 
         rows.append(
@@ -396,6 +421,10 @@ def main() -> int:
                 "cpu_seconds": result.get("cpu_seconds", ""),
                 "peak_rss_bytes": result["peak_rss_bytes"] or "",
                 "peak_work_bytes": result["peak_work_bytes"],
+                "sampled_group_rss_bytes": result.get("sampled_group_rss_bytes") or "",
+                **identity,
+                "assembly_sha256": assembly_hash,
+                **(fragment_metrics(tool_work / "mintx-v3.report.tsv") if spec.name == "mintx-v3" else {}),
                 "assembly": retained,
                 "version": version,
                 "started_epoch": f"{started:.3f}",
@@ -418,12 +447,41 @@ def main() -> int:
         if not retain:
             shutil.rmtree(tool_work, ignore_errors=True)
 
-    completed = {
-        str(row.get("tool"))
-        for row in rows
-        if row.get("status") == "ok" and Path(str(row.get("assembly", ""))).exists()
-    }
+        if status == "ok":
+            completed.add(spec.name)
+
     return 0 if set(selected).issubset(completed) else 1
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def tool_hashes(spec: ToolSpec, env: dict[str, str]) -> dict[str, str]:
+    # The legacy profile passes the assembler to a Python driver.
+    hashes = {"tool_sha256": sha256_file(Path(spec.version_command[0]))}
+    if spec.command[0] == "python3":
+        python = shutil.which("python3", path=env["PATH"])
+        if not python:
+            raise SystemExit("python3 not found for the legacy driver")
+        hashes["python_sha256"] = sha256_file(Path(python))
+        hashes["driver_sha256"] = sha256_file(Path(spec.command[1]))
+    return hashes
+
+
+def fragment_metrics(report: Path) -> dict[str, str]:
+    # Anonymous scratch files (including files in TMPDIR) are invisible to du.
+    # Report bytes written, not an estimate of simultaneous peak disk use.
+    if not report.is_file():
+        return {}
+    wanted = {"fragment_storage_mode", "fragment_storage", "fragment_scratch_bytes",
+              "high_depth_mode", "high_depth_incomplete_records"}
+    with report.open() as stream:
+        return {key: value for key, value in csv.reader(stream, delimiter="\t") if key in wanted}
 
 
 def build_specs(
@@ -826,10 +884,11 @@ def v2_local_refinement_flags(mode: str, output: Path) -> list[str]:
     return flags
 
 
-def probe_version(command: list[str], env: dict[str, str]) -> str:
+def probe_version(command: list[str], env: dict[str, str], cwd: Path) -> str:
     try:
         proc = subprocess.run(
             command,
+            cwd=cwd,
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -855,6 +914,22 @@ def wait_linux(proc: subprocess.Popen, timeout: float | None):
         time.sleep(min(0.01, remaining))
 
 
+def process_group_rss(pgid: int) -> int:
+    """Sample the group's RSS in bytes. Shared pages can be counted more than once."""
+    try:
+        output = subprocess.check_output(
+            ["ps", "-A", "-o", "pgid=,rss="], text=True, stderr=subprocess.DEVNULL, timeout=1,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    total = 0
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) == 2 and fields[0] == str(pgid) and fields[1].isdigit():
+            total += int(fields[1]) * 1024
+    return total
+
+
 def run_timed(
     *,
     command: list[str],
@@ -869,14 +944,15 @@ def run_timed(
     usage = None
     stop = threading.Event()
     peak_work_bytes = 0
+    group_rss = 0
 
     def monitor() -> None:
-        nonlocal peak_work_bytes
+        nonlocal peak_work_bytes, group_rss
         while not stop.wait(1.0):
+            group_rss = max(group_rss, process_group_rss(proc.pid))
             peak_work_bytes = max(peak_work_bytes, directory_bytes(monitored_dir))
 
     thread = threading.Thread(target=monitor, daemon=True)
-    thread.start()
     try:
         start = time.perf_counter()
         timed_out = False
@@ -892,6 +968,7 @@ def run_timed(
                 text=True,
                 start_new_session=True,
             )
+            thread.start()
             try:
                 if linux:
                     returncode, usage = wait_linux(proc, timeout_seconds)
@@ -908,7 +985,8 @@ def run_timed(
         seconds = time.perf_counter() - start
     finally:
         stop.set()
-        thread.join(timeout=2)
+        if thread.is_alive():
+            thread.join(timeout=2)
     peak_work_bytes = max(peak_work_bytes, directory_bytes(monitored_dir))
     rss = cpu = None
     if usage is not None:
@@ -926,6 +1004,7 @@ def run_timed(
         "peak_rss_bytes": rss,
         "cpu_seconds": cpu,
         "peak_work_bytes": peak_work_bytes,
+        "sampled_group_rss_bytes": group_rss or None,
     }
 
 

@@ -49,6 +49,8 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
             ]
             for name in ("r1.fq", "r2.fq", "mintx"):
                 (root / name).touch()
+            (root / "native").mkdir()
+            (root / "native" / "rnaspades.py").touch()
             calls = []
 
             def execute(*, command, env, **kwargs):
@@ -85,12 +87,63 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
             ):
                 self.assertEqual(runner.main(), 0)
                 self.assertEqual(runner.main(), 0)
+                for path, error in [
+                    (root / "mintx", "tool_sha256"),
+                    (root / "native" / "rnaspades.py", "tool_sha256"),
+                    (root / "r1.fq", "left_sha256"),
+                    (root / "r2.fq", "right_sha256"),
+                    (root / "assemblies" / "mintx-v3.fa", "cached assembly changed"),
+                ]:
+                    old = path.read_bytes()
+                    path.write_bytes(b"changed")
+                    with self.assertRaisesRegex(SystemExit, error):
+                        runner.main()
+                    path.write_bytes(old)
                 args[args.index("--high-depth") + 1] = "off"
                 with self.assertRaisesRegex(SystemExit, "command changed"):
                     runner.main()
             self.assertEqual(len(calls), 2)
             for name in ("mintx-v3", "rnaspades"):
                 self.assertEqual((root / "assemblies" / f"{name}.fa").read_text(), ">assembled\nACGT\n")
+
+    def test_group_memory_counts_only_the_requested_process_group(self) -> None:
+        with patch.object(runner.subprocess, "check_output", return_value=" 3 400\n3 100\n4 600\n"):
+            self.assertEqual(runner.process_group_rss(3), 500 * 1024)
+            self.assertEqual(runner.process_group_rss(6), 0)
+
+    def test_fragment_writes_are_independent_of_work_directory_size(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / "report.tsv"
+            self.assertEqual(runner.fragment_metrics(report), {})
+            report.write_text("threads\t4\nfragment_scratch_bytes\t43210\nfragment_storage\tdisk\n")
+            self.assertEqual(runner.fragment_metrics(report), {
+                "fragment_scratch_bytes": "43210", "fragment_storage": "disk",
+            })
+
+    def test_native_version_and_assembly_share_an_isolated_workdir(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            for name in ("r1", "r2", "mintx"):
+                (root / name).touch()
+            tool = root / "TransLiG"
+            tool.write_text("""#!/bin/sh
+set -eu
+test "${PWD##*/}" = translig
+if [ "$1" = -v ]; then touch version_checked; exit 0; fi
+test -f version_checked
+while [ "$1" != "-o" ]; do shift; done
+mkdir "$2"
+echo '>ok' > "$2/TransLiG.fa"
+echo AC >> "$2/TransLiG.fa"
+""")
+            tool.chmod(0o700)
+            args = ["runner", "--root", str(root), "--mintx-bin", str(root / "mintx"),
+                    "--tools", "translig", "--translig-bin", str(tool), "--tool-bin-dir", str(root),
+                    "--min-free-gb", "0",
+                    "--left", str(root / "r1"), "--right", str(root / "r2")]
+            with patch.object(sys, "argv", args):
+                self.assertEqual(runner.main(), 0)
+            self.assertEqual((root / "assemblies/translig.fa").read_text(), ">ok\nAC\n")
 
     def test_single_path_profile_adds_no_component_flow_flags(self) -> None:
         self.assertEqual(runner.v2_path_profile_flags("single", 1.0, 16_384), [])
