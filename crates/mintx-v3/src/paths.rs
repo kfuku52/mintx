@@ -11,6 +11,7 @@ use std::collections::HashMap;
 
 use self::bridges::Bridges;
 use crate::compact::{Compact, Translation};
+use crate::filters::{Audit, Reason};
 use crate::graph::{Fragments, Handle, STEP};
 
 const MAX_FRAGMENT_SEGMENTS: usize = 64;
@@ -143,6 +144,7 @@ pub(crate) struct Assembly {
 
 struct Extender<'a> {
     graph: &'a Compact,
+    audit: &'a mut Audit,
     support: Support,
     bridges: Bridges,
     on_path: Vec<bool>,
@@ -513,7 +515,7 @@ impl Extender<'_> {
         end
     }
 
-    fn transcript(&self, min_len: usize) -> Option<Transcript> {
+    fn transcript(&mut self, min_len: usize) -> Option<Transcript> {
         let g = self.graph;
         let mut sequence = Vec::new();
         let mut mass = 0;
@@ -534,7 +536,12 @@ impl Extender<'_> {
                 mass += g.segment(x).mass;
             }
         }
-        if sequence.len() < min_len || !self.supported((sequence.len() - g.k) as u64, mass) {
+        if sequence.len() < min_len {
+            self.audit.record(Reason::Length, &sequence);
+            return None;
+        }
+        if !self.supported((sequence.len() - g.k) as u64, mass) {
+            self.audit.record(Reason::Depth, &sequence);
             return None;
         }
         Some(Transcript {
@@ -675,6 +682,8 @@ impl Extender<'_> {
                 continue;
             }
             if self.path.len() == 1 && self.weak_fragment(id, fragment_limit) {
+                self.audit
+                    .record(Reason::Singleton, &g.segment(id).sequence);
                 continue;
             }
             if let Some(t) = self.transcript(min_len) {
@@ -684,7 +693,7 @@ impl Extender<'_> {
                 transcripts.push(t);
             }
         }
-        prefix::remove_supported_prefixes(&mut transcripts, &self.support);
+        prefix::remove_supported_prefixes(&mut transcripts, &self.support, self.audit);
         let initial = transcripts.len();
         self.add_phased_paths(&mut transcripts, min_len);
         let phased = transcripts.len();
@@ -704,6 +713,7 @@ impl Extender<'_> {
                 let check = index < initial && tx.sequence.len() < walk_limit;
                 index += 1;
                 if check && self.incomplete(tx, fragment_limit) {
+                    self.audit.record(Reason::Incomplete, &tx.sequence);
                     return false;
                 }
                 // A weak tail does not invalidate the shared stem. Keep
@@ -711,7 +721,11 @@ impl Extender<'_> {
                 for id in &tx.path {
                     emitted[id.index()] = true;
                 }
-                !check || tx.sequence.len() < fragment_limit || !self.weak_tail(tx)
+                if check && tx.sequence.len() >= fragment_limit && self.weak_tail(tx) {
+                    self.audit.record(Reason::Tail, &tx.sequence);
+                    return false;
+                }
+                true
             });
             self.recover_minor_arms(
                 &mut transcripts,
@@ -736,10 +750,12 @@ pub(crate) fn infer(
     reads: Fragments,
     min_len: usize,
     paired_read_len: Option<usize>,
+    audit: &mut Audit,
 ) -> Assembly {
     let support = Support::build(reads, translation, graph.segments.len());
     let bridges = Bridges::build(graph, &support);
     Extender {
+        audit,
         graph,
         support,
         bridges,

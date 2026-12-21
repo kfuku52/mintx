@@ -2,7 +2,7 @@
 //! side. Suppress the shorter walk only if the longer one follows its
 //! complete path and fragments link the extension across its last junction.
 
-use super::{Handle, Support, Transcript};
+use super::{Audit, Handle, Reason, Support, Transcript};
 
 fn steps(path: &[Handle], reverse: bool) -> impl DoubleEndedIterator<Item = Handle> + '_ {
     (0..path.len()).map(move |i| {
@@ -14,7 +14,11 @@ fn steps(path: &[Handle], reverse: bool) -> impl DoubleEndedIterator<Item = Hand
     })
 }
 
-pub(super) fn remove_supported_prefixes(paths: &mut Vec<Transcript>, support: &Support) {
+pub(super) fn remove_supported_prefixes(
+    paths: &mut Vec<Transcript>,
+    support: &Support,
+    audit: &mut Audit,
+) {
     let mut order = Vec::new();
     for (i, tx) in paths.iter().enumerate() {
         if tx.path.len() >= 2 {
@@ -44,7 +48,13 @@ pub(super) fn remove_supported_prefixes(paths: &mut Vec<Transcript>, support: &S
     }
     // Preserve the original order for transcript IDs and later walks.
     let mut flags = redundant.into_iter();
-    paths.retain(|_| !flags.next().unwrap());
+    paths.retain(|tx| {
+        let remove = flags.next().unwrap();
+        if remove {
+            audit.record(Reason::Prefix, &tx.sequence);
+        }
+        !remove
+    });
 }
 
 #[cfg(test)]
@@ -81,7 +91,7 @@ mod tests {
         ];
         let mut support = votes(a, b, c);
         support.links.extend(votes(d.rev(), c.rev(), b.rev()).links);
-        remove_supported_prefixes(&mut paths, &support);
+        remove_supported_prefixes(&mut paths, &support, &mut Audit::default());
         assert_eq!(
             paths.into_iter().map(|tx| tx.path).collect::<Vec<_>>(),
             [vec![a, x], vec![b, c], vec![a, b, c, d], vec![d]]
@@ -95,7 +105,7 @@ mod tests {
             let mut support = votes(a, b, c);
             support.links.insert(key(arm, c), 1);
             let mut paths = vec![tx(&[a, b]), tx(&[a, b, c])];
-            remove_supported_prefixes(&mut paths, &support);
+            remove_supported_prefixes(&mut paths, &support, &mut Audit::default());
             assert_eq!(paths.len(), 2);
         }
     }
@@ -104,7 +114,7 @@ mod tests {
     fn considers_every_extension_of_the_complete_path() {
         let [a, b, c, d, x] = [0, 1, 2, 3, 4].map(Handle::new);
         let mut paths = vec![tx(&[a, b, c]), tx(&[a, b]), tx(&[x, b]), tx(&[a, b, d])];
-        remove_supported_prefixes(&mut paths, &votes(a, b, d));
+        remove_supported_prefixes(&mut paths, &votes(a, b, d), &mut Audit::default());
         assert_eq!(
             paths.into_iter().map(|tx| tx.path).collect::<Vec<_>>(),
             [vec![a, b, c], vec![x, b], vec![a, b, d]]

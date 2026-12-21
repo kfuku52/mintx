@@ -15,12 +15,7 @@ pub(crate) fn atomic(
     path: &Path,
     emit: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>,
 ) -> Result<()> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let mut temp = NamedTempFile::new_in(dir)?;
+    let mut temp = temporary(path)?;
     {
         let mut writer = BufWriter::new(temp.as_file_mut());
         emit(&mut writer)?;
@@ -29,6 +24,15 @@ pub(crate) fn atomic(
     temp.persist(path)
         .with_context(|| format!("publishing {}", path.display()))?;
     Ok(())
+}
+
+pub(crate) fn temporary(path: &Path) -> Result<NamedTempFile> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    Ok(NamedTempFile::new_in(dir)?)
 }
 
 fn sign(id: Handle) -> char {

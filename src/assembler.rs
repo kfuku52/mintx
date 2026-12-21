@@ -96,6 +96,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub v3_keep_short_fragments: bool,
 
+    /// Stream rejected candidate sequences with filter reasons (v3 only).
+    #[arg(long, value_name = "FASTA")]
+    pub v3_filtered: Option<PathBuf>,
+
     /// Also write one full transcript per inferred isoform group (v3 only).
     #[arg(long, visible_alias = "representative-set", value_name = "FASTA")]
     pub representatives: Option<PathBuf>,
@@ -3657,7 +3661,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 fasta,
                 map: args.representative_map,
             });
-        let stats = mintx_v3::run_with_outputs(
+        let stats = mintx_v3::assemble(
             mintx_v3::Config {
                 left: args.left,
                 right: args.right,
@@ -3672,6 +3676,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             args.v3_correction.unwrap_or_default(),
             args.v3_keep_short_fragments,
             representatives,
+            mintx_v3::Options {
+                filtered: args.v3_filtered,
+            },
         )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
@@ -3684,6 +3691,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     if args.representatives.is_some() || args.representative_map.is_some() {
         bail!("--representatives requires --engine v3");
+    }
+    if args.v3_filtered.is_some() {
+        bail!("--v3-filtered requires --engine v3");
     }
     if args.v3_keep_short_fragments {
         bail!("--v3-keep-short-fragments requires --engine v3");
@@ -51391,6 +51401,7 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            v3_filtered: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -51871,6 +51882,7 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            v3_filtered: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -52365,6 +52377,7 @@ mod tests {
             v3_threads: None,
             v3_correction: None,
             v3_keep_short_fragments: false,
+            v3_filtered: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),

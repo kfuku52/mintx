@@ -41,7 +41,14 @@ fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Ass
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
     let (mut compact, translation, _) = Compact::build(graph, std::mem::take(&mut fragments.tails));
-    let assembly = paths::infer(&mut compact, translation, fragments, 1, paired_read_len);
+    let assembly = paths::infer(
+        &mut compact,
+        translation,
+        fragments,
+        1,
+        paired_read_len,
+        &mut filters::Audit::default(),
+    );
     (assembly, pruned)
 }
 

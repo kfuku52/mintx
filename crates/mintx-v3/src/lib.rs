@@ -1,6 +1,7 @@
 //! Sparse, fragment-supported assembly of short-read transcript isoforms.
 
 mod compact;
+mod filters;
 mod graph;
 mod input;
 mod output;
@@ -63,8 +64,18 @@ pub struct RepresentativeOutput {
     pub map: Option<PathBuf>,
 }
 
+/// Optional v3 settings. Default values preserve the ordinary assembly.
+#[derive(Default)]
+pub struct Options {
+    pub filtered: Option<PathBuf>,
+}
+
 impl Config {
-    fn validate(&self, representatives: Option<&RepresentativeOutput>) -> Result<()> {
+    fn validate(
+        &self,
+        representatives: Option<&RepresentativeOutput>,
+        options: &Options,
+    ) -> Result<()> {
         ensure!(
             self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
             "v3 k must be 0 (automatic) or odd between 15 and 31"
@@ -78,6 +89,7 @@ impl Config {
             &[
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
+                ("v3-filtered", options.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
                 (
@@ -104,6 +116,7 @@ pub struct Stats {
     pub output_bases: usize,
     pub representative_records: Option<usize>,
     pub total_ms: u128,
+    filtered: filters::Counts,
     input: InputStats,
     pruned: Pruned,
     completed_ends: usize,
@@ -182,6 +195,7 @@ impl Stats {
         writeln!(out, "phased_paths\t{}", self.phased_paths)?;
         writeln!(out, "splice_paths\t{}", self.splice_paths)?;
         writeln!(out, "tandem_paths\t{}", self.tandem_paths)?;
+        self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         if let Some(count) = self.representative_records {
@@ -239,7 +253,27 @@ pub fn run_with_outputs(
     keep_short_fragments: bool,
     representatives: Option<RepresentativeOutput>,
 ) -> Result<Stats> {
-    config.validate(representatives.as_ref())?;
+    assemble(
+        config,
+        threads,
+        correction,
+        keep_short_fragments,
+        representatives,
+        Options::default(),
+    )
+}
+
+/// Assemble with optional diagnostics, preserving the existing entry points.
+pub fn assemble(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+    keep_short_fragments: bool,
+    representatives: Option<RepresentativeOutput>,
+    options: Options,
+) -> Result<Stats> {
+    config.validate(representatives.as_ref(), &options)?;
+    let mut audit = filters::Audit::new(options.filtered.as_deref())?;
     ensure!(threads > 0, "v3 thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
@@ -270,7 +304,9 @@ pub fn run_with_outputs(
         fragments,
         config.min_len,
         paired_read_len,
+        &mut audit,
     );
+    let filtered = audit.finish(options.filtered.as_deref())?;
     let inference_ms = stage.elapsed().as_millis();
     let selection = representatives.as_ref().map(|paths| {
         (
@@ -279,6 +315,7 @@ pub fn run_with_outputs(
         )
     });
     let stats = Stats {
+        filtered,
         representative_records: selection.as_ref().map(|(_, choices)| {
             choices
                 .iter()

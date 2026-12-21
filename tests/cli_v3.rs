@@ -916,3 +916,34 @@ fn malformed_gene_assignments_leave_existing_results_intact() {
     }
     assert_eq!(fs::read(dir.join("rep.fa")).unwrap(), b"old");
 }
+
+#[test]
+fn v3_filtered_fasta_is_optional_and_does_not_change_primary_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let reads = format!(">a\n{FRAGMENT}\n>b\n{FRAGMENT}\n");
+    fs::write(dir.join("reads.fa"), &reads).unwrap();
+    let flags = ["--min-len", "500"];
+    let first = assemble(dir, &flags);
+    assert!(first.status.success(), "{:?}", first.stderr);
+    let before = fs::read(dir.join("out.fa")).unwrap();
+    let second = assemble(dir, &["--min-len", "500", "--v3-filtered", "removed.fa"]);
+    assert!(second.status.success(), "{:?}", second.stderr);
+    assert_eq!(before, fs::read(dir.join("out.fa")).unwrap());
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    let removed = fs::read_to_string(dir.join("removed.fa")).unwrap();
+    assert!(report.contains("filtered_length_records\t1\n"));
+    assert!(report.contains(&format!("filtered_length_bases\t{}\n", FRAGMENT.len())));
+    assert!(removed.starts_with(">filtered_length_1 reason=length len="));
+    let seq: String = removed.lines().skip(1).collect();
+    assert!(seq == FRAGMENT || seq == reverse(FRAGMENT));
+    for target in ["out.fa", "reads.fa", "report.tsv"] {
+        assert!(!assemble(dir, &["--v3-filtered", target]).status.success());
+    }
+    assert_eq!(fs::read_to_string(dir.join("reads.fa")).unwrap(), reads);
+    fs::write(dir.join("reads.fa"), "@bad\nAC\n+\n!\n").unwrap();
+    assert!(!assemble(dir, &["--v3-filtered", "removed.fa"])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(dir.join("removed.fa")).unwrap(), removed);
+}

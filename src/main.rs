@@ -74,6 +74,7 @@ fn main() -> Result<()> {
                             | "min_len"
                             | "v3_threads"
                             | "v3_correction"
+                            | "v3_filtered"
                             | "v3_keep_short_fragments"
                             | "representatives"
                             | "representative_map"
