@@ -25,7 +25,7 @@ impl Extender<'_> {
     fn splice_seed(&self, id: Handle, emitted: &[bool]) -> bool {
         let g = self.graph;
         let n = self.support.fragments(id);
-        if n < 2 || n >= self.support.limit {
+        if n < 2 || n >= self.support.limit() {
             return false;
         }
         let left = g.end(id.rev());

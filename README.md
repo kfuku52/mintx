@@ -55,7 +55,7 @@ mintx assemble --engine v3 \
   --gfa work/mintx-v3/graph.gfa
 ```
 
-Use synchronized inward-facing pairs or omit `-2` for single-end reads. V3 uses up to four threads by default and emits sequences of at least 150 bases. The graph and fragment evidence must fit in RAM. See [v3 options, limitations and evaluation](docs/v3.md).
+Use synchronized inward-facing pairs or omit `-2` for single-end reads. V3 uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
 
 Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and also write one transcript per inferred isoform group. With known gene IDs, use [`mintx representatives`](docs/v3.md#representative-transcripts) on an existing FASTA to select one transcript per assigned gene. Both modes accept [all 27 NCBI genetic codes](docs/v3.md#genetic-codes) with `--genetic-code ID` (default 1).
 

@@ -77,7 +77,7 @@ def run(case: str, directory: Path, binaries: dict[str, Path]):
     profiles = {label: (binary, []) for label, binary in binaries.items()}
     if case in ("short", "deep", "fixed"):
         profiles["prokaryote"] = (binaries["candidate"], ["--organism", "prokaryote"])
-        profiles["deep"] = (binaries["candidate"], ["--v3-deep-support"])
+        profiles["deep"] = (binaries["candidate"], ["--high-depth", "on"])
     results = {}
     for name, (binary, options) in profiles.items():
         output = directory / f"{name}.fa"

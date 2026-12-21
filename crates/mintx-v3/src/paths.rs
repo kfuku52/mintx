@@ -13,6 +13,7 @@ use self::bridges::Bridges;
 use crate::compact::{Compact, Translation};
 use crate::filters::{Audit, Reason};
 use crate::graph::{Fragments, Handle, STEP};
+use crate::HighDepth;
 
 const MAX_FRAGMENT_SEGMENTS: usize = 64;
 const MAX_EXTENSION: usize = 512;
@@ -32,10 +33,22 @@ struct SegmentVotes {
 }
 
 impl SegmentVotes {
-    fn extends(&self, strand: usize, limit: u32) -> bool {
+    fn extends(&self, strand: usize, mode: HighDepth, short: bool) -> bool {
         let count = self.onward[strand];
         // Once the denominator saturates the fraction is unknown.
-        self.total < limit && count >= 2 && count > self.total / 2
+        if self.total == u32::MAX {
+            return false;
+        }
+        if self.total >= 255 {
+            match mode {
+                HighDepth::Off => return false,
+                // Require nine continuing fragments per non-continuing
+                // fragment at this end. The library size is irrelevant.
+                HighDepth::Auto => return short && count >= self.total - self.total / 10,
+                HighDepth::On => {}
+            }
+        }
+        count >= 2 && count > self.total / 2
     }
 }
 
@@ -43,7 +56,7 @@ impl SegmentVotes {
 struct Support {
     links: HashMap<(Handle, Handle), u32>,
     segments: Vec<SegmentVotes>,
-    limit: u32,
+    high_depth: HighDepth,
     dense_fragments: usize,
 }
 
@@ -56,16 +69,11 @@ impl Support {
         reads: Fragments,
         translation: Translation,
         segments: usize,
-        deep_support: bool,
+        high_depth: HighDepth,
     ) -> anyhow::Result<Self> {
         let mut support = Self {
             segments: vec![SegmentVotes::default(); segments],
-            // Preserve the original decisions unless exact deep votes were requested.
-            limit: if deep_support {
-                u32::MAX
-            } else {
-                u8::MAX.into()
-            },
+            high_depth,
             ..Self::default()
         };
         let mut path = Vec::new();
@@ -129,6 +137,16 @@ impl Support {
         Ok(support)
     }
 
+    // Auto only extends the short-walk continuation test. Keep the
+    // conservative limit on weak tails and splice rescue.
+    fn limit(&self) -> u32 {
+        if self.high_depth == HighDepth::On {
+            u32::MAX
+        } else {
+            255
+        }
+    }
+
     fn fragments(&self, id: Handle) -> u32 {
         self.segments[id.index()].total
     }
@@ -155,6 +173,7 @@ pub(crate) struct Assembly {
     pub phased_paths: usize,
     pub splice_paths: usize,
     pub high_depth_segments: usize,
+    pub deep_incomplete: usize,
     pub saturated_segments: usize,
     pub dense_fragments: usize,
     pub retry_paths: usize,
@@ -429,7 +448,7 @@ impl Extender<'_> {
     /// A walk can stop at a fork or a gap between mates. For longer
     /// walks require low depth and either a majority continuing past one
     /// end or evidence of continuation at both ends.
-    fn incomplete(&self, tx: &Transcript, short_limit: usize) -> bool {
+    fn incomplete(&self, tx: &Transcript, short_limit: usize, mode: HighDepth) -> bool {
         let g = self.graph;
         let short = tx.sequence.len() < short_limit;
         let shallow = tx.mass < 4 * (tx.sequence.len() - g.k) as u64;
@@ -439,7 +458,7 @@ impl Extender<'_> {
         let mut open = 0;
         for end in [tx.path[0].rev(), *tx.path.last().unwrap()] {
             let votes = &self.support.segments[end.index()];
-            if votes.extends(end.strand(), self.support.limit) {
+            if votes.extends(end.strand(), mode, short) {
                 return true;
             }
             if shallow && (votes.onward[end.strand()] > 0 || !g.outgoing(g.end(end)).is_empty()) {
@@ -463,7 +482,7 @@ impl Extender<'_> {
             .any(|end| {
                 let votes = &self.support.segments[end.index()];
                 let onward = votes.onward[end.strand()];
-                votes.total < self.support.limit
+                votes.total < self.support.limit()
                     && onward >= votes.total.div_ceil(3)
                     && (onward >= 2 || (onward == 1 && tx.mass < 2 * span))
                     && g.unconfirmed_end(end) >= STEP
@@ -738,13 +757,19 @@ impl Extender<'_> {
         // Let the full set of walks inform phasing and splice recovery.
         // Only filter the original walks, keeping their relative order.
         let mut retry_paths = 0;
+        let mut deep_incomplete = 0;
         if fragment_limit > 0 {
             emitted.fill(false);
             let mut index = 0;
             transcripts.retain(|tx| {
                 let check = index < initial && tx.sequence.len() < walk_limit;
                 index += 1;
-                if check && self.incomplete(tx, fragment_limit) {
+                if check && self.incomplete(tx, fragment_limit, self.support.high_depth) {
+                    if self.support.high_depth != HighDepth::Off
+                        && !self.incomplete(tx, fragment_limit, HighDepth::Off)
+                    {
+                        deep_incomplete += 1;
+                    }
                     self.audit.record(Reason::Incomplete, &tx.sequence);
                     return false;
                 }
@@ -776,6 +801,7 @@ impl Extender<'_> {
         }
         Assembly {
             high_depth_segments,
+            deep_incomplete,
             saturated_segments,
             dense_fragments: self.support.dense_fragments,
             retry_paths,
@@ -795,14 +821,9 @@ pub(crate) fn infer(
     min_len: usize,
     paired_read_len: Option<usize>,
     audit: &mut Audit,
-    options: &crate::Options,
+    options: &crate::Settings,
 ) -> anyhow::Result<Assembly> {
-    let support = Support::build(
-        reads,
-        translation,
-        graph.segments.len(),
-        options.deep_support,
-    )?;
+    let support = Support::build(reads, translation, graph.segments.len(), options.high_depth)?;
     let bridges = Bridges::build(graph, &support);
     Ok(Extender {
         audit,

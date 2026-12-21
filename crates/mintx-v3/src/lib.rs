@@ -95,11 +95,68 @@ pub struct Options {
     pub scratch: Option<PathBuf>,
 }
 
+/// Select whether fragment edge runs use temporary storage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FragmentStorage {
+    #[default]
+    Auto,
+    Memory,
+    Disk,
+}
+
+impl std::str::FromStr for FragmentStorage {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "memory" => Ok(Self::Memory),
+            "disk" => Ok(Self::Disk),
+            _ => Err("expected auto, memory or disk"),
+        }
+    }
+}
+
+/// Decide how to use segment support counts at or above 255 votes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HighDepth {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl std::str::FromStr for HighDepth {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "auto" => Ok(Self::Auto),
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            _ => Err("expected auto, on or off"),
+        }
+    }
+}
+
+/// CLI defaults. The older Options entry points retain their explicit
+/// boolean and directory semantics for existing Rust callers.
+#[derive(Default)]
+pub struct Settings {
+    pub organism: Organism,
+    pub genetic_code: representatives::GeneticCode,
+    pub orf_starts: Option<representatives::OrfStarts>,
+    pub high_depth: HighDepth,
+    pub filtered: Option<PathBuf>,
+    pub fragment_storage: FragmentStorage,
+    pub scratch_dir: Option<PathBuf>,
+}
+
 impl Config {
     fn validate(
         &self,
         representatives: Option<&RepresentativeOutput>,
-        options: &Options,
+        options: &Settings,
     ) -> Result<()> {
         ensure!(
             self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
@@ -108,6 +165,10 @@ impl Config {
         ensure!(
             self.min_len > 0,
             "minimum transcript length must be positive"
+        );
+        ensure!(
+            options.fragment_storage != FragmentStorage::Memory || options.scratch_dir.is_none(),
+            "--scratch-dir is incompatible with --fragment-storage memory"
         );
         validate_paths(
             &[("left", Some(&self.left)), ("right", self.right.as_deref())],
@@ -144,7 +205,9 @@ pub struct Stats {
     organism: Organism,
     genetic_code: representatives::GeneticCode,
     orf_starts: representatives::OrfStarts,
-    deep_support: bool,
+    high_depth: HighDepth,
+    deep_incomplete: usize,
+    fragment_storage: FragmentStorage,
     keep_short_fragments: bool,
     high_depth_segments: usize,
     saturated_segments: usize,
@@ -235,7 +298,37 @@ impl Stats {
             Organism::Prokaryote => "prokaryote",
         };
         writeln!(out, "organism\t{organism}")?;
-        writeln!(out, "deep_support\t{}", self.deep_support)?;
+        let depth = match self.high_depth {
+            HighDepth::Auto => "auto",
+            HighDepth::On => "on",
+            HighDepth::Off => "off",
+        };
+        writeln!(out, "high_depth_mode\t{depth}")?;
+        writeln!(
+            out,
+            "deep_support\t{}",
+            self.high_depth == HighDepth::On || self.deep_incomplete > 0
+        )?;
+        writeln!(
+            out,
+            "high_depth_incomplete_records\t{}",
+            self.deep_incomplete
+        )?;
+        let storage = match self.fragment_storage {
+            FragmentStorage::Auto => "auto",
+            FragmentStorage::Memory => "memory",
+            FragmentStorage::Disk => "disk",
+        };
+        writeln!(out, "fragment_storage_mode\t{storage}")?;
+        writeln!(
+            out,
+            "fragment_storage\t{}",
+            if self.scratch_bytes > 0 {
+                "disk"
+            } else {
+                "memory"
+            }
+        )?;
         writeln!(out, "keep_short_fragments\t{}", self.keep_short_fragments)?;
         writeln!(out, "segments_ge255\t{}", self.high_depth_segments)?;
         writeln!(out, "segments_saturated\t{}", self.saturated_segments)?;
@@ -347,7 +440,45 @@ pub fn assemble_with_starts(
     options: Options,
     orf_starts: representatives::OrfStarts,
 ) -> Result<Stats> {
+    assemble_configured(
+        config,
+        threads,
+        correction,
+        keep_short_fragments,
+        representatives,
+        Settings {
+            organism: options.organism,
+            genetic_code: options.genetic_code,
+            orf_starts: Some(orf_starts),
+            high_depth: if options.deep_support {
+                HighDepth::On
+            } else {
+                HighDepth::Off
+            },
+            filtered: options.filtered,
+            fragment_storage: if options.scratch.is_some() {
+                FragmentStorage::Disk
+            } else {
+                FragmentStorage::Memory
+            },
+            scratch_dir: options.scratch,
+        },
+    )
+}
+
+/// Assemble with independent storage and high-depth policies.
+pub fn assemble_configured(
+    config: Config,
+    threads: usize,
+    correction: Correction,
+    keep_short_fragments: bool,
+    representatives: Option<RepresentativeOutput>,
+    options: Settings,
+) -> Result<Stats> {
     config.validate(representatives.as_ref(), &options)?;
+    let orf_starts = options
+        .orf_starts
+        .unwrap_or_else(|| options.genetic_code.default_starts());
     let mut audit = filters::Audit::new(options.filtered.as_deref())?;
     ensure!(threads > 0, "v3 thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
@@ -358,7 +489,8 @@ pub fn assemble_with_starts(
         config.k,
         threads,
         correction,
-        options.scratch.as_deref(),
+        options.fragment_storage,
+        options.scratch_dir.as_deref(),
     )?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
@@ -401,7 +533,9 @@ pub fn assemble_with_starts(
         organism: options.organism,
         genetic_code: options.genetic_code,
         orf_starts,
-        deep_support: options.deep_support,
+        high_depth: options.high_depth,
+        deep_incomplete: assembly.deep_incomplete,
+        fragment_storage: options.fragment_storage,
         keep_short_fragments,
         high_depth_segments: assembly.high_depth_segments,
         saturated_segments: assembly.saturated_segments,

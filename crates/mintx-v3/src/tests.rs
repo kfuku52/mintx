@@ -38,13 +38,13 @@ fn assemble(builder: Builder) -> (Assembly, Pruned) {
 }
 
 fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Assembly, Pruned) {
-    assemble_with_model(builder, paired_read_len, &Options::default())
+    assemble_with_model(builder, paired_read_len, &Settings::default())
 }
 
 fn assemble_with_model(
     builder: Builder,
     paired_read_len: Option<usize>,
-    options: &Options,
+    options: &Settings,
 ) -> (Assembly, Pruned) {
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
@@ -156,7 +156,18 @@ fn paired_short_walks_use_directional_votes_at_both_ends() {
             add(&mut builder, backward, &[&long, &s]);
             add(&mut builder, internal, &[&s[20..180]]);
             add(&mut builder, 3, &[&long]);
-            sequences(&assemble_with_pairs(builder, paired).0)
+            // The original off profile abstains from 255 votes onwards.
+            sequences(
+                &assemble_with_model(
+                    builder,
+                    paired,
+                    &Settings {
+                        high_depth: HighDepth::Off,
+                        ..Settings::default()
+                    },
+                )
+                .0,
+            )
         };
         let both = expected(&[&short, &long]);
         let keep_long = expected(&[&long]);
@@ -784,9 +795,9 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
                 let (assembly, _) = assemble_with_model(
                     builder,
                     None,
-                    &Options {
+                    &Settings {
                         organism,
-                        ..Options::default()
+                        ..Settings::default()
                     },
                 );
                 let rescued = canonical && second_mate && organism == Organism::Eukaryote;
@@ -1472,9 +1483,9 @@ fn deep_votes_distinguish_a_majority_from_a_tie_beyond_255() {
         let (assembly, _) = assemble_with_model(
             builder,
             Some(100),
-            &Options {
-                deep_support: true,
-                ..Options::default()
+            &Settings {
+                high_depth: HighDepth::On,
+                ..Settings::default()
             },
         );
         assert_eq!(assembly.high_depth_segments, 1);
@@ -1499,9 +1510,9 @@ fn prokaryote_retains_supported_short_isolated_units() {
         let (assembly, _) = assemble_with_model(
             builder,
             Some(100),
-            &Options {
+            &Settings {
                 organism,
-                ..Options::default()
+                ..Settings::default()
             },
         );
         assert_eq!(
@@ -1569,10 +1580,54 @@ fn exact_deep_votes_do_not_discard_a_full_short_insert() {
     let (assembly, _) = assemble_with_model(
         builder,
         Some(100),
-        &Options {
-            deep_support: true,
-            ..Options::default()
+        &Settings {
+            high_depth: HighDepth::On,
+            ..Settings::default()
         },
     );
     assert_eq!(sequences(&assembly), expected(&[&short, &long]));
+}
+
+#[test]
+fn automatic_high_depth_requires_strong_continuation_at_one_end_of_a_short_walk() {
+    let short = bases(9063, 200);
+    let long = bases(9064, 600);
+    for (forward, backward, total, paired, drop) in [
+        (229, 0, 255, Some(100), false),
+        (230, 0, 255, Some(100), true),
+        (254, 0, 255, Some(100), true),
+        (0, 270, 300, Some(100), true),
+        (135, 135, 300, Some(100), false),
+        (269, 0, 300, Some(100), false),
+        (270, 0, 300, Some(60), false),
+        (270, 0, 300, None, false),
+        (0, 0, 300, Some(100), false),
+    ] {
+        let mut builder = Builder::new(25);
+        add(&mut builder, forward, &[&short, &long]);
+        add(&mut builder, backward, &[&long, &short]);
+        let unlinked = if forward + backward == 0 {
+            &short[..]
+        } else {
+            &short[20..180]
+        };
+        add(&mut builder, total - forward - backward, &[unlinked]);
+        add(&mut builder, 3, &[&long]);
+        let (assembly, _) = assemble_with_pairs(builder, paired);
+        assert_eq!(
+            assembly.deep_incomplete,
+            usize::from(drop),
+            "{forward}/{backward}/{total}"
+        );
+        let want = if drop {
+            expected(&[&long])
+        } else {
+            expected(&[&short, &long])
+        };
+        assert_eq!(
+            sequences(&assembly),
+            want,
+            "{forward}/{backward}/{total} {paired:?}"
+        );
+    }
 }

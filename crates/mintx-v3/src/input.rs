@@ -158,6 +158,7 @@ pub(crate) fn load(
     requested_k: usize,
     threads: usize,
     correction: Correction,
+    storage: crate::FragmentStorage,
     scratch: Option<&Path>,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input {
@@ -198,9 +199,7 @@ pub(crate) fn load(
         Ok((!records.is_empty()).then_some(records))
     };
     let mut builder = Builder::new(k);
-    if let Some(dir) = scratch {
-        builder.fragments.use_scratch(dir)?;
-    }
+    builder.fragments.configure_storage(storage, scratch)?;
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.

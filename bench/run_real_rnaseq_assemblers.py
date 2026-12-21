@@ -61,7 +61,11 @@ def main() -> int:
     )
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument("--v3-organism", choices=("eukaryote", "prokaryote"))
-    parser.add_argument("--v3-deep-support", action="store_true")
+    depth = parser.add_mutually_exclusive_group()
+    depth.add_argument("--high-depth", nargs="?", const="on", choices=("auto", "on", "off"))
+    depth.add_argument("--v3-deep-support", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--fragment-storage", choices=("auto", "memory", "disk"))
+    parser.add_argument("--scratch-dir", type=Path)
     parser.add_argument("--rnabloom-rcr", action="store_true",
                         help="use the RNA-Bloom 2.0.1 -rcr command used on SHIROKANE")
     parser.add_argument("--memory-gb", type=int, default=32)
@@ -178,6 +182,8 @@ def main() -> int:
         or args.v2_corrected_min_count <= 0
     ):
         parser.error("v2 k-mer thresholds must be positive")
+    if args.scratch_dir is not None and args.fragment_storage == "memory":
+        parser.error("--scratch-dir is incompatible with --fragment-storage memory")
     if args.v2_threads <= 0:
         parser.error("--v2-threads must be positive")
     if not 1 <= args.v2_correction_rescue_mean_quality <= 60:
@@ -322,6 +328,9 @@ def main() -> int:
         translig_bin=translig_bin,
         v3_organism=args.v3_organism,
         v3_deep_support=args.v3_deep_support,
+        high_depth=args.high_depth,
+        fragment_storage=args.fragment_storage,
+        scratch_dir=args.scratch_dir,
         rnabloom_rcr=args.rnabloom_rcr,
         standard_label=args.mintx_standard_label,
         v2_label=args.mintx_v2_label,
@@ -468,6 +477,9 @@ def build_specs(
     v3_organism: str | None = None,
     v3_deep_support: bool = False,
     rnabloom_rcr: bool = False,
+    high_depth: str | None = None,
+    fragment_storage: str | None = None,
+    scratch_dir: Path | None = None,
 ) -> list[ToolSpec]:
     specs: dict[str, ToolSpec] = {}
     for name, profile in ((standard_label, "standard"), ("mintx-compact", "compact")):
@@ -643,6 +655,8 @@ def build_specs(
     )
 
     out = work_root / "mintx-v3"
+    if v3_deep_support:
+        high_depth = "on"
     specs["mintx-v3"] = ToolSpec(
         name="mintx-v3",
         command=[
@@ -651,7 +665,9 @@ def build_specs(
             "--engine", "v3",
             "--v3-threads", str(threads),
             *(["--organism", v3_organism] if v3_organism else []),
-            *(["--v3-deep-support"] if v3_deep_support else []),
+            *(["--high-depth", high_depth] if high_depth else []),
+            *(["--fragment-storage", fragment_storage] if fragment_storage else []),
+            *(["--scratch-dir", str(scratch_dir.resolve())] if scratch_dir else []),
             "-1", str(left),
             "-2", str(right),
             "-o", str(out / "mintx-v3.fa"),

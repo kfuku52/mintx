@@ -42,6 +42,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 "--root", str(root),
                 "--tools", "mintx-v3,rnaspades",
                 "--v3-organism", "prokaryote", "--v3-deep-support",
+                "--fragment-storage", "auto", "--scratch-dir", str(root),
                 "--threads", "3",
                 "--tool-bin-dir", str(root / "native"),
                 "--min-free-gb", "0",
@@ -57,7 +58,9 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 if "--engine" in command:
                     self.assertEqual(flag_value(command, "--engine"), "v3")
                     self.assertEqual(flag_value(command, "--organism"), "prokaryote")
-                    self.assertIn("--v3-deep-support", command)
+                    self.assertEqual(flag_value(command, "--high-depth"), "on")
+                    self.assertEqual(flag_value(command, "--fragment-storage"), "auto")
+                    self.assertEqual(flag_value(command, "--scratch-dir"), str(root))
                     self.assertEqual(flag_value(command, "--v3-threads"), "3")
                     self.assertEqual(flag_value(command, "-1"), str(root / "r1.fq"))
                     self.assertEqual(flag_value(command, "-2"), str(root / "r2.fq"))
@@ -66,7 +69,9 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                         self.assertEqual(Path(flag_value(command, flag)).parent, dest.parent)
                 else:
                     self.assertNotIn("--organism", command)
-                    self.assertNotIn("--v3-deep-support", command)
+                    self.assertNotIn("--high-depth", command)
+                    self.assertNotIn("--fragment-storage", command)
+                    self.assertNotIn("--scratch-dir", command)
                     self.assertEqual(command[0], str(root / "native" / "rnaspades.py"))
                     dest.mkdir()
                     dest = dest / "transcripts.fasta"
@@ -81,6 +86,9 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 self.assertEqual(runner.main(), 0)
                 self.assertEqual(runner.main(), 0)
                 args.remove("--v3-deep-support")
+                args.extend(["--high-depth", "on"])
+                self.assertEqual(runner.main(), 0)
+                args[-1] = "off"
                 with self.assertRaisesRegex(SystemExit, "command changed"):
                     runner.main()
             self.assertEqual(len(calls), 2)

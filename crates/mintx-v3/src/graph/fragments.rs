@@ -2,13 +2,19 @@
 //! consecutive IDs in the same order, or in reverse on the opposite strand.
 //! Keep such runs until compaction assigns the final segment IDs.
 use std::io::{Read, Seek, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+
+use crate::FragmentStorage;
 
 use super::{Handle, Overhang};
 
 const END: u8 = 1 << 7;
+const RUN_BYTES: usize = 5;
+const BLOCK_RUNS: usize = 1 << 18;
+// Count encoded fragment data, independent of FASTA/FASTQ and compression.
+const AUTO_RUNS: usize = (32 * 1024 * 1024_usize).div_ceil(RUN_BYTES);
 
 #[derive(Default)]
 pub(crate) struct Fragments {
@@ -17,6 +23,7 @@ pub(crate) struct Fragments {
     lengths: Vec<u8>,
     pub tails: Vec<Overhang>,
     spool: Option<Spool>,
+    pending: Option<PathBuf>,
 }
 
 struct Spool {
@@ -36,7 +43,27 @@ fn offset(start: Handle, n: u8) -> Handle {
 }
 
 impl Fragments {
-    pub fn use_scratch(&mut self, dir: &Path) -> Result<()> {
+    pub fn configure_storage(&mut self, mode: FragmentStorage, dir: Option<&Path>) -> Result<()> {
+        match mode {
+            FragmentStorage::Memory => {}
+            FragmentStorage::Disk => {
+                self.use_scratch(&dir.map_or_else(std::env::temp_dir, Path::to_owned))?
+            }
+            FragmentStorage::Auto => {
+                if let Some(path) = dir {
+                    ensure!(
+                        path.is_dir(),
+                        "invalid scratch directory {}",
+                        path.display()
+                    );
+                }
+                self.pending = Some(dir.map_or_else(std::env::temp_dir, Path::to_owned));
+            }
+        }
+        Ok(())
+    }
+
+    fn use_scratch(&mut self, dir: &Path) -> Result<()> {
         self.spool = Some(Spool {
             file: tempfile::tempfile_in(dir)
                 .with_context(|| format!("creating fragment scratch file in {}", dir.display()))?,
@@ -49,13 +76,32 @@ impl Fragments {
     pub fn scratch_bytes(&self) -> usize {
         self.spool
             .as_ref()
-            .map_or(0, |spool| spool.blocks.iter().sum::<usize>() * 5)
+            .map_or(0, |spool| spool.blocks.iter().sum::<usize>() * RUN_BYTES)
     }
 
     /// Flush at a complete fragment boundary. Keep the partially filled
     /// last block in memory. No names, bases or qualities enter the spool.
     pub(super) fn flush_batch(&mut self) -> Result<()> {
-        if self.spool.is_some() && self.starts.len() >= 1 << 18 {
+        self.flush_at(AUTO_RUNS)
+    }
+
+    fn flush_at(&mut self, threshold: usize) -> Result<()> {
+        if self.starts.len() >= threshold && self.lengths.last().is_some_and(|n| n & END != 0) {
+            if let Some(dir) = self.pending.take() {
+                // Creation can fail on a node without local temporary storage.
+                // All observations still reside in RAM at this point.
+                if let Err(e) = self.use_scratch(&dir) {
+                    eprintln!("mintx: {e:#}. Keeping fragment data in memory.");
+                    return Ok(());
+                }
+                self.spill()?;
+                // Do not keep the entire pre-switch allocation during replay.
+                self.starts = Vec::new();
+                self.lengths = Vec::new();
+                return Ok(());
+            }
+        }
+        if self.spool.is_some() && self.starts.len() >= BLOCK_RUNS {
             self.spill()?;
         }
         Ok(())
@@ -68,19 +114,29 @@ impl Fragments {
         if self.lengths.last().is_none_or(|n| n & END == 0) {
             return Ok(());
         }
-        spool.buffer.clear();
-        for head in &self.starts {
-            spool.buffer.extend_from_slice(&head.0.to_le_bytes());
+        // The first automatic spill can contain many blocks. Bound both
+        // the encoding buffer and the replay batch without splitting a vote.
+        let mut start = 0;
+        while start < self.starts.len() {
+            let mut end = (start + BLOCK_RUNS).min(self.starts.len());
+            while self.lengths[end - 1] & END == 0 {
+                end += 1;
+            }
+            spool.buffer.clear();
+            for head in &self.starts[start..end] {
+                spool.buffer.extend_from_slice(&head.0.to_le_bytes());
+            }
+            spool
+                .file
+                .write_all(&spool.buffer)
+                .context("writing fragment starts")?;
+            spool
+                .file
+                .write_all(&self.lengths[start..end])
+                .context("writing fragment lengths")?;
+            spool.blocks.push(end - start);
+            start = end;
         }
-        spool
-            .file
-            .write_all(&spool.buffer)
-            .context("writing fragment starts")?;
-        spool
-            .file
-            .write_all(&self.lengths)
-            .context("writing fragment lengths")?;
-        spool.blocks.push(self.starts.len());
         self.starts.clear();
         self.lengths.clear();
         Ok(())
@@ -193,6 +249,56 @@ mod tests {
             .unwrap();
         assert_eq!(seen, expected);
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn auto_waits_for_a_complete_fragment_then_replays_multiple_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = Fragments::default();
+        f.configure_storage(FragmentStorage::Auto, Some(dir.path()))
+            .unwrap();
+        let n = BLOCK_RUNS + 7;
+        for i in 0..n {
+            // Repeated handles do not coalesce. One fragment straddles
+            // the first block boundary.
+            f.push(Handle::new(0));
+            if i != BLOCK_RUNS - 1 && i + 1 != n {
+                f.finish_fragment();
+            }
+        }
+        f.flush_at(n).unwrap();
+        assert!(f.spool.is_none());
+        f.finish_fragment();
+        f.flush_at(n + 1).unwrap();
+        assert!(f.spool.is_none());
+        f.flush_at(n).unwrap();
+        assert_eq!(f.scratch_bytes(), n * RUN_BYTES);
+        assert!(f.pending.is_none());
+        assert_eq!(f.starts.capacity(), 0);
+        assert_eq!(f.spool.as_ref().unwrap().blocks, [BLOCK_RUNS + 1, 6]);
+        f.push(Handle::new(9));
+        f.finish_fragment();
+        let mut sizes = Vec::new();
+        f.visit_batches(|b| sizes.extend(b.iter().map(Iterator::count)))
+            .unwrap();
+        assert_eq!(sizes.len(), n);
+        assert_eq!(sizes[BLOCK_RUNS - 1], 2);
+        assert_eq!(sizes.iter().sum::<usize>(), n + 1);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn unavailable_auto_storage_keeps_the_buffer_in_ram() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = Fragments::default();
+        f.configure_storage(FragmentStorage::Auto, Some(dir.path()))
+            .unwrap();
+        dir.close().unwrap();
+        f.push(Handle::new(3));
+        f.finish_fragment();
+        f.flush_at(1).unwrap();
+        assert!(f.spool.is_none() && f.pending.is_none());
+        assert_eq!(f.iter().flatten().collect::<Vec<_>>(), [Handle::new(3)]);
     }
 
     #[test]

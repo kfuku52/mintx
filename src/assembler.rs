@@ -100,9 +100,13 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "FASTA")]
     pub v3_filtered: Option<PathBuf>,
 
-    /// Stage fragment observations in an existing scratch directory to reduce RAM use (v3).
-    #[arg(long, value_name = "DIR")]
-    pub v3_scratch: Option<PathBuf>,
+    /// Fragment storage for v3 (default auto, disk when only --scratch-dir is given).
+    #[arg(long, value_name = "auto|memory|disk")]
+    pub fragment_storage: Option<mintx_v3::FragmentStorage>,
+
+    /// Existing directory for temporary fragment data (default system temp directory).
+    #[arg(long, alias = "v3-scratch", value_name = "DIR")]
+    pub scratch_dir: Option<PathBuf>,
 
     /// Assembly model for v3 (default eukaryote).
     #[arg(long, value_name = "eukaryote|prokaryote")]
@@ -116,9 +120,9 @@ pub struct AssembleArgs {
     #[arg(long, requires = "representatives", value_name = "atg|table")]
     pub orf_starts: Option<mintx_v3::representatives::OrfStarts>,
 
-    /// Use exact support above 254 fragments for path decisions (v3 only).
-    #[arg(long)]
-    pub v3_deep_support: bool,
+    /// V3 high-depth filtering (default auto, bare flag selects on).
+    #[arg(long, alias = "v3-deep-support", num_args = 0..=1, default_missing_value = "on", value_name = "auto|on|off")]
+    pub high_depth: Option<mintx_v3::HighDepth>,
 
     /// Also write one full transcript per inferred isoform group (v3 only).
     #[arg(long, visible_alias = "representative-set", value_name = "FASTA")]
@@ -3689,7 +3693,14 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 map: args.representative_map,
             });
         let genetic_code = args.genetic_code.unwrap_or_default();
-        let stats = mintx_v3::assemble_with_starts(
+        let fragment_storage = args
+            .fragment_storage
+            .unwrap_or(if args.scratch_dir.is_some() {
+                mintx_v3::FragmentStorage::Disk
+            } else {
+                mintx_v3::FragmentStorage::Auto
+            });
+        let stats = mintx_v3::assemble_configured(
             mintx_v3::Config {
                 left: args.left,
                 right: args.right,
@@ -3704,15 +3715,15 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             args.v3_correction.unwrap_or_default(),
             args.v3_keep_short_fragments,
             representatives,
-            mintx_v3::Options {
+            mintx_v3::Settings {
                 filtered: args.v3_filtered,
-                scratch: args.v3_scratch,
+                fragment_storage,
+                scratch_dir: args.scratch_dir,
                 organism: args.organism.unwrap_or_default(),
                 genetic_code,
-                deep_support: args.v3_deep_support,
+                high_depth: args.high_depth.unwrap_or_default(),
+                orf_starts: args.orf_starts,
             },
-            args.orf_starts
-                .unwrap_or_else(|| genetic_code.default_starts()),
         )?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
@@ -3729,11 +3740,11 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.organism.is_some() {
         bail!("--organism requires --engine v3");
     }
-    if args.v3_deep_support {
-        bail!("--v3-deep-support requires --engine v3");
+    if args.high_depth.is_some() {
+        bail!("--high-depth requires --engine v3");
     }
-    if args.v3_scratch.is_some() {
-        bail!("--v3-scratch requires --engine v3");
+    if args.fragment_storage.is_some() || args.scratch_dir.is_some() {
+        bail!("--fragment-storage and --scratch-dir require --engine v3");
     }
     if args.v3_filtered.is_some() {
         bail!("--v3-filtered requires --engine v3");
@@ -51451,11 +51462,12 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
-            v3_scratch: None,
+            fragment_storage: None,
+            scratch_dir: None,
             organism: None,
             genetic_code: None,
             orf_starts: None,
-            v3_deep_support: false,
+            high_depth: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -51937,11 +51949,12 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
-            v3_scratch: None,
+            fragment_storage: None,
+            scratch_dir: None,
             organism: None,
             genetic_code: None,
             orf_starts: None,
-            v3_deep_support: false,
+            high_depth: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),
@@ -52437,11 +52450,12 @@ mod tests {
             v3_correction: None,
             v3_keep_short_fragments: false,
             v3_filtered: None,
-            v3_scratch: None,
+            fragment_storage: None,
+            scratch_dir: None,
             organism: None,
             genetic_code: None,
             orf_starts: None,
-            v3_deep_support: false,
+            high_depth: None,
             representatives: None,
             representative_map: None,
             v2_long_reads: Vec::new(),

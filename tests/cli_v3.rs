@@ -1115,3 +1115,86 @@ fn scratch_mode_checks_directory_and_leaves_no_files() {
     }
     assert_eq!(scratch.read_dir().unwrap().count(), 0);
 }
+
+#[test]
+fn adaptive_modes_default_to_auto_and_accept_previous_flags() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    // A path named "auto" must still denote the user's directory.
+    fs::create_dir(dir.join("auto")).unwrap();
+    for (flags, storage, depth) in [
+        (vec![], "auto", "auto"),
+        (
+            vec!["--fragment-storage", "memory", "--high-depth", "off"],
+            "memory",
+            "off",
+        ),
+        (
+            vec!["--fragment-storage", "disk", "--high-depth", "on"],
+            "disk",
+            "on",
+        ),
+        (vec!["--scratch-dir", "auto", "--high-depth"], "disk", "on"),
+        (
+            vec!["--v3-scratch", "auto", "--v3-deep-support"],
+            "disk",
+            "on",
+        ),
+        (
+            vec![
+                "--fragment-storage",
+                "auto",
+                "--scratch-dir",
+                "auto",
+                "--high-depth",
+                "auto",
+            ],
+            "auto",
+            "auto",
+        ),
+    ] {
+        let output = assemble(dir, &flags);
+        assert!(output.status.success(), "{flags:?}: {output:?}");
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        assert!(report.contains(&format!("high_depth_mode\t{depth}\n")));
+        assert!(report.contains(&format!("fragment_storage_mode\t{storage}\n")));
+        assert!(report.contains("fragment_storage\tmemory\n"));
+        assert!(report.contains("high_depth_incomplete_records\t0\n"));
+        assert!(report.contains(&format!("deep_support\t{}\n", depth == "on")));
+    }
+    for flags in [
+        vec!["--high-depth", "bad"],
+        vec!["--fragment-storage", "bad"],
+        vec!["--fragment-storage", "memory", "--scratch-dir", "auto"],
+        vec!["--fragment-storage", "auto", "--scratch-dir", "missing"],
+        vec!["--scratch-dir", "missing"],
+    ] {
+        assert!(!assemble(dir, &flags).status.success(), "{flags:?}");
+    }
+    for engine in ["legacy", "v2"] {
+        for flags in [
+            vec!["--fragment-storage", "auto"],
+            vec!["--scratch-dir", "auto"],
+            vec!["--high-depth", "off"],
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_mintx"))
+                .current_dir(dir)
+                .args([
+                    "assemble", "--engine", engine, "-1", "reads.fa", "-o", "other.fa",
+                ])
+                .args(&flags)
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("--engine v3"),
+                "{engine} {flags:?}: {output:?}"
+            );
+        }
+    }
+}
