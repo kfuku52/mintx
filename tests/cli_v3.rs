@@ -833,6 +833,34 @@ fn mapped_representatives_use_strand_and_preserve_full_sequences() {
 }
 
 #[test]
+fn mapped_ties_compare_oriented_coding_bases_before_identifiers() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let early = format!("ATG{}TAA", "GCT".repeat(99));
+    let late = format!("ATG{}TAA", "GGT".repeat(99));
+    let rc = reverse(&early);
+    fs::write(
+        dir.join("input.fa"),
+        format!(">z1\n{rc}\n>a1\n{late}\n>a2\n{late}\n>z2\n{rc}\n>z3\nCCC\n>a3\nAAA\n"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("genes.tsv"),
+        "z1\tg1\t-\na1\tg1\t+\na2\tg2\t+\nz2\tg2\t-\nz3\tg3\na3\tg3\n",
+    )
+    .unwrap();
+    let output = mapped(dir, &[]);
+    assert!(output.status.success(), "{output:?}");
+    let mut reader = Reader::from_path(&dir.join("rep.fa")).unwrap();
+    for (id, sequence) in [("z1", rc.as_str()), ("z2", rc.as_str()), ("a3", "AAA")] {
+        let record = reader.next_record().unwrap().unwrap();
+        assert_eq!(record.id, id);
+        assert_eq!(record.seq, sequence.as_bytes());
+    }
+    assert!(reader.next_record().unwrap().is_none());
+}
+
+#[test]
 fn malformed_gene_assignments_leave_existing_results_intact() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

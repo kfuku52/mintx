@@ -1,4 +1,3 @@
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -55,20 +54,27 @@ fn read_map(path: &Path) -> Result<HashMap<String, (String, Strand)>> {
 
 struct Winner {
     position: usize,
-    record: Record,
-    coding: Vec<u8>,
+    id: String,
+    sequence: Box<[u8]>,
+    coding_len: usize,
+    strand: Strand,
 }
 
-fn priority<'a>(
-    record: &'a Record,
-    coding: &'a [u8],
-) -> (Reverse<usize>, Reverse<usize>, &'a [u8], &'a str) {
-    (
-        Reverse(coding.len()),
-        Reverse(record.seq.len()),
-        coding,
-        &record.id,
-    )
+impl Winner {
+    // Keep the full FASTA sequence only once. We need the oriented CDS
+    // bytes again only if both length comparisons tie.
+    fn preferred_to(&self, other: &Record, coding: &[u8], rules: Rules) -> bool {
+        let lengths = (self.coding_len, self.sequence.len());
+        let candidate = (coding.len(), other.seq.len());
+        if lengths != candidate {
+            return lengths > candidate;
+        }
+        if self.coding_len == 0 {
+            return self.id <= other.id;
+        }
+        let current = cds(&self.sequence, self.strand, rules);
+        (current.as_ref(), &self.id) <= (coding, &other.id)
+    }
 }
 
 /// Select from a FASTA using headerless transcript/gene[/strand] TSV rows.
@@ -139,7 +145,7 @@ pub fn from_gene_map_with_starts(
             continue;
         }
         if let Some(best) = winners.get(&gene) {
-            if priority(&best.record, &best.coding) <= priority(&record, &coding) {
+            if best.preferred_to(&record, &coding, rules) {
                 continue;
             }
         }
@@ -147,8 +153,10 @@ pub fn from_gene_map_with_starts(
             gene,
             Winner {
                 position: seen.len(),
-                coding: coding.into_owned(),
-                record,
+                coding_len: coding.len(),
+                strand,
+                id: record.id,
+                sequence: record.seq.into_boxed_slice(),
             },
         );
     }
@@ -162,7 +170,7 @@ pub fn from_gene_map_with_starts(
     winners.sort_unstable_by_key(|w| w.position);
     atomic(output, |out| {
         for w in &winners {
-            fasta_record(out, &w.record.id, &w.record.seq)?;
+            fasta_record(out, &w.id, &w.sequence)?;
         }
         Ok(())
     })?;
