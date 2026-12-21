@@ -60,10 +60,8 @@ def main() -> int:
         help="comma-separated tools, including the optional mintx-v3 profile",
     )
     parser.add_argument("--threads", type=int, default=8)
-    parser.add_argument("--v3-organism", choices=("eukaryote", "prokaryote"))
-    depth = parser.add_mutually_exclusive_group()
-    depth.add_argument("--high-depth", nargs="?", const="on", choices=("auto", "on", "off"))
-    depth.add_argument("--v3-deep-support", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--organism", choices=("eukaryote", "prokaryote"))
+    parser.add_argument("--high-depth", choices=("auto", "on", "off"))
     parser.add_argument("--fragment-storage", choices=("auto", "memory", "disk"))
     parser.add_argument("--scratch-dir", type=Path)
     parser.add_argument("--rnabloom-rcr", action="store_true",
@@ -326,8 +324,7 @@ def main() -> int:
         v2_discovery_min_pair_support=args.v2_discovery_min_pair_support,
         v2_local_refinement_mode=args.v2_local_refinement_mode,
         translig_bin=translig_bin,
-        v3_organism=args.v3_organism,
-        v3_deep_support=args.v3_deep_support,
+        organism=args.organism,
         high_depth=args.high_depth,
         fragment_storage=args.fragment_storage,
         scratch_dir=args.scratch_dir,
@@ -474,8 +471,7 @@ def build_specs(
     translig_bin: Path | None,
     standard_label: str = "mintx-standard",
     v2_label: str = "mintx-v2",
-    v3_organism: str | None = None,
-    v3_deep_support: bool = False,
+    organism: str | None = None,
     rnabloom_rcr: bool = False,
     high_depth: str | None = None,
     fragment_storage: str | None = None,
@@ -655,16 +651,14 @@ def build_specs(
     )
 
     out = work_root / "mintx-v3"
-    if v3_deep_support:
-        high_depth = "on"
     specs["mintx-v3"] = ToolSpec(
         name="mintx-v3",
         command=[
             str(mintx_bin),
             "assemble",
             "--engine", "v3",
-            "--v3-threads", str(threads),
-            *(["--organism", v3_organism] if v3_organism else []),
+            "--threads", str(threads),
+            *(["--organism", organism] if organism else []),
             *(["--high-depth", high_depth] if high_depth else []),
             *(["--fragment-storage", fragment_storage] if fragment_storage else []),
             *(["--scratch-dir", str(scratch_dir.resolve())] if scratch_dir else []),

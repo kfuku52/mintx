@@ -878,6 +878,7 @@ def base_cmd(args: argparse.Namespace, work_dir: Path) -> list[str]:
     return [
         args.mintx_bin,
         "assemble",
+        "--engine", "legacy",
         "-1",
         args.left,
         *(["-2", args.right, "--check-pair-ids"] if args.right else []),

@@ -9,8 +9,6 @@ fn assemble(dir: &Path, flags: &[&str]) -> Output {
         .current_dir(dir)
         .args([
             "assemble",
-            "--engine",
-            "v3",
             "-1",
             "reads.fa",
             "-o",
@@ -70,9 +68,9 @@ fn v3_overlap_sampling_precedes_correction_and_parallel_batches() {
                 "mates.fa",
                 "-k",
                 "25",
-                "--v3-threads",
+                "--threads",
                 threads,
-                "--v3-correction",
+                "--correction",
                 correction,
             ],
         );
@@ -135,9 +133,9 @@ fn v3_learns_paired_adapters_and_clips_unmerged_mates_together() {
                 "mates.fa",
                 "-k",
                 "25",
-                "--v3-threads",
+                "--threads",
                 threads,
-                "--v3-correction",
+                "--correction",
                 correction,
             ],
         );
@@ -372,7 +370,7 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         assert!(graph.contains(FRAGMENT) || graph.contains(&reverse(FRAGMENT)));
         assert_eq!(graph.lines().filter(|s| s.starts_with("P\t")).count(), n);
         let mut keep = flags.to_vec();
-        keep.push("--v3-keep-short-fragments");
+        keep.push("--keep-short-fragments");
         assert!(assemble(dir, &keep).status.success());
         assert!(read("out.fa").contains(">tx2 len=190\n"));
         assert!(read("confidence.tsv").contains("tx2\t190\t1\t0\t"));
@@ -397,13 +395,13 @@ fn keep_short_fragments_is_specific_to_v3() {
             "reads.fa",
             "-o",
             "out.fa",
-            "--v3-keep-short-fragments",
+            "--keep-short-fragments",
         ])
         .output()
         .unwrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr)
-        .contains("--v3-keep-short-fragments requires --engine v3"));
+        .contains("--keep-short-fragments requires --engine v3"));
     assert!(!temp.path().join("out.fa").exists());
 }
 
@@ -518,8 +516,8 @@ fn v3_rejects_mismatched_inputs_and_unsupported_options_before_publication() {
         (vec!["-2", "wrong.fa"], "mate ID mismatch at pair 2"),
         (vec!["-2", "short.fa"], "different record counts at pair 2"),
         (vec!["--k", "24"], "v3 k must be"),
-        (vec!["--v3-threads", "0"], "thread count must be positive"),
-        (vec!["--v3-correction", "bad"], "expected auto, on or off"),
+        (vec!["--threads", "0"], "thread count must be positive"),
+        (vec!["--correction", "bad"], "expected auto, on or off"),
         (vec!["--min-len", "0"], "length must be positive"),
         (vec!["--v2-balanced"], "--v2-balanced is not supported"),
         (vec!["-m", "4"], "--min-count is not supported"),
@@ -563,7 +561,7 @@ fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
                 "180",
                 "--component-confidence",
                 "details.tsv",
-                "--v3-threads",
+                "--threads",
                 workers,
             ],
         )
@@ -595,7 +593,7 @@ fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
 }
 
 #[test]
-fn v3_correction_is_configurable_and_preserves_explicit_k() {
+fn correction_is_configurable_and_preserves_explicit_k() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let seq = &FRAGMENT[..75];
@@ -612,7 +610,7 @@ fn v3_correction_is_configurable_and_preserves_explicit_k() {
         ("on", "0", 25, 1),
         ("on", "21", 21, 1),
     ] {
-        let output = assemble(dir, &["--v3-correction", mode, "-k", requested, "-l", "55"]);
+        let output = assemble(dir, &["--correction", mode, "-k", requested, "-l", "55"]);
         assert!(
             output.status.success(),
             "{}",
@@ -644,15 +642,13 @@ fn v3_correction_is_configurable_and_preserves_explicit_k() {
             "reads.fa",
             "-o",
             "out.fa",
-            "--v3-correction",
+            "--correction",
             "on",
         ])
         .output()
         .unwrap();
     assert!(!result.status.success());
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("--v3-correction requires --engine v3")
-    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--correction requires --engine v3"));
 }
 
 #[test]
@@ -690,7 +686,7 @@ fn v3_automatic_correction_is_deterministic_across_batches() {
         let result = assemble(
             dir,
             &[
-                "--v3-threads",
+                "--threads",
                 threads,
                 "-l",
                 "55",
@@ -748,15 +744,15 @@ fn representatives_keep_the_original_transcript_ids_and_main_assembly() {
         .unwrap()
         .contains("representative_records"));
     let mut expected = None;
-    for (threads, option) in [("1", "--representatives"), ("4", "--representative-set")] {
+    for threads in ["1", "4"] {
         let out = assemble(
             dir,
             &[
                 "-k",
                 "25",
-                "--v3-threads",
+                "--threads",
                 threads,
-                option,
+                "--representatives",
                 "rep.fa",
                 "--representative-map",
                 "groups.tsv",
@@ -918,7 +914,7 @@ fn malformed_gene_assignments_leave_existing_results_intact() {
 }
 
 #[test]
-fn v3_filtered_fasta_is_optional_and_does_not_change_primary_output() {
+fn filtered_fasta_is_optional_and_does_not_change_primary_output() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     let reads = format!(">a\n{FRAGMENT}\n>b\n{FRAGMENT}\n");
@@ -927,7 +923,7 @@ fn v3_filtered_fasta_is_optional_and_does_not_change_primary_output() {
     let first = assemble(dir, &flags);
     assert!(first.status.success(), "{:?}", first.stderr);
     let before = fs::read(dir.join("out.fa")).unwrap();
-    let second = assemble(dir, &["--min-len", "500", "--v3-filtered", "removed.fa"]);
+    let second = assemble(dir, &["--min-len", "500", "--filtered", "removed.fa"]);
     assert!(second.status.success(), "{:?}", second.stderr);
     assert_eq!(before, fs::read(dir.join("out.fa")).unwrap());
     let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
@@ -938,11 +934,11 @@ fn v3_filtered_fasta_is_optional_and_does_not_change_primary_output() {
     let seq: String = removed.lines().skip(1).collect();
     assert!(seq == FRAGMENT || seq == reverse(FRAGMENT));
     for target in ["out.fa", "reads.fa", "report.tsv"] {
-        assert!(!assemble(dir, &["--v3-filtered", target]).status.success());
+        assert!(!assemble(dir, &["--filtered", target]).status.success());
     }
     assert_eq!(fs::read_to_string(dir.join("reads.fa")).unwrap(), reads);
     fs::write(dir.join("reads.fa"), "@bad\nAC\n+\n!\n").unwrap();
-    assert!(!assemble(dir, &["--v3-filtered", "removed.fa"])
+    assert!(!assemble(dir, &["--filtered", "removed.fa"])
         .status
         .success());
     assert_eq!(fs::read_to_string(dir.join("removed.fa")).unwrap(), removed);
@@ -960,7 +956,7 @@ fn v3_models_are_explicit_and_deep_votes_are_reported() {
     assert!(report.contains("deep_support\tfalse\n"));
     assert!(report.contains("segments_ge255\t1\n"));
     assert!(
-        assemble(dir, &["--organism", "prokaryote", "--v3-deep-support"])
+        assemble(dir, &["--organism", "prokaryote", "--high-depth", "on"])
             .status
             .success()
     );
@@ -1088,11 +1084,13 @@ fn scratch_mode_checks_directory_and_leaves_no_files() {
         reads.push_str(&format!(">r{i}\n{FRAGMENT}\n"));
     }
     fs::write(dir.join("reads.fa"), reads).unwrap();
-    assert!(!assemble(dir, &["--v3-scratch", "missing"]).status.success());
+    assert!(!assemble(dir, &["--scratch-dir", "missing"])
+        .status
+        .success());
     for mode in [false, true] {
-        let mut flags = vec!["--v3-threads", "4", "--v3-correction", "off"];
+        let mut flags = vec!["--threads", "4", "--correction", "off"];
         if mode {
-            flags.extend(["--v3-scratch", "scratch"]);
+            flags.extend(["--fragment-storage", "disk", "--scratch-dir", "scratch"]);
         }
         let result = assemble(dir, &flags);
         assert!(result.status.success(), "{:?}", result.stderr);
@@ -1117,7 +1115,7 @@ fn scratch_mode_checks_directory_and_leaves_no_files() {
 }
 
 #[test]
-fn adaptive_modes_default_to_auto_and_accept_previous_flags() {
+fn adaptive_modes_default_to_auto_with_or_without_a_directory() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     fs::write(
@@ -1139,9 +1137,16 @@ fn adaptive_modes_default_to_auto_and_accept_previous_flags() {
             "disk",
             "on",
         ),
-        (vec!["--scratch-dir", "auto", "--high-depth"], "disk", "on"),
+        (vec!["--scratch-dir", "auto"], "auto", "auto"),
         (
-            vec!["--v3-scratch", "auto", "--v3-deep-support"],
+            vec![
+                "--scratch-dir",
+                "auto",
+                "--fragment-storage",
+                "disk",
+                "--high-depth",
+                "on",
+            ],
             "disk",
             "on",
         ),
@@ -1169,6 +1174,7 @@ fn adaptive_modes_default_to_auto_and_accept_previous_flags() {
     }
     for flags in [
         vec!["--high-depth", "bad"],
+        vec!["--high-depth"],
         vec!["--fragment-storage", "bad"],
         vec!["--fragment-storage", "memory", "--scratch-dir", "auto"],
         vec!["--fragment-storage", "auto", "--scratch-dir", "missing"],
@@ -1197,4 +1203,76 @@ fn adaptive_modes_default_to_auto_and_accept_previous_flags() {
             );
         }
     }
+}
+
+#[test]
+fn default_engine_and_explicit_v3_agree_and_retired_flags_fail() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    assert!(assemble(dir, &["-t", "1"]).status.success());
+    let transcripts = fs::read(dir.join("out.fa")).unwrap();
+    assert!(transcripts.starts_with(b">"));
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(report.contains("engine\tv3\n") && report.contains("threads\t1\n"));
+    assert!(report.contains("min_len\t150\n"));
+    assert!(assemble(
+        dir,
+        &["--engine", "v3", "--threads", "1", "--correction", "auto"]
+    )
+    .status
+    .success());
+    assert_eq!(fs::read(dir.join("out.fa")).unwrap(), transcripts);
+    for flag in [
+        "--v3-threads",
+        "--v3-correction",
+        "--v3-keep-short-fragments",
+        "--v3-filtered",
+        "--v3-scratch",
+        "--v3-deep-support",
+        "--representative-set",
+    ] {
+        let result = assemble(dir, &[flag]);
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success()
+                && message.contains("unexpected argument")
+                && message.contains(flag),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn assembly_help_is_scoped_to_the_requested_engine() {
+    let help = |flags: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .arg("assemble")
+            .args(flags)
+            .arg("--help")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let current = help(&[]);
+    assert_eq!(current, help(&["--engine", "v3"]));
+    assert!(current.contains("[default: v3]") && current.contains("-t, --threads"));
+    assert!(
+        !current.contains("--v3-") && !current.contains("--v2-") && !current.contains("--counter")
+    );
+    let v2 = help(&["--engine=v2"]);
+    assert!(v2.contains("--v2-balanced") && v2.contains("--v2-threads"));
+    assert!(
+        !v2.contains("--correction")
+            && !v2.contains("--counter")
+            && !v2.contains("--v2-protect-fragment-supported-weak-tips")
+    );
+    let legacy = help(&["--engine", "legacy"]);
+    assert!(legacy.contains("--counter") && legacy.contains("--component-paths"));
+    assert!(!legacy.contains("--v2-balanced") && !legacy.contains("--high-depth"));
 }

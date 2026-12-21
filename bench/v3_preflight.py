@@ -81,7 +81,7 @@ def run(case: str, directory: Path, binaries: dict[str, Path]):
     results = {}
     for name, (binary, options) in profiles.items():
         output = directory / f"{name}.fa"
-        subprocess.run([binary, "assemble", "--engine", "v3", "--v3-threads", "4",
+        subprocess.run([binary, "assemble", "--engine", "v3",
                         "-1", inputs[0], "-2", inputs[1], "-o", output, *options], check=True)
         observed = sequences(output)
         exact = len(truth.intersection(canonical(s) for s in observed.values()))

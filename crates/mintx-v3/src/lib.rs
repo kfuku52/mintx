@@ -175,7 +175,7 @@ impl Config {
             &[
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
-                ("v3-filtered", options.filtered.as_deref()),
+                ("filtered", options.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
                 (

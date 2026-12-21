@@ -195,6 +195,7 @@ def build_mintx_command(
     cmd = [
         args.mintx_bin,
         "assemble",
+        "--engine", "legacy",
         "-1",
         args.left,
         *(["-2", args.right, "--check-pair-ids"] if args.right else []),

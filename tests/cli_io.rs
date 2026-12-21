@@ -147,6 +147,8 @@ fn strict_pair_check_identifies_the_first_swapped_mate_before_output() {
             .current_dir(dir.path())
             .args([
                 "assemble",
+                "--engine",
+                "legacy",
                 "-1",
                 "l.fa",
                 "-2",
@@ -179,6 +181,8 @@ fn strict_count_preserves_reader_diagnostics_and_nonstandard_whitespace() {
             .current_dir(dir.path())
             .args([
                 "assemble",
+                "--engine",
+                "legacy",
                 "-1",
                 "left",
                 "-2",

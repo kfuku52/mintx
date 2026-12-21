@@ -41,7 +41,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 "--mintx-bin", str(root / "mintx"),
                 "--root", str(root),
                 "--tools", "mintx-v3,rnaspades",
-                "--v3-organism", "prokaryote", "--v3-deep-support",
+                "--organism", "prokaryote", "--high-depth", "on",
                 "--fragment-storage", "auto", "--scratch-dir", str(root),
                 "--threads", "3",
                 "--tool-bin-dir", str(root / "native"),
@@ -61,7 +61,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                     self.assertEqual(flag_value(command, "--high-depth"), "on")
                     self.assertEqual(flag_value(command, "--fragment-storage"), "auto")
                     self.assertEqual(flag_value(command, "--scratch-dir"), str(root))
-                    self.assertEqual(flag_value(command, "--v3-threads"), "3")
+                    self.assertEqual(flag_value(command, "--threads"), "3")
                     self.assertEqual(flag_value(command, "-1"), str(root / "r1.fq"))
                     self.assertEqual(flag_value(command, "-2"), str(root / "r2.fq"))
                     self.assertFalse(any(arg.startswith("--v2-") for arg in command))
@@ -85,10 +85,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
             ):
                 self.assertEqual(runner.main(), 0)
                 self.assertEqual(runner.main(), 0)
-                args.remove("--v3-deep-support")
-                args.extend(["--high-depth", "on"])
-                self.assertEqual(runner.main(), 0)
-                args[-1] = "off"
+                args[args.index("--high-depth") + 1] = "off"
                 with self.assertRaisesRegex(SystemExit, "command changed"):
                     runner.main()
             self.assertEqual(len(calls), 2)

@@ -250,6 +250,7 @@ def mintx_command(
     cmd = [
         args.mintx_bin,
         "assemble",
+        "--engine", "legacy",
         "-1",
         str(left),
         "-2",

@@ -7,9 +7,9 @@
 [![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. The experimental [v3 engine](docs/v3.md) builds a sparse graph in memory and uses fragments spanning alternative paths to reconstruct transcripts. The v2 engine uses external k-mer counting, a quality-aware compacted de Bruijn graph and multi-k rescue.
+**MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. The default [v3 engine](docs/v3.md) builds a sparse graph in memory and uses fragments spanning alternative paths to reconstruct transcripts. The v2 engine uses external k-mer counting, a quality-aware compacted de Bruijn graph and multi-k rescue.
 
-> **Project status** — The CLI defaults to the legacy engine. Select a research engine explicitly with `--engine v3` or `--engine v2 --v2-balanced`.
+> **Development build** — `mintx assemble` now uses v3 by default. For earlier workflows select `--engine legacy` or `--engine v2 --v2-balanced` explicitly.
 
 See [how Mintx v3 compares with v2 and four RNA-seq assemblers](docs/assembler_comparison.md) for a short guide in Japanese to graph construction, path selection and closed syncmers.
 
@@ -45,10 +45,11 @@ cargo build --locked --release
 target/release/mintx --help
 ```
 
-## Try v3
+## Quick start
 
 ```bash
-mintx assemble --engine v3 \
+mkdir -p work/mintx-v3
+mintx assemble -t 4 \
   -1 reads_1.fastq.gz -2 reads_2.fastq.gz \
   -o work/mintx-v3/transcripts.fa \
   --report work/mintx-v3/report.tsv \
@@ -85,7 +86,7 @@ Use `--v2-threads 1` for the lowest-memory profile. Eight workers are used by th
 
 Single-end input uses the same command without `-2`. Optional long-read evidence can be supplied by repeating `--long-read reads.fastq.gz`.
 
-Run `mintx assemble --help` for the complete option reference.
+Run `mintx assemble --help` for the default engine. Use `mintx assemble --engine v2 --help` or `mintx assemble --engine legacy --help` for the other engines.
 
 ## Outputs
 
@@ -252,7 +253,7 @@ Cache writers use an OS file lock. Finish older MinTx writers before upgrading a
 
 Paired legacy benchmarks pass `--check-pair-ids`. The CLI accepts matching mate identifiers with optional `/1` and `/2` suffixes and reports the first mismatching record and both IDs before publishing assembly outputs. See the [0.3.8 performance measurements](docs/performance_2026-12-02.md) for the cost of strict counting.
 
-The legacy engine remains the CLI default for compatibility and provides additional historical unitig, bridge, pair-link, and component-path outputs. Select it explicitly with `--engine legacy`. It is not included in the current performance table and should not be interpreted as the v2 algorithm.
+The legacy engine provides additional historical unitig, bridge, pair-link, and component-path outputs. Select it explicitly with `--engine legacy`. It is not included in the current performance table and should not be interpreted as the v2 algorithm.
 
 ## Documentation
 

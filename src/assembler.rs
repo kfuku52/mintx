@@ -38,24 +38,24 @@ pub struct AssembleArgs {
     #[arg(long, requires = "right")]
     pub check_pair_ids: bool,
 
-    /// Assembly engine. Legacy remains the default. V3 is experimental.
-    #[arg(long, value_enum, default_value_t = AssemblyEngine::Legacy)]
+    /// Assembly engine. For other settings use --engine v2 --help or --engine legacy --help.
+    #[arg(long, value_enum, default_value_t = AssemblyEngine::V3)]
     pub engine: AssemblyEngine,
 
     /// Left/single-end FASTA/FASTQ file. Gzip is supported when the suffix is .gz.
     #[arg(short = '1', long)]
     pub left: PathBuf,
 
-    /// Right paired-end FASTA/FASTQ file. The initial backend uses both files as read evidence.
+    /// Right paired-end FASTA/FASTQ file. Omit for single-end reads.
     #[arg(short = '2', long)]
     pub right: Option<PathBuf>,
 
-    /// Legacy k-mer length (<=31). For v3 use 0 (automatic) or odd k from 15 to 31.
+    /// K-mer length. For v3 use 0 (automatic) or an odd k from 15 to 31.
     #[arg(
         short = 'k',
         long,
-        default_value_t = 25,
-        default_value_if("engine", "v3", "0")
+        default_value_t = 0,
+        default_value_if("engine", "legacy", "25")
     )]
     pub k: usize,
 
@@ -75,37 +75,37 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub no_continuous_full_adaptive_solid: bool,
 
-    /// Minimum output contig length (150 for v3).
+    /// Minimum output sequence length in bases.
     #[arg(
         short = 'l',
         long,
-        default_value_t = 200,
-        default_value_if("engine", "v3", "150")
+        default_value_t = 150,
+        default_value_if("engine", "legacy", "200")
     )]
     pub min_len: usize,
 
     /// Total thread budget for v3 read preparation and graph construction (default 4).
-    #[arg(long)]
-    pub v3_threads: Option<usize>,
+    #[arg(short = 't', long)]
+    pub threads: Option<usize>,
 
     /// Correct substitutions before v3 graph construction (default auto).
     #[arg(long, value_name = "auto|on|off")]
-    pub v3_correction: Option<mintx_v3::Correction>,
+    pub correction: Option<mintx_v3::Correction>,
 
     /// Retain short paired-read fragments that pass the other v3 filters.
     #[arg(long)]
-    pub v3_keep_short_fragments: bool,
+    pub keep_short_fragments: bool,
 
     /// Stream rejected candidate sequences with filter reasons (v3 only).
     #[arg(long, value_name = "FASTA")]
-    pub v3_filtered: Option<PathBuf>,
+    pub filtered: Option<PathBuf>,
 
-    /// Fragment storage for v3 (default auto, disk when only --scratch-dir is given).
+    /// Fragment storage (default auto, spill to disk at 32 MiB of encoded runs).
     #[arg(long, value_name = "auto|memory|disk")]
     pub fragment_storage: Option<mintx_v3::FragmentStorage>,
 
-    /// Existing directory for temporary fragment data (default system temp directory).
-    #[arg(long, alias = "v3-scratch", value_name = "DIR")]
+    /// Existing temporary directory. Does not change the storage policy.
+    #[arg(long, value_name = "DIR")]
     pub scratch_dir: Option<PathBuf>,
 
     /// Assembly model for v3 (default eukaryote).
@@ -120,12 +120,12 @@ pub struct AssembleArgs {
     #[arg(long, requires = "representatives", value_name = "atg|table")]
     pub orf_starts: Option<mintx_v3::representatives::OrfStarts>,
 
-    /// V3 high-depth filtering (default auto, bare flag selects on).
-    #[arg(long, alias = "v3-deep-support", num_args = 0..=1, default_missing_value = "on", value_name = "auto|on|off")]
+    /// High-depth filtering (default auto, requires strong local support).
+    #[arg(long, value_name = "auto|on|off")]
     pub high_depth: Option<mintx_v3::HighDepth>,
 
     /// Also write one full transcript per inferred isoform group (v3 only).
-    #[arg(long, visible_alias = "representative-set", value_name = "FASTA")]
+    #[arg(long, value_name = "FASTA")]
     pub representatives: Option<PathBuf>,
 
     /// Write group membership and ORF lengths for all v3 transcripts.
@@ -779,7 +779,7 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub components: Option<PathBuf>,
 
-    /// Optional GFA1 graph output for emitted unitigs and directed overlap links.
+    /// Assembly graph in GFA1 format.
     #[arg(long)]
     pub gfa: Option<PathBuf>,
 
@@ -795,7 +795,7 @@ pub struct AssembleArgs {
     #[arg(long)]
     pub component_paths: Option<PathBuf>,
 
-    /// Optional TSV of confidence metrics for final --component-paths or v3 transcripts.
+    /// Per-transcript confidence metrics (TSV).
     #[arg(long)]
     pub component_confidence: Option<PathBuf>,
 
@@ -1909,11 +1909,11 @@ pub struct AssembleArgs {
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum AssemblyEngine {
-    /// Established MinTx implementation and current product default.
+    /// Original MinTx assembler.
     Legacy,
     /// Quality-aware external-memory bidirected cDBG implementation.
     V2,
-    /// In-memory sparse graph with fragment-supported isoform paths (experimental).
+    /// Sparse graph with fragment-supported isoform paths.
     V3,
 }
 
@@ -3693,13 +3693,6 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 map: args.representative_map,
             });
         let genetic_code = args.genetic_code.unwrap_or_default();
-        let fragment_storage = args
-            .fragment_storage
-            .unwrap_or(if args.scratch_dir.is_some() {
-                mintx_v3::FragmentStorage::Disk
-            } else {
-                mintx_v3::FragmentStorage::Auto
-            });
         let stats = mintx_v3::assemble_configured(
             mintx_v3::Config {
                 left: args.left,
@@ -3711,13 +3704,13 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 k: args.k,
                 min_len: args.min_len,
             },
-            args.v3_threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
-            args.v3_correction.unwrap_or_default(),
-            args.v3_keep_short_fragments,
+            args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
+            args.correction.unwrap_or_default(),
+            args.keep_short_fragments,
             representatives,
             mintx_v3::Settings {
-                filtered: args.v3_filtered,
-                fragment_storage,
+                filtered: args.filtered,
+                fragment_storage: args.fragment_storage.unwrap_or_default(),
                 scratch_dir: args.scratch_dir,
                 organism: args.organism.unwrap_or_default(),
                 genetic_code,
@@ -3746,17 +3739,17 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     if args.fragment_storage.is_some() || args.scratch_dir.is_some() {
         bail!("--fragment-storage and --scratch-dir require --engine v3");
     }
-    if args.v3_filtered.is_some() {
-        bail!("--v3-filtered requires --engine v3");
+    if args.filtered.is_some() {
+        bail!("--filtered requires --engine v3");
     }
-    if args.v3_keep_short_fragments {
-        bail!("--v3-keep-short-fragments requires --engine v3");
+    if args.keep_short_fragments {
+        bail!("--keep-short-fragments requires --engine v3");
     }
-    if args.v3_correction.is_some() {
-        bail!("--v3-correction requires --engine v3");
+    if args.correction.is_some() {
+        bail!("--correction requires --engine v3");
     }
-    if args.v3_threads.is_some() {
-        bail!("--v3-threads requires --engine v3");
+    if args.threads.is_some() {
+        bail!("--threads requires --engine v3");
     }
     if args.check_pair_ids {
         let right = args
@@ -36319,6 +36312,8 @@ mod tests {
                 ])
                 .unwrap()
                 .args;
+                assert_eq!(off.engine, AssemblyEngine::V3);
+                assert_eq!((off.k, off.min_len), (0, 150));
                 assert!(!off.v2_resolve_low_k_thread_gaps);
                 assert!(off.v2_low_k_thread_gap_max_states.is_none());
                 let on = <TestCli as clap::Parser>::try_parse_from([
@@ -36343,12 +36338,15 @@ mod tests {
                     "test",
                     "-1",
                     "does-not-exist-low-gap-input.fq",
+                    "--engine",
+                    "legacy",
                     "-o",
                     "does-not-create-low-gap-output.fa",
                     "--v2-resolve-low-k-thread-gaps",
                 ])
                 .unwrap()
                 .args;
+                assert_eq!((legacy.k, legacy.min_len), (25, 200));
                 assert!(run(legacy)
                     .unwrap_err()
                     .to_string()
@@ -51458,10 +51456,10 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
-            v3_threads: None,
-            v3_correction: None,
-            v3_keep_short_fragments: false,
-            v3_filtered: None,
+            threads: None,
+            correction: None,
+            keep_short_fragments: false,
+            filtered: None,
             fragment_storage: None,
             scratch_dir: None,
             organism: None,
@@ -51945,10 +51943,10 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
-            v3_threads: None,
-            v3_correction: None,
-            v3_keep_short_fragments: false,
-            v3_filtered: None,
+            threads: None,
+            correction: None,
+            keep_short_fragments: false,
+            filtered: None,
             fragment_storage: None,
             scratch_dir: None,
             organism: None,
@@ -52446,10 +52444,10 @@ mod tests {
             v2_rescue_min_mean_quality: 30,
             v2_buckets: Some(2),
             v2_threads: 1,
-            v3_threads: None,
-            v3_correction: None,
-            v3_keep_short_fragments: false,
-            v3_filtered: None,
+            threads: None,
+            correction: None,
+            keep_short_fragments: false,
+            filtered: None,
             fragment_storage: None,
             scratch_dir: None,
             organism: None,
