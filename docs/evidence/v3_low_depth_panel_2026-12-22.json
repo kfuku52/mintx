@@ -1,0 +1,1649 @@
+{
+  "scope": "First 16 low-depth runs only. Each sample is conditional on validation of both FASTQs. No BUSCO at this depth.",
+  "manifest_sha256": "e690a044ce5e5fda436e80b0fc0551767a0e386c22a11e24e6dd1bd6f15999d2",
+  "audit_sha256": "422dfe4b7d5bfb26286ac1c40cbf7e974b99a389a1f6e85aac49cf4a5d683c72",
+  "rice_reference_sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN36344332",
+  "rice_reference_sample_sha256": "ec81b478714c6cb07246e996599f0c1a1e582a5d4752249338ae2a2f818966a0",
+  "samples": [
+    {
+      "position": 1,
+      "run": "SRR12023559",
+      "study": "PRJNA639684",
+      "name": "Oryza sativa Japonica Group",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN15246263",
+      "sample_sha256": "b68b6d1106aeca7c7bccc90f0b0ab5f90d1144e10f279c57401cab8a10c1e8c3",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8555370",
+      "experiment_sha256": "b4faf789101ea6b8429174615789ac3b6eb2c1220078a936e6b28f65d266dcbd",
+      "additional_source": null,
+      "screening_note": "Wild-type root sample, oligo-dT selection",
+      "sample_label": "Nipponbare",
+      "reference_label": "Nipponbare",
+      "reference_comparison": "matched label",
+      "md5": [
+        "6209a24444a05b227eb983545140c0d2",
+        "573bb179dfc457744cf39a1bd117b058"
+      ],
+      "reference": {
+        "assembly": "GCF_034140825.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/034/140/825/GCF_034140825.1_ASM3414082v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_034140825.1_ASM3414082v1_assembly_report.txt",
+            "md5": "ef6c1c6972ef637305a9b0b608fc59b1",
+            "bytes": 2650,
+            "sha256": "cde6d84529ac9d166ac94c29d9b86a9c20a896b99594b991c098a39c3ac0c8fe"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_034140825.1_ASM3414082v1_genomic.gff.gz",
+            "md5": "7b6b314036e74cc024ebe5ceb34a54dc",
+            "bytes": 11393192,
+            "sha256": "452fa68cd157694276d485f87c4fa9d922220e720e98d28e6230fb4f1be91019"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_034140825.1_ASM3414082v1_genomic.fna.gz",
+            "md5": "193a5b81b26b57547b1e4c7be4065b89",
+            "bytes": 120268131,
+            "sha256": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_034140825.1_ASM3414082v1_rna.fna.gz",
+            "md5": "86363ec141a410b58ddfc044c8b647f1",
+            "bytes": 26184307,
+            "sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+          }
+        }
+      },
+      "index_sha256": "358fe6a81cff8bfc0fde86c7a636552c380770b466d20e048f5cb18c5c23758a",
+      "annotation": {
+        "assembly": "GCF_034140825.1",
+        "sequences": 15,
+        "regions": {
+          "chromosome": 12,
+          "mitochondrion": 2,
+          "plastid": 1
+        },
+        "circular": [
+          "NC_001320.1",
+          "NC_001751.1"
+        ],
+        "total_rna": 55675,
+        "nuclear": 55675,
+        "unassigned": 0,
+        "non_nuclear": [
+          "NC_001320.1",
+          "NC_001751.1",
+          "NC_011033.1"
+        ],
+        "nuclear_sha256": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2",
+        "index": {
+          "idx/complete_ref_lens.bin": "621912d857920f54577bd1f5d79094465e5100bc7d82a2dbd4a262c0e558731a",
+          "idx/ctable.bin": "37cf586e5be10220170745b8e82c193f96e5bb63ec13498446ba3708d2184ed4",
+          "idx/ctg_offsets.bin": "5d16be8084f249951843f7b0f332c507718e6a2f63079739b2215e836339de5a",
+          "idx/duplicate_clusters.tsv": "9ba040bcfdc77669a522e651dbb4c3c341d49eeade201db963dace597b82aea8",
+          "idx/info.json": "a5810d8c40c55af42c88d4a80b54834dccd25e30303c41fce680aa9bb3ac84d8",
+          "idx/refAccumLengths.bin": "a59979f53e1f3ee09e39c7186837f9c866846b3f2555678fa8f37be0ca9f9691",
+          "idx/reflengths.bin": "803dfd393f9c93b441c630b0543bcef9168eb773c3e08038f2c8c253bb7dd8d9",
+          "idx/refseq.bin": "afc12f504255e56a4cf378faa6e317573ff0170d92e04e2cc0fa8f47d0afedd7",
+          "idx/sshash.bin": "5254d67fddf1404ce4972446aa5047e7d3711cc861cd94d9a467726c2c5a9de3",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 2,
+      "run": "SRR8306012",
+      "study": "PRJNA509798",
+      "name": "Chlamydomonas reinhardtii",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN10588743",
+      "sample_sha256": "b9613f550bdb2f9f10708dc18eb53f6fb8ba6e64186e4e912f36cccab5e0fdf4",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX5120531",
+      "experiment_sha256": "ac800a630a9ff9f7a78ee05b31eb166d940fc1ac84c3ccf10cd1d5f7a769713d",
+      "additional_source": null,
+      "screening_note": "TruSeq light-condition experiment",
+      "sample_label": "SCCAP K-1017",
+      "reference_label": "CC-503 cw92 mt+",
+      "reference_comparison": "exploratory",
+      "md5": [
+        "cf74cce3184ddfa16ee49a352676a614",
+        "7f209c16d9f976e222a6e277b6a4cc84"
+      ],
+      "reference": {
+        "assembly": "GCF_000002595.2",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/002/595/GCF_000002595.2_Chlamydomonas_reinhardtii_v5.5/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000002595.2_Chlamydomonas_reinhardtii_v5.5_assembly_report.txt",
+            "md5": "a8c0363615503929281a5d42293dadb7",
+            "bytes": 6248,
+            "sha256": "e0df1adbb766bcba78f454990c01e43a7cba36ceeb299e3956e7a4a1e541da5d"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000002595.2_Chlamydomonas_reinhardtii_v5.5_genomic.gff.gz",
+            "md5": "5a634974fa7af7ae350fab3602058fb6",
+            "bytes": 5384819,
+            "sha256": "354e4a27413f368f848ea0b66c00cce391d2d6ba517cf38f6a5cc1a0b343cbdb"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000002595.2_Chlamydomonas_reinhardtii_v5.5_genomic.fna.gz",
+            "md5": "10395ba82422c5ed694186596bd563aa",
+            "bytes": 33385324,
+            "sha256": "b82e27092efdea97f3b76532c81e5ba6d3b29d15ab2ad157af7290806bf85a2b"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000002595.2_Chlamydomonas_reinhardtii_v5.5_rna.fna.gz",
+            "md5": "c1551db43aed09e60228c9804014226d",
+            "bytes": 17189660,
+            "sha256": "7ff7bf3ea164a10674b10e10db94efbb88c366abee67f3f3322b8a328afea8a3"
+          }
+        }
+      },
+      "index_sha256": "89d8a55cf776af52360dd36c7b94c0bdbbfcc291e0238cee9821f24df0529e2b",
+      "annotation": {
+        "assembly": "GCF_000002595.2",
+        "sequences": 53,
+        "regions": {
+          "chromosome": 17,
+          "genomic": 36
+        },
+        "circular": [],
+        "total_rna": 19527,
+        "nuclear": 19527,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "5225e95ce1e8a2e23d69c5882960f87b2a4ecf2255f3043492f1e5819c55f441",
+        "index": {
+          "idx/complete_ref_lens.bin": "8d63e17a0655fa4b43bfb04b577dbd7ee0685fc849fd86c4903a25420d650643",
+          "idx/ctable.bin": "1c3249f7625ac19dd6467de17e9d2abf02a43f080443198b2d44e457a7d76832",
+          "idx/ctg_offsets.bin": "53c1971e48509fcbfb552ce8c225e404ddbb4751853339d53ffc0eae71b6517d",
+          "idx/duplicate_clusters.tsv": "f39990eb7a8b909ddd9b3bb712ed9ebd38520b357ac7f456afa0c41b7cea029f",
+          "idx/info.json": "a02ead9f0bf245353b1f0dd112e2e24474f2c74c1779dbda91a78531eaff7689",
+          "idx/refAccumLengths.bin": "e432af8a23791218c4f8eaa9d249b197fc2e3f17f13ff9c5b64524e26aa6693a",
+          "idx/reflengths.bin": "19abf6a6614d1101cdc296dd8905cbde5a95fe16b654bf5833eb71598bf1a8a2",
+          "idx/refseq.bin": "d7c290ed74b646b5b7fef0c917a373ef7f6e33fc161007daacfb02ad4fb15cc3",
+          "idx/sshash.bin": "a0f922da9370688e31c7fd2bdda4372a78f1ebe03d2230391b6bffa209dc47ed",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 3,
+      "run": "SRR9945457",
+      "study": "PRJNA557895",
+      "name": "Salpingoeca rosetta",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN12422004",
+      "sample_sha256": "b127fbc2cbf9f6e4b5c5eef3111ac254e0e9722323bf1f55af1c3141329cad92",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX6694022",
+      "experiment_sha256": "6f5f5633a36db7e181a8cd035dabbbba17b4447d2169f96475b1c1797c4068c4",
+      "additional_source": null,
+      "screening_note": "Pooled colony, strand-specific RNA library",
+      "sample_label": "Sros_1",
+      "reference_label": "ATCC 50818",
+      "reference_comparison": "exploratory",
+      "md5": [
+        "8b6f3048c490cd7080e4c02754abb17c",
+        "03c7bf83443317c781c3620d01501c1d"
+      ],
+      "reference": {
+        "assembly": "GCF_000188695.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/188/695/GCF_000188695.1_Proterospongia_sp_ATCC50818/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000188695.1_Proterospongia_sp_ATCC50818_assembly_report.txt",
+            "md5": "b4bfbad30675f15e152f58957d5478b9",
+            "bytes": 15584,
+            "sha256": "9e0b662b57d7ddca1b54c7c7f0b9c69412fb3ace9ef78ffd2de54b002e861760"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000188695.1_Proterospongia_sp_ATCC50818_genomic.gff.gz",
+            "md5": "c99eabae2f2754c004dfae9a56feab03",
+            "bytes": 3119075,
+            "sha256": "e600137de5839cc528723b56e517e010b55ffc26e7ddecc039cab35edbbc542e"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000188695.1_Proterospongia_sp_ATCC50818_genomic.fna.gz",
+            "md5": "cc3feb134051d666bc15db08d8dca3ad",
+            "bytes": 15845390,
+            "sha256": "fbc6cd23b8358fb3ebc5777952f33576db7a21b065a2738431e42f85e15a27bb"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000188695.1_Proterospongia_sp_ATCC50818_rna.fna.gz",
+            "md5": "082b4f2a31e1f6560097e59c1e8f3087",
+            "bytes": 7801956,
+            "sha256": "49543c709c64ef538766fcc88d85140dc57e605df09ce90087d59f70354da3d7"
+          }
+        }
+      },
+      "index_sha256": "d75243ed64d08d03d8cc8bc994e4e261fce8ec84aa6b971a7861f5fdf1d98cfd",
+      "annotation": {
+        "assembly": "GCF_000188695.1",
+        "sequences": 154,
+        "regions": {
+          "genomic": 154
+        },
+        "circular": [],
+        "total_rna": 11773,
+        "nuclear": 11773,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "ee1c1503c6a503369dfd774cbcc0c08b2d10197726debf0b41d2ba898fe7df06",
+        "index": {
+          "idx/complete_ref_lens.bin": "e6554d0506c7156cc402878b41c1296868b2aef754bb238faa3da54d40928b83",
+          "idx/ctable.bin": "86b4541653cab86fcd323c07a59d840f553cbb451a7c330f46321eba46cff40c",
+          "idx/ctg_offsets.bin": "533d4c672d7a4db66c531bb34b95cfc73448a8ca80b6e752792f3b38d520db0c",
+          "idx/duplicate_clusters.tsv": "2f8026320142275d65116926028a683fcb4980f67b28d905f0929959323ddb57",
+          "idx/info.json": "eeaafab924e7a4cc9f2d8c09ea7179a9a91144edc8b256c3139abef8efd57bc4",
+          "idx/refAccumLengths.bin": "86e9368df3386fa2cc4986081c1e71c6171ef96475a801a2c6a3b602846c86e2",
+          "idx/reflengths.bin": "a5928a8c6acfb88a638c5f295c1ee73818ffb328e71326f452cfe8ef3c8e814a",
+          "idx/refseq.bin": "df0238ba3eb7de2bcdaec249ec232d434d951aa74f58f39576b4b18435b91966",
+          "idx/sshash.bin": "e6a43fd23deedd599824fec66ed017995bfa7fe22e951bcdaa800678e6580be4",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 4,
+      "run": "SRR26924267",
+      "study": "PRJNA1033614",
+      "name": "Tetrahymena thermophila",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN38344914",
+      "sample_sha256": "7f5fe398bea636d088f7980c7f7de23df1312902f773fa867c68fbde3b5e3557",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX22618106",
+      "experiment_sha256": "0ccc80b705dbe259758c2ec48109e41ad4d89c225f09537889d7f190e3d7ea7c",
+      "additional_source": null,
+      "screening_note": "Trizol and NEBNext Ultra RNA",
+      "sample_label": "SB210",
+      "reference_label": "SB210",
+      "reference_comparison": "matched label",
+      "md5": [
+        "a273b83946233afe6fb9a582c1c3eb04",
+        "cddc5905ae58f3064a2a4d5f2b974a91"
+      ],
+      "reference": {
+        "assembly": "GCF_000189635.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/189/635/GCF_000189635.1_JCVI-TTA1-2.2/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000189635.1_JCVI-TTA1-2.2_assembly_report.txt",
+            "md5": "f296e35b5741bcc4fc7e96ea4cd9f407",
+            "bytes": 106212,
+            "sha256": "cf8d7959bc3fd98485163e4b78c500b8db60b8e597e2f741dc9092f6c0e0817f"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000189635.1_JCVI-TTA1-2.2_genomic.gff.gz",
+            "md5": "88b79cc39f7da9cbce7b7741e3ee42b6",
+            "bytes": 5608707,
+            "sha256": "95d89fb28d8e5f163d2160fef1f0bbe9935aed3f70da44b631bdca369d5adab4"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000189635.1_JCVI-TTA1-2.2_genomic.fna.gz",
+            "md5": "f920e43d1df3c8489434cda8b0e00239",
+            "bytes": 30999047,
+            "sha256": "75bf0ffb6283ff1687e82624f99471ed9f5bd2dcb95356577db71982c73d99bf"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000189635.1_JCVI-TTA1-2.2_rna.fna.gz",
+            "md5": "5c1a2ac2c64a01f37d64ba649d84cb20",
+            "bytes": 14894079,
+            "sha256": "49b85ad0d50842c889953db2192a15d3371f93a60c9ba7c1b14075c44a47ebbc"
+          }
+        }
+      },
+      "index_sha256": "04d2a538d1a2baccec93ddfc25324a6f7b998032380b2638aa5b602988cc5a38",
+      "annotation": {
+        "assembly": "GCF_000189635.1",
+        "sequences": 1158,
+        "regions": {
+          "genomic": 1158
+        },
+        "circular": [],
+        "total_rna": 26996,
+        "nuclear": 26996,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "8932d37e54e0957f6da8168bd0e3828b2e35080f99d9f193b27f5df231f82ab9",
+        "index": {
+          "idx/complete_ref_lens.bin": "adaae7d803dc74db23c051eb97c6967ed500319fc9f47ead54abb19c307dc47d",
+          "idx/ctable.bin": "b08fe136ac03661d63d5ec3ab8913522c93af458648beecb8ff628d2cb791a98",
+          "idx/ctg_offsets.bin": "a0e8fd7311140f2afcfd4df609ca0241e7c54717475fb946dc9c31ea30e9ac23",
+          "idx/duplicate_clusters.tsv": "dc90549929866c5c5290d6621a037300f371be80a9e17fb42cde7d874628b520",
+          "idx/info.json": "3f7a327cd89cb88a06e3c7bed6c66de8606ac20573fcf0b32a4704a027d417fe",
+          "idx/refAccumLengths.bin": "4c4f4dc62405f8fb462143384e14e84f509e526535bc8d79746993705ce55c43",
+          "idx/reflengths.bin": "adaae7d803dc74db23c051eb97c6967ed500319fc9f47ead54abb19c307dc47d",
+          "idx/refseq.bin": "3d99f0657df48c56a48ab3a9effe3ff20f98d1e71c477a7f77997aea841eadf7",
+          "idx/sshash.bin": "70f502f64860a2498438dce7cb86da7a8f8f2dce0eb60fd0609a7db5c2382ac6",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 5,
+      "run": "SRR31059543",
+      "study": "PRJNA1175590",
+      "name": "Dictyostelium discoideum",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN44366474",
+      "sample_sha256": "a7985968212e2bb4edfc662d867287b4f580d6f2a4c7432f5585de418c4c2876",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX26443856",
+      "experiment_sha256": "9f82a00da0c3cc68346e9eb01e4770130035cc60e3bf57b5b7937c1985d0575b",
+      "additional_source": null,
+      "screening_note": "AX4 time-course RNA-seq",
+      "sample_label": "AX4",
+      "reference_label": "AX4",
+      "reference_comparison": "matched label",
+      "md5": [
+        "972912a481e0f77b8d8e2995720ad6a4",
+        "fc96dabe90ca5504d2bbe61f64a42fcd"
+      ],
+      "reference": {
+        "assembly": "GCF_000004695.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/004/695/GCF_000004695.1_dicty_2.7/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000004695.1_dicty_2.7_assembly_report.txt",
+            "md5": "9b7274dc8fa1648ec93dfb691da2772b",
+            "bytes": 4870,
+            "sha256": "8ad49286606562bc1d7916a6bffb6755a40d9dcaada85f1e2a8cdc3773e85ee2"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000004695.1_dicty_2.7_genomic.gff.gz",
+            "md5": "074ff2892412e4068538cf5df8dba350",
+            "bytes": 2362511,
+            "sha256": "78c1919a0a4d13841e676c2634ba8ee2a77e08a38e63fd27e81f3bf3c9a19b98"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000004695.1_dicty_2.7_genomic.fna.gz",
+            "md5": "45075a089e27703fdff5e574d3750525",
+            "bytes": 9803093,
+            "sha256": "6f8307eb5ff78950071f2460d554bf790b3f7c36819bc7c0bf3631db751ff055"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000004695.1_dicty_2.7_rna.fna.gz",
+            "md5": "e170abc457ebf695ddf72ccdffa422d0",
+            "bytes": 5889454,
+            "sha256": "8b4f14ac9abbb275447ef1b4ff51343f2c81920dbf0ca4a603b0a09943ad76d9"
+          }
+        }
+      },
+      "index_sha256": "cfedc0df7eb331678ad4fb2a597e8e709321976285ffb75757a45896d4ac7425",
+      "annotation": {
+        "assembly": "GCF_000004695.1",
+        "sequences": 41,
+        "regions": {
+          "chromosome": 6,
+          "plasmid": 1,
+          "genomic": 33,
+          "mitochondrion": 1
+        },
+        "circular": [
+          "NC_000895.1",
+          "NC_001889.1"
+        ],
+        "total_rna": 13267,
+        "nuclear": 13267,
+        "unassigned": 0,
+        "non_nuclear": [
+          "NC_000895.1",
+          "NC_001889.1"
+        ],
+        "nuclear_sha256": "9574f5923aa0285532ee2305bd7e01938c211092b4125301933469f72c1488f6",
+        "index": {
+          "idx/complete_ref_lens.bin": "b556640b3bfb0350901d352120d6ce28d8bbfbeb13245270ea889b018303e662",
+          "idx/ctable.bin": "81065c032a28745eada768a9fcdc7f8daf1c9bbf15c418c53bbda2231dac7417",
+          "idx/ctg_offsets.bin": "87e619ffb459dd4c68ce7e26c19d086657c06312c409850f8ee493cc2f87390c",
+          "idx/duplicate_clusters.tsv": "1524419d1a2faad3a2e200eb463d027f557d25b76d9d61ca4d280cf67dc28d4b",
+          "idx/info.json": "c5f81da57e9cb79f485514b3cc93fb6f0ed5a44ed81a99bf49cd433ba5e6ba57",
+          "idx/refAccumLengths.bin": "644dd96e637147dfc79c6894507faf6f91a383c216463dd84c43d7f9bd385f0a",
+          "idx/reflengths.bin": "b556640b3bfb0350901d352120d6ce28d8bbfbeb13245270ea889b018303e662",
+          "idx/refseq.bin": "c04417551aaa404cf899968d77561ddc629e7b408dd42b71da5705aeb20eba24",
+          "idx/sshash.bin": "4e48840f30316c5ccc94b0186d5a96e470c9a1e2d3451d988176178eee9908e4",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 6,
+      "run": "SRR10584696",
+      "study": "PRJNA593538",
+      "name": "Emiliania huxleyi",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN13481001",
+      "sample_sha256": "d23d79dd26ca89c2ce4711a723a904f5ecfd6806a4d7928c0c41fe1f4db9af94",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX7265024",
+      "experiment_sha256": "ab21b9e6a5127d680fa03271916f6006a82517209e09082b17418b26a1ad5228",
+      "additional_source": null,
+      "screening_note": "KAPA stranded mRNA",
+      "sample_label": "UNC1419",
+      "reference_label": "CCMP1516",
+      "reference_comparison": "exploratory",
+      "md5": [
+        "5d235eb98a3bb99a58fe253b021af41f",
+        "4e3bab0417a8f2d927084889d942d1f7"
+      ],
+      "reference": {
+        "assembly": "GCF_000372725.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/372/725/GCF_000372725.1_Emiliana_huxleyi_CCMP1516_main_genome_assembly_v1.0/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000372725.1_Emiliana_huxleyi_CCMP1516_main_genome_assembly_v1.0_assembly_report.txt",
+            "md5": "7613b09c0129de24041b83813a4234e8",
+            "bytes": 758674,
+            "sha256": "7f1b110b41e6d6665233ff1a11ee3cbf4e81ccc0700577a1c923124061be0f3e"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000372725.1_Emiliana_huxleyi_CCMP1516_main_genome_assembly_v1.0_genomic.gff.gz",
+            "md5": "d1880e99fe3ad9c3e934f9df1984c8c6",
+            "bytes": 7059273,
+            "sha256": "4ba4196ef5c30599e7c70a34f78e04a13c587d35cc6bf64298aa3e9b8b72b92e"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000372725.1_Emiliana_huxleyi_CCMP1516_main_genome_assembly_v1.0_genomic.fna.gz",
+            "md5": "8176ef6b3a5ffff57d1d87f78a8856c3",
+            "bytes": 49247140,
+            "sha256": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000372725.1_Emiliana_huxleyi_CCMP1516_main_genome_assembly_v1.0_rna.fna.gz",
+            "md5": "8c912ef7b1e161c240b631bed8d3e73d",
+            "bytes": 12498816,
+            "sha256": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3"
+          }
+        }
+      },
+      "index_sha256": "fcc1ebf671d862f5b59be80d70c31ec4f66d5e330c67d74d8b47b5d8b64f78dd",
+      "annotation": {
+        "assembly": "GCF_000372725.1",
+        "sequences": 7795,
+        "regions": {
+          "genomic": 7795
+        },
+        "circular": [],
+        "total_rna": 38554,
+        "nuclear": 38554,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "c6c3a3718197b2d282904ad9422564fae9023b985f237de215998bf24bd62019",
+        "index": {
+          "idx/complete_ref_lens.bin": "faf8f4811744238bc612eb3113afd3782f209235c7b3013977be54ad7c4571df",
+          "idx/ctable.bin": "2251db6919454623b14c9c89d1dc8f3bc6af97219ac3e4b6f1298a35456f3249",
+          "idx/ctg_offsets.bin": "c9621748cb73d560c9ddea2c3a883f517325f25ba77ec666d9bd675053a33cba",
+          "idx/duplicate_clusters.tsv": "60761513519db1f973e8fb441de7da316cc6feba4c5ff35342dc62aff422796f",
+          "idx/info.json": "7e398c00fbe2c4a6569358fb40f74e089530c4202a72b85c0b19c87a85c4baa7",
+          "idx/refAccumLengths.bin": "c9224307d1fe490f65952b6495312158cf2bb7a6ba7a8d5e58a6fed80cf84548",
+          "idx/reflengths.bin": "57118d6c28fe62d9a519e2309031965f73649d292221b72c2a3c12d0693c8615",
+          "idx/refseq.bin": "a6036e6f2028e5f7b28dff2e44480b9c232ad82d4346ea14e5a0477ec25cf6f8",
+          "idx/sshash.bin": "afd40e83b28c20ac44ea7a30c8e379df17698681faf7951d2ac1477a9bfb02df",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 7,
+      "run": "SRR6475615",
+      "study": "PRJNA430232",
+      "name": "Guillardia theta",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN08367720",
+      "sample_sha256": "8ff548044a5e9d1efcb442d03ea300810292cf6f8349cfc4a4afb88a873b866f",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX3565485",
+      "experiment_sha256": "2919947477ef7507daf44ecfb7bdbc18270683ef9830dd934236bdc7febe7318",
+      "additional_source": null,
+      "screening_note": "DNase, poly(A) selection and dUTP",
+      "sample_label": "CCMP 2712",
+      "reference_label": "CCMP2712",
+      "reference_comparison": "matched label",
+      "md5": [
+        "b100a6827b69d2df27f0e7d571479845",
+        "f7fbf40888b958f1764a08f8d00bad94"
+      ],
+      "reference": {
+        "assembly": "GCF_000315625.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/315/625/GCF_000315625.1_Guith1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000315625.1_Guith1_assembly_report.txt",
+            "md5": "403d617e9aff2a0d6561629366303140",
+            "bytes": 65922,
+            "sha256": "4ab1dd7fba1924e2dca1d8a05ab05a4812367399ec031861a968a235293a21e8"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000315625.1_Guith1_genomic.gff.gz",
+            "md5": "6ba7be1d7e72a71c54f9a27b011e2f3b",
+            "bytes": 6172103,
+            "sha256": "2be678d2b8dfe0490b541f0a4b1acd3e18a53780bae3c774884e9c505123f131"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000315625.1_Guith1_genomic.fna.gz",
+            "md5": "c2bdc9843a770d81e486fdf5793197d2",
+            "bytes": 26250238,
+            "sha256": "73f3da5868d89711d27a84115a6f2e0ca23b128a1d27aa203b47f6ea0e975e47"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000315625.1_Guith1_rna.fna.gz",
+            "md5": "b8e04aa9e2c55fa9c01e28ca44462ecd",
+            "bytes": 9620544,
+            "sha256": "f9aa9d600c103375b6212f8b339e5b71c9592e13f09e9c13b0b361da8f17f36c"
+          }
+        }
+      },
+      "index_sha256": "8761ee6531bd3bc18e11e57995ded07ddee514474171f8dfe3a05717a91882a2",
+      "annotation": {
+        "assembly": "GCF_000315625.1",
+        "sequences": 669,
+        "regions": {
+          "genomic": 669
+        },
+        "circular": [],
+        "total_rna": 24822,
+        "nuclear": 24822,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "cf81c0707557c48aba8ebbd021c505f749711c9eff96c53b3dae42983bcc94e4",
+        "index": {
+          "idx/complete_ref_lens.bin": "dceb1cb054d199ad897bed57a8e22440c0ddff757a53cb2248007d6b6f0165ff",
+          "idx/ctable.bin": "4d13db37248354b51b459aa4223e6be0ba95556f8ce68c52778701ecc50d7931",
+          "idx/ctg_offsets.bin": "c2659bdbc986d4eaf1a293130b120acf8314c4c69c890da7856601cb80551d36",
+          "idx/duplicate_clusters.tsv": "6ebbdab94299ba8e391fdce3828f0bd4d6b0698b0921c87189bcc97f13fda5aa",
+          "idx/info.json": "da669999425db0005e346dd3f921296bab670a9188720ce82eacd35707805896",
+          "idx/refAccumLengths.bin": "09224ae84139e7c964b27278a1de66ab2afe2aba3ff64ac27e2b702272c34a55",
+          "idx/reflengths.bin": "dceb1cb054d199ad897bed57a8e22440c0ddff757a53cb2248007d6b6f0165ff",
+          "idx/refseq.bin": "a950d420d1edf5f37a230ae41306c6f732cad699d0cb3db865d5acc0ed993139",
+          "idx/sshash.bin": "32e3b405f5aef6ab4d07848315609b3459ad79830514fff41838d7ff4d814b7b",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 8,
+      "run": "SRR32097004",
+      "study": "PRJNA1214807",
+      "name": "Naegleria gruberi",
+      "domain": "eukaryote",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN46386210",
+      "sample_sha256": "74ac87c09b284a8ae4a5904cd7d8197db943127c8a66f1bad0bf4d4d3bbcee5d",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27444674",
+      "experiment_sha256": "61f4921e5596c1dad270159788a3770ec3560a1268a55f77d39486f92b25207f",
+      "additional_source": "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE287846",
+      "screening_note": "GSM8752555 is an RNA sample in a mixed-design series",
+      "sample_label": "NEG-M",
+      "reference_label": "NEG-M",
+      "reference_comparison": "matched label",
+      "md5": [
+        "e63a0ae611603c28d8cce8e5b6bb0767",
+        "c3f0f76d64ffe6cf22bb053946cfefb4"
+      ],
+      "reference": {
+        "assembly": "GCF_000004985.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/004/985/GCF_000004985.1_V1.0/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000004985.1_V1.0_assembly_report.txt",
+            "md5": "d401805a4372e7d2df2e1e6f252b9dd6",
+            "bytes": 76797,
+            "sha256": "2dd516dbe2b163996a4486cfb097309bad9e25187b72fb6f10778eae238fb266"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000004985.1_V1.0_genomic.gff.gz",
+            "md5": "fb36500ac11f5ee4347aeb35da779d7c",
+            "bytes": 2304391,
+            "sha256": "81f528313e096d885ff1fb0c63f05b6746d1850a5d0e0f2364756f370a05f6bf"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000004985.1_V1.0_genomic.fna.gz",
+            "md5": "998f5b396ea4780cd43156e8e3d8b9a6",
+            "bytes": 11519744,
+            "sha256": "b95145971c4fb44ceedb2baa702485716f6b2497dfcc4a83a0dc328b275b414c"
+          },
+          "rna.fna.gz": {
+            "name": "GCF_000004985.1_V1.0_rna.fna.gz",
+            "md5": "e000b5caacc2908b99914369d0fa88c1",
+            "bytes": 7219559,
+            "sha256": "e4802e31a317f20f39ecccec0395dfe6f1dacb2e02c6413819d478382410a3ac"
+          }
+        }
+      },
+      "index_sha256": "3857e48342e4ce53a48f3acdd078c639bfe842bc5964524e540daef4d21106af",
+      "annotation": {
+        "assembly": "GCF_000004985.1",
+        "sequences": 784,
+        "regions": {
+          "genomic": 784
+        },
+        "circular": [],
+        "total_rna": 15711,
+        "nuclear": 15711,
+        "unassigned": 0,
+        "non_nuclear": [],
+        "nuclear_sha256": "f1be3207408549451c285a224a3286665c3015e5ca56ca73430b1fc99bd8afdf",
+        "index": {
+          "idx/complete_ref_lens.bin": "5c56e4fa59d77bcebb1982269a26cd10bd1e4bf11156520adad489c2a35423c6",
+          "idx/ctable.bin": "af12e11d360a61b1aa55160055c5ba0a4a21226f9dcde063606c0649f3646a7f",
+          "idx/ctg_offsets.bin": "801f0e24c55b3c8ac4baea8a285a636d3d9e9ecd2c7f41542ccbd665078e9263",
+          "idx/duplicate_clusters.tsv": "c0779ba856fb044a43cc8ac9af0fa79270fb3b7836e719e2824d63385f13dc9d",
+          "idx/info.json": "3d5ff2754f5a58aac35c3a15fb8a5a2cc51a85f0f29b1c9d4d9e115e658305d0",
+          "idx/refAccumLengths.bin": "9301e06fe5a6cd8d5a86db9f3d2a94d41c9eeb63f37cf3170edfa6632c1099b7",
+          "idx/reflengths.bin": "5c56e4fa59d77bcebb1982269a26cd10bd1e4bf11156520adad489c2a35423c6",
+          "idx/refseq.bin": "c0a12af630acdc35125387118b1e9c3b03525da900150b7e1968772b9afc43f4",
+          "idx/sshash.bin": "915ac9e396691a262e0b0317e2112db12c6c0b27048c9823c8ee529ba6518c5e",
+          "idx/versionInfo.json": "5c0ba1145f4970e61e9fcdbed0c1b317c282fe4fc22309cddcdd06c2760c0e08"
+        }
+      }
+    },
+    {
+      "position": 9,
+      "run": "SRR32251897",
+      "study": "PRJNA1219971",
+      "name": "Escherichia coli str. K-12 substr. MG1655",
+      "domain": "bacterium",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN46703319",
+      "sample_sha256": "118b8b7cb9221025b132ecf36e20d8157f2c13ea6109926bfe855eaeef857d90",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX27589862",
+      "experiment_sha256": "326cc44c1006aef2bc7c27b7608d6afbb20c24f92a43593fb467fbb06d4f4318",
+      "additional_source": null,
+      "screening_note": "Total RNA extraction, untreated control",
+      "sample_label": "K-12 MG1655",
+      "reference_label": "K-12 MG1655",
+      "reference_comparison": "matched label",
+      "md5": [
+        "89dbc1c503e986b8569d33bf3ccb9f06",
+        "05ebcb6ec1dcf51d09e50e7ec9b0b7d7"
+      ],
+      "reference": {
+        "assembly": "GCF_000005845.2",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/005/845/GCF_000005845.2_ASM584v2/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000005845.2_ASM584v2_assembly_report.txt",
+            "md5": "412317ea727482fc007c07d2d01c09ba",
+            "bytes": 1112,
+            "sha256": "ca161bcfe8d1842b2160ca3fa20b480956d8242895115c53f5f819a11e895362"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000005845.2_ASM584v2_genomic.gff.gz",
+            "md5": "0f52ffc94af5ddf544ff89cc6f546b0c",
+            "bytes": 387627,
+            "sha256": "afdf03dc1d06e423d874ee29d9e0df14f5d32baf893f4da9f93aa721eb5f495e"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000005845.2_ASM584v2_genomic.fna.gz",
+            "md5": "c13d459b5caa702ff7e1f26fe44b8ad7",
+            "bytes": 1379902,
+            "sha256": "a96d3cfa58c88d477013c768f90a11d2386d42a70d566abfb6d9013dcbd24255"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000005845.2_ASM584v2_cds_from_genomic.fna.gz",
+            "md5": "8800d3da1d7f2e7bb2e4a51ab1246701",
+            "bytes": 1479753,
+            "sha256": "8b7b48b7b905313082141db4b77807b7aafebca7a5c40bbd42832baacd1cfd9b"
+          }
+        }
+      },
+      "index_sha256": "8020a32660f87517333b3d88e8f4d575eeb36296d4cdd187ae0c109e9d53ce92",
+      "annotation": {
+        "assembly": "GCF_000005845.2",
+        "sequences": 1,
+        "regions": {
+          "chromosome": 1
+        },
+        "circular": [
+          "NC_000913.3"
+        ],
+        "cds": 4297,
+        "excluded": {
+          "cds-NP_417367.1": [
+            [
+              "NC_000913.3",
+              3036207,
+              3036282,
+              "-"
+            ],
+            [
+              "NC_000913.3",
+              3035183,
+              3036206,
+              "-"
+            ]
+          ],
+          "cds-YP_009518751.1": [
+            [
+              "NC_000913.3",
+              492091,
+              493375,
+              "+"
+            ],
+            [
+              "NC_000913.3",
+              493374,
+              493386,
+              "+"
+            ]
+          ],
+          "cds-YP_009518752.1": [
+            [
+              "NC_000913.3",
+              511175,
+              511379,
+              "-"
+            ],
+            [
+              "NC_000913.3",
+              511167,
+              511176,
+              "-"
+            ]
+          ]
+        },
+        "bed_sha256": "9023702202deea0ae800aa0cf11b515d8c7150d5e1ee53abec0597f96118ad42",
+        "index": {
+          "genome.mmi": "e6ed4073e750e9a4d7abd4d2240c188c275a28d406b2db274003b8bf7060fd46"
+        },
+        "rrna_sha256": "f6c565c04ad3987e39c7948f1243602e173cc205ff2981e3d89e60937a157b15"
+      }
+    },
+    {
+      "position": 10,
+      "run": "DRR191208",
+      "study": "PRJDB8780",
+      "name": "Bacillus subtilis subsp. subtilis str. 168",
+      "domain": "bacterium",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMD00185760",
+      "sample_sha256": "1310234985cf94f2184dd821ce5c4812df2afd009dc4b6704ad38f73759bb76a",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX181663",
+      "experiment_sha256": "81801f3234b279dcd37d04dbcb60bd83492ec1f7dcd87b67af41f832818d9287",
+      "additional_source": "https://doi.org/10.1111/mmi.14484",
+      "screening_note": "Wild type before RHX in the expression profiling experiment",
+      "sample_label": "168",
+      "reference_label": "168",
+      "reference_comparison": "matched label",
+      "md5": [
+        "fb1d3613d65abea54e59a463d39828e5",
+        "664f955fb5149c8dd59d8deeaba8e43a"
+      ],
+      "reference": {
+        "assembly": "GCF_000009045.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/009/045/GCF_000009045.1_ASM904v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000009045.1_ASM904v1_assembly_report.txt",
+            "md5": "a0f5297942bdd4743b0594ee0dfd5f94",
+            "bytes": 1318,
+            "sha256": "2db5c1fe3c907e9ee6e4a85ffce4b94b7325464313761dc5e3f60501d3a44836"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000009045.1_ASM904v1_genomic.gff.gz",
+            "md5": "fac0e3479a5522113eaaa55ec7740ae8",
+            "bytes": 550736,
+            "sha256": "a3e6d29c34ac0d4b7581e17902f9efc1d7737726ec3d5c1896d8ed40eaa0a881"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000009045.1_ASM904v1_genomic.fna.gz",
+            "md5": "87378255941a61ec4b4384af8ba28ff5",
+            "bytes": 1248396,
+            "sha256": "1a9e4f66533db783e9ecb6727355993a16a00ef36fa512dcac2de39eff1ae8c5"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000009045.1_ASM904v1_cds_from_genomic.fna.gz",
+            "md5": "6204125cabad83631b4c083411d2ccfd",
+            "bytes": 1516612,
+            "sha256": "80c3ba0104183a011c0c99a34988233b631fba2f84f6a9f6b21703940b5b3b74"
+          }
+        }
+      },
+      "index_sha256": "ca68a5768d095fc60c4e46a6e3aacb38317c0a7767ba9be94f8ee00115500d65",
+      "annotation": {
+        "assembly": "GCF_000009045.1",
+        "sequences": 1,
+        "regions": {
+          "genomic": 1
+        },
+        "circular": [
+          "NC_000964.3"
+        ],
+        "cds": 4234,
+        "excluded": {
+          "cds-NP_389886.2": [
+            [
+              "NC_000964.3",
+              2161196,
+              2161778,
+              "-"
+            ],
+            [
+              "NC_000964.3",
+              2159980,
+              2160388,
+              "-"
+            ]
+          ],
+          "cds-NP_389888.2": [
+            [
+              "NC_000964.3",
+              2164894,
+              2165614,
+              "-"
+            ],
+            [
+              "NC_000964.3",
+              2162107,
+              2164642,
+              "-"
+            ]
+          ],
+          "cds-NP_391409.1": [
+            [
+              "NC_000964.3",
+              3628168,
+              3628240,
+              "-"
+            ],
+            [
+              "NC_000964.3",
+              3627138,
+              3628167,
+              "-"
+            ]
+          ]
+        },
+        "bed_sha256": "e1ab67e68ea4d9301c622e3f1eeea695da119eef5e68fa742bad83872ace86d2",
+        "index": {
+          "genome.mmi": "954a6c92fbc2e90c0953ab0cbaad9dd2b513ed4ddd8e810963ca0ea1890b8848"
+        },
+        "rrna_sha256": "510d064336a5ce4969cce8b197d47c7a551dd182533a5e05fe7444087490df3e"
+      }
+    },
+    {
+      "position": 11,
+      "run": "SRR14352896",
+      "study": "PRJNA725979",
+      "name": "Synechocystis sp. PCC 6803",
+      "domain": "bacterium",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN18917027",
+      "sample_sha256": "bc00a9abbad05fb057fc9ccad48ac802b0ef619c7ba78fecc046feda44c5a458",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX10706746",
+      "experiment_sha256": "f1c6c4fff5d0c50ae6be47355e5c44ebeee5c8e8c3de408791e2cde25cf4e98a",
+      "additional_source": null,
+      "screening_note": "RNA-seq of wild-type replicate, untreated time point",
+      "sample_label": "PCC 6803WT",
+      "reference_label": "PCC 6803",
+      "reference_comparison": "matched label",
+      "md5": [
+        "392338ccbf1ce2e4831d78d7d6f7f88b",
+        "0f16854879374aea126f9b47f1910421"
+      ],
+      "reference": {
+        "assembly": "GCF_000009725.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/009/725/GCF_000009725.1_ASM972v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000009725.1_ASM972v1_assembly_report.txt",
+            "md5": "d7bac6ab29ee94950f7a5ba66fcd2466",
+            "bytes": 1509,
+            "sha256": "7f5a161a24d51c03c4a47f3f2c852c473be2f6e32f74abe60ac7a56e758d7ba3"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000009725.1_ASM972v1_genomic.gff.gz",
+            "md5": "ad01676b3acdb372a4ae972b714d0acf",
+            "bytes": 310851,
+            "sha256": "8e220cc9a09d679470dc8036ed8004c4e51903a676316e8fb67a7fc2cb909687"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000009725.1_ASM972v1_genomic.fna.gz",
+            "md5": "8375992df36de6eef5a62456e7ddf03c",
+            "bytes": 1169667,
+            "sha256": "cfaccf8f61d32314e91d1c6258ecc266f3d458d6dae21c15d2c9b736a0502577"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000009725.1_ASM972v1_cds_from_genomic.fna.gz",
+            "md5": "e872713969bdb427775bfb9c9e273408",
+            "bytes": 1218445,
+            "sha256": "9b063557306dcc90f648b0dd1e4d5e48249c377c40ff0e82405a1f07c443e569"
+          }
+        }
+      },
+      "index_sha256": "ee3c39a473fb2646d972b7c7e17b56dfb245190260710b18d342b0c3cdbf8c60",
+      "annotation": {
+        "assembly": "GCF_000009725.1",
+        "sequences": 5,
+        "regions": {
+          "chromosome": 1,
+          "plasmid": 4
+        },
+        "circular": [
+          "NC_000911.1",
+          "NC_005229.1",
+          "NC_005230.1",
+          "NC_005231.1",
+          "NC_005232.1"
+        ],
+        "cds": 3625,
+        "excluded": {
+          "cds-WP_102014004.1": [
+            [
+              "NC_000911.1",
+              851716,
+              852047,
+              "+"
+            ],
+            [
+              "NC_000911.1",
+              852046,
+              852447,
+              "+"
+            ]
+          ],
+          "cds-WP_102014007.1": [
+            [
+              "NC_000911.1",
+              1386150,
+              1386484,
+              "-"
+            ],
+            [
+              "NC_000911.1",
+              1385753,
+              1386151,
+              "-"
+            ]
+          ],
+          "cds-WP_102014009.1": [
+            [
+              "NC_000911.1",
+              1561692,
+              1562023,
+              "+"
+            ],
+            [
+              "NC_000911.1",
+              1562022,
+              1562423,
+              "+"
+            ]
+          ],
+          "cds-WP_102014011.1": [
+            [
+              "NC_000911.1",
+              2215726,
+              2215804,
+              "-"
+            ],
+            [
+              "NC_000911.1",
+              2214684,
+              2215725,
+              "-"
+            ]
+          ],
+          "cds-WP_230401101.1": [
+            [
+              "NC_000911.1",
+              3066428,
+              3066708,
+              "+"
+            ],
+            [
+              "NC_000911.1",
+              3066707,
+              3067177,
+              "+"
+            ]
+          ]
+        },
+        "bed_sha256": "101918d5560f1d964abde6f2d554e0c4f2057606e393a044bbbbd171058cdbd6",
+        "index": {
+          "genome.mmi": "a455b632ed2c10c6ad98d3f27477b6a1f4ca942fa12eb207be6d7337af2ae8f4"
+        },
+        "rrna_sha256": "cd23dce9e00f82cef93ae589b9740753ae06a471b788ccfb4b704b8129275654"
+      }
+    },
+    {
+      "position": 12,
+      "run": "SRR24874357",
+      "study": "PRJNA981424",
+      "name": "Streptomyces coelicolor A3(2)",
+      "domain": "bacterium",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN35674298",
+      "sample_sha256": "e31e067b67ffa7f506f0ad856a4c16a19856a120fc49cd094d57c2f0f253cbf9",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX20638207",
+      "experiment_sha256": "a53f6a2b96698939b93512f3a597c57358501a686348eb9cb15eaf75fe6c5a0a",
+      "additional_source": null,
+      "screening_note": "RNA extraction from wild type, 48 h",
+      "sample_label": "M145",
+      "reference_label": "A3(2)",
+      "reference_comparison": "exploratory",
+      "md5": [
+        "9dfd6b6113648d329a79ea88f7fbb382",
+        "d84095380d6285eb8945568773424ebe"
+      ],
+      "reference": {
+        "assembly": "GCF_000203835.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/203/835/GCF_000203835.1_ASM20383v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000203835.1_ASM20383v1_assembly_report.txt",
+            "md5": "721a6e7e97af357386e754227e3ff93e",
+            "bytes": 1354,
+            "sha256": "bc75a4c7819c1d42254c386d0429b3994aae66877acd9cb78fed88a59ddd4f5e"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000203835.1_ASM20383v1_genomic.gff.gz",
+            "md5": "48006bf1ad03dc40315cfe287c47912d",
+            "bytes": 652554,
+            "sha256": "6d8404c3612106385c1d51728ba38abc4bbee622ffb2671b26590f1cf85b9035"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000203835.1_ASM20383v1_genomic.fna.gz",
+            "md5": "de68b1930d730c88bcc47612ff8479dc",
+            "bytes": 2532350,
+            "sha256": "a4fe6af87988f85040c3cda3695828b7bc6b306eada9f0177971c2a61540b97c"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000203835.1_ASM20383v1_cds_from_genomic.fna.gz",
+            "md5": "6c6ba0e7f71c58a10927f7940196d7ec",
+            "bytes": 2622610,
+            "sha256": "3d6d7e7aefa46be7c5ed888db594386fd87bdbea4dd9d06770a6094d3bd6df0b"
+          }
+        }
+      },
+      "index_sha256": "502f0eebc7f8d3981488255a37b449be87f6d8b984a1dda05e6646c908dc393b",
+      "annotation": {
+        "assembly": "GCF_000203835.1",
+        "sequences": 3,
+        "regions": {
+          "chromosome": 1,
+          "plasmid": 2
+        },
+        "circular": [
+          "NC_003904.1"
+        ],
+        "cds": 7985,
+        "excluded": {
+          "cds-WP_086558177.1": [
+            [
+              "NC_003888.3",
+              6599192,
+              6599540,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              6599542,
+              6600001,
+              "+"
+            ]
+          ],
+          "cds-WP_086558177.1-2": [
+            [
+              "NC_003888.3",
+              7676741,
+              7677089,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              7677091,
+              7677550,
+              "+"
+            ]
+          ],
+          "cds-WP_086558180.1": [
+            [
+              "NC_003888.3",
+              4388648,
+              4389009,
+              "-"
+            ],
+            [
+              "NC_003888.3",
+              4388128,
+              4388649,
+              "-"
+            ]
+          ],
+          "cds-WP_086558180.1-2": [
+            [
+              "NC_003888.3",
+              6132053,
+              6132414,
+              "-"
+            ],
+            [
+              "NC_003888.3",
+              6131533,
+              6132054,
+              "-"
+            ]
+          ],
+          "cds-WP_086558180.1-3": [
+            [
+              "NC_003888.3",
+              7063620,
+              7063981,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              7063980,
+              7064501,
+              "+"
+            ]
+          ],
+          "cds-WP_086558180.1-4": [
+            [
+              "NC_003904.1",
+              491,
+              852,
+              "+"
+            ],
+            [
+              "NC_003904.1",
+              851,
+              1372,
+              "+"
+            ]
+          ],
+          "cds-WP_231909196.1": [
+            [
+              "NC_003888.3",
+              329341,
+              329675,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              329674,
+              330174,
+              "+"
+            ]
+          ],
+          "cds-WP_231909196.1-2": [
+            [
+              "NC_003888.3",
+              5770677,
+              5771011,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              5771010,
+              5771510,
+              "+"
+            ]
+          ],
+          "cds-WP_231909196.1-3": [
+            [
+              "NC_003888.3",
+              8588745,
+              8589079,
+              "-"
+            ],
+            [
+              "NC_003888.3",
+              8588246,
+              8588746,
+              "-"
+            ]
+          ],
+          "cds-WP_319152263.1": [
+            [
+              "NC_003903.1",
+              213630,
+              213976,
+              "+"
+            ],
+            [
+              "NC_003903.1",
+              213975,
+              214520,
+              "+"
+            ]
+          ],
+          "cds-WP_375336300.1": [
+            [
+              "NC_003888.3",
+              41353,
+              41696,
+              "+"
+            ],
+            [
+              "NC_003888.3",
+              41695,
+              42174,
+              "+"
+            ]
+          ]
+        },
+        "bed_sha256": "5faee3a3792279c8b52a90221abc985a50a893c0fca356ba8295d703735d2c96",
+        "index": {
+          "genome.mmi": "fbc82ade81d33593883318f89e759a455d5aa5508eb109cadd3129ddf0b80ccd"
+        },
+        "rrna_sha256": "7187b3a7429f468bfa4f6057c8f85b2367e32c1dedf3ef49845a43842e7a7e4e"
+      }
+    },
+    {
+      "position": 13,
+      "run": "SRR5441788",
+      "study": "PRJNA382319",
+      "name": "Deinococcus radiodurans R1 = ATCC 13939 = DSM 20539",
+      "domain": "bacterium",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN06703831",
+      "sample_sha256": "3491102eebc8b21a990e31d9ad3071f7bdcf0f5b728ce9c7bfa1eb2adf856441",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX2731648",
+      "experiment_sha256": "e03851879d819b7f892eedf843100d83e259b477869f3f8cbea058e28579f91d",
+      "additional_source": null,
+      "screening_note": "Wild type, TRIzol and DNase",
+      "sample_label": "R1",
+      "reference_label": "R1",
+      "reference_comparison": "matched label",
+      "md5": [
+        "72e29cda04579e119d404c0793e4461f",
+        "e2113811916a3147f5495987917d5d8e"
+      ],
+      "reference": {
+        "assembly": "GCF_020546685.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/020/546/685/GCF_020546685.1_ASM2054668v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_020546685.1_ASM2054668v1_assembly_report.txt",
+            "md5": "b01a12bc806b818450fcb2cce22d389a",
+            "bytes": 1587,
+            "sha256": "2e6527352e4925470ade9b97c6e3ee2ac33de2807ba5a6a123920fde45d2fcb6"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_020546685.1_ASM2054668v1_genomic.gff.gz",
+            "md5": "22705a50df6bf5e33133fc283b7d8574",
+            "bytes": 288795,
+            "sha256": "831273af1926b5432c4c42b296d99da4e77bf507aa9f3694bdd1003d7282018f"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_020546685.1_ASM2054668v1_genomic.fna.gz",
+            "md5": "00409cdf555c48b1e97f051618393b1d",
+            "bytes": 944111,
+            "sha256": "1a5844e871bb013e8ced4842b4e9f28495df56d3f1c9ffcfa7101d45dc808bd7"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_020546685.1_ASM2054668v1_cds_from_genomic.fna.gz",
+            "md5": "7e9c9f2eb7638a2b9902254eff9e59fb",
+            "bytes": 1011087,
+            "sha256": "358767042dd596d23c639c3a5b1ebd706c3174315653b96bc9b0819a14d8dc46"
+          }
+        }
+      },
+      "index_sha256": "3c19e0189d6ed0fe23ca0387b062809d31a02932988fcac6663a7e50c0ad3300",
+      "annotation": {
+        "assembly": "GCF_020546685.1",
+        "sequences": 4,
+        "regions": {
+          "chromosome": 2,
+          "plasmid": 2
+        },
+        "circular": [
+          "NZ_CP038663.1",
+          "NZ_CP038664.1",
+          "NZ_CP038665.1",
+          "NZ_CP038666.1"
+        ],
+        "cds": 3116,
+        "excluded": {
+          "cds-WP_149357985.1": [
+            [
+              "NZ_CP038663.1",
+              175168,
+              175213,
+              "-"
+            ],
+            [
+              "NZ_CP038663.1",
+              174117,
+              175167,
+              "-"
+            ]
+          ],
+          "cds-WP_149357991.1": [
+            [
+              "NZ_CP038663.1",
+              1538689,
+              1539151,
+              "+"
+            ],
+            [
+              "NZ_CP038663.1",
+              1539152,
+              1539692,
+              "+"
+            ]
+          ],
+          "cds-WP_149357991.1-2": [
+            [
+              "NZ_CP038665.1",
+              133665,
+              134127,
+              "+"
+            ],
+            [
+              "NZ_CP038665.1",
+              134128,
+              134668,
+              "+"
+            ]
+          ],
+          "cds-WP_149357996.1": [
+            [
+              "NZ_CP038663.1",
+              694958,
+              695420,
+              "+"
+            ],
+            [
+              "NZ_CP038663.1",
+              695421,
+              695961,
+              "+"
+            ]
+          ],
+          "cds-WP_149357996.1-2": [
+            [
+              "NZ_CP038665.1",
+              64259,
+              64721,
+              "+"
+            ],
+            [
+              "NZ_CP038665.1",
+              64722,
+              65262,
+              "+"
+            ]
+          ],
+          "cds-WP_197480514.1": [
+            [
+              "NZ_CP038663.1",
+              1745688,
+              1746156,
+              "+"
+            ],
+            [
+              "NZ_CP038663.1",
+              1746157,
+              1746697,
+              "+"
+            ]
+          ],
+          "cds-WP_197480514.1-2": [
+            [
+              "NZ_CP038666.1",
+              3040,
+              3508,
+              "+"
+            ],
+            [
+              "NZ_CP038666.1",
+              3509,
+              4049,
+              "+"
+            ]
+          ],
+          "cds-WP_197480514.1-3": [
+            [
+              "NZ_CP038665.1",
+              168530,
+              168998,
+              "+"
+            ],
+            [
+              "NZ_CP038665.1",
+              168999,
+              169539,
+              "+"
+            ]
+          ]
+        },
+        "bed_sha256": "6f52b1ccae2af531aa9725f4189ba64d5c757b95dbd0deba013fd83355336ae4",
+        "index": {
+          "genome.mmi": "f6386c9e2cdb38859c01191585e49be43b4907325093d12fd9dfc4a1d9224d7b"
+        },
+        "rrna_sha256": "96e0f4f2e3ce68793f48ad95e3158eb654aa49eeab73077e8649d6a7147e34a7"
+      }
+    },
+    {
+      "position": 14,
+      "run": "SRR11747727",
+      "study": "PRJNA587586",
+      "name": "Haloferax volcanii",
+      "domain": "archaeon",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN14884139",
+      "sample_sha256": "3943a2f98dd84c7b0cd0c8ce182ff6db9dec0aa97ce51d60c1367e6cf345b88c",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX8301053",
+      "experiment_sha256": "efbe609aba0a6c4d49f4d467c98f442906c09080060a769f0522283528892691",
+      "additional_source": null,
+      "screening_note": "Stationary-phase WT RNA-seq",
+      "sample_label": "H26",
+      "reference_label": "DS2",
+      "reference_comparison": "exploratory",
+      "md5": [
+        "e6ef8c82451e4eedeb9dc0602dcc2cc6",
+        "0a7af43845407786e057e5f870c18db7"
+      ],
+      "reference": {
+        "assembly": "GCF_000025685.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/025/685/GCF_000025685.1_ASM2568v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000025685.1_ASM2568v1_assembly_report.txt",
+            "md5": "66899173b988b0eb6d00aebde4d6cd7c",
+            "bytes": 1590,
+            "sha256": "ad969fc5ce36b0f9785f92fa5ca7384901c99721f9eb07c8958d999173b9dfd4"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000025685.1_ASM2568v1_genomic.gff.gz",
+            "md5": "476dedf9933844600d8f090a8b413e02",
+            "bytes": 341662,
+            "sha256": "c9f8b0fa5910361e0fe0bb045dd4a3e92358600800d14f5908546fb171ce5474"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000025685.1_ASM2568v1_genomic.fna.gz",
+            "md5": "4197e319edfb2f801c2f1375b19392b8",
+            "bytes": 1140929,
+            "sha256": "7bb37b065dfeeea1802b24a08cdae400f08203d821a89896282dcb3adcb9ef91"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000025685.1_ASM2568v1_cds_from_genomic.fna.gz",
+            "md5": "8db253e6979b45274f3e9d12c939d881",
+            "bytes": 1187847,
+            "sha256": "ca5f1cbb5e947348265943ecb68c7bceca16044fa585bf288071be7efaf4ce45"
+          }
+        }
+      },
+      "index_sha256": "c203a53bfa2b93b7ebe04aab63e277758eb1708acf4027a45a0eab3e515d9d29",
+      "annotation": {
+        "assembly": "GCF_000025685.1",
+        "sequences": 5,
+        "regions": {
+          "chromosome": 1,
+          "plasmid": 4
+        },
+        "circular": [
+          "NC_013964.1",
+          "NC_013965.1",
+          "NC_013966.1",
+          "NC_013967.1",
+          "NC_013968.1"
+        ],
+        "cds": 3895,
+        "excluded": {
+          "cds-WP_144064020.1": [
+            [
+              "NC_013966.1",
+              106040,
+              106533,
+              "-"
+            ],
+            [
+              "NC_013966.1",
+              105532,
+              106041,
+              "-"
+            ]
+          ],
+          "cds-WP_144064028.1": [
+            [
+              "NC_013966.1",
+              410434,
+              410927,
+              "+"
+            ],
+            [
+              "NC_013966.1",
+              410926,
+              411435,
+              "+"
+            ]
+          ]
+        },
+        "bed_sha256": "480422f7a46dc667dee43a0ed2bf389c4ff7ca7ba277eda0c003ab8e52d5c769",
+        "index": {
+          "genome.mmi": "c97c7b3c899ebe81faa4a28ccccbcddc05b95d44e447821316a109b13a6489cd"
+        },
+        "rrna_sha256": "9fa2d1be49cf4c11ab8afc2a5ac0464e35461f36a8465309632b502e4996b33e"
+      }
+    },
+    {
+      "position": 15,
+      "run": "DRR1063495",
+      "study": "PRJDB42564",
+      "name": "Sulfolobus acidocaldarius DSM 639",
+      "domain": "archaeon",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMD01932991",
+      "sample_sha256": "79359e46b1410fbf736ad4c416464841ca395840ae1f3ccce8dfad0bb8d2263e",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/DRX1039094",
+      "experiment_sha256": "37d63d31d79d28c6b390a0d006738b845b32874ed5dc2d6e4449caffa50166f4",
+      "additional_source": null,
+      "screening_note": "TruSeq Stranded mRNA kit as registered",
+      "sample_label": "DSM 639",
+      "reference_label": "DSM 639",
+      "reference_comparison": "matched label",
+      "md5": [
+        "62720d3165149c5de7bd873ca61008ba",
+        "712b0c16c23ed564c728aa1b4bced8fe"
+      ],
+      "reference": {
+        "assembly": "GCF_000012285.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/012/285/GCF_000012285.1_ASM1228v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000012285.1_ASM1228v1_assembly_report.txt",
+            "md5": "f897099e85ea941046a1b75117ee7b4a",
+            "bytes": 1265,
+            "sha256": "37377da21c09044b6f4bc6eb18daf68299d9e4aeadee962082dfa0b675731eb3"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000012285.1_ASM1228v1_genomic.gff.gz",
+            "md5": "4e810cb6169b0d6c375c5c84d2b6350b",
+            "bytes": 193080,
+            "sha256": "8474dfce1ea915627d754bfdef19a832b28a51e62b378b6a7e7db10d9daa30ba"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000012285.1_ASM1228v1_genomic.fna.gz",
+            "md5": "b3f2e0c9727cf2dce659f17e9634cc64",
+            "bytes": 658011,
+            "sha256": "c75b8836314e27a0c120a4a2de441d10dbd3a794ba4f2606961deae8512dc13d"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000012285.1_ASM1228v1_cds_from_genomic.fna.gz",
+            "md5": "3e4c6891c4f61637aaed3a909cf8b2c1",
+            "bytes": 705317,
+            "sha256": "64bbffce5d8e8276cdc1d98fabddfc7ac4b5044eedcbb2513c5df76ebaad80ad"
+          }
+        }
+      },
+      "index_sha256": "4e4fd7439ca9514c8f3ea1f4d1c44ea7196a438f87fc7bd7a5a92c5b7fa9fa55",
+      "annotation": {
+        "assembly": "GCF_000012285.1",
+        "sequences": 1,
+        "regions": {
+          "chromosome": 1
+        },
+        "circular": [
+          "NC_007181.1"
+        ],
+        "cds": 2290,
+        "excluded": {},
+        "bed_sha256": "fc141aa13545d998a93e1f2d0eb0063c2119373bb50b38e00292fb5febea01c3",
+        "index": {
+          "genome.mmi": "0e541a6e258d3c943e28fc71c104cabfb969504a3000f641caea1dfa431af45a"
+        },
+        "rrna_sha256": "f068b137714a989b775abb89663aa2cc3e673c1dcabe4c1444daae91a149cc3e"
+      }
+    },
+    {
+      "position": 16,
+      "run": "SRR10586505",
+      "study": "PRJNA593424",
+      "name": "Methanococcus maripaludis S2",
+      "domain": "archaeon",
+      "sample": "https://www.ebi.ac.uk/ena/browser/api/xml/SAMN13477372",
+      "sample_sha256": "24d060daaf939cadf312dcffe1a74dba387ee5c2772061e1adc2d6a61f2b3e58",
+      "experiment": "https://www.ebi.ac.uk/ena/browser/api/xml/SRX7266835",
+      "experiment_sha256": "4e19bf1c2835618ee0f7b51997a1b1e2f081d0b0b07a2e87a40b3bcf263e2a83",
+      "additional_source": "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE141346",
+      "screening_note": "GSM4201572 is S2_RNAseq_2, distinct from S2_Term_1 and S2_Term_2",
+      "sample_label": "S2",
+      "reference_label": "S2",
+      "reference_comparison": "matched label",
+      "md5": [
+        "3b4ea084ffee30666b92ef77b7efc195",
+        "b4eb3ed26c03364f693382075822c0d9"
+      ],
+      "reference": {
+        "assembly": "GCF_000011585.1",
+        "url": "https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/011/585/GCF_000011585.1_ASM1158v1/",
+        "inputs": {
+          "assembly_report.txt": {
+            "name": "GCF_000011585.1_ASM1158v1_assembly_report.txt",
+            "md5": "a4dcb2be6ce7cf83f61fed7de2574635",
+            "bytes": 1163,
+            "sha256": "75486a689d28e9c64c27f34284125be6ac77922f83be255a031f19cfe1eaf754"
+          },
+          "genomic.gff.gz": {
+            "name": "GCF_000011585.1_ASM1158v1_genomic.gff.gz",
+            "md5": "a2ec17c71bda42f4145f806600e29aef",
+            "bytes": 153061,
+            "sha256": "93723a375f2729a0b863b05a8204478085458babaacad1025744f25f3a87c22b"
+          },
+          "genomic.fna.gz": {
+            "name": "GCF_000011585.1_ASM1158v1_genomic.fna.gz",
+            "md5": "63badcce5ed14535adb9cd2748fdf8e0",
+            "bytes": 479131,
+            "sha256": "b6abe33aa3dc9e27f3831ee8ba66b366478bfcb2198a282b521b624bfe4aa0e0"
+          },
+          "cds_from_genomic.fna.gz": {
+            "name": "GCF_000011585.1_ASM1158v1_cds_from_genomic.fna.gz",
+            "md5": "78d8f318314818cb3e1c7ebf88928893",
+            "bytes": 529270,
+            "sha256": "9e6d0098a0855e7d98e4a97a9ad59d5b680a3310fda1a9cd5be1affd653a7479"
+          }
+        }
+      },
+      "index_sha256": "b63f08c06370a0dd9e7ca46af8498f9ea27673bb7466ff8a9ed8d1919dc2d3db",
+      "annotation": {
+        "assembly": "GCF_000011585.1",
+        "sequences": 1,
+        "regions": {
+          "chromosome": 1
+        },
+        "circular": [
+          "NC_005791.1"
+        ],
+        "cds": 1741,
+        "excluded": {},
+        "bed_sha256": "ae6fb3002bcde5357720475bb6cf81ae8ad7476f10590174ade32a15d157d9b9",
+        "index": {
+          "genome.mmi": "0c81f2b22fa13eab474a6edab1e993deb8158dea14e08644ca5d96728f6465ab"
+        },
+        "rrna_sha256": "5716c35c803b0a85196970978063012ad1cf005cdc7ff24704d61af10b3649e6"
+      }
+    }
+  ]
+}
