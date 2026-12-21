@@ -39,6 +39,9 @@ enum Command {
         /// Require a complete ORF of at least 100 amino acids.
         #[arg(long)]
         coding_only: bool,
+        /// Nuclear code for representative ORF ranking (1 standard, 6 ciliate).
+        #[arg(long, default_value = "1", value_name = "1|6")]
+        genetic_code: mintx_v3::representatives::GeneticCode,
     },
     /// Manage optional reference databases.
     Db(swissprot::DbArgs),
@@ -76,6 +79,7 @@ fn main() -> Result<()> {
                             | "v3_correction"
                             | "v3_filtered"
                             | "organism"
+                            | "genetic_code"
                             | "v3_deep_support"
                             | "v3_keep_short_fragments"
                             | "representatives"
@@ -102,9 +106,11 @@ fn main() -> Result<()> {
             gene_map,
             output,
             coding_only,
+            genetic_code,
         } => {
-            let stats =
-                mintx_v3::representatives::from_gene_map(&input, &gene_map, &output, coding_only)?;
+            let stats = mintx_v3::representatives::from_gene_map_with_code(
+                &input, &gene_map, &output, coding_only, genetic_code,
+            )?;
             eprintln!(
                 "{} representatives from {} mapped transcripts ({} unmapped)",
                 stats.selected, stats.mapped, stats.unmapped

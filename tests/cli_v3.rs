@@ -970,3 +970,61 @@ fn v3_models_are_explicit_and_deep_votes_are_reported() {
     assert!(report.contains("segments_saturated\t0\n"));
     assert!(!assemble(dir, &["--organism", "bogus"]).status.success());
 }
+
+#[test]
+fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let orf = format!("ATGTAATAG{}TGA", "GCT".repeat(97));
+    fs::write(dir.join("mapped.fa"), format!(">tx\n{orf}\n")).unwrap();
+    fs::write(dir.join("map.tsv"), "tx\tg\t+\n").unwrap();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    let mut first = None;
+    for code in ["1", "6"] {
+        let status = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "representatives",
+                "-i",
+                "mapped.fa",
+                "--gene-map",
+                "map.tsv",
+                "--coding-only",
+                "--genetic-code",
+                code,
+                "-o",
+                "mapped-rep.fa",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(
+            fs::read_to_string(dir.join("mapped-rep.fa"))
+                .unwrap()
+                .starts_with(">tx "),
+            code == "6"
+        );
+        assert!(assemble(
+            dir,
+            &["--representatives", "reps.fa", "--genetic-code", code]
+        )
+        .status
+        .success());
+        let output = fs::read(dir.join("out.fa")).unwrap();
+        assert_eq!(first.get_or_insert_with(|| output.clone()), &output);
+        assert!(fs::read_to_string(dir.join("report.tsv"))
+            .unwrap()
+            .contains(&format!("genetic_code\t{code}\n")));
+    }
+    assert!(!assemble(dir, &["--genetic-code", "6"]).status.success());
+    assert!(!assemble(
+        dir,
+        &["--representatives", "reps.fa", "--genetic-code", "99"]
+    )
+    .status
+    .success());
+}

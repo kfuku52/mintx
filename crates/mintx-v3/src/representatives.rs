@@ -9,20 +9,53 @@ use mintx_kmer::reverse_complement_sequence;
 use crate::{compact::Compact, graph::Handle, paths::Transcript};
 
 mod mapped;
-pub use mapped::{from_gene_map, MappedStats};
+pub use mapped::{from_gene_map, from_gene_map_with_code, MappedStats};
+
+/// Nuclear stop codons for representative ranking. Starts remain ATG.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GeneticCode {
+    #[default]
+    Standard,
+    Ciliate,
+}
+
+impl std::str::FromStr for GeneticCode {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "1" => Ok(Self::Standard),
+            "6" => Ok(Self::Ciliate),
+            _ => Err("expected genetic code 1 or 6"),
+        }
+    }
+}
+
+impl GeneticCode {
+    pub fn number(self) -> u8 {
+        match self {
+            Self::Standard => 1,
+            Self::Ciliate => 6,
+        }
+    }
+
+    fn stop(self, codon: &[u8]) -> bool {
+        codon == b"TGA" || (self == Self::Standard && matches!(codon, b"TAA" | b"TAG"))
+    }
+}
 
 const MIN_AA: usize = 100;
 const MIN_NT: usize = (MIN_AA + 1) * 3;
 
 /// Include the stop codon. Ties prefer the earliest start in this orientation.
-fn longest(seq: &[u8]) -> &[u8] {
+fn longest(seq: &[u8], code: GeneticCode) -> &[u8] {
     let mut best = 0..0;
     for frame in 0..3 {
         let mut start = None;
         for i in (frame..seq.len().saturating_sub(2)).step_by(3) {
             match &seq[i..i + 3] {
                 b"ATG" if start.is_none() => start = Some(i),
-                b"TAA" | b"TAG" | b"TGA" => {
+                codon if code.stop(codon) => {
                     if let Some(begin) = start.take() {
                         let candidate = begin..i + 3;
                         if candidate.len() >= MIN_NT
@@ -49,18 +82,18 @@ enum Strand {
     Both,
 }
 
-fn cds(seq: &[u8], strand: Strand) -> Cow<'_, [u8]> {
+fn cds(seq: &[u8], strand: Strand, code: GeneticCode) -> Cow<'_, [u8]> {
     if seq.len() < MIN_NT {
         return Cow::Borrowed(&[]);
     }
     let forward = if strand == Strand::Reverse {
         &[]
     } else {
-        longest(seq)
+        longest(seq, code)
     };
     if strand != Strand::Forward {
         let rc = reverse_complement_sequence(seq);
-        let reverse = longest(&rc);
+        let reverse = longest(&rc, code);
         if reverse.len() > forward.len() {
             return Cow::Owned(reverse.to_vec());
         }
@@ -73,21 +106,26 @@ pub(crate) struct Choice {
     pub orf_aa: usize,
 }
 
-pub(crate) fn select(g: &Compact, tx: &[Transcript]) -> Vec<Choice> {
-    group(tx, g.k, |id| g.span(id))
+pub(crate) fn select(g: &Compact, tx: &[Transcript], code: GeneticCode) -> Vec<Choice> {
+    group(tx, g.k, code, |id| g.span(id))
 }
 
 // A segment shared by many paths is weak evidence for one locus. Excluding
 // these also bounds the work of looking up candidates at repeat hubs.
 const MAX_PATHS: usize = 64;
 
-fn group(tx: &[Transcript], k: usize, span: impl Fn(Handle) -> usize) -> Vec<Choice> {
+fn group(
+    tx: &[Transcript],
+    k: usize,
+    code: GeneticCode,
+    span: impl Fn(Handle) -> usize,
+) -> Vec<Choice> {
     let mut choices: Vec<_> = tx
         .iter()
         .enumerate()
         .map(|(i, t)| Choice {
             representative: i,
-            orf_aa: (cds(&t.sequence, Strand::Both).len() / 3).saturating_sub(1),
+            orf_aa: (cds(&t.sequence, Strand::Both, code).len() / 3).saturating_sub(1),
         })
         .collect();
     let length = |i: usize| tx[i].sequence.len() - k;
@@ -161,6 +199,22 @@ fn group(tx: &[Transcript], k: usize, span: impl Fn(Handle) -> usize) -> Vec<Cho
 mod tests {
     use super::*;
 
+    #[test]
+    fn ciliate_code_reads_through_both_glutamine_codons_on_either_strand() {
+        let seq = [b"ATGTAATAG".to_vec(), b"GCT".repeat(97), b"TGA".to_vec()].concat();
+        let rc = reverse_complement_sequence(&seq);
+        for s in [&seq, &rc] {
+            assert!(cds(s, Strand::Both, GeneticCode::Standard).is_empty());
+            assert_eq!(cds(s, Strand::Both, GeneticCode::Ciliate).as_ref(), seq);
+        }
+        let mut tx = tx(&[0, 1]);
+        tx.sequence = seq;
+        assert_eq!(
+            group(&[tx], 25, GeneticCode::Ciliate, |_| 100)[0].orf_aa,
+            100
+        );
+    }
+
     fn coding(aa: usize) -> Vec<u8> {
         [b"ATG".to_vec(), b"GCT".repeat(aa - 1), b"TAG".to_vec()].concat()
     }
@@ -171,18 +225,24 @@ mod tests {
         for offset in 0..3 {
             let seq = [vec![b'C'; offset], gene.clone(), b"GG".to_vec()].concat();
             let rc = reverse_complement_sequence(&seq);
-            assert_eq!(cds(&seq, Strand::Both).as_ref(), gene);
-            assert_eq!(cds(&rc, Strand::Both).as_ref(), gene);
-            assert_eq!(cds(&rc, Strand::Reverse).as_ref(), gene);
-            assert!(cds(&rc, Strand::Forward).is_empty());
+            assert_eq!(
+                cds(&seq, Strand::Both, GeneticCode::Standard).as_ref(),
+                gene
+            );
+            assert_eq!(cds(&rc, Strand::Both, GeneticCode::Standard).as_ref(), gene);
+            assert_eq!(
+                cds(&rc, Strand::Reverse, GeneticCode::Standard).as_ref(),
+                gene
+            );
+            assert!(cds(&rc, Strand::Forward, GeneticCode::Standard).is_empty());
         }
-        assert!(longest(&coding(99)).is_empty());
-        assert!(longest(&gene[..gene.len() - 1]).is_empty());
+        assert!(longest(&coding(99), GeneticCode::Standard).is_empty());
+        assert!(longest(&gene[..gene.len() - 1], GeneticCode::Standard).is_empty());
         let mut ambiguous = gene.clone();
         ambiguous[60] = b'N';
-        assert!(longest(&ambiguous).is_empty());
+        assert!(longest(&ambiguous, GeneticCode::Standard).is_empty());
         let tandem = [gene.as_slice(), &coding(113)].concat();
-        assert_eq!(longest(&tandem), coding(113));
+        assert_eq!(longest(&tandem, GeneticCode::Standard), coding(113));
     }
 
     fn tx(path: &[usize]) -> Transcript {
@@ -195,7 +255,7 @@ mod tests {
     }
 
     fn reps(tx: &[Transcript]) -> Vec<usize> {
-        group(tx, 25, |_| 100)
+        group(tx, 25, GeneticCode::Standard, |_| 100)
             .iter()
             .map(|c| c.representative)
             .collect()

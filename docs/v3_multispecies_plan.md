@@ -121,7 +121,7 @@ rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintxは `46609bbf`、外部4手法
   D→S、D→断片・欠損、失った完全群、新規の完全群、遺伝子の保持率を調べる。
   全手法に同じ[参照依存の最長CDS選択](v3_shirokane_longest_cds_2026-12-21.md)を施す比較は、タンパク質モードで別集計する。
   *T. thermophila* は大核を参照にし、[核の遺伝暗号表6](https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi?chapter=tgencodes#SG6)で
-  TAAとTAGがグルタミンを指定するため、[標準の終止コドンを使う代表選択](v3.md#representative-transcripts)の比較から外す。塩基配列のF1は評価する。
+  TAAとTAGがグルタミンを指定するため、[代表選択](v3.md#representative-transcripts)に `--genetic-code 6` を指定する。外部の翻訳処理は別途対応を確認する。
 
 ### 細菌・古細菌の発現CDS
 

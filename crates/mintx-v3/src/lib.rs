@@ -88,6 +88,7 @@ impl std::str::FromStr for Organism {
 #[derive(Default)]
 pub struct Options {
     pub organism: Organism,
+    pub genetic_code: representatives::GeneticCode,
     pub deep_support: bool,
     pub filtered: Option<PathBuf>,
 }
@@ -139,6 +140,7 @@ pub struct Stats {
     pub representative_records: Option<usize>,
     pub total_ms: u128,
     organism: Organism,
+    genetic_code: representatives::GeneticCode,
     deep_support: bool,
     keep_short_fragments: bool,
     high_depth_segments: usize,
@@ -239,6 +241,7 @@ impl Stats {
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         if let Some(count) = self.representative_records {
+            writeln!(out, "genetic_code\t{}", self.genetic_code.number())?;
             writeln!(out, "representative_records\t{count}")?;
         }
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -352,11 +355,12 @@ pub fn assemble(
     let selection = representatives.as_ref().map(|paths| {
         (
             paths,
-            representatives::select(&graph, &assembly.transcripts),
+            representatives::select(&graph, &assembly.transcripts, options.genetic_code),
         )
     });
     let stats = Stats {
         organism: options.organism,
+        genetic_code: options.genetic_code,
         deep_support: options.deep_support,
         keep_short_fragments,
         high_depth_segments: assembly.high_depth_segments,

@@ -104,6 +104,10 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "eukaryote|prokaryote")]
     pub organism: Option<mintx_v3::Organism>,
 
+    /// Nuclear code for representative ORF ranking (1 standard, 6 ciliate).
+    #[arg(long, requires = "representatives", value_name = "1|6")]
+    pub genetic_code: Option<mintx_v3::representatives::GeneticCode>,
+
     /// Use exact support above 254 fragments for path decisions (v3 only).
     #[arg(long)]
     pub v3_deep_support: bool,
@@ -3687,6 +3691,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             mintx_v3::Options {
                 filtered: args.v3_filtered,
                 organism: args.organism.unwrap_or_default(),
+                genetic_code: args.genetic_code.unwrap_or_default(),
                 deep_support: args.v3_deep_support,
             },
         )?;
@@ -51419,6 +51424,7 @@ mod tests {
             v3_keep_short_fragments: false,
             v3_filtered: None,
             organism: None,
+            genetic_code: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,
@@ -51902,6 +51908,7 @@ mod tests {
             v3_keep_short_fragments: false,
             v3_filtered: None,
             organism: None,
+            genetic_code: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,
@@ -52399,6 +52406,7 @@ mod tests {
             v3_keep_short_fragments: false,
             v3_filtered: None,
             organism: None,
+            genetic_code: None,
             v3_deep_support: false,
             representatives: None,
             representative_map: None,

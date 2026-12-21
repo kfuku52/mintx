@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{bail, ensure, Context, Result};
 use mintx_io::{paths::validate_paths, Reader, Record};
 
-use super::{cds, Strand};
+use super::{cds, GeneticCode, Strand};
 use crate::output::{atomic, fasta_record};
 
 pub struct MappedStats {
@@ -79,6 +79,17 @@ pub fn from_gene_map(
     output: &Path,
     coding_only: bool,
 ) -> Result<MappedStats> {
+    from_gene_map_with_code(input, gene_map, output, coding_only, GeneticCode::Standard)
+}
+
+/// Select representative transcripts under the specified nuclear code.
+pub fn from_gene_map_with_code(
+    input: &Path,
+    gene_map: &Path,
+    output: &Path,
+    coding_only: bool,
+    code: GeneticCode,
+) -> Result<MappedStats> {
     validate_paths(
         &[("input", Some(input)), ("gene-map", Some(gene_map))],
         &[("output", Some(output))],
@@ -103,7 +114,7 @@ pub fn from_gene_map(
         let Some((gene, strand)) = genes.remove(&record.id) else {
             continue;
         };
-        let coding = cds(&record.seq, strand);
+        let coding = cds(&record.seq, strand, code);
         if coding_only && coding.is_empty() {
             continue;
         }
