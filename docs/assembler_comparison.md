@@ -27,3 +27,15 @@ v2の[オプションの索引](cycle1005_queryable_local_refinement.md)（`--v2
 - **Mintx内の経緯**　v2の索引に導入（`5cc9c76d`）後、位置と向きを渡せるようにし（`9e96c83f`）、v3のグラフ構築に再利用した（`68f621f4`）。
 - **先行例**　[Verkkoで使われるMBG](https://pmc.ncbi.nlm.nih.gov/articles/PMC10427740/)も、長い高精度リードからclosed syncmerで疎なグラフを作る。MintxがMBGを直接参考にしたという記録は確認できない。
 - **記録に残る着想元**　[TransLiGを参考にしたのは分岐の処理](v3_paired_flanks_2026-12-20.md#接続を許す条件)。v3では通常の延長が止まったときに、入口と出口の組を複数の断片が一貫して支持するかを局所的に調べる。
+
+## Mintx v3の新規性の候補
+
+**ショートリードRNA-seqのde novoアセンブリで、closed syncmerによる疎なグラフと、断片の支持に基づく経路の復元・選別を組み合わせた点**が新規性の候補となる。
+
+1. グラフを圧縮しても、同じ断片が分岐の前後で通った区間の組を残す。共有エクソンを通る複数の経路を、この組み合わせから復元する。
+2. [短い経路の末端を越える断片](v3_weak_tails_2026-12-20.md)を調べ、途中で切れた可能性の高い出力を抑える。その経路が使った枝も再探索し、別の転写産物の延長に使えるようにする。
+
+ゲノム向けにはMBGや[Oatk](https://pmc.ncbi.nlm.nih.gov/articles/PMC12329965/)に先例がある。
+転写産物向けの[Isomoira](https://github.com/mahmudsami/isomoira/blob/9446c4810391b68cc64d13d8f215e419b4c20661/README.md)はロングリードのクラスタリングに[open syncmer](https://github.com/mahmudsami/isomoira/blob/9446c4810391b68cc64d13d8f215e419b4c20661/src/seeds/syncmer.rs#L14-L16)を使う。
+調査した論文と公開実装では上記の組み合わせを使う他の手法を確認できなかったが、世界初とは断定しない。
+各処理がどれだけ効くかは、[多生物種の比較計画](v3_multispecies_plan.md)で個別に検証する。
