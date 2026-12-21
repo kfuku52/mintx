@@ -2,7 +2,6 @@ mod correct;
 mod spectrum;
 mod stored;
 
-use std::path::Path;
 use std::sync::mpsc::sync_channel;
 
 use anyhow::{ensure, Context, Result};
@@ -153,27 +152,22 @@ fn trim_tail(seq: &[u8]) -> &[u8] {
 }
 
 pub(crate) fn load(
-    left: &Path,
-    right: Option<&Path>,
-    requested_k: usize,
+    config: &crate::Config,
     threads: usize,
-    correction: Correction,
-    storage: crate::FragmentStorage,
-    scratch: Option<&Path>,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input {
-        left: Reader::from_path(left)?,
-        right: right.map(Reader::from_path).transpose()?,
+        left: Reader::from_path(&config.left)?,
+        right: config.right.as_deref().map(Reader::from_path).transpose()?,
         index: 0,
     };
-    let (sample, estimate) = input.sample(requested_k, correction)?;
+    let (sample, estimate) = input.sample(config.k, config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
             .iter()
             .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
     );
     let mut stats = InputStats {
-        correction: match correction {
+        correction: match config.correction {
             Correction::Auto => estimate.noisy(),
             Correction::On => true,
             Correction::Off => false,
@@ -181,10 +175,10 @@ pub(crate) fn load(
         sample: estimate,
         ..InputStats::default()
     };
-    let k = if requested_k == 0 {
+    let k = if config.k == 0 {
         automatic_k(&sample, stats.correction)
     } else {
-        requested_k
+        config.k
     };
     let mut stream = sample
         .into_iter()
@@ -199,7 +193,9 @@ pub(crate) fn load(
         Ok((!records.is_empty()).then_some(records))
     };
     let mut builder = Builder::new(k);
-    builder.fragments.configure_storage(storage, scratch)?;
+    builder
+        .fragments
+        .configure_storage(config.fragment_storage, config.scratch_dir.as_deref())?;
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.

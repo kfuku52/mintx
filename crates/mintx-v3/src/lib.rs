@@ -46,6 +46,10 @@ impl std::str::FromStr for Correction {
     }
 }
 
+pub const DEFAULT_THREADS: usize = 4;
+pub const DEFAULT_MIN_LEN: usize = 150;
+
+/// All inputs, output paths and policies for one assembly.
 #[derive(Debug)]
 pub struct Config {
     pub left: PathBuf,
@@ -57,9 +61,22 @@ pub struct Config {
     /// Zero selects an odd k from the median left read length.
     pub k: usize,
     pub min_len: usize,
+    pub threads: usize,
+    pub correction: Correction,
+    pub keep_short_fragments: bool,
+    pub organism: Organism,
+    pub high_depth: HighDepth,
+    pub filtered: Option<PathBuf>,
+    pub fragment_storage: FragmentStorage,
+    pub scratch_dir: Option<PathBuf>,
+    pub representatives: Option<RepresentativeOutput>,
+    pub genetic_code: representatives::GeneticCode,
+    /// None uses the default initiation policy for the selected code.
+    pub orf_starts: Option<representatives::OrfStarts>,
 }
 
 /// Optional additional files. The main assembly always retains all isoforms.
+#[derive(Debug)]
 pub struct RepresentativeOutput {
     pub fasta: PathBuf,
     pub map: Option<PathBuf>,
@@ -83,16 +100,6 @@ impl std::str::FromStr for Organism {
             _ => Err("expected eukaryote or prokaryote"),
         }
     }
-}
-
-/// Optional v3 settings. Default values preserve the ordinary assembly.
-#[derive(Default)]
-pub struct Options {
-    pub organism: Organism,
-    pub genetic_code: representatives::GeneticCode,
-    pub deep_support: bool,
-    pub filtered: Option<PathBuf>,
-    pub scratch: Option<PathBuf>,
 }
 
 /// Select whether fragment edge runs use temporary storage.
@@ -139,25 +146,39 @@ impl std::str::FromStr for HighDepth {
     }
 }
 
-/// CLI defaults. The older Options entry points retain their explicit
-/// boolean and directory semantics for existing Rust callers.
-#[derive(Default)]
-pub struct Settings {
-    pub organism: Organism,
-    pub genetic_code: representatives::GeneticCode,
-    pub orf_starts: Option<representatives::OrfStarts>,
-    pub high_depth: HighDepth,
-    pub filtered: Option<PathBuf>,
-    pub fragment_storage: FragmentStorage,
-    pub scratch_dir: Option<PathBuf>,
-}
-
 impl Config {
-    fn validate(
-        &self,
-        representatives: Option<&RepresentativeOutput>,
-        options: &Settings,
-    ) -> Result<()> {
+    /// Start with the same policies as a plain `mintx assemble` command.
+    pub fn new(left: impl Into<PathBuf>, output: impl Into<PathBuf>) -> Self {
+        Self {
+            left: left.into(),
+            right: None,
+            output: output.into(),
+            report: None,
+            confidence: None,
+            gfa: None,
+            k: 0,
+            min_len: DEFAULT_MIN_LEN,
+            threads: DEFAULT_THREADS,
+            correction: Correction::default(),
+            keep_short_fragments: false,
+            organism: Organism::default(),
+            high_depth: HighDepth::default(),
+            filtered: None,
+            fragment_storage: FragmentStorage::default(),
+            scratch_dir: None,
+            representatives: None,
+            genetic_code: representatives::GeneticCode::default(),
+            orf_starts: None,
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        let representatives = self.representatives.as_ref();
+        ensure!(self.threads > 0, "v3 thread count must be positive");
+        ensure!(
+            self.orf_starts.is_none() || representatives.is_some(),
+            "--orf-starts requires --representatives"
+        );
         ensure!(
             self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
             "v3 k must be 0 (automatic) or odd between 15 and 31"
@@ -167,7 +188,7 @@ impl Config {
             "minimum transcript length must be positive"
         );
         ensure!(
-            options.fragment_storage != FragmentStorage::Memory || options.scratch_dir.is_none(),
+            self.fragment_storage != FragmentStorage::Memory || self.scratch_dir.is_none(),
             "--scratch-dir is incompatible with --fragment-storage memory"
         );
         validate_paths(
@@ -175,7 +196,7 @@ impl Config {
             &[
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
-                ("filtered", options.filtered.as_deref()),
+                ("filtered", self.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
                 (
@@ -356,142 +377,27 @@ impl Stats {
     }
 }
 
-/// Assemble paired (inward-facing) or single-end reads. The graph and all
-/// fragment evidence are kept in memory. Input and output paths must differ.
-pub fn run(config: Config) -> Result<Stats> {
-    run_with_threads(config, DEFAULT_THREADS)
-}
-
-pub const DEFAULT_THREADS: usize = 4;
-
-/// Limit the reader, preparation workers and graph writer together. Use one
-/// thread to perform every step on the calling thread without queues.
-pub fn run_with_threads(config: Config, threads: usize) -> Result<Stats> {
-    run_with_correction(config, threads, Correction::Auto)
-}
-
-/// Set both the thread budget and read correction policy.
-pub fn run_with_correction(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-) -> Result<Stats> {
-    run_with_options(config, threads, correction, false)
-}
-
-/// Set the thread budget, correction policy and paired-fragment retention.
-/// Keeping short fragments bypasses both short paired-fragment filters.
-/// The normal depth and minimum length checks still apply.
-pub fn run_with_options(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-    keep_short_fragments: bool,
-) -> Result<Stats> {
-    run_with_outputs(config, threads, correction, keep_short_fragments, None)
-}
-
-/// Assemble and optionally select representatives using the inferred paths.
-pub fn run_with_outputs(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-    keep_short_fragments: bool,
-    representatives: Option<RepresentativeOutput>,
-) -> Result<Stats> {
-    assemble(
-        config,
-        threads,
-        correction,
-        keep_short_fragments,
-        representatives,
-        Options::default(),
-    )
-}
-
-/// Assemble with optional diagnostics, preserving the existing entry points.
-pub fn assemble(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-    keep_short_fragments: bool,
-    representatives: Option<RepresentativeOutput>,
-    options: Options,
-) -> Result<Stats> {
-    let starts = options.genetic_code.default_starts();
-    assemble_with_starts(
-        config,
-        threads,
-        correction,
-        keep_short_fragments,
-        representatives,
-        options,
-        starts,
-    )
-}
-
-/// Assemble with an explicit initiation policy for representative selection.
-pub fn assemble_with_starts(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-    keep_short_fragments: bool,
-    representatives: Option<RepresentativeOutput>,
-    options: Options,
-    orf_starts: representatives::OrfStarts,
-) -> Result<Stats> {
-    assemble_configured(
-        config,
-        threads,
-        correction,
-        keep_short_fragments,
-        representatives,
-        Settings {
-            organism: options.organism,
-            genetic_code: options.genetic_code,
-            orf_starts: Some(orf_starts),
-            high_depth: if options.deep_support {
-                HighDepth::On
-            } else {
-                HighDepth::Off
-            },
-            filtered: options.filtered,
-            fragment_storage: if options.scratch.is_some() {
-                FragmentStorage::Disk
-            } else {
-                FragmentStorage::Memory
-            },
-            scratch_dir: options.scratch,
-        },
-    )
-}
-
-/// Assemble with independent storage and high-depth policies.
-pub fn assemble_configured(
-    config: Config,
-    threads: usize,
-    correction: Correction,
-    keep_short_fragments: bool,
-    representatives: Option<RepresentativeOutput>,
-    options: Settings,
-) -> Result<Stats> {
-    config.validate(representatives.as_ref(), &options)?;
-    let orf_starts = options
+/// Assemble inward-facing paired reads or single-end reads and publish the requested files.
+///
+/// ```no_run
+/// let mut config = mintx_v3::Config::new("reads_1.fq.gz", "transcripts.fa");
+/// config.right = Some("reads_2.fq.gz".into());
+/// config.threads = 8;
+/// let stats = mintx_v3::assemble(&config)?;
+/// println!("{} transcripts", stats.output_records);
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+pub fn assemble(config: &Config) -> Result<Stats> {
+    config.validate()?;
+    let orf_starts = config
         .orf_starts
-        .unwrap_or_else(|| options.genetic_code.default_starts());
-    let mut audit = filters::Audit::new(options.filtered.as_deref())?;
-    ensure!(threads > 0, "v3 thread count must be positive");
-    let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
+        .unwrap_or_else(|| config.genetic_code.default_starts());
+    let mut audit = filters::Audit::new(config.filtered.as_deref())?;
+    let threads = config
+        .threads
+        .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, input) = input::load(
-        &config.left,
-        config.right.as_deref(),
-        config.k,
-        threads,
-        correction,
-        options.fragment_storage,
-        options.scratch_dir.as_deref(),
-    )?;
+    let (mut graph, mut fragments, input) = input::load(config, threads)?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
     let vertices = graph.vertices();
@@ -505,38 +411,37 @@ pub fn assemble_configured(
         Compact::build(graph, std::mem::take(&mut fragments.tails));
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let paired_read_len = (config.right.is_some() && !keep_short_fragments)
+    let paired_read_len = (config.right.is_some() && !config.keep_short_fragments)
         .then(|| (input.bases / input.records) as usize);
     let assembly = paths::infer(
         &mut graph,
         translation,
         fragments,
-        config.min_len,
         paired_read_len,
         &mut audit,
-        &options,
+        config,
     )?;
-    let filtered = audit.finish(options.filtered.as_deref())?;
+    let filtered = audit.finish(config.filtered.as_deref())?;
     let inference_ms = stage.elapsed().as_millis();
-    let selection = representatives.as_ref().map(|paths| {
+    let selection = config.representatives.as_ref().map(|paths| {
         (
             paths,
             representatives::select(
                 &graph,
                 &assembly.transcripts,
-                options.genetic_code,
+                config.genetic_code,
                 orf_starts,
             ),
         )
     });
     let stats = Stats {
-        organism: options.organism,
-        genetic_code: options.genetic_code,
+        organism: config.organism,
+        genetic_code: config.genetic_code,
         orf_starts,
-        high_depth: options.high_depth,
+        high_depth: config.high_depth,
         deep_incomplete: assembly.deep_incomplete,
-        fragment_storage: options.fragment_storage,
-        keep_short_fragments,
+        fragment_storage: config.fragment_storage,
+        keep_short_fragments: config.keep_short_fragments,
         high_depth_segments: assembly.high_depth_segments,
         saturated_segments: assembly.saturated_segments,
         dense_fragments: assembly.dense_fragments,
@@ -583,7 +488,7 @@ pub fn assemble_configured(
         compact_ms,
         inference_ms,
     };
-    output::publish(&config, &stats, &graph, &assembly, selection)?;
+    output::publish(config, &stats, &graph, &assembly, selection)?;
     Ok(stats)
 }
 

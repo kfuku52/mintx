@@ -1276,3 +1276,55 @@ fn assembly_help_is_scoped_to_the_requested_engine() {
     assert!(legacy.contains("--counter") && legacy.contains("--component-paths"));
     assert!(!legacy.contains("--v2-balanced") && !legacy.contains("--high-depth"));
 }
+
+#[test]
+fn rust_api_and_cli_use_the_same_defaults_and_output_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+
+    let mut config = mintx_v3::Config::new(dir.join("reads.fa"), dir.join("library.fa"));
+    config.report = Some(dir.join("library.tsv"));
+    config.gfa = Some(dir.join("library.gfa"));
+    config.confidence = Some(dir.join("library-confidence.tsv"));
+    mintx_v3::assemble(&config).unwrap();
+
+    let output = assemble(
+        dir,
+        &[
+            "--gfa",
+            "cli.gfa",
+            "--component-confidence",
+            "cli-confidence.tsv",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    for (lib, cli) in [
+        ("library.fa", "out.fa"),
+        ("library.gfa", "cli.gfa"),
+        ("library-confidence.tsv", "cli-confidence.tsv"),
+    ] {
+        assert_eq!(
+            fs::read(dir.join(lib)).unwrap(),
+            fs::read(dir.join(cli)).unwrap()
+        );
+    }
+    let counts = |name: &str| {
+        fs::read_to_string(dir.join(name))
+            .unwrap()
+            .lines()
+            .filter(|line| !line.contains("_ms\t"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts("library.tsv"), counts("report.tsv"));
+
+    config.threads = 0;
+    config.filtered = Some(dir.join("rejected.fa"));
+    assert!(mintx_v3::assemble(&config).is_err());
+    assert!(!dir.join("rejected.fa").exists());
+}

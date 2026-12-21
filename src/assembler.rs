@@ -79,7 +79,7 @@ pub struct AssembleArgs {
     #[arg(
         short = 'l',
         long,
-        default_value_t = 150,
+        default_value_t = mintx_v3::DEFAULT_MIN_LEN,
         default_value_if("engine", "legacy", "200")
     )]
     pub min_len: usize,
@@ -3692,32 +3692,27 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 fasta,
                 map: args.representative_map,
             });
-        let genetic_code = args.genetic_code.unwrap_or_default();
-        let stats = mintx_v3::assemble_configured(
-            mintx_v3::Config {
-                left: args.left,
-                right: args.right,
-                output: args.output,
-                report: args.report,
-                confidence: args.component_confidence,
-                gfa: args.gfa,
-                k: args.k,
-                min_len: args.min_len,
-            },
-            args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
-            args.correction.unwrap_or_default(),
-            args.keep_short_fragments,
+        let defaults = mintx_v3::Config::new(args.left, args.output);
+        let stats = mintx_v3::assemble(&mintx_v3::Config {
+            right: args.right,
+            report: args.report,
+            confidence: args.component_confidence,
+            gfa: args.gfa,
+            k: args.k,
+            min_len: args.min_len,
+            threads: args.threads.unwrap_or(defaults.threads),
+            correction: args.correction.unwrap_or(defaults.correction),
+            keep_short_fragments: args.keep_short_fragments,
             representatives,
-            mintx_v3::Settings {
-                filtered: args.filtered,
-                fragment_storage: args.fragment_storage.unwrap_or_default(),
-                scratch_dir: args.scratch_dir,
-                organism: args.organism.unwrap_or_default(),
-                genetic_code,
-                high_depth: args.high_depth.unwrap_or_default(),
-                orf_starts: args.orf_starts,
-            },
-        )?;
+            filtered: args.filtered,
+            fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
+            scratch_dir: args.scratch_dir,
+            organism: args.organism.unwrap_or(defaults.organism),
+            genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
+            high_depth: args.high_depth.unwrap_or(defaults.high_depth),
+            orf_starts: args.orf_starts,
+            ..defaults
+        })?;
         eprintln!(
             "mintx v3: k={}  {} transcripts ({} bases)",
             stats.k, stats.output_records, stats.output_bases

@@ -818,12 +818,11 @@ pub(crate) fn infer(
     graph: &mut Compact,
     translation: Translation,
     reads: Fragments,
-    min_len: usize,
     paired_read_len: Option<usize>,
     audit: &mut Audit,
-    options: &crate::Settings,
+    config: &crate::Config,
 ) -> anyhow::Result<Assembly> {
-    let support = Support::build(reads, translation, graph.segments.len(), options.high_depth)?;
+    let support = Support::build(reads, translation, graph.segments.len(), config.high_depth)?;
     let bridges = Bridges::build(graph, &support);
     Ok(Extender {
         audit,
@@ -834,8 +833,8 @@ pub(crate) fn infer(
         path: Vec::new(),
     }
     .assemble(
-        min_len,
+        config.min_len,
         paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
-        options.organism,
+        config.organism,
     ))
 }

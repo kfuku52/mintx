@@ -33,18 +33,25 @@ fn add(builder: &mut Builder, count: usize, reads: &[&[u8]]) {
     }
 }
 
+fn test_config() -> Config {
+    Config {
+        min_len: 1,
+        ..Config::new("input.fa", "output.fa")
+    }
+}
+
 fn assemble(builder: Builder) -> (Assembly, Pruned) {
     assemble_with_pairs(builder, None)
 }
 
 fn assemble_with_pairs(builder: Builder, paired_read_len: Option<usize>) -> (Assembly, Pruned) {
-    assemble_with_model(builder, paired_read_len, &Settings::default())
+    assemble_with_model(builder, paired_read_len, &test_config())
 }
 
 fn assemble_with_model(
     builder: Builder,
     paired_read_len: Option<usize>,
-    options: &Settings,
+    options: &Config,
 ) -> (Assembly, Pruned) {
     let (mut graph, mut fragments) = builder.finish();
     let pruned = graph.simplify();
@@ -53,7 +60,6 @@ fn assemble_with_model(
         &mut compact,
         translation,
         fragments,
-        1,
         paired_read_len,
         &mut filters::Audit::default(),
         options,
@@ -161,9 +167,9 @@ fn paired_short_walks_use_directional_votes_at_both_ends() {
                 &assemble_with_model(
                     builder,
                     paired,
-                    &Settings {
+                    &Config {
                         high_depth: HighDepth::Off,
-                        ..Settings::default()
+                        ..test_config()
                     },
                 )
                 .0,
@@ -795,9 +801,9 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
                 let (assembly, _) = assemble_with_model(
                     builder,
                     None,
-                    &Settings {
+                    &Config {
                         organism,
-                        ..Settings::default()
+                        ..test_config()
                     },
                 );
                 let rescued = canonical && second_mate && organism == Organism::Eukaryote;
@@ -1483,9 +1489,9 @@ fn deep_votes_distinguish_a_majority_from_a_tie_beyond_255() {
         let (assembly, _) = assemble_with_model(
             builder,
             Some(100),
-            &Settings {
+            &Config {
                 high_depth: HighDepth::On,
-                ..Settings::default()
+                ..test_config()
             },
         );
         assert_eq!(assembly.high_depth_segments, 1);
@@ -1510,9 +1516,9 @@ fn prokaryote_retains_supported_short_isolated_units() {
         let (assembly, _) = assemble_with_model(
             builder,
             Some(100),
-            &Settings {
+            &Config {
                 organism,
-                ..Settings::default()
+                ..test_config()
             },
         );
         assert_eq!(
@@ -1580,9 +1586,9 @@ fn exact_deep_votes_do_not_discard_a_full_short_insert() {
     let (assembly, _) = assemble_with_model(
         builder,
         Some(100),
-        &Settings {
+        &Config {
             high_depth: HighDepth::On,
-            ..Settings::default()
+            ..test_config()
         },
     );
     assert_eq!(sequences(&assembly), expected(&[&short, &long]));
