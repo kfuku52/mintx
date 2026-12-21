@@ -1,0 +1,359 @@
+{
+  "cli": "0c0b3f52b7d74d44f05f1c9af811d0498ec49b5f",
+  "source": "12343293902772fdfff147b45878e9ad79f981cf",
+  "runner": "484bee69a5a75ac14ee33cef5de53ae9bdbef37a",
+  "baseline": "v3_auto_2026-12-21.json",
+  "baseline_sha256": "af68d9057ba5e3da59fb81339c88bd011d1ec74b904c7e0632ed664fe6f06c86",
+  "release_sha256": "346c7d453782bce28d08ebb617e247adef4b4d6dc586a42e58cda60e88fd195d",
+  "environment": "macOS 27.0.1 arm64 Apple M2 Max",
+  "rustc": "1.94.0",
+  "command": "mintx assemble -1 READ1 -2 READ2 -o transcripts.fa --report report.tsv --component-confidence confidence.tsv --gfa graph.gfa",
+  "regression": {
+    "panels_checked": 57,
+    "matched_fasta_gfa_and_confidence": 57,
+    "matched_tsv_without_ms": 57,
+    "counts_digest": "SHA-256 of ASCII JSON with sorted keys and no spaces, names and values are strings, omit keys ending in _ms",
+    "report_hashes": {
+      "fixed1m": "89cb91a30367c996b321e6a30d6119bead9f69482fb69d92c06ae1cf4c3ae5c9",
+      "real3m": "a14fc4ce1429f4abb41c552e14efa7325af112fd1e711800a261052d419e80dc",
+      "third": "35b92d8832e40078644828357b3309b480c49803c32e5547145ca2bc5e9b8033",
+      "holdout": "3f58fb1177cddd6757002f8d672c2e0d7af3b27b9e99449dd04d5c6e7a16d6fe",
+      "plant75": "57678e804e4b3766d8d2a18b1b32519480505b4356ea3564867d9bc12297b94e",
+      "fly75": "63dda009e1edd6fe7fc095a954d55663b3537b6ccf7ff9f05fb8b8879b5c40eb",
+      "fly150": "89959913e927d73951dc02df08881efbafe537b00a4558d7ed337825ebf81fc8",
+      "newplant": "81651600998c4318fc56a71b26159120618e56085114cb52db0d3e17831967b6",
+      "replicate": "7e1afc50fa5bf832c09ab6d6c5b30c55210fd469854eefb3ce41807af5b423d3",
+      "newfly": "d35d3022578699b2b14ed81adec21af252c5db42435baa0d5e659c9c9b13cd30",
+      "newextra": "1dae737ebba541ef949953398756e27efbde46b2be1ed9e07c721a92a4524cb6",
+      "simulation": "36ff92a3eae6dd1881c6590799c964f08e8efb473111bc3180fd83a0ce0f73ae",
+      "independent121": "3e946971fb0a5d94f1e81fddd14f0380f0321b5ab992fc5b6178e544beb1e9d5",
+      "independent122": "1403055b41484e7460e2e469f5ecfd71d9810cdcf296d2d53e9a46e9a767c30a",
+      "independent123": "13a6b54558ddb61a5ebb34f3c5cc088d166c688a638a82b887d85cde3328d6c6",
+      "independent124": "346e9f1cb0e63f48504a9346e372f301c714715c7631dfe8a18b90638b6a85fb",
+      "tinydev": "38fe805dd23758f66ad6722756598264371990ef18d289ed074fc9a3f0109df6",
+      "shortclean": "f96f8e69560a7522ea6d2194ddd5d5cd68a012abf9991530e3b245157c278ff9",
+      "shortdev": "b507d5ed2c3480cbea412645de2476663e280d8ac6c2dad7e1271c43a3160847",
+      "longdev": "51046aa5699fb63c9b269009a430bb2eed298813fcb36d0e270272b93184cb3a",
+      "transfer75": "7df1c8705c9658efca66a45b7ed66fc3469625e6a180f77fe47f451cc1aa18a0",
+      "transfer150": "dbcab780ce0572305e07f825d00c792f5c6db94b6207c5c14987a5e3b2e07674",
+      "transfer100": "9a82bd1394656deb477867639f2939378c83ba6001d487a3f3271f2589f204b4",
+      "transfer3p": "21807b3c777cb5785a4c170aed837cd86521cefc257ebd15e920c93432d6b247",
+      "shorttrial": "9d5a6348ca609b1c59a344c6755c2f33156c403aba30d14c58a6ab4d90005cd8",
+      "test100": "fed60cc443b784a58c217549d1fac4f6507fa53beac752650b2d3d76f468311a",
+      "test75": "d706dba2b0c5f5709850569bdd1967815ffc4f8297b94fbcbb84cabb8db3ff44",
+      "test125": "d6249c03703cabe23845a04c017ca7d5e513bc3c08b16cd1f3f748fbaa8c798d",
+      "bias": "c2b656beece8ed43311168f8440c0c2777878c66fbe84d5fdcffac77a09fd90f",
+      "shortonly": "7dd25cc3d78a8d36452f9a69e0a51407b40cb6697e323e32cfe41107e2b5a9b5",
+      "shortblind": "248da98da236fafab01ee60921c0785f7ab5bdf6770a8762c1d2aff181659752",
+      "mixed": "8134894da177c2533296abd4748e7007da0907da640d8e9b1b31b87de927e39b",
+      "mixed2": "1574d5e4fe30cc01855fdfd3efbbc33e941f2efb8daec63c46b5ba6160564b13",
+      "freshsim": "d01e8b00ad3cd9a305cce22612afd8e72f15877a6779aa4b4ca04d949bca3ee4",
+      "stress": "6313993c30ce985a362d3385f8eb32b1c8d6160ad97f57cf74626670eba32b60",
+      "blindfly": "b89eb0c8a6dd4f6eae84f3da691e0e8452c850ee87b949d12e6885f5ed1a6af9",
+      "blindmix": "5b56f96d253bb27cae0e07b083706980cc0b03f3c6ba8daa582d1991bf6fc6c2",
+      "newath": "2a8a7766e6d76f70a4b872011d8499c35ae2c0a438b90bfd8b9f60a497abd3b6",
+      "newdm": "16393cf050615d948e1dfc7677177551940533d8feed4e351d64cebd7c913ef6",
+      "guard": "d3f18d8191711acf6756559336d3ce65273a14ac0298b290ee4083feb5416707",
+      "guard2": "92bebc67a582a1ce239a6f86b3390eec188572af20ddbbc934bddc567c92c6b0",
+      "novelfly": "e07808353424528a4e825772fc4ea8928761a2f0ad479c63521aece5ce2715a9",
+      "novelmix": "cefee2653996d36bd931051331d480ec610d2c7f8eecfbf3f19d2bd5a259090b",
+      "newwing": "7f2df0d7779707988a6d58b8fc9c850145b641610f6ce175cf3620e27c67378b",
+      "newleaf": "d8e475aa221cd4860f7d74dc34927877d26b969b5b1fe02bef65de11791c4ac0",
+      "newbulk": "a1198421a795ff7251660697952ef7887c35d730ab9f3a0ca4da1f4683011f93",
+      "trial100": "866edd08a1fae084d834808c73d960175a7b647010bf79df7b1f9723d99a1f21",
+      "trial150": "baf59b1775065c1d46f3a3c1b341a8e7079810aae756508addcbdd38a4c6e4f3",
+      "trial75": "34cc10414f0451a20cd774cd65f0c67e63f1fbd8eb6d183eb757226432bcb718",
+      "randomhold": "744792ebcc04e8471895ab0361925d2f9bf5a5680091f1a4ea5b7850edb4b7ec",
+      "planthold": "c8adb544435b5f9bdd8f3007985b60ae843e74f59ff9d9f282bafb914fbf6754",
+      "newrace": "ab68174b5cb78f31866f9315d0a92937412f25a596b43965dec59b581b697e4a",
+      "newseed": "cc9158fe92b92734a5e04179a5b2bca310f6376ffb7a2cef441b854c478625b1",
+      "mixedhold": "dc84a8d583b8ac9fa99cc4a3c16e73648cd26ee3f55d441810832d049de11840",
+      "lateplant": "3c48ff68a2f14d8890c2bf8fb47ef453546fd38228734f21a4c10925695fbe86",
+      "latemix": "4d89d39eb0577c35aff828064f85049dc7a035efe259b56bc1ed10000d9cf7b8",
+      "newtest": "8483bb5897177f398a786dce624c0745eb3397325826996d88c3c57fbd625deb"
+    }
+  },
+  "controls": {
+    "isoforms": {
+      "truth": 240,
+      "records": 240,
+      "exact": 240,
+      "sha256": "193117ccc9559206b36f5099f0befa244d21b3ffc6a4da78f002d82670f8df2b"
+    },
+    "sparse": {
+      "truth": 160,
+      "records": 160,
+      "exact": 160,
+      "sha256": "535f6a097e7c1ed67cccb889b2949eafa9cc1c80722e6bccca974ace90015c39"
+    },
+    "short": {
+      "truth": 160,
+      "records": 157,
+      "exact": 157,
+      "sha256": "0e5eaae5d85b3e48ca1bf89f84ba38cac37ae3624af59e78d4ebcea3cd05faac"
+    },
+    "deep": {
+      "truth": 160,
+      "records": 160,
+      "exact": 160,
+      "sha256": "6107a09e778a8ae5335b16e6c50cadef9587f56e54c85ac66432d223c3b97ec6"
+    },
+    "fixed": {
+      "truth": 160,
+      "records": 160,
+      "exact": 160,
+      "sha256": "6f9a7c45c56084056ffbecc646420ec53d78e55cbaff967281833dca2e2712d8"
+    }
+  },
+  "removal_audit": {
+    "comparison": "Previous high-depth off versus auto, same inputs and the same alignment filters as v3_auto_2026-12-21. Classify removed canonical sequences on off PAF. Partial requires >=90% query coverage and no reciprocal match. Unassigned means no qualifying hit on an eligible reference. All eligible target sets covered by a single >=90% reciprocal hit were unchanged.",
+    "length_bp": [
+      150,
+      185,
+      299
+    ],
+    "classes": {
+      "unassigned": 2264,
+      "partial": 590
+    },
+    "panels": {
+      "fixed1m": {
+        "classes": {
+          "unassigned": 12,
+          "partial": 12
+        },
+        "removed": 24,
+        "loss": []
+      },
+      "real3m": {
+        "classes": {
+          "unassigned": 65,
+          "partial": 22
+        },
+        "removed": 87,
+        "loss": [
+          {
+            "id": "AT1G67090.1",
+            "before": 0.91956,
+            "after": 0.88722,
+            "length": 1268,
+            "removed_queries": 1
+          }
+        ]
+      },
+      "third": {
+        "classes": {
+          "unassigned": 5,
+          "partial": 5
+        },
+        "removed": 10,
+        "loss": []
+      },
+      "holdout": {
+        "classes": {
+          "unassigned": 5,
+          "partial": 3
+        },
+        "removed": 8,
+        "loss": []
+      },
+      "plant75": {
+        "classes": {
+          "unassigned": 56
+        },
+        "removed": 56,
+        "loss": []
+      },
+      "fly75": {
+        "classes": {
+          "unassigned": 5
+        },
+        "removed": 5,
+        "loss": []
+      },
+      "fly150": {
+        "classes": {
+          "unassigned": 7,
+          "partial": 2
+        },
+        "removed": 9,
+        "loss": []
+      },
+      "newplant": {
+        "classes": {
+          "unassigned": 19,
+          "partial": 1
+        },
+        "removed": 20,
+        "loss": []
+      },
+      "replicate": {
+        "classes": {
+          "unassigned": 43,
+          "partial": 9
+        },
+        "removed": 52,
+        "loss": []
+      },
+      "newfly": {
+        "classes": {
+          "partial": 334,
+          "unassigned": 1142
+        },
+        "removed": 1476,
+        "loss": [
+          {
+            "id": "FBtr0072404",
+            "before": 0.95421,
+            "after": 0.57326,
+            "length": 546,
+            "removed_queries": 5
+          },
+          {
+            "id": "FBtr0077470",
+            "before": 0.97956,
+            "after": 0.70528,
+            "length": 587,
+            "removed_queries": 1
+          },
+          {
+            "id": "FBtr0086947",
+            "before": 0.97323,
+            "after": 0.6063,
+            "length": 635,
+            "removed_queries": 2
+          },
+          {
+            "id": "FBtr0331776",
+            "before": 0.97079,
+            "after": 0.57303,
+            "length": 445,
+            "removed_queries": 1
+          }
+        ]
+      },
+      "newextra": {
+        "classes": {
+          "unassigned": 17,
+          "partial": 3
+        },
+        "removed": 20,
+        "loss": []
+      },
+      "test100": {
+        "classes": {
+          "unassigned": 4
+        },
+        "removed": 4,
+        "loss": []
+      },
+      "test125": {
+        "classes": {
+          "unassigned": 2
+        },
+        "removed": 2,
+        "loss": []
+      },
+      "bias": {
+        "classes": {
+          "unassigned": 2
+        },
+        "removed": 2,
+        "loss": []
+      },
+      "freshsim": {
+        "classes": {
+          "unassigned": 2
+        },
+        "removed": 2,
+        "loss": []
+      },
+      "blindfly": {
+        "classes": {
+          "unassigned": 2
+        },
+        "removed": 2,
+        "loss": []
+      },
+      "newath": {
+        "classes": {
+          "unassigned": 694,
+          "partial": 198
+        },
+        "removed": 892,
+        "loss": []
+      },
+      "newdm": {
+        "classes": {
+          "unassigned": 9
+        },
+        "removed": 9,
+        "loss": []
+      },
+      "guard2": {
+        "classes": {
+          "unassigned": 13
+        },
+        "removed": 13,
+        "loss": []
+      },
+      "newwing": {
+        "classes": {
+          "unassigned": 42
+        },
+        "removed": 42,
+        "loss": []
+      },
+      "newleaf": {
+        "classes": {
+          "unassigned": 30
+        },
+        "removed": 30,
+        "loss": []
+      },
+      "newbulk": {
+        "classes": {
+          "unassigned": 13
+        },
+        "removed": 13,
+        "loss": []
+      },
+      "planthold": {
+        "classes": {
+          "unassigned": 3
+        },
+        "removed": 3,
+        "loss": []
+      },
+      "newrace": {
+        "classes": {
+          "unassigned": 49
+        },
+        "removed": 49,
+        "loss": []
+      },
+      "newseed": {
+        "classes": {
+          "partial": 1,
+          "unassigned": 2
+        },
+        "removed": 3,
+        "loss": []
+      },
+      "lateplant": {
+        "classes": {
+          "unassigned": 12
+        },
+        "removed": 12,
+        "loss": []
+      },
+      "newtest": {
+        "classes": {
+          "unassigned": 9
+        },
+        "removed": 9,
+        "loss": []
+      }
+    }
+  }
+}

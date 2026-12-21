@@ -1,5 +1,10 @@
 # Benchmarking Plan
 
+Current development builds use v3 for `mintx assemble`. For the historical
+component and counter examples below, specify `--engine legacy`. See
+[v3 command changes](v3.md#migrating-development-commands) and
+[running a comparison](v3.md#compare-assemblies) for current usage.
+
 MinTx should be evaluated in cycles against:
 
 - Trinity
