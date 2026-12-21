@@ -1402,7 +1402,7 @@ fn a_hairpin_can_become_a_dead_end_only_after_compaction() {
         // The raw vertex still has a successor. That edge has already
         // been traversed on the other strand when the segment ends.
         assert_eq!(fragments.tails.len(), 1);
-        assert!(graph.linear(fragments.tails[0].vertex));
+        assert!(graph.linear(fragments.tails[0].vertex()));
         let (compact, _, completed) = Compact::build(graph, fragments.tails);
         assert_eq!(completed, (1, 4));
         assert_eq!(compact.segments.len(), 1);

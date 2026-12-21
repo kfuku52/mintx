@@ -220,9 +220,9 @@ impl Compact {
     fn complete_ends(&mut self, mut tails: Vec<Overhang>) -> (usize, usize) {
         let mut completed = 0;
         let mut total = 0;
-        tails.sort_unstable_by_key(|tail| tail.vertex);
-        for group in tails.chunk_by(|a, b| a.vertex == b.vertex) {
-            let v = group[0].vertex;
+        tails.sort_unstable_by_key(|tail| tail.vertex());
+        for group in tails.chunk_by(|a, b| a.vertex() == b.vertex()) {
+            let v = group[0].vertex();
             let incoming = self.outgoing.get(v.rev());
             let mut counts = [[0_u32; 4]; STEP - 1];
             for obs in group {

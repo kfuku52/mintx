@@ -82,13 +82,26 @@ pub(crate) struct Graph {
 
 /// Sequence beyond the last complete syncmer, recorded outwards at either
 /// end of a read. A leading 1 encodes the length, including leading As.
+/// There can be four observations per pair. Avoid two padding bytes per
+/// observation and always copy the vertex by value (it may be unaligned).
+#[repr(C, packed(2))]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Overhang {
-    pub vertex: Handle,
+    vertex: Handle,
     bases: u16,
 }
 
+const _: () = assert!(std::mem::size_of::<Overhang>() == 6);
+
 impl Overhang {
+    pub fn vertex(&self) -> Handle {
+        self.vertex
+    }
+
+    pub fn set_vertex(&mut self, vertex: Handle) {
+        self.vertex = vertex;
+    }
+
     pub fn codes(&self) -> impl Iterator<Item = usize> + '_ {
         let n = self.bases.ilog2() / 2;
         (0..n)
@@ -192,6 +205,9 @@ impl Builder {
     }
 
     pub fn finish(mut self) -> (Graph, Fragments) {
+        // No more insertions. Free the lookup table before allocating
+        // any remaining branch rows.
+        drop(self.index);
         // Reconstruct newest-first incidence lists from the original IDs.
         // Downstream tie breaks must not depend on the last read at a fork.
         for vertex in &mut self.graph.vertices {

@@ -64,12 +64,12 @@ impl Adjacency {
         // Only dead ends need votes. Discard internal and pruned vertices
         // before sorting the observations for consensus.
         tails.retain_mut(|tail| {
-            let id = remap[tail.vertex.index()];
+            let id = remap[tail.vertex().index()];
             if id == Handle::NONE {
                 return false;
             }
-            tail.vertex = orient(id, tail.vertex);
-            adjacency.get(tail.vertex).is_empty()
+            tail.set_vertex(orient(id, tail.vertex()));
+            adjacency.get(tail.vertex()).is_empty()
         });
         adjacency
     }
