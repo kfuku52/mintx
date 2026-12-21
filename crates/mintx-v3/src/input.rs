@@ -202,6 +202,7 @@ pub(crate) fn load(
         let mut counter = Counter::new();
         let mut stored = std::collections::VecDeque::new();
         pipeline(
+            Source::Reads,
             batch,
             |records, worker| store(records, worker, &pairs),
             |(batch, counts)| {
@@ -214,6 +215,7 @@ pub(crate) fn load(
         )?;
         let spectrum = counter.finish();
         pipeline(
+            Source::Stored,
             || Ok(stored.pop_front()),
             |batch, worker| batch.prepare(worker, &spectrum, k),
             |(prepared, counts)| {
@@ -224,6 +226,7 @@ pub(crate) fn load(
         )?;
     } else {
         pipeline(
+            Source::Reads,
             batch,
             |records, overlap| {
                 let mut prepared = Prepared::default();
@@ -287,10 +290,17 @@ impl Stored {
 
 const BATCH_SIZE: usize = 1024;
 
+#[derive(Clone, Copy)]
+enum Source {
+    Reads,
+    Stored,
+}
+
 /// A reader, optional preparation workers and a single ordered graph writer.
 /// Each queue holds one batch. Dispatch and collect in the same round-robin
 /// order so vertex IDs, tie breaks and output order never depend on timing.
 fn pipeline<I: Send, O: Send, State: Default>(
+    source: Source,
     mut batch: impl FnMut() -> Result<Option<I>>,
     prepare: impl Fn(I, &mut State) -> O + Sync,
     mut consume: impl FnMut(O) -> Result<()> + Send,
@@ -306,8 +316,12 @@ fn pipeline<I: Send, O: Send, State: Default>(
     let prepare = &prepare;
     std::thread::scope(|scope| {
         let workers = threads - 2;
-        let (mut outputs, results): (Vec<_>, Vec<_>) =
-            (0..workers.max(1)).map(|_| sync_channel(1)).unzip();
+        // Replaying the stored batches needs no dedicated I/O thread.
+        // Give the caller the last preparation slot in each round.
+        let local = workers == 0 || matches!(source, Source::Stored);
+        let (mut outputs, results): (Vec<_>, Vec<_>) = (0..workers + usize::from(local))
+            .map(|_| sync_channel(1))
+            .unzip();
         let writer = std::thread::Builder::new().spawn_scoped(scope, move || -> Result<()> {
             for receiver in results.iter().cycle() {
                 let Ok(ready) = receiver.recv() else { break };
@@ -316,16 +330,8 @@ fn pipeline<I: Send, O: Send, State: Default>(
             Ok(())
         })?;
 
-        if workers == 0 {
-            // With two threads, prepare on the reader and build on the writer.
-            let send = outputs.pop().unwrap();
-            let mut state = State::default();
-            while let Some(records) = batch()? {
-                if send.send(prepare(records, &mut state)).is_err() {
-                    break;
-                }
-            }
-        } else {
+        {
+            let local = local.then(|| outputs.pop().unwrap());
             let mut jobs = Vec::with_capacity(workers);
             for send in outputs {
                 let (job, tasks) = sync_channel(1);
@@ -339,10 +345,21 @@ fn pipeline<I: Send, O: Send, State: Default>(
                     }
                 })?;
             }
-            for send in jobs.iter().cycle() {
-                let Some(records) = batch()? else { break };
-                if send.send(records).is_err() {
-                    break;
+            let mut state = State::default();
+            'dispatch: loop {
+                for send in &jobs {
+                    let Some(records) = batch()? else {
+                        break 'dispatch;
+                    };
+                    if send.send(records).is_err() {
+                        break 'dispatch;
+                    }
+                }
+                if let Some(send) = &local {
+                    let Some(records) = batch()? else { break };
+                    if send.send(prepare(records, &mut state)).is_err() {
+                        break;
+                    }
                 }
             }
         }
@@ -459,49 +476,56 @@ mod tests {
 
     #[test]
     fn pipeline_preserves_order_including_partial_rounds() {
-        for threads in [1, 2, 3, 4, 7] {
-            for count in [0, 1, 4, 5, 13] {
-                let mut input = (1..=count).map(reads);
-                let mut seen = Vec::new();
-                pipeline(
-                    || Ok(input.next()),
-                    |records, worker| store(records, worker, &overlap::Sample::default()),
-                    |(_, stats)| {
-                        seen.push(stats.records);
-                        Ok(())
-                    },
-                    threads,
-                )
-                .unwrap();
-                assert_eq!(seen, (1..=count as u64).collect::<Vec<_>>());
+        for source in [Source::Reads, Source::Stored] {
+            for threads in [1, 2, 3, 4, 7] {
+                for count in [0, 1, 4, 5, 13] {
+                    let mut input = (1..=count).map(reads);
+                    let mut seen = Vec::new();
+                    pipeline(
+                        source,
+                        || Ok(input.next()),
+                        |records, worker| store(records, worker, &overlap::Sample::default()),
+                        |(_, stats)| {
+                            seen.push(stats.records);
+                            Ok(())
+                        },
+                        threads,
+                    )
+                    .unwrap();
+                    assert_eq!(seen, (1..=count as u64).collect::<Vec<_>>());
+                }
             }
         }
     }
 
     #[test]
     fn pipeline_propagates_read_and_graph_errors_with_batches_in_flight() {
-        for threads in [1, 2, 3, 5] {
-            let mut left = 20;
-            let error = pipeline(
-                || {
-                    ensure!(left > 0, "malformed record");
-                    left -= 1;
-                    Ok(Some(reads(3)))
-                },
-                |records, worker| store(records, worker, &overlap::Sample::default()),
-                |_| Ok(()),
-                threads,
-            )
-            .unwrap_err();
-            assert_eq!(error.to_string(), "malformed record");
-            let error = pipeline(
-                || Ok(Some(reads(3))),
-                |records, worker| store(records, worker, &overlap::Sample::default()),
-                |_| anyhow::bail!("graph error"),
-                threads,
-            )
-            .unwrap_err();
-            assert_eq!(error.to_string(), "graph error");
+        for source in [Source::Reads, Source::Stored] {
+            for threads in [1, 2, 3, 5] {
+                let mut left = 20;
+                let error = pipeline(
+                    source,
+                    || {
+                        ensure!(left > 0, "malformed record");
+                        left -= 1;
+                        Ok(Some(reads(3)))
+                    },
+                    |records, worker| store(records, worker, &overlap::Sample::default()),
+                    |_| Ok(()),
+                    threads,
+                )
+                .unwrap_err();
+                assert_eq!(error.to_string(), "malformed record");
+                let error = pipeline(
+                    source,
+                    || Ok(Some(reads(3))),
+                    |records, worker| store(records, worker, &overlap::Sample::default()),
+                    |_| anyhow::bail!("graph error"),
+                    threads,
+                )
+                .unwrap_err();
+                assert_eq!(error.to_string(), "graph error");
+            }
         }
     }
 
