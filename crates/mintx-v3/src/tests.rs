@@ -406,8 +406,8 @@ fn a_shallow_chain_can_pass_with_a_central_overlap_from_two_fragments() {
 fn repeating_a_central_read_cannot_confirm_a_shallow_overlap() {
     let seq = bases(3095, 260);
     let mut positions = Vec::new();
-    let config = mintx_store::ClosedSyncmerConfig { k: 25, s: 17 };
-    mintx_store::for_each_closed_syncmer(&seq, config, |seed, _| positions.push(seed.position));
+    let config = mintx_kmer::ClosedSyncmerConfig { k: 25, s: 17 };
+    mintx_kmer::for_each_closed_syncmer(&seq, config, |seed, _| positions.push(seed.position));
     let a = *positions.iter().find(|&&i| i >= 95).unwrap();
     let b = *positions.iter().find(|&&i| i >= 135).unwrap();
     let mut builder = Builder::new(25);
@@ -823,7 +823,7 @@ fn a_shallow_splice_needs_a_canonical_gap_and_a_second_flanking_fragment() {
 }
 
 fn four_way_junction() -> (Vec<u8>, Vec<u8>, usize, usize) {
-    use mintx_store::{closed_syncmer_seeds, ClosedSyncmerConfig};
+    use mintx_kmer::{closed_syncmer_seeds, ClosedSyncmerConfig};
 
     let mut a = bases(863, 380);
     let seed = closed_syncmer_seeds(&a, ClosedSyncmerConfig { k: 25, s: 17 })

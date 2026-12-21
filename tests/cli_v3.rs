@@ -272,7 +272,6 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
     let flags = [
         "-2",
         "mates.fa",
-        "--check-pair-ids",
         "--gfa",
         "graphs/out.gfa",
         "--component-confidence",
@@ -383,29 +382,6 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
 }
 
 #[test]
-fn keep_short_fragments_is_specific_to_v3() {
-    let temp = tempfile::tempdir().unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
-        .current_dir(temp.path())
-        .args([
-            "assemble",
-            "--engine",
-            "v2",
-            "-1",
-            "reads.fa",
-            "-o",
-            "out.fa",
-            "--keep-short-fragments",
-        ])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr)
-        .contains("--keep-short-fragments requires --engine v3"));
-    assert!(!temp.path().join("out.fa").exists());
-}
-
-#[test]
 fn v3_terminal_correction_leaves_exact_gfa_overlaps() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -513,14 +489,17 @@ fn v3_rejects_mismatched_inputs_and_unsupported_options_before_publication() {
     fs::write(dir.join("short.fa"), ">a/2\nACGT\n").unwrap();
     fs::write(dir.join("out.fa"), "previous").unwrap();
     for (flags, msg) in [
-        (vec!["-2", "wrong.fa"], "mate ID mismatch at pair 2"),
+        (
+            vec!["-2", "wrong.fa"],
+            "mate ID mismatch at pair 2: b/1 and c/2",
+        ),
         (vec!["-2", "short.fa"], "different record counts at pair 2"),
         (vec!["--k", "24"], "v3 k must be"),
         (vec!["--threads", "0"], "thread count must be positive"),
         (vec!["--correction", "bad"], "expected auto, on or off"),
         (vec!["--min-len", "0"], "length must be positive"),
-        (vec!["--v2-balanced"], "--v2-balanced is not supported"),
-        (vec!["-m", "4"], "--min-count is not supported"),
+        (vec!["--v2-balanced"], "unexpected argument '--v2-balanced'"),
+        (vec!["-m", "4"], "unexpected argument '-m'"),
     ] {
         let result = assemble(dir, &flags);
         let stderr = String::from_utf8_lossy(&result.stderr);
@@ -632,23 +611,6 @@ fn correction_is_configurable_and_preserves_explicit_k() {
             );
         }
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
-        .current_dir(dir)
-        .args([
-            "assemble",
-            "--engine",
-            "v2",
-            "-1",
-            "reads.fa",
-            "-o",
-            "out.fa",
-            "--correction",
-            "on",
-        ])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("--correction requires --engine v3"));
 }
 
 #[test]
@@ -790,7 +752,7 @@ fn representatives_keep_the_original_transcript_ids_and_main_assembly() {
 }
 
 #[test]
-fn reject_conflicting_representative_paths_and_unsupported_engines() {
+fn reject_conflicting_representative_paths() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     fs::write(dir.join("reads.fa"), b"preserved").unwrap();
@@ -815,23 +777,6 @@ fn reject_conflicting_representative_paths_and_unsupported_engines() {
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr).contains("representative"));
     }
-    let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
-        .current_dir(dir)
-        .args([
-            "assemble",
-            "--engine",
-            "v2",
-            "-1",
-            "reads.fa",
-            "-o",
-            "out.fa",
-            "--representatives",
-            "rep.fa",
-        ])
-        .output()
-        .unwrap();
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("requires --engine v3"));
     assert_eq!(fs::read(dir.join("reads.fa")).unwrap(), b"preserved");
     assert!(!dir.join("out.fa").exists() && !dir.join("rep.fa").exists());
 }
@@ -1182,31 +1127,10 @@ fn adaptive_modes_default_to_auto_with_or_without_a_directory() {
     ] {
         assert!(!assemble(dir, &flags).status.success(), "{flags:?}");
     }
-    for engine in ["legacy", "v2"] {
-        for flags in [
-            vec!["--fragment-storage", "auto"],
-            vec!["--scratch-dir", "auto"],
-            vec!["--high-depth", "off"],
-        ] {
-            let output = Command::new(env!("CARGO_BIN_EXE_mintx"))
-                .current_dir(dir)
-                .args([
-                    "assemble", "--engine", engine, "-1", "reads.fa", "-o", "other.fa",
-                ])
-                .args(&flags)
-                .output()
-                .unwrap();
-            assert!(!output.status.success());
-            assert!(
-                String::from_utf8_lossy(&output.stderr).contains("--engine v3"),
-                "{engine} {flags:?}: {output:?}"
-            );
-        }
-    }
 }
 
 #[test]
-fn default_engine_and_explicit_v3_agree_and_retired_flags_fail() {
+fn assembly_defaults_and_retired_flags() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     fs::write(
@@ -1220,14 +1144,18 @@ fn default_engine_and_explicit_v3_agree_and_retired_flags_fail() {
     let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
     assert!(report.contains("engine\tv3\n") && report.contains("threads\t1\n"));
     assert!(report.contains("min_len\t150\n"));
-    assert!(assemble(
-        dir,
-        &["--engine", "v3", "--threads", "1", "--correction", "auto"]
-    )
-    .status
-    .success());
+    assert!(assemble(dir, &["--threads", "1", "--correction", "auto"])
+        .status
+        .success());
     assert_eq!(fs::read(dir.join("out.fa")).unwrap(), transcripts);
     for flag in [
+        "--engine",
+        "--check-pair-ids",
+        "--work-dir",
+        "--counter",
+        "--v2-threads",
+        "--component-paths",
+        "--swissprot-guide",
         "--v3-threads",
         "--v3-correction",
         "--v3-keep-short-fragments",
@@ -1248,33 +1176,40 @@ fn default_engine_and_explicit_v3_agree_and_retired_flags_fail() {
 }
 
 #[test]
-fn assembly_help_is_scoped_to_the_requested_engine() {
-    let help = |flags: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_mintx"))
-            .arg("assemble")
-            .args(flags)
-            .arg("--help")
+fn only_current_assembly_options_are_registered() {
+    let bin = env!("CARGO_BIN_EXE_mintx");
+    let help = Command::new(bin)
+        .args(["assemble", "--help"])
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(text.contains("-t, --threads") && text.contains("--high-depth"));
+    for retired in [
+        "--engine",
+        "--v3-",
+        "--v2-",
+        "--counter",
+        "--check-pair-ids",
+    ] {
+        assert!(!text.contains(retired), "{text}");
+    }
+    for engine in ["legacy", "v2", "v3"] {
+        let output = Command::new(bin)
+            .args(["assemble", "--engine", engine, "--help"])
             .output()
             .unwrap();
-        assert!(output.status.success());
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let current = help(&[]);
-    assert_eq!(current, help(&["--engine", "v3"]));
-    assert!(current.contains("[default: v3]") && current.contains("-t, --threads"));
-    assert!(
-        !current.contains("--v3-") && !current.contains("--v2-") && !current.contains("--counter")
-    );
-    let v2 = help(&["--engine=v2"]);
-    assert!(v2.contains("--v2-balanced") && v2.contains("--v2-threads"));
-    assert!(
-        !v2.contains("--correction")
-            && !v2.contains("--counter")
-            && !v2.contains("--v2-protect-fragment-supported-weak-tips")
-    );
-    let legacy = help(&["--engine", "legacy"]);
-    assert!(legacy.contains("--counter") && legacy.contains("--component-paths"));
-    assert!(!legacy.contains("--v2-balanced") && !legacy.contains("--high-depth"));
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unexpected argument '--engine'"));
+    }
+    for subcommand in ["stitch", "high-k-unitigs"] {
+        let output = Command::new(bin)
+            .args([subcommand, "--help"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
+    }
 }
 
 #[test]

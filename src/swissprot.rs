@@ -80,16 +80,6 @@ pub enum SwissProtGuideMode {
     Sketch,
 }
 
-impl SwissProtGuideMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SwissProtGuideMode::Off => "off",
-            SwissProtGuideMode::Annotate => "annotate",
-            SwissProtGuideMode::Sketch => "sketch",
-        }
-    }
-}
-
 #[derive(Args, Debug, Clone)]
 pub struct DbArgs {
     #[command(subcommand)]
@@ -253,7 +243,7 @@ pub struct SwissProtEnsureOptions {
 }
 
 impl SwissProtEnsureOptions {
-    pub fn from_assemble_args(
+    pub fn from_annotation_args(
         db_dir: Option<&Path>,
         fasta: Option<&Path>,
         release: &str,
@@ -279,9 +269,6 @@ pub struct SwissProtResource {
     pub db_root: PathBuf,
     pub release: String,
     pub fasta_path: PathBuf,
-    pub manifest_path: Option<PathBuf>,
-    pub lock_path: Option<PathBuf>,
-    pub explicit_fasta: bool,
     pub downloaded: bool,
     pub bytes: u64,
     pub lock_wait_ms: u128,
@@ -289,46 +276,7 @@ pub struct SwissProtResource {
 
 #[derive(Debug, Clone)]
 pub struct SwissProtAnnotationStats {
-    pub mode: SwissProtGuideMode,
-    pub resource: SwissProtResource,
-    pub diamond_bin: PathBuf,
-    pub diamond_db_path: PathBuf,
-    pub evidence_path: PathBuf,
-    pub diamond_db_created: bool,
-    pub hits: usize,
-    pub queries_with_hits: usize,
-    pub sketch_proteins_scanned: usize,
-    pub sketch_query_posting_kmers: usize,
-    pub sketch_query_posting_edges: usize,
-    pub sketch_query_posting_capacity: usize,
-    pub sketch_query_posting_max_fanout: usize,
-    pub sketch_query_posting_fanout1_kmers: usize,
-    pub sketch_query_posting_fanout2_kmers: usize,
-    pub sketch_query_posting_fanout3_4_kmers: usize,
-    pub sketch_query_posting_fanout5_8_kmers: usize,
-    pub sketch_query_posting_fanout9_16_kmers: usize,
-    pub sketch_query_posting_fanout17_plus_kmers: usize,
-    pub sketch_matching_kmer_events: usize,
-    pub sketch_unique_matching_kmers: usize,
-    pub sketch_max_unique_matching_kmers_per_protein: usize,
-    pub sketch_query_score_update_events: usize,
-    pub sketch_query_score_update_fanout1_events: usize,
-    pub sketch_query_score_update_fanout2_events: usize,
-    pub sketch_query_score_update_fanout3_4_events: usize,
-    pub sketch_query_score_update_fanout5_8_events: usize,
-    pub sketch_query_score_update_fanout9_16_events: usize,
-    pub sketch_query_score_update_fanout17_plus_events: usize,
-    pub sketch_skipped_high_fanout_kmers: usize,
-    pub sketch_skipped_high_fanout_score_updates: usize,
-    pub sketch_pruned_high_fanout_posting_kmers: usize,
-    pub sketch_pruned_high_fanout_posting_edges: usize,
-    pub sketch_max_touched_queries_per_protein: usize,
-    pub sketch_query_count_ms: u128,
-    pub sketch_posting_alloc_ms: u128,
-    pub sketch_query_fill_ms: u128,
-    pub sketch_protein_scan_ms: u128,
-    pub primary_guidance: SwissProtGuidanceStats,
-    pub candidate_annotations: Vec<SwissProtQueryAnnotationStats>,
+    pub candidates: usize,
     pub candidate_summary: Option<SwissProtCandidateSummaryStats>,
 }
 
@@ -352,15 +300,6 @@ pub struct SwissProtCandidateSummaryStats {
     pub discordant_hsps_records: usize,
     pub no_hit_records: usize,
     pub monotonic_records: usize,
-}
-
-#[derive(Debug, Clone)]
-pub struct SwissProtQueryAnnotationStats {
-    pub label: String,
-    pub query_path: PathBuf,
-    pub evidence_path: PathBuf,
-    pub hits: usize,
-    pub queries_with_hits: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -435,7 +374,7 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
         args.mode,
         SwissProtAnnotationOptions {
             genetic_code: args.genetic_code,
-            ensure: SwissProtEnsureOptions::from_assemble_args(
+            ensure: SwissProtEnsureOptions::from_annotation_args(
                 args.db_dir.as_deref(),
                 args.swissprot_fasta.as_deref(),
                 &args.swissprot_release,
@@ -457,7 +396,7 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
         eprintln!(
             "mintx: swissprot annotate query={} candidates={} summary={}",
             args.query.display(),
-            stats.candidate_annotations.len(),
+            stats.candidates,
             stats
                 .candidate_summary
                 .as_ref()
@@ -504,9 +443,6 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
                 .unwrap_or_else(|| PathBuf::from(".")),
             release: options.release,
             fasta_path: fasta,
-            manifest_path: None,
-            lock_path: None,
-            explicit_fasta: true,
             downloaded: false,
             bytes: metadata.len(),
             lock_wait_ms: 0,
@@ -519,9 +455,6 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
         db_root: paths.db_root,
         release: options.release,
         fasta_path: paths.fasta_path,
-        manifest_path: Some(paths.manifest_path),
-        lock_path: Some(paths.lock_path.with_extension("flock")),
-        explicit_fasta: false,
         downloaded,
         bytes,
         lock_wait_ms,
@@ -700,252 +633,61 @@ pub fn annotate_output_with_swissprot(
             .map(|(_, _, evidence)| ("candidate evidence", Some(evidence.as_path()))),
     );
     mintx_io::paths::validate_paths(&inputs, &outputs, None)?;
-    let db_build = if mode == SwissProtGuideMode::Annotate {
-        Some(ensure_diamond_db(
+    let mut annotations = vec![AnnotationInput {
+        label: "primary_output".to_string(),
+        query_fasta: query_fasta.to_path_buf(),
+        evidence_path,
+    }];
+    annotations.extend(
+        queries
+            .into_iter()
+            .map(|(label, query_fasta, evidence_path)| AnnotationInput {
+                label,
+                query_fasta,
+                evidence_path,
+            }),
+    );
+    if mode == SwissProtGuideMode::Sketch {
+        run_swissprot_sketch_batch(
+            &annotations,
+            &resource.fasta_path,
+            options.sketch_max_query_fanout,
+            options.genetic_code,
+        )?;
+    } else {
+        let db = ensure_diamond_db(
             &resource,
             &options.diamond_bin,
             options.diamond_threads,
             lock_timeout,
             lock_poll,
-        )?)
-    } else {
-        None
-    };
-    if mode == SwissProtGuideMode::Sketch {
-        let mut sketch_inputs = vec![SketchAnnotationInput {
-            label: "primary_output".to_string(),
-            query_fasta: query_fasta.to_path_buf(),
-            evidence_path,
-        }];
-        for (label, query_fasta, evidence_path) in queries {
-            sketch_inputs.push(SketchAnnotationInput {
-                label,
-                query_fasta,
-                evidence_path,
-            });
-        }
-        let sketch_stats = run_swissprot_sketch_batch(
-            &sketch_inputs,
-            &resource.fasta_path,
-            options.sketch_max_query_fanout,
-            options.genetic_code,
         )?;
-        let primary = SwissProtQueryAnnotationStats {
-            label: sketch_inputs[0].label.clone(),
-            query_path: sketch_inputs[0].query_fasta.clone(),
-            evidence_path: sketch_inputs[0].evidence_path.clone(),
-            hits: sketch_stats[0].hits,
-            queries_with_hits: sketch_stats[0].queries_with_hits,
-        };
-        let primary_guidance = summarize_query_annotation_guidance(
-            query_fasta,
-            &primary.evidence_path,
-            options.top_hit_min_bitscore_margin,
-        )?;
-        let candidate_annotations = sketch_inputs
-            .iter()
-            .zip(sketch_stats.iter())
-            .skip(1)
-            .map(|(input, stats)| SwissProtQueryAnnotationStats {
-                label: input.label.clone(),
-                query_path: input.query_fasta.clone(),
-                evidence_path: input.evidence_path.clone(),
-                hits: stats.hits,
-                queries_with_hits: stats.queries_with_hits,
-            })
-            .collect::<Vec<_>>();
-        let candidate_summary = if let Some(summary_path) = summary_path {
-            Some(write_candidate_summary(
-                &summary_path,
-                &candidate_annotations,
-                options.top_hit_min_bitscore_margin,
-            )?)
-        } else {
-            None
-        };
-
-        return Ok(Some(SwissProtAnnotationStats {
-            mode,
-            resource,
-            diamond_bin: options.diamond_bin,
-            diamond_db_path: PathBuf::new(),
-            evidence_path: primary.evidence_path,
-            diamond_db_created: false,
-            hits: primary.hits,
-            queries_with_hits: primary.queries_with_hits,
-            sketch_proteins_scanned: sketch_stats[0].proteins_scanned,
-            sketch_query_posting_kmers: sketch_stats[0].query_posting_kmers,
-            sketch_query_posting_edges: sketch_stats[0].query_posting_edges,
-            sketch_query_posting_capacity: sketch_stats[0].query_posting_capacity,
-            sketch_query_posting_max_fanout: sketch_stats[0].query_posting_max_fanout,
-            sketch_query_posting_fanout1_kmers: sketch_stats[0].query_posting_fanout1_kmers,
-            sketch_query_posting_fanout2_kmers: sketch_stats[0].query_posting_fanout2_kmers,
-            sketch_query_posting_fanout3_4_kmers: sketch_stats[0].query_posting_fanout3_4_kmers,
-            sketch_query_posting_fanout5_8_kmers: sketch_stats[0].query_posting_fanout5_8_kmers,
-            sketch_query_posting_fanout9_16_kmers: sketch_stats[0].query_posting_fanout9_16_kmers,
-            sketch_query_posting_fanout17_plus_kmers: sketch_stats[0]
-                .query_posting_fanout17_plus_kmers,
-            sketch_matching_kmer_events: sketch_stats[0].matching_kmer_events,
-            sketch_unique_matching_kmers: sketch_stats[0].unique_matching_kmers,
-            sketch_max_unique_matching_kmers_per_protein: sketch_stats[0]
-                .max_unique_matching_kmers_per_protein,
-            sketch_query_score_update_events: sketch_stats[0].query_score_update_events,
-            sketch_query_score_update_fanout1_events: sketch_stats[0]
-                .query_score_update_fanout1_events,
-            sketch_query_score_update_fanout2_events: sketch_stats[0]
-                .query_score_update_fanout2_events,
-            sketch_query_score_update_fanout3_4_events: sketch_stats[0]
-                .query_score_update_fanout3_4_events,
-            sketch_query_score_update_fanout5_8_events: sketch_stats[0]
-                .query_score_update_fanout5_8_events,
-            sketch_query_score_update_fanout9_16_events: sketch_stats[0]
-                .query_score_update_fanout9_16_events,
-            sketch_query_score_update_fanout17_plus_events: sketch_stats[0]
-                .query_score_update_fanout17_plus_events,
-            sketch_skipped_high_fanout_kmers: sketch_stats[0].skipped_high_fanout_kmers,
-            sketch_skipped_high_fanout_score_updates: sketch_stats[0]
-                .skipped_high_fanout_score_updates,
-            sketch_pruned_high_fanout_posting_kmers: sketch_stats[0]
-                .pruned_high_fanout_posting_kmers,
-            sketch_pruned_high_fanout_posting_edges: sketch_stats[0]
-                .pruned_high_fanout_posting_edges,
-            sketch_max_touched_queries_per_protein: sketch_stats[0].max_touched_queries_per_protein,
-            sketch_query_count_ms: sketch_stats[0].query_count_ms,
-            sketch_posting_alloc_ms: sketch_stats[0].posting_alloc_ms,
-            sketch_query_fill_ms: sketch_stats[0].query_fill_ms,
-            sketch_protein_scan_ms: sketch_stats[0].protein_scan_ms,
-            primary_guidance,
-            candidate_annotations,
-            candidate_summary,
-        }));
-    }
-    let primary = annotate_swissprot_query_with_mode(
-        mode,
-        "primary_output",
-        query_fasta,
-        &resource,
-        db_build.as_ref(),
-        evidence_path,
-        &options.diamond_bin,
-        options.diamond_threads,
-        options.genetic_code,
-    )?;
-    let primary_guidance = summarize_query_annotation_guidance(
-        query_fasta,
-        &primary.evidence_path,
-        options.top_hit_min_bitscore_margin,
-    )?;
-    let mut candidate_annotations = Vec::new();
-    for (label, fasta, evidence_path) in queries {
-        candidate_annotations.push(annotate_swissprot_query_with_mode(
-            mode,
-            &label,
-            &fasta,
-            &resource,
-            db_build.as_ref(),
-            evidence_path,
-            &options.diamond_bin,
-            options.diamond_threads,
-            options.genetic_code,
-        )?);
-    }
-    let candidate_summary = if let Some(summary_path) = summary_path {
-        Some(write_candidate_summary(
-            &summary_path,
-            &candidate_annotations,
-            options.top_hit_min_bitscore_margin,
-        )?)
-    } else {
-        None
-    };
-
-    Ok(Some(SwissProtAnnotationStats {
-        mode,
-        resource,
-        diamond_bin: options.diamond_bin,
-        diamond_db_path: db_build
-            .as_ref()
-            .map(|build| build.db_path.clone())
-            .unwrap_or_default(),
-        evidence_path: primary.evidence_path,
-        diamond_db_created: db_build
-            .as_ref()
-            .map(|build| build.created)
-            .unwrap_or(false),
-        hits: primary.hits,
-        queries_with_hits: primary.queries_with_hits,
-        sketch_proteins_scanned: 0,
-        sketch_query_posting_kmers: 0,
-        sketch_query_posting_edges: 0,
-        sketch_query_posting_capacity: 0,
-        sketch_query_posting_max_fanout: 0,
-        sketch_query_posting_fanout1_kmers: 0,
-        sketch_query_posting_fanout2_kmers: 0,
-        sketch_query_posting_fanout3_4_kmers: 0,
-        sketch_query_posting_fanout5_8_kmers: 0,
-        sketch_query_posting_fanout9_16_kmers: 0,
-        sketch_query_posting_fanout17_plus_kmers: 0,
-        sketch_matching_kmer_events: 0,
-        sketch_unique_matching_kmers: 0,
-        sketch_max_unique_matching_kmers_per_protein: 0,
-        sketch_query_score_update_events: 0,
-        sketch_query_score_update_fanout1_events: 0,
-        sketch_query_score_update_fanout2_events: 0,
-        sketch_query_score_update_fanout3_4_events: 0,
-        sketch_query_score_update_fanout5_8_events: 0,
-        sketch_query_score_update_fanout9_16_events: 0,
-        sketch_query_score_update_fanout17_plus_events: 0,
-        sketch_skipped_high_fanout_kmers: 0,
-        sketch_skipped_high_fanout_score_updates: 0,
-        sketch_pruned_high_fanout_posting_kmers: 0,
-        sketch_pruned_high_fanout_posting_edges: 0,
-        sketch_max_touched_queries_per_protein: 0,
-        sketch_query_count_ms: 0,
-        sketch_posting_alloc_ms: 0,
-        sketch_query_fill_ms: 0,
-        sketch_protein_scan_ms: 0,
-        primary_guidance,
-        candidate_annotations,
-        candidate_summary,
-    }))
-}
-
-fn annotate_swissprot_query_with_mode(
-    mode: SwissProtGuideMode,
-    label: &str,
-    query_fasta: &Path,
-    resource: &SwissProtResource,
-    db_build: Option<&DiamondDbBuild>,
-    evidence_path: PathBuf,
-    diamond_bin: &Path,
-    threads: usize,
-    code: GeneticCode,
-) -> Result<SwissProtQueryAnnotationStats> {
-    match mode {
-        SwissProtGuideMode::Annotate => {
-            let db_build = db_build.context("DIAMOND annotation requires a DIAMOND DB")?;
+        for input in &annotations {
             run_diamond_blastx(
-                query_fasta,
-                &db_build.db_prefix_path,
-                &evidence_path,
-                diamond_bin,
-                threads,
-                code,
+                &input.query_fasta,
+                &db.db_prefix_path,
+                &input.evidence_path,
+                &options.diamond_bin,
+                options.diamond_threads,
+                options.genetic_code,
             )?;
         }
-        SwissProtGuideMode::Sketch => {
-            run_swissprot_sketch(query_fasta, &resource.fasta_path, &evidence_path, code)?;
-        }
-        SwissProtGuideMode::Off => bail!("Swiss-Prot off mode does not annotate queries"),
     }
-    let (hits, queries_with_hits) = summarize_diamond_outfmt6(&evidence_path)?;
-    Ok(SwissProtQueryAnnotationStats {
-        label: label.to_string(),
-        query_path: query_fasta.to_path_buf(),
-        evidence_path,
-        hits,
-        queries_with_hits,
-    })
+
+    // Validate the primary evidence even when no candidate summary was requested.
+    summarize_query_annotation_guidance(
+        query_fasta,
+        &annotations[0].evidence_path,
+        options.top_hit_min_bitscore_margin,
+    )?;
+    let candidates = &annotations[1..];
+    let candidate_summary = summary_path
+        .map(|path| write_candidate_summary(&path, candidates, options.top_hit_min_bitscore_margin))
+        .transpose()?;
+    Ok(Some(SwissProtAnnotationStats {
+        candidates: candidates.len(),
+        candidate_summary,
+    }))
 }
 
 #[derive(Debug, Clone)]
@@ -1292,7 +1034,7 @@ struct QuerySketch {
 }
 
 #[derive(Debug, Clone)]
-struct SketchAnnotationInput {
+struct AnnotationInput {
     label: String,
     query_fasta: PathBuf,
     evidence_path: PathBuf,
@@ -1334,13 +1076,14 @@ struct SketchAnnotationRunStats {
     protein_scan_ms: u128,
 }
 
+#[cfg(test)]
 fn run_swissprot_sketch(
     query_fasta: &Path,
     swissprot_fasta: &Path,
     evidence_path: &Path,
     code: GeneticCode,
 ) -> Result<()> {
-    let input = SketchAnnotationInput {
+    let input = AnnotationInput {
         label: "query".to_string(),
         query_fasta: query_fasta.to_path_buf(),
         evidence_path: evidence_path.to_path_buf(),
@@ -1350,7 +1093,7 @@ fn run_swissprot_sketch(
 }
 
 fn run_swissprot_sketch_batch(
-    inputs: &[SketchAnnotationInput],
+    inputs: &[AnnotationInput],
     swissprot_fasta: &Path,
     max_query_fanout: usize,
     code: GeneticCode,
@@ -1544,7 +1287,7 @@ fn run_swissprot_sketch_batch(
 }
 
 fn write_empty_swissprot_sketch_outputs(
-    inputs: &[SketchAnnotationInput],
+    inputs: &[AnnotationInput],
     posting_stats: QueryPostingStats,
     pruned_posting_stats: PrunedQueryPostingStats,
     query_count_ms: u128,
@@ -2207,24 +1950,6 @@ fn check_command_output(output: std::process::Output, label: &str) -> Result<()>
     Ok(())
 }
 
-fn summarize_diamond_outfmt6(path: &Path) -> Result<(usize, usize)> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
-    let mut hits = 0_usize;
-    let mut queries = HashSet::new();
-    for line in reader.lines() {
-        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        hits += 1;
-        if let Some(query) = line.split('\t').next() {
-            queries.insert(query.to_string());
-        }
-    }
-    Ok((hits, queries.len()))
-}
-
 fn summarize_query_annotation_guidance(
     query_fasta: &Path,
     evidence_path: &Path,
@@ -2256,7 +1981,7 @@ fn summarize_query_annotation_guidance(
 
 fn write_candidate_summary(
     path: &Path,
-    annotations: &[SwissProtQueryAnnotationStats],
+    annotations: &[AnnotationInput],
     top_hit_min_bitscore_margin: f64,
 ) -> Result<SwissProtCandidateSummaryStats> {
     if let Some(parent) = path.parent() {
@@ -2283,7 +2008,7 @@ fn write_candidate_summary(
         monotonic_records: 0,
     };
     for annotation in annotations {
-        let lengths = fasta_query_lengths(&annotation.query_path)?;
+        let lengths = fasta_query_lengths(&annotation.query_fasta)?;
         let hits = read_diamond_hits(&annotation.evidence_path)?;
         for (query_id, query_len) in lengths {
             let summary = summarize_query_hits(
@@ -2796,7 +2521,7 @@ mod tests {
         .unwrap();
         assert!(first.downloaded);
         assert!(first.fasta_path.exists());
-        assert!(first.manifest_path.as_ref().unwrap().exists());
+        assert!(first.fasta_path.with_file_name("manifest.tsv").exists());
 
         std::fs::remove_file(&source).unwrap();
         let second = ensure_swissprot(SwissProtEnsureOptions {
@@ -2829,7 +2554,8 @@ mod tests {
             lock_poll: Duration::from_millis(1),
         })
         .unwrap();
-        assert!(resource.explicit_fasta);
+        assert!(!resource.downloaded);
+        assert!(!temp.join("db").exists());
         assert_eq!(resource.fasta_path, source);
         std::fs::remove_dir_all(temp).ok();
     }
@@ -2991,12 +2717,12 @@ mod tests {
 
         let stats = run_swissprot_sketch_batch(
             &[
-                SketchAnnotationInput {
+                AnnotationInput {
                     label: "a".to_string(),
                     query_fasta: query_a,
                     evidence_path: out_a.clone(),
                 },
-                SketchAnnotationInput {
+                AnnotationInput {
                     label: "b".to_string(),
                     query_fasta: query_b,
                     evidence_path: out_b.clone(),
@@ -3032,7 +2758,7 @@ mod tests {
         write_gzip(&db, b">sp|P1|MATCH Protein one\nMAAAAAAAA\n");
 
         let stats = run_swissprot_sketch_batch(
-            &[SketchAnnotationInput {
+            &[AnnotationInput {
                 label: "query".to_string(),
                 query_fasta: query,
                 evidence_path: out.clone(),
@@ -3136,12 +2862,10 @@ mod tests {
             )
             .unwrap();
         }
-        let annotation = SwissProtQueryAnnotationStats {
+        let annotation = AnnotationInput {
             label: "manual".to_string(),
-            query_path: query_path.clone(),
+            query_fasta: query_path.clone(),
             evidence_path: evidence_path.clone(),
-            hits: 5,
-            queries_with_hits: 2,
         };
 
         let guidance = summarize_query_annotation_guidance(

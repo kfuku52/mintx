@@ -10,11 +10,6 @@ members = [
     ".",
     "crates/mintx-io",
     "crates/mintx-kmer",
-    "crates/mintx-cdbg",
-    "crates/mintx-evidence",
-    "crates/mintx-infer",
-    "crates/mintx-store",
-    "crates/mintx-v2",
     "crates/mintx-v3",
 ]
 resolver = "2"
@@ -27,7 +22,7 @@ anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 flate2.workspace = true
 mintx-io = { path = "crates/mintx-io" }
-mintx-v2 = { path = "crates/mintx-v2" }
+mintx-kmer = { path = "crates/mintx-kmer" }
 mintx-v3 = { path = "crates/mintx-v3" }
 tempfile = { version = "3.20", default-features = false }
 

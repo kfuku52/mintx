@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::{Args, ValueEnum};
 
-use crate::dna;
 use mintx_io::paths::{append_suffix, validate_paths};
+use mintx_kmer::reverse_complement_sequence;
 
 #[derive(Args, Debug, Clone)]
 pub struct SimulateArgs {
@@ -423,7 +423,7 @@ fn metadata_value(header: &str, keys: &[&str]) -> Option<String> {
         let Some((key, value)) = field.split_once('=') else {
             continue;
         };
-        if keys.iter().any(|candidate| *candidate == key) && !value.is_empty() {
+        if keys.contains(&key) && !value.is_empty() {
             return Some(value.to_string());
         }
     }
@@ -540,7 +540,7 @@ fn included_exons(exons_per_gene: usize, iso_idx: usize, cassette_exons: usize) 
 
 fn random_dna(len: usize, rng: &mut XorShift64) -> Vec<u8> {
     (0..len)
-        .map(|_| dna::BASES[rng.usize_in(0, 3)])
+        .map(|_| b"ACGT"[rng.usize_in(0, 3)])
         .collect::<Vec<_>>()
 }
 
@@ -706,7 +706,7 @@ fn write_reads(
         let frag = &tx[start..start + frag_len];
 
         let mut r1 = frag[..args.read_len].to_vec();
-        let mut r2 = dna::revcomp(&frag[frag_len - args.read_len..]);
+        let mut r2 = reverse_complement_sequence(&frag[frag_len - args.read_len..]);
         mutate(&mut r1, args.error_rate, rng);
         mutate(&mut r2, args.error_rate, rng);
         write_fastq(&mut left, frag_id, "/1", &r1)?;
@@ -746,7 +746,7 @@ fn mutate(seq: &mut [u8], error_rate: f64, rng: &mut XorShift64) {
         if rng.f64() < error_rate {
             let old = *base;
             loop {
-                let new_base = dna::BASES[rng.usize_in(0, 3)];
+                let new_base = b"ACGT"[rng.usize_in(0, 3)];
                 if new_base != old {
                     *base = new_base;
                     break;

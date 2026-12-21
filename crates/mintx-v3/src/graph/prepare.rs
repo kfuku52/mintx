@@ -1,7 +1,6 @@
 //! Workers retain the selected positions and terminal bases, so the ordered
 //! graph builder can consume a batch without receiving the original reads.
-use mintx_kmer::encode_base;
-use mintx_store::{for_each_closed_syncmer, ClosedSyncmerConfig};
+use mintx_kmer::{encode_base, for_each_closed_syncmer, ClosedSyncmerConfig};
 
 use super::STEP;
 

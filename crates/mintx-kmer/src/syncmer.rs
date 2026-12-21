@@ -1,6 +1,64 @@
 use std::ops::{BitAnd, BitOr, Shl, Shr};
 
-use crate::{ClosedSyncmerConfig, SeedKey};
+use anyhow::{bail, Result};
+
+/// Configuration of the strand-invariant closed-syncmer selector.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub struct ClosedSyncmerConfig {
+    /// Length of the exact canonical seed used to connect graph vertices.
+    pub k: usize,
+    /// Length of the canonical submer used to select closed syncmers.
+    pub s: usize,
+}
+
+impl Default for ClosedSyncmerConfig {
+    fn default() -> Self {
+        Self { k: 31, s: 15 }
+    }
+}
+
+impl ClosedSyncmerConfig {
+    pub fn validate(self) -> Result<()> {
+        crate::validate_k(self.k)?;
+        if self.s == 0 || self.s >= self.k {
+            bail!(
+                "closed-syncmer s must be between 1 and k-1, got s={} and k={}",
+                self.s,
+                self.k
+            );
+        }
+        if self.s > 32 {
+            bail!(
+                "closed-syncmer s must be at most 32 for collision-free submer scoring, got {}",
+                self.s
+            );
+        }
+        Ok(())
+    }
+}
+
+/// An exact canonical 2-bit k-mer key, never a hash-only identity.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct SeedKey(u128);
+
+impl SeedKey {
+    /// Canonicalize a forward-or-reverse exact 2-bit k-mer.
+    pub fn from_bits(bits: u128, k: usize) -> Result<Self> {
+        crate::validate_k(k)?;
+        if bits & !crate::bit_mask(k) != 0 {
+            bail!("seed key contains bits outside k={k}");
+        }
+        Ok(Self(crate::canonical_bits(bits, k).bits))
+    }
+
+    pub fn bits(self) -> u128 {
+        self.0
+    }
+
+    pub(crate) fn exact(bits: u128) -> Self {
+        Self(bits)
+    }
+}
 
 /// Position and exact canonical key of a selected k-mer.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -35,8 +93,8 @@ pub fn for_each_closed_syncmer(
     if seq.len() < config.k || config.validate().is_err() {
         return;
     }
-    let s_mask = mintx_kmer::bit_mask(config.s);
-    let k_mask = mintx_kmer::bit_mask(config.k);
+    let s_mask = crate::bit_mask(config.s);
+    let k_mask = crate::bit_mask(config.k);
     if config.k <= 32 {
         scan(seq, config, s_mask as u64, k_mask as u64, visit);
     } else {
@@ -69,12 +127,12 @@ fn scan<W>(
     // Split scores into blocks of k - s. The two endpoints are at the
     // same index in adjacent blocks. The intervening scores fit in the
     // previous block's suffix and the current block's running prefix.
-    let mut scores = [0_u64; mintx_kmer::MAX_K];
-    let mut suffix = [0_u64; mintx_kmer::MAX_K];
+    let mut scores = [0_u64; crate::MAX_K];
+    let mut suffix = [0_u64; crate::MAX_K];
     let mut prefix = u64::MAX;
     let mut j = 0;
     for (i, &raw) in seq.iter().enumerate() {
-        let Some(base) = mintx_kmer::encode_base(raw) else {
+        let Some(base) = crate::encode_base(raw) else {
             // The next complete k-mer supplies all offset + 1 scores
             // again, regardless of where it starts within a block.
             valid = 0;
@@ -162,7 +220,7 @@ mod tests {
                     .wrapping_add(1);
                 seq.push(b"ACGT"[((state >> 62) & 3) as usize]);
             }
-            let reverse = mintx_kmer::reverse_complement_sequence(&seq);
+            let reverse = crate::reverse_complement_sequence(&seq);
             let mut forward = closed_syncmer_seeds(&seq, config)
                 .into_iter()
                 .map(|seed| (seed.position, seed.key))
@@ -252,8 +310,8 @@ mod tests {
             let mut observed = Vec::new();
             for_each_closed_syncmer(&seq, config, |seed, forward| {
                 let window = &seq[seed.position..seed.position + k];
-                let bits = mintx_kmer::encode_kmer(window).unwrap();
-                assert_eq!(forward, mintx_kmer::canonical_bits(bits, k).forward);
+                let bits = crate::encode_kmer(window).unwrap();
+                assert_eq!(forward, crate::canonical_bits(bits, k).forward);
                 observed.push(seed);
             });
             assert_eq!(observed, naive_seeds(&seq, config));
@@ -274,14 +332,14 @@ mod tests {
         let mut output = Vec::new();
         for position in 0..=seq.len() - config.k {
             let window = &seq[position..position + config.k];
-            let Some(bits) = mintx_kmer::encode_kmer(window) else {
+            let Some(bits) = crate::encode_kmer(window) else {
                 continue;
             };
             let scores = window
                 .windows(config.s)
                 .map(|submer| {
-                    let bits = mintx_kmer::encode_kmer(submer).unwrap();
-                    let canonical = mintx_kmer::canonical_bits(bits, config.s).bits;
+                    let bits = crate::encode_kmer(submer).unwrap();
+                    let canonical = crate::canonical_bits(bits, config.s).bits;
                     permute64(canonical as u64)
                 })
                 .collect::<Vec<_>>();
@@ -289,7 +347,7 @@ mod tests {
             if scores[0] == minimum || scores[scores.len() - 1] == minimum {
                 output.push(SeedOccurrence {
                     position,
-                    key: SeedKey::exact(mintx_kmer::canonical_bits(bits, config.k).bits),
+                    key: SeedKey::exact(crate::canonical_bits(bits, config.k).bits),
                 });
             }
         }

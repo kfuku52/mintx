@@ -71,12 +71,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "cfg-if"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
-
-[[package]]
 name = "clap"
 version = "4.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -121,15 +115,6 @@ name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
-
-[[package]]
-name = "crc32fast"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9481c1c90cbf2ac953f07c8d4a58aa3945c425b7185c9154d67a65e4230da511"
-dependencies = [
- "cfg-if",
-]
 
 [[package]]
 name = "errno"
@@ -199,35 +184,9 @@ dependencies = [
  "clap",
  "flate2",
  "mintx-io",
- "mintx-v2",
+ "mintx-kmer",
  "mintx-v3",
  "tempfile",
-]
-
-[[package]]
-name = "mintx-cdbg"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "mintx-kmer",
-]
-
-[[package]]
-name = "mintx-evidence"
-version = "0.3.0"
-dependencies = [
- "mintx-cdbg",
- "mintx-kmer",
-]
-
-[[package]]
-name = "mintx-infer"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "mintx-cdbg",
- "mintx-evidence",
- "mintx-kmer",
 ]
 
 [[package]]
@@ -245,32 +204,6 @@ name = "mintx-kmer"
 version = "0.3.0"
 dependencies = [
  "anyhow",
- "libc",
- "tempfile",
-]
-
-[[package]]
-name = "mintx-store"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "crc32fast",
- "mintx-io",
- "mintx-kmer",
-]
-
-[[package]]
-name = "mintx-v2"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "clap",
- "mintx-cdbg",
- "mintx-evidence",
- "mintx-infer",
- "mintx-io",
- "mintx-kmer",
- "mintx-store",
 ]
 
 [[package]]
@@ -280,7 +213,6 @@ dependencies = [
  "anyhow",
  "mintx-io",
  "mintx-kmer",
- "mintx-store",
  "tempfile",
 ]
 

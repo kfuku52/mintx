@@ -1,9 +1,0 @@
-[package]
-name = "mintx-evidence"
-version = "0.3.0"
-edition = "2021"
-license = "MIT"
-
-[dependencies]
-mintx-cdbg = { path = "../mintx-cdbg" }
-mintx-kmer = { path = "../mintx-kmer" }
