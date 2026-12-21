@@ -75,7 +75,7 @@
 
 [従来の実行条件](v3_shirokane_busco_2026-12-20.md)を基に、`mjobs.q` の4スロットで予備試験を行う。
 比較する6手法は Mintx v3（`--engine v3`）、v2（`--engine v2 --v2-balanced`）、
-rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintx本体は `f3a4e7d7`、原核生物の採点は `d4b7886e`、外部4手法は順に
+rnaSPAdes、Trinity、TransLiG、RNA-Bloom。Mintx本体は[全27遺伝暗号表に対応した版](v3.md#genetic-codes)の `b7d939d0`、原核生物の採点は `d4b7886e`、外部4手法は順に
 4.3.0、2.15.2、1.3、2.0.1を候補とする。アセンブラには参照情報を渡さない。
 
 既評価の2試料での新旧v3の計測は完了した。6手法を通した予備試験はこれから行う。
@@ -127,6 +127,8 @@ v3の主比較は真核生物で標準設定、細菌・古細菌で `--v3-organ
   [代表FASTAを再採点](v3_representatives_2026-12-21.md#代表セットのbusco)し、選択前後を同一BUSCO IDで対応させ、
   D→S、D→断片・欠損、失った完全群、新規の完全群、遺伝子の保持率を調べる。
   全手法に同じ[参照依存の最長CDS選択](v3_shirokane_longest_cds_2026-12-21.md)を施す比較は、タンパク質モードで別集計する。
+  参照の区画ごとに遺伝暗号表を確認し、全手法の代表選択で同じ `--genetic-code` と `--orf-starts` を使う。
+  異なる表を使う核と細胞小器官は分けて評価する。
   *T. thermophila* は大核を参照にし、[核の遺伝暗号表6](https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi?chapter=tgencodes#SG6)で
   TAAとTAGがグルタミンを指定するため、[代表選択](v3.md#representative-transcripts)に `--genetic-code 6` を指定する。外部の翻訳処理は別途対応を確認する。
 
