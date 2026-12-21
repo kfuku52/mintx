@@ -231,6 +231,21 @@ mintx swissprot annotate \
   --diamond-threads 8
 ```
 
+Use `--genetic-code ID` for all query and candidate FASTAs in one invocation.
+The same setting applies to legacy assembly with `--swissprot-guide`.
+The internal sketch translates all six frames using the selected table's
+amino acids. Definite stops and ambiguous codons now break peptide k-mers,
+which can change sketch hits even with code 1.
+
+MinTx passes nonstandard tables to [DIAMOND blastx](https://github.com/bbuchfink/diamond/wiki/3.-Command-line-options)
+with `--query-gencode`. When DIAMOND reports an invalid genetic code
+(observed for 15 and 27–33 with DIAMOND 2.2.8), MinTx emits a warning,
+translates six frames into a temporary protein FASTA and runs DIAMOND blastp.
+It restores nucleotide query coordinates and signed frames and keeps the
+best hit per subject for up to five subjects per transcript. E-values
+and filtering are per protein frame and can differ from a native blastx
+search. Other DIAMOND errors are propagated.
+
 Cache writers use an OS file lock. Finish older MinTx writers before upgrading a shared cache. Leave the persistent `.flock` file in place. MinTx verifies existing cached FASTA archives through the gzip trailer on first reuse and records their file identity. Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache location. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
 
 ## Legacy engine

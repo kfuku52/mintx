@@ -295,3 +295,48 @@ fn previously_cached_swissprot_requires_a_valid_gzip_trailer() {
     fs::write(&path, bytes).unwrap();
     assert!(!run().status.success());
 }
+
+#[test]
+fn swissprot_uses_one_table_for_primary_and_candidate_transcripts() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("query.fa"), ">tx\nATGGCATAATAGGCTGCA\n").unwrap();
+    fs::write(dir.join("other.fa"), ">rev\nTGCAGCCTATTATGCCAT\n").unwrap();
+    fs::write(dir.join("db.fa"), ">sp|P1|TEST Protein\nMAQQAA\n").unwrap();
+    let run = |id| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "swissprot",
+                "annotate",
+                "--mode",
+                "sketch",
+                "--query",
+                "query.fa",
+                "--candidate-fasta",
+                "other=other.fa",
+                "--swissprot-fasta",
+                "db.fa",
+                "--evidence-out",
+                "hits.tsv",
+                "--genetic-code",
+                id,
+                "--no-auto-download-db",
+            ])
+            .output()
+            .unwrap()
+    };
+    for id in ["1", "6"] {
+        let out = run(id);
+        assert!(out.status.success(), "{out:?}");
+        for (path, name) in [("hits.tsv", "tx"), ("other.fa.swissprot.tsv", "rev")] {
+            let hits = fs::read_to_string(dir.join(path)).unwrap();
+            if id == "1" {
+                assert!(hits.is_empty());
+            } else {
+                assert!(hits.starts_with(&format!("{name}\tsp|P1|TEST\t")));
+            }
+        }
+    }
+    assert!(!run("17").status.success());
+}

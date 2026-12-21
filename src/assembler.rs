@@ -108,8 +108,8 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "eukaryote|prokaryote")]
     pub organism: Option<mintx_v3::Organism>,
 
-    /// NCBI genetic code for representative ORFs (1-6, 9-16, 21-33, default 1).
-    #[arg(long, requires = "representatives", value_name = "ID")]
+    /// NCBI genetic code for v3 representatives or legacy Swiss-Prot (1-6, 9-16, 21-33, default 1).
+    #[arg(long, value_name = "ID")]
     pub genetic_code: Option<mintx_v3::representatives::GeneticCode>,
 
     /// ORF starts (default atg for code 1, table for other codes).
@@ -3673,6 +3673,13 @@ fn edge_mask(to: u64) -> u8 {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    if args.genetic_code.is_some()
+        && args.representatives.is_none()
+        && !(args.engine == AssemblyEngine::Legacy
+            && args.swissprot_guide != SwissProtGuideMode::Off)
+    {
+        bail!("--genetic-code requires v3 --representatives or a legacy Swiss-Prot guide");
+    }
     if args.engine == AssemblyEngine::V3 {
         // V3 validates normalized mate IDs while reading the fragments.
         let representatives = args
@@ -4606,6 +4613,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         &args.output,
         args.swissprot_guide,
         swissprot::SwissProtAnnotationOptions {
+            genetic_code: args.genetic_code.unwrap_or_default(),
             ensure: SwissProtEnsureOptions::from_assemble_args(
                 args.db_dir.as_deref(),
                 args.swissprot_fasta.as_deref(),
@@ -7899,6 +7907,11 @@ fn write_report(path: &Path, args: &AssembleArgs, stats: &AssemblyStats) -> Resu
     )?;
     writeln!(writer, "swissprot_guide\t{}", args.swissprot_guide.as_str())?;
     if args.swissprot_guide != SwissProtGuideMode::Off {
+        writeln!(
+            writer,
+            "swissprot_genetic_code\t{}",
+            args.genetic_code.unwrap_or_default().number()
+        )?;
         writeln!(writer, "swissprot_release\t{}", args.swissprot_release)?;
         writeln!(writer, "swissprot_url\t{}", args.swissprot_url)?;
         writeln!(

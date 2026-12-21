@@ -11,6 +11,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Subcommand, ValueEnum};
 use flate2::read::MultiGzDecoder;
+use mintx_v3::genetic_code::GeneticCode;
+
+mod translated;
 
 pub const DEFAULT_SWISSPROT_RELEASE: &str = "current";
 pub const DEFAULT_SWISSPROT_URL: &str =
@@ -172,6 +175,10 @@ struct SwissProtAnnotateArgs {
     /// Swiss-Prot evidence mode. annotate uses DIAMOND; sketch uses MinTx's internal translated sketch.
     #[arg(long, value_enum, default_value_t = SwissProtGuideMode::Annotate)]
     mode: SwissProtGuideMode,
+
+    /// NCBI genetic code for translating all query FASTAs (1-6, 9-16, 21-33).
+    #[arg(long, default_value = "1", value_name = "ID")]
+    genetic_code: GeneticCode,
 
     /// Optional DIAMOND outfmt6 TSV path for the primary query.
     #[arg(long)]
@@ -365,6 +372,7 @@ pub struct SwissProtQuery {
 
 #[derive(Debug, Clone)]
 pub struct SwissProtAnnotationOptions {
+    pub genetic_code: GeneticCode,
     pub ensure: SwissProtEnsureOptions,
     pub diamond_bin: PathBuf,
     pub diamond_threads: usize,
@@ -426,6 +434,7 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
         &args.query,
         args.mode,
         SwissProtAnnotationOptions {
+            genetic_code: args.genetic_code,
             ensure: SwissProtEnsureOptions::from_assemble_args(
                 args.db_dir.as_deref(),
                 args.swissprot_fasta.as_deref(),
@@ -719,6 +728,7 @@ pub fn annotate_output_with_swissprot(
             &sketch_inputs,
             &resource.fasta_path,
             options.sketch_max_query_fanout,
+            options.genetic_code,
         )?;
         let primary = SwissProtQueryAnnotationStats {
             label: sketch_inputs[0].label.clone(),
@@ -818,6 +828,7 @@ pub fn annotate_output_with_swissprot(
         evidence_path,
         &options.diamond_bin,
         options.diamond_threads,
+        options.genetic_code,
     )?;
     let primary_guidance = summarize_query_annotation_guidance(
         query_fasta,
@@ -835,6 +846,7 @@ pub fn annotate_output_with_swissprot(
             evidence_path,
             &options.diamond_bin,
             options.diamond_threads,
+            options.genetic_code,
         )?);
     }
     let candidate_summary = if let Some(summary_path) = summary_path {
@@ -907,6 +919,7 @@ fn annotate_swissprot_query_with_mode(
     evidence_path: PathBuf,
     diamond_bin: &Path,
     threads: usize,
+    code: GeneticCode,
 ) -> Result<SwissProtQueryAnnotationStats> {
     match mode {
         SwissProtGuideMode::Annotate => {
@@ -917,10 +930,11 @@ fn annotate_swissprot_query_with_mode(
                 &evidence_path,
                 diamond_bin,
                 threads,
+                code,
             )?;
         }
         SwissProtGuideMode::Sketch => {
-            run_swissprot_sketch(query_fasta, &resource.fasta_path, &evidence_path)?;
+            run_swissprot_sketch(query_fasta, &resource.fasta_path, &evidence_path, code)?;
         }
         SwissProtGuideMode::Off => bail!("Swiss-Prot off mode does not annotate queries"),
     }
@@ -1178,6 +1192,7 @@ fn run_diamond_blastx(
     evidence_path: &Path,
     diamond_bin: &Path,
     threads: usize,
+    code: GeneticCode,
 ) -> Result<()> {
     if let Some(parent) = evidence_path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -1185,39 +1200,67 @@ fn run_diamond_blastx(
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
     }
-    let mut command = Command::new(diamond_bin);
-    command
-        .arg("blastx")
-        .arg("--db")
-        .arg(db_prefix_path)
-        .arg("--query")
-        .arg(query_fasta)
-        .arg("--out")
-        .arg(evidence_path)
-        .arg("--outfmt")
-        .arg("6")
-        .arg("qseqid")
-        .arg("sseqid")
-        .arg("pident")
-        .arg("length")
-        .arg("mismatch")
-        .arg("gapopen")
-        .arg("qstart")
-        .arg("qend")
-        .arg("sstart")
-        .arg("send")
-        .arg("evalue")
-        .arg("bitscore")
-        .arg("qframe")
-        .arg("stitle")
-        .arg("--max-target-seqs")
-        .arg("5")
-        .arg("--evalue")
-        .arg("1e-5");
-    if threads > 0 {
-        command.arg("--threads").arg(threads.to_string());
+    let search = |mode: &str, query: &Path, output: &Path| {
+        let mut command = Command::new(diamond_bin);
+        command
+            .arg(mode)
+            .arg("--db")
+            .arg(db_prefix_path)
+            .arg("--query")
+            .arg(query)
+            .arg("--out")
+            .arg(output)
+            .arg("--outfmt")
+            .arg("6")
+            .arg("qseqid")
+            .arg("sseqid")
+            .arg("pident")
+            .arg("length")
+            .arg("mismatch")
+            .arg("gapopen")
+            .arg("qstart")
+            .arg("qend")
+            .arg("sstart")
+            .arg("send")
+            .arg("evalue")
+            .arg("bitscore")
+            .arg("qframe")
+            .arg("stitle")
+            .arg("--max-target-seqs")
+            .arg("5")
+            .arg("--evalue")
+            .arg("1e-5");
+        if threads > 0 {
+            command.arg("--threads").arg(threads.to_string());
+        }
+        command
+    };
+    let mut command = search("blastx", query_fasta, evidence_path);
+    if code != GeneticCode::Standard {
+        command
+            .arg("--query-gencode")
+            .arg(code.number().to_string());
     }
-    run_checked_command(command, "diamond blastx")
+    let output = command
+        .output()
+        .context("failed to launch diamond blastx")?;
+    if !output.status.success()
+        && code != GeneticCode::Standard
+        && String::from_utf8_lossy(&output.stderr).lines().any(|line| {
+            line.trim()
+                .eq_ignore_ascii_case("Error: Invalid genetic code id.")
+        })
+    {
+        eprintln!(
+            "mintx: DIAMOND blastx rejected genetic code {}. Using six-frame translation and blastp with per-frame statistics.",
+            code.number()
+        );
+        translated::search(query_fasta, evidence_path, code, |query, out| {
+            run_checked_command(search("blastp", query, out), "diamond blastp")
+        })
+    } else {
+        check_command_output(output, "diamond blastx")
+    }
 }
 
 const SWISSPROT_SKETCH_K: usize = 5;
@@ -1295,13 +1338,14 @@ fn run_swissprot_sketch(
     query_fasta: &Path,
     swissprot_fasta: &Path,
     evidence_path: &Path,
+    code: GeneticCode,
 ) -> Result<()> {
     let input = SketchAnnotationInput {
         label: "query".to_string(),
         query_fasta: query_fasta.to_path_buf(),
         evidence_path: evidence_path.to_path_buf(),
     };
-    run_swissprot_sketch_batch(&[input], swissprot_fasta, 0)?;
+    run_swissprot_sketch_batch(&[input], swissprot_fasta, 0, code)?;
     Ok(())
 }
 
@@ -1309,6 +1353,7 @@ fn run_swissprot_sketch_batch(
     inputs: &[SketchAnnotationInput],
     swissprot_fasta: &Path,
     max_query_fanout: usize,
+    code: GeneticCode,
 ) -> Result<Vec<SketchAnnotationRunStats>> {
     for input in inputs {
         if let Some(parent) = input.evidence_path.parent() {
@@ -1324,6 +1369,7 @@ fn run_swissprot_sketch_batch(
     for (output_idx, input) in inputs.iter().enumerate() {
         append_query_sketch_counts(
             &input.query_fasta,
+            code,
             output_idx,
             &mut queries,
             &mut query_posting_counts,
@@ -1339,6 +1385,7 @@ fn run_swissprot_sketch_batch(
     for input in inputs {
         fill_query_sketch_postings(
             &input.query_fasta,
+            code,
             &mut filled_queries,
             &mut query_postings,
             &mut query_posting_edges,
@@ -1531,6 +1578,7 @@ fn write_empty_swissprot_sketch_outputs(
 
 fn append_query_sketch_counts(
     query_fasta: &Path,
+    code: GeneticCode,
     output_idx: usize,
     sketches: &mut Vec<QuerySketch>,
     query_posting_counts: &mut U64HashMap<u32>,
@@ -1538,7 +1586,7 @@ fn append_query_sketch_counts(
     let mut query_kmers = U64HashSet::default();
     for_each_fasta_record(query_fasta, |query| {
         reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
-        let best_frame = add_translated_query_kmers(&query.seq, &mut query_kmers);
+        let best_frame = add_translated_query_kmers(&query.seq, code, &mut query_kmers);
         if query_kmers.is_empty() {
             return Ok(());
         }
@@ -1613,6 +1661,7 @@ fn allocate_query_postings(
 
 fn fill_query_sketch_postings(
     query_fasta: &Path,
+    code: GeneticCode,
     next_query_idx: &mut usize,
     query_postings: &mut U64HashMap<QueryPostingList>,
     query_posting_edges: &mut [u32],
@@ -1620,7 +1669,7 @@ fn fill_query_sketch_postings(
     let mut query_kmers = U64HashSet::default();
     for_each_fasta_record(query_fasta, |query| {
         reset_query_kmer_scratch(&mut query_kmers, query.seq.len());
-        add_translated_query_kmers(&query.seq, &mut query_kmers);
+        add_translated_query_kmers(&query.seq, code, &mut query_kmers);
         if query_kmers.is_empty() {
             return Ok(());
         }
@@ -2033,70 +2082,59 @@ fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
     }
 }
 
-fn add_translated_query_kmers(seq: &[u8], kmers: &mut U64HashSet) -> i8 {
+const FRAMES: [i8; 6] = [1, 2, 3, -1, -2, -3];
+
+fn translated_frame(
+    seq: &[u8],
+    code: GeneticCode,
+    frame: i8,
+) -> impl Iterator<Item = Option<u8>> + '_ {
+    let offset = usize::from(frame.unsigned_abs()) - 1;
+    let len = seq.len().saturating_sub(offset) / 3;
+    (0..len).map(move |i| {
+        let pos = offset + 3 * i;
+        if frame > 0 {
+            code.translate(&seq[pos..pos + 3])
+        } else {
+            let end = seq.len() - pos;
+            let codon = [seq[end - 1], seq[end - 2], seq[end - 3]].map(complement_dna_base);
+            code.translate(&codon)
+        }
+    })
+}
+
+fn add_translated_query_kmers(seq: &[u8], code: GeneticCode, kmers: &mut U64HashSet) -> i8 {
     let mut best_frame = 1_i8;
     let mut best_frame_len = 0_usize;
-    for offset in 0..3 {
-        let frame_len = add_frame_kmers(seq, offset, kmers);
-        let frame = (offset + 1) as i8;
-        if frame_len > best_frame_len {
+    for frame in FRAMES {
+        let len = add_frame_kmers(translated_frame(seq, code, frame), kmers);
+        if len > best_frame_len {
             best_frame = frame;
-            best_frame_len = frame_len;
-        }
-    }
-    for offset in 0..3 {
-        let frame_len = add_revcomp_frame_kmers(seq, offset, kmers);
-        let frame = -((offset + 1) as i8);
-        if frame_len > best_frame_len {
-            best_frame = frame;
-            best_frame_len = frame_len;
+            best_frame_len = len;
         }
     }
     best_frame
 }
 
-fn add_frame_kmers(seq: &[u8], offset: usize, kmers: &mut U64HashSet) -> usize {
-    let mut pos = offset;
-    let mut translated = 0_usize;
+fn add_frame_kmers(frame: impl Iterator<Item = Option<u8>>, kmers: &mut U64HashSet) -> usize {
+    let mut translated = 0;
+    let mut run = 0;
     let mut rolling = 0_u64;
     let mask = peptide_kmer_mask(SWISSPROT_SKETCH_K);
-    while pos + 3 <= seq.len() {
-        if let Some(aa) = translate_codon(&seq[pos..pos + 3]) {
-            if aa != b'*' {
-                translated += 1;
-                rolling = ((rolling << 8) | u64::from(aa)) & mask;
-                if translated >= SWISSPROT_SKETCH_K {
-                    kmers.insert(rolling);
-                }
-            }
+    for residue in frame {
+        // Total translated length ranks frames. A peptide k-mer must fit
+        // within one uninterrupted run of amino acids.
+        let Some(aa) = residue.filter(|&aa| aa != b'*') else {
+            run = 0;
+            rolling = 0;
+            continue;
+        };
+        translated += 1;
+        run += 1;
+        rolling = ((rolling << 8) | u64::from(aa)) & mask;
+        if run >= SWISSPROT_SKETCH_K {
+            kmers.insert(rolling);
         }
-        pos += 3;
-    }
-    translated
-}
-
-fn add_revcomp_frame_kmers(seq: &[u8], offset: usize, kmers: &mut U64HashSet) -> usize {
-    let mut pos = offset;
-    let mut translated = 0_usize;
-    let mut rolling = 0_u64;
-    let mask = peptide_kmer_mask(SWISSPROT_SKETCH_K);
-    while pos + 3 <= seq.len() {
-        let right = seq.len() - 1 - pos;
-        let codon = [
-            complement_dna_base(seq[right]),
-            complement_dna_base(seq[right - 1]),
-            complement_dna_base(seq[right - 2]),
-        ];
-        if let Some(aa) = translate_codon(&codon) {
-            if aa != b'*' {
-                translated += 1;
-                rolling = ((rolling << 8) | u64::from(aa)) & mask;
-                if translated >= SWISSPROT_SKETCH_K {
-                    kmers.insert(rolling);
-                }
-            }
-        }
-        pos += 3;
     }
     translated
 }
@@ -2117,41 +2155,6 @@ fn complement_dna_base(base: u8) -> u8 {
         b'T' | b'U' => b'A',
         _ => b'N',
     }
-}
-
-fn translate_codon(codon: &[u8]) -> Option<u8> {
-    let mut key = [0_u8; 3];
-    for (idx, base) in codon.iter().enumerate() {
-        key[idx] = match base.to_ascii_uppercase() {
-            b'U' => b'T',
-            b'A' | b'C' | b'G' | b'T' => base.to_ascii_uppercase(),
-            _ => return None,
-        };
-    }
-    Some(match &key {
-        b"TTT" | b"TTC" => b'F',
-        b"TTA" | b"TTG" | b"CTT" | b"CTC" | b"CTA" | b"CTG" => b'L',
-        b"ATT" | b"ATC" | b"ATA" => b'I',
-        b"ATG" => b'M',
-        b"GTT" | b"GTC" | b"GTA" | b"GTG" => b'V',
-        b"TCT" | b"TCC" | b"TCA" | b"TCG" | b"AGT" | b"AGC" => b'S',
-        b"CCT" | b"CCC" | b"CCA" | b"CCG" => b'P',
-        b"ACT" | b"ACC" | b"ACA" | b"ACG" => b'T',
-        b"GCT" | b"GCC" | b"GCA" | b"GCG" => b'A',
-        b"TAT" | b"TAC" => b'Y',
-        b"TAA" | b"TAG" | b"TGA" => b'*',
-        b"CAT" | b"CAC" => b'H',
-        b"CAA" | b"CAG" => b'Q',
-        b"AAT" | b"AAC" => b'N',
-        b"AAA" | b"AAG" => b'K',
-        b"GAT" | b"GAC" => b'D',
-        b"GAA" | b"GAG" => b'E',
-        b"TGT" | b"TGC" => b'C',
-        b"TGG" => b'W',
-        b"CGT" | b"CGC" | b"CGA" | b"CGG" | b"AGA" | b"AGG" => b'R',
-        b"GGT" | b"GGC" | b"GGA" | b"GGG" => b'G',
-        _ => return None,
-    })
 }
 
 fn for_each_peptide_kmer<F>(seq: &[u8], mut callback: F)
@@ -2187,6 +2190,10 @@ fn run_checked_command(mut command: Command, label: &str) -> Result<()> {
     let output = command
         .output()
         .with_context(|| format!("failed to launch {label}"))?;
+    check_command_output(output, label)
+}
+
+fn check_command_output(output: std::process::Output, label: &str) -> Result<()> {
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -2917,6 +2924,29 @@ mod tests {
     }
 
     #[test]
+    fn translated_sketch_uses_internal_codons_and_never_crosses_stops_or_ambiguity() {
+        let mut kmers = U64HashSet::default();
+        for triple in ["TGA", "NNN"] {
+            let seq = format!("ATGGCT{triple}GCTGCTGCT");
+            let frame = translated_frame(seq.as_bytes(), GeneticCode::Standard, 1);
+            assert_eq!(add_frame_kmers(frame, &mut kmers), 5);
+            assert!(kmers.is_empty());
+        }
+        for (code, peptide) in [
+            (GeneticCode::VertebrateMitochondrial, b"MAWAA"),
+            (GeneticCode::Euplotid, b"MACAA"),
+            (GeneticCode::Sr1, b"MAGAA"),
+            (GeneticCode::Condylostoma, b"MAWAA"),
+        ] {
+            for seq in [b"ATGGCTTGAGCTGCT", b"AGCAGCTCAAGCCAT"] {
+                kmers.clear();
+                add_translated_query_kmers(seq, code, &mut kmers);
+                assert!(kmers.contains(&encode_test_peptide_kmer(peptide)));
+            }
+        }
+    }
+
+    #[test]
     fn swissprot_sketch_writes_diamond_like_hits_without_diamond() {
         let temp = unique_temp_dir("swissprot_sketch");
         let query = temp.join("query.fa");
@@ -2928,7 +2958,7 @@ mod tests {
             b">sp|P1|MATCH Protein one\nMAAAAAAAAAAAAA\n>sp|P2|MISS Protein two\nMKKKKKKKKKKKK\n",
         );
 
-        run_swissprot_sketch(&query, &db, &out).unwrap();
+        run_swissprot_sketch(&query, &db, &out, GeneticCode::Standard).unwrap();
 
         let body = std::fs::read_to_string(&out).unwrap();
         assert!(body.contains("q1\tsp|P1|MATCH"));
@@ -2974,6 +3004,7 @@ mod tests {
             ],
             &db,
             0,
+            GeneticCode::Standard,
         )
         .unwrap();
 
@@ -3008,6 +3039,7 @@ mod tests {
             }],
             &db,
             2,
+            GeneticCode::Standard,
         )
         .unwrap();
 
