@@ -1558,3 +1558,21 @@ fn longer_shared_exons_need_multiple_spanning_fragments() {
         }
     }
 }
+
+#[test]
+fn exact_deep_votes_do_not_discard_a_full_short_insert() {
+    let short = bases(9062, 200);
+    let long = bases(9059, 600);
+    let mut builder = Builder::new(25);
+    add(&mut builder, 300, &[&short]);
+    add(&mut builder, 3, &[&long]);
+    let (assembly, _) = assemble_with_model(
+        builder,
+        Some(100),
+        &Options {
+            deep_support: true,
+            ..Options::default()
+        },
+    );
+    assert_eq!(sequences(&assembly), expected(&[&short, &long]));
+}

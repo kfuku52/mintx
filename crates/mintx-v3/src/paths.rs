@@ -419,10 +419,10 @@ impl Extender<'_> {
         let shallow = votes <= 4 && segment.mass < 2 * g.span(id) as u64 && a == 1 && b == 1;
         // Edge observations and fragment votes are different counts, so
         // matching the larger end count is only a proxy for a shared end.
-        // Preserve high-depth pileups once we lose the exact vote count.
+        // A short complete molecule can generate the same end positions
+        // at very high depth. More precise counts do not disambiguate it.
         let anchored = a != b && a.max(b) == votes;
-        let pileup =
-            (2..self.support.limit).contains(&votes) && (segment.repeated_starts_only || anchored);
+        let pileup = (2..255).contains(&votes) && (segment.repeated_starts_only || anchored);
         (shallow || pileup) && self.isolated(id)
     }
 

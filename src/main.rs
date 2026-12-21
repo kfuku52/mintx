@@ -110,7 +110,11 @@ fn main() -> Result<()> {
             genetic_code,
         } => {
             let stats = mintx_v3::representatives::from_gene_map_with_code(
-                &input, &gene_map, &output, coding_only, genetic_code,
+                &input,
+                &gene_map,
+                &output,
+                coding_only,
+                genetic_code,
             )?;
             eprintln!(
                 "{} representatives from {} mapped transcripts ({} unmapped)",
