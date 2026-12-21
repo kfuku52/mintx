@@ -3,7 +3,7 @@
 
 Each tool gets an isolated working directory.  The final FASTA and small
 diagnostic files are retained, while bulky intermediates are removed after a
-successful run.  Wall time, maximum RSS (from macOS ``time -l``), and peak
+successful run.  Wall time, maximum RSS (macOS time or Linux wait4), and peak
 working-directory size are recorded under the benchmark root.
 """
 
@@ -17,6 +17,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -59,6 +60,10 @@ def main() -> int:
         help="comma-separated tools, including the optional mintx-v3 profile",
     )
     parser.add_argument("--threads", type=int, default=8)
+    parser.add_argument("--v3-organism", choices=("eukaryote", "prokaryote"))
+    parser.add_argument("--v3-deep-support", action="store_true")
+    parser.add_argument("--rnabloom-rcr", action="store_true",
+                        help="use the RNA-Bloom 2.0.1 -rcr command used on SHIROKANE")
     parser.add_argument("--memory-gb", type=int, default=32)
     parser.add_argument(
         "--v2-threads",
@@ -315,6 +320,9 @@ def main() -> int:
         v2_discovery_min_pair_support=args.v2_discovery_min_pair_support,
         v2_local_refinement_mode=args.v2_local_refinement_mode,
         translig_bin=translig_bin,
+        v3_organism=args.v3_organism,
+        v3_deep_support=args.v3_deep_support,
+        rnabloom_rcr=args.rnabloom_rcr,
         standard_label=args.mintx_standard_label,
         v2_label=args.mintx_v2_label,
     )
@@ -327,12 +335,11 @@ def main() -> int:
     timeout_seconds = args.timeout_minutes * 60.0 if args.timeout_minutes > 0 else None
 
     for spec in specs:
-        if any(
-            row.get("tool") == spec.name
-            and row.get("status") == "ok"
-            and Path(str(row.get("assembly", ""))).exists()
-            for row in rows
-        ):
+        previous = [row for row in rows if row.get("tool") == spec.name
+                    and row.get("status") == "ok" and Path(str(row.get("assembly", ""))).is_file()]
+        if previous:
+            if previous[-1].get("command") != shlex.join(spec.command):
+                raise SystemExit(f"{spec.name}: command changed; use a fresh --root for each condition")
             print(f"[{spec.name}] already complete; skipping", flush=True)
             continue
         free_bytes = shutil.disk_usage(root).free
@@ -380,6 +387,7 @@ def main() -> int:
                 "status": status,
                 "returncode": result["returncode"],
                 "seconds": f"{result['seconds']:.3f}",
+                "cpu_seconds": result.get("cpu_seconds", ""),
                 "peak_rss_bytes": result["peak_rss_bytes"] or "",
                 "peak_work_bytes": result["peak_work_bytes"],
                 "assembly": retained,
@@ -457,6 +465,9 @@ def build_specs(
     translig_bin: Path | None,
     standard_label: str = "mintx-standard",
     v2_label: str = "mintx-v2",
+    v3_organism: str | None = None,
+    v3_deep_support: bool = False,
+    rnabloom_rcr: bool = False,
 ) -> list[ToolSpec]:
     specs: dict[str, ToolSpec] = {}
     for name, profile in ((standard_label, "standard"), ("mintx-compact", "compact")):
@@ -639,6 +650,8 @@ def build_specs(
             "assemble",
             "--engine", "v3",
             "--v3-threads", str(threads),
+            *(["--organism", v3_organism] if v3_organism else []),
+            *(["--v3-deep-support"] if v3_deep_support else []),
             "-1", str(left),
             "-2", str(right),
             "-o", str(out / "mintx-v3.fa"),
@@ -681,7 +694,7 @@ def build_specs(
             str(left),
             "-right",
             str(right),
-            "-revcomp-right",
+            "-rcr" if rnabloom_rcr else "-revcomp-right",
             "-t",
             str(threads),
             "-outdir",
@@ -818,6 +831,20 @@ def probe_version(command: list[str], env: dict[str, str]) -> str:
     return " ".join(proc.stdout.split())[:500]
 
 
+def wait_linux(proc: subprocess.Popen, timeout: float | None):
+    """Reap only the tool, excluding the concurrent disk monitor's children."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        pid, status, usage = os.wait4(proc.pid, 0 if deadline is None else os.WNOHANG)
+        if pid:
+            proc.returncode = os.waitstatus_to_exitcode(status)
+            return proc.returncode, usage
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+        time.sleep(min(0.01, remaining))
+
+
 def run_timed(
     *,
     command: list[str],
@@ -827,7 +854,9 @@ def run_timed(
     env: dict[str, str],
     timeout_seconds: float | None,
 ) -> dict[str, object]:
-    timed_command = ["/usr/bin/time", "-l", *command]
+    linux = sys.platform.startswith("linux")
+    timed_command = command if linux else ["/usr/bin/time", "-l", *command]
+    usage = None
     stop = threading.Event()
     peak_work_bytes = 0
 
@@ -838,41 +867,54 @@ def run_timed(
 
     thread = threading.Thread(target=monitor, daemon=True)
     thread.start()
-    start = time.perf_counter()
-    timed_out = False
-    with log_path.open("w") as handle:
-        handle.write("$ " + shlex.join(timed_command) + "\n")
-        handle.flush()
-        proc = subprocess.Popen(
-            timed_command,
-            cwd=cwd,
-            env=env,
-            stdout=handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-            start_new_session=True,
-        )
-        try:
-            returncode = proc.wait(timeout=timeout_seconds)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            os.killpg(proc.pid, 15)
+    try:
+        start = time.perf_counter()
+        timed_out = False
+        with log_path.open("w") as handle:
+            handle.write("$ " + shlex.join(timed_command) + "\n")
+            handle.flush()
+            proc = subprocess.Popen(
+                timed_command,
+                cwd=cwd,
+                env=env,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
             try:
-                returncode = proc.wait(timeout=30)
+                if linux:
+                    returncode, usage = wait_linux(proc, timeout_seconds)
+                else:
+                    returncode = proc.wait(timeout=timeout_seconds)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, 9)
-                returncode = proc.wait()
-    seconds = time.perf_counter() - start
-    stop.set()
-    thread.join(timeout=2)
+                timed_out = True
+                os.killpg(proc.pid, 15)
+                try:
+                    returncode = proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, 9)
+                    returncode = proc.wait()
+        seconds = time.perf_counter() - start
+    finally:
+        stop.set()
+        thread.join(timeout=2)
     peak_work_bytes = max(peak_work_bytes, directory_bytes(monitored_dir))
-    text = log_path.read_text(errors="replace")
-    match = re.findall(r"^\s*(\d+)\s+maximum resident set size\s*$", text, re.MULTILINE)
+    rss = cpu = None
+    if usage is not None:
+        # Linux ru_maxrss is the largest individual process, in KiB.
+        rss = usage.ru_maxrss * 1024
+        cpu = usage.ru_utime + usage.ru_stime
+    elif not linux:
+        text = log_path.read_text(errors="replace")
+        match = re.findall(r"^\s*(\d+)\s+maximum resident set size\s*$", text, re.MULTILINE)
+        rss = match[-1] if match else None
     return {
         "returncode": returncode,
         "seconds": seconds,
         "timed_out": timed_out,
-        "peak_rss_bytes": match[-1] if match else None,
+        "peak_rss_bytes": rss,
+        "cpu_seconds": cpu,
         "peak_work_bytes": peak_work_bytes,
     }
 
@@ -916,7 +958,7 @@ def retain_small_artifacts(work: Path, destination: Path) -> None:
 
 def write_rows(path: Path, rows: list[dict[str, object]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fields = list(rows[0]) if rows else []
+    fields = list(dict.fromkeys(k for row in rows for k in row))
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
         writer.writeheader()

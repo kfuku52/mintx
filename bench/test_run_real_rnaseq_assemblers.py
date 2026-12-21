@@ -11,6 +11,26 @@ from bench import run_real_rnaseq_assemblers as runner
 
 
 class RunRealRnaSeqAssemblersTests(unittest.TestCase):
+    def test_linux_timing_and_timeout_without_external_time(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, patch.object(sys, "platform", "linux"):
+            d = Path(temp)
+            for script, timeout, code in [
+                ("print(1)", None, 0),
+                ("raise SystemExit(3)", 10, 3),
+                ("import time; time.sleep(30)", 0.05, None),
+            ]:
+                result = runner.run_timed(
+                    command=[sys.executable, "-c", script], cwd=d, log_path=d/"run.log",
+                    monitored_dir=d, env=os.environ.copy(), timeout_seconds=timeout,
+                )
+                self.assertEqual(result["timed_out"], code is None)
+                if code is not None:
+                    self.assertEqual(result["returncode"], code)
+                    self.assertGreater(result["peak_rss_bytes"], 0)
+                    self.assertGreaterEqual(result["cpu_seconds"], 0)
+                else:
+                    self.assertNotEqual(result["returncode"], 0)
+
     def test_v3_is_isolated_from_v2_and_selects_external_tool_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -21,6 +41,7 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 "--mintx-bin", str(root / "mintx"),
                 "--root", str(root),
                 "--tools", "mintx-v3,rnaspades",
+                "--v3-organism", "prokaryote", "--v3-deep-support",
                 "--threads", "3",
                 "--tool-bin-dir", str(root / "native"),
                 "--min-free-gb", "0",
@@ -35,6 +56,8 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 dest = Path(flag_value(command, "-o"))
                 if "--engine" in command:
                     self.assertEqual(flag_value(command, "--engine"), "v3")
+                    self.assertEqual(flag_value(command, "--organism"), "prokaryote")
+                    self.assertIn("--v3-deep-support", command)
                     self.assertEqual(flag_value(command, "--v3-threads"), "3")
                     self.assertEqual(flag_value(command, "-1"), str(root / "r1.fq"))
                     self.assertEqual(flag_value(command, "-2"), str(root / "r2.fq"))
@@ -42,6 +65,8 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                     for flag in ("--report", "--component-confidence"):
                         self.assertEqual(Path(flag_value(command, flag)).parent, dest.parent)
                 else:
+                    self.assertNotIn("--organism", command)
+                    self.assertNotIn("--v3-deep-support", command)
                     self.assertEqual(command[0], str(root / "native" / "rnaspades.py"))
                     dest.mkdir()
                     dest = dest / "transcripts.fasta"
@@ -54,6 +79,10 @@ class RunRealRnaSeqAssemblersTests(unittest.TestCase):
                 patch.object(runner, "run_timed", side_effect=execute),
             ):
                 self.assertEqual(runner.main(), 0)
+                self.assertEqual(runner.main(), 0)
+                args.remove("--v3-deep-support")
+                with self.assertRaisesRegex(SystemExit, "command changed"):
+                    runner.main()
             self.assertEqual(len(calls), 2)
             for name in ("mintx-v3", "rnaspades"):
                 self.assertEqual((root / "assemblies" / f"{name}.fa").read_text(), ">assembled\nACGT\n")
