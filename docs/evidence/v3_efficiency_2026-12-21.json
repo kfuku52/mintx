@@ -1,0 +1,870 @@
+{
+  "date": "2026-12-21",
+  "scope": "Local process measurements on known inputs. Same CLI options per workload. No external aligner or network access.",
+  "host": {
+    "hardware": "Apple M2 Max, 12 cores, 64 GiB",
+    "os": "macOS 27.0.1 arm64",
+    "rustc": "1.94.0",
+    "python": "3.14.7",
+    "shared": true
+  },
+  "build": "cargo build --offline --locked --release --bin mintx -j3",
+  "binaries": {
+    "base": {
+      "source": "155ad2a52f9f205e86fa78e65243929e76891cb1",
+      "sha256": "0c699092c382ddf15439659d6e02db6cb4790fecf12a257d4bcbc9f7481de223"
+    },
+    "final": {
+      "source": "e7406e4f118b1a9549c6bae8aa14cafef3519f84",
+      "sha256": "4a1eed0dd257e53e325b7a889b26eec1c79ff2a445134f83080dd203c26fbf9e"
+    }
+  },
+  "methodology": {
+    "order": "abABBABAAB",
+    "key": "A = base, B = final, lowercase = warmup, four measured repetitions per binary per series",
+    "stats": "Median excluding warmups. Percent change is 100 * (final/base - 1).",
+    "wall": "perf_counter seconds from Popen invocation until wait4 returns, including writing files",
+    "cpu": "wait4 user + system seconds",
+    "rss": "wait4 ru_maxrss in MiB",
+    "columns": [
+      "wall",
+      "cpu",
+      "rss"
+    ],
+    "check": "Check all output files by SHA-256, and compare report key-value pairs except *_ms after every invocation including warmups."
+  },
+  "references": {
+    "v3_preflight_2026-12-21.json": "fb8553861de6e54651429b3f4cbb39c3ca17683aebd0ed3affe476004aaec521",
+    "v3_auto_2026-12-21.json": "af68d9057ba5e3da59fb81339c88bd011d1ec74b904c7e0632ed664fe6f06c86",
+    "v3_default_2026-12-21.json": "4a05cc7ef210009644c6ea2cceb246b6a8d25c1a83203f03f95430da449b7a3f"
+  },
+  "measurements": {
+    "finalrun": {
+      "sim": {
+        "command": "mintx simulate -o out --transcripts 512 --fragments 200000 --read-len 150",
+        "median": {
+          "wall": {
+            "base": 0.654334,
+            "final": 0.433536,
+            "delta_percent": -33.74
+          },
+          "cpu": {
+            "base": 0.612285,
+            "final": 0.394405,
+            "delta_percent": -35.58
+          },
+          "rss": {
+            "base": 3.70315,
+            "final": 3.6875,
+            "delta_percent": -0.42
+          }
+        },
+        "samples": [
+          [0.65211, 0.608047, 3.7188],
+          [0.793791, 0.402498, 3.6719],
+          [0.658372, 0.60558, 3.7344],
+          [0.418, 0.384378, 3.6875],
+          [0.429756, 0.389897, 3.6719],
+          [0.634351, 0.599823, 3.6875],
+          [0.451977, 0.402854, 3.7031],
+          [0.71352, 0.654114, 3.7188],
+          [0.650296, 0.61899, 3.6875],
+          [0.437316, 0.398913, 3.6875]
+        ],
+        "output_sha256": {
+          "out.transcripts.fa": "17a139b574417a2e3fe588c500d752c8f1e90d34d63a4f99549dc9aa7c303d72",
+          "out_1.fq": "3e668e00ddbe69f26d3836ead5cc1565317705f1c0b29339ded2fcffe955ea12",
+          "out_2.fq": "db3983ec4b5fac56375b19d874ae475633df2ec631c51d6825e3bbc977db2247"
+        }
+      },
+      "reps": {
+        "command": "mintx representatives -i out.fa --gene-map genes.tsv -o reps.fa",
+        "median": {
+          "wall": {
+            "base": 1.0100365,
+            "final": 0.206897,
+            "delta_percent": -79.52
+          },
+          "cpu": {
+            "base": 1.004133,
+            "final": 0.198488,
+            "delta_percent": -80.23
+          },
+          "rss": {
+            "base": 51.90625,
+            "final": 39.3906,
+            "delta_percent": -24.11
+          }
+        },
+        "samples": [
+          [0.996381, 0.991161, 52.0],
+          [0.213773, 0.197473, 41.0312],
+          [0.986144, 0.977081, 51.8125],
+          [0.211749, 0.200213, 39.3906],
+          [0.207371, 0.197456, 39.4062],
+          [0.993744, 0.986877, 51.7344],
+          [0.205511, 0.198639, 39.0938],
+          [1.026329, 1.021389, 52.2344],
+          [1.039067, 1.033739, 52.0],
+          [0.206423, 0.198337, 39.3906]
+        ],
+        "output_sha256": {
+          "reps.fa": "e7c204d07c39146a65b34f9404f9a00824f9d5d8b8d767598dd3a27cfcf2cce9"
+        },
+        "input_sha256": {
+          "out.fa": "3db9abc5565d0af7fff89c730466ef4ecb220cb0a2f60e4004fd0e0e099b4bb8",
+          "genes.tsv": "addbc4e6d864a13bf71a6a233cf2456cb7d8fa7994e39652fcb8df9222ed51ba"
+        }
+      },
+      "sketch": {
+        "command": "mintx swissprot annotate --mode sketch --query query.fa --swissprot-fasta db.fa --evidence-out sketch.tsv --no-auto-download-db",
+        "median": {
+          "wall": {
+            "base": 0.410365,
+            "final": 0.327052,
+            "delta_percent": -20.3
+          },
+          "cpu": {
+            "base": 0.406347,
+            "final": 0.3229265,
+            "delta_percent": -20.53
+          },
+          "rss": {
+            "base": 138.80465,
+            "final": 138.7734,
+            "delta_percent": -0.02
+          }
+        },
+        "samples": [
+          [0.413195, 0.408198, 138.8125],
+          [0.328744, 0.325213, 138.7344],
+          [0.411741, 0.407575, 138.8281],
+          [0.327863, 0.32376, 138.7812],
+          [0.335602, 0.330272, 139.0938],
+          [0.410351, 0.405961, 138.75],
+          [0.325351, 0.32104, 138.7656],
+          [0.409843, 0.406733, 139.0938],
+          [0.410379, 0.405429, 138.7812],
+          [0.326241, 0.322093, 138.7656]
+        ],
+        "output_sha256": {
+          "sketch.tsv": "5d6e969ae5a64b68d60d60a7a4b98aa061c68f319ff42373734a176b5bd8a4a3"
+        },
+        "input_sha256": {
+          "query.fa": "8e0d421ab18e6649432a911adcb9c228d45eb71800d7ccc371c22d713483a7da",
+          "db.fa": "064633e46a9f8ae348886519249c6c7aa50ff8f802188589c0dbfe5c78c319f3"
+        }
+      },
+      "trial150-one": {
+        "command": "mintx assemble -1 sim_1.fq -2 sim_2.fq -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 1",
+        "median": {
+          "wall": {
+            "base": 0.597842,
+            "final": 0.563376,
+            "delta_percent": -5.77
+          },
+          "cpu": {
+            "base": 0.594878,
+            "final": 0.559989,
+            "delta_percent": -5.86
+          },
+          "rss": {
+            "base": 65.21875,
+            "final": 70.2734,
+            "delta_percent": 7.75
+          }
+        },
+        "samples": [
+          [0.628115, 0.624205, 69.5469],
+          [0.571346, 0.567817, 66.875],
+          [0.61669, 0.613547, 64.4531],
+          [0.594757, 0.591588, 70.5312],
+          [0.550306, 0.547114, 72.5312],
+          [0.563726, 0.560686, 65.2031],
+          [0.544067, 0.540601, 66.5469],
+          [0.633567, 0.629719, 65.2344],
+          [0.578994, 0.576209, 65.5938],
+          [0.576446, 0.572864, 70.0156]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "e46117d296c9b914a0281f4f8cd2f392314060186caadf63583d0494a4bc3906",
+          "graph.gfa": "2615cbc9dc2d6ef97c5fb515ad91e6b2c8d5dcdfe031bfcb0c63e41f690d5af6",
+          "transcripts.fa": "9e1e482ed7205c40437dd24a49186d9c9999738ff6c5478fb143bf0c2da4cf87"
+        },
+        "panel": "trial150",
+        "input_sha256": [
+          "61f4ee6020b389b6bf34f7300ffdf1ac8dc68ab73b0b85152a4d1268d6a9e91c",
+          "0f1a389265a832bf456da416ea1e5cd92d1eebceeac202e8589bd7f1f8cb559f"
+        ],
+        "pairs": 52000,
+        "threads": 1,
+        "correction": true,
+        "records": 1296,
+        "report_sha256": "eef589e54e338243208241089fcded8cbf27f17df7cb1379bf3abf9daa0ca8a3",
+        "build_ms": [
+          587,
+          531,
+          575,
+          553,
+          513,
+          527,
+          506,
+          593,
+          540,
+          536
+        ]
+      },
+      "fixed1m": {
+        "command": "mintx assemble -1 DRR016127.seed20260720.n1m_1.fq.gz -2 DRR016127.seed20260720.n1m_2.fq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 2.1902825,
+            "final": 2.0524425,
+            "delta_percent": -6.29
+          },
+          "cpu": {
+            "base": 5.2162185,
+            "final": 4.7338145,
+            "delta_percent": -9.25
+          },
+          "rss": {
+            "base": 342.28905,
+            "final": 381.4453,
+            "delta_percent": 11.44
+          }
+        },
+        "samples": [
+          [2.203522, 5.211879, 386.0156],
+          [2.01144, 4.70039, 308.3438],
+          [2.193905, 5.206475, 310.0625],
+          [2.036636, 4.710078, 349.3125],
+          [2.0569, 4.755931, 384.8594],
+          [2.18666, 5.162289, 307.7656],
+          [2.066276, 4.848249, 380.3125],
+          [2.235448, 5.293543, 387.7969],
+          [2.173171, 5.225962, 374.5156],
+          [2.047985, 4.711698, 382.5781]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "6e067bdfd2d5201a2c2ebce7288fba7a2ad781af771757c045b9d3cad5b79473",
+          "graph.gfa": "6c0050ad4a92125fd6b243a89ae2d255f337acb5c9073c811908d16f6ce283bc",
+          "transcripts.fa": "7ba006fca09a97ea2fd1a177aa7ecc526f9f8b7d44906d0e563d5eadf6e830bf"
+        },
+        "panel": "fixed1m",
+        "input_sha256": [
+          "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+          "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+        ],
+        "pairs": 1000000,
+        "threads": 4,
+        "correction": false,
+        "records": 16007,
+        "report_sha256": "89cb91a30367c996b321e6a30d6119bead9f69482fb69d92c06ae1cf4c3ae5c9",
+        "build_ms": [
+          1222,
+          1059,
+          1218,
+          1045,
+          1087,
+          1211,
+          1104,
+          1245,
+          1249,
+          1088
+        ]
+      },
+      "plant75": {
+        "command": "mintx assemble -1 SRR5285888_1.fastq.gz -2 SRR5285888_2.fastq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 5.2988065,
+            "final": 5.2800605,
+            "delta_percent": -0.35
+          },
+          "cpu": {
+            "base": 10.00993,
+            "final": 9.780815,
+            "delta_percent": -2.29
+          },
+          "rss": {
+            "base": 631.85935,
+            "final": 672.15625,
+            "delta_percent": 6.38
+          }
+        },
+        "samples": [
+          [5.419649, 10.166973, 661.0781],
+          [5.248117, 9.744914, 609.6562],
+          [5.352118, 10.095388, 614.8906],
+          [5.474225, 9.99235, 676.4531],
+          [5.320395, 9.831456, 689.3906],
+          [5.399984, 10.152038, 771.1562],
+          [5.239726, 9.730174, 667.8594],
+          [5.245495, 9.924472, 648.8281],
+          [5.095213, 9.763961, 600.7656],
+          [4.919257, 9.371413, 600.9219]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "52d5edbfd75e41c07e0f0559761fc856bc17955be256e6287215601eecfec680",
+          "graph.gfa": "d5f72639ae3af1f9d243a6f882e8ae2eaade169687a2b5c310683015d5c949f1",
+          "transcripts.fa": "6ed8a438266f070be6da7141486ab75b4a8780bbe42a4be3d386ab8dbba3ce41"
+        },
+        "panel": "plant75",
+        "input_sha256": [
+          "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+          "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+        ],
+        "pairs": 992011,
+        "threads": 4,
+        "correction": true,
+        "records": 12035,
+        "report_sha256": "57678e804e4b3766d8d2a18b1b32519480505b4356ea3564867d9bc12297b94e",
+        "build_ms": [
+          3251,
+          3167,
+          3305,
+          3188,
+          3189,
+          3231,
+          3151,
+          3205,
+          3158,
+          2990
+        ]
+      },
+      "fly150": {
+        "command": "mintx assemble -1 reads_1.fq.gz -2 reads_2.fq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 6.1602115,
+            "final": 5.307792,
+            "delta_percent": -13.84
+          },
+          "cpu": {
+            "base": 13.236154,
+            "final": 12.6305065,
+            "delta_percent": -4.58
+          },
+          "rss": {
+            "base": 667.27345,
+            "final": 653.0078,
+            "delta_percent": -2.14
+          }
+        },
+        "samples": [
+          [5.974962, 12.905978, 635.2031],
+          [5.176194, 12.515122, 652.8594],
+          [5.970451, 12.736144, 678.3125],
+          [5.34671, 12.71379, 656.8906],
+          [5.268874, 12.547223, 649.125],
+          [6.273222, 13.390454, 670.4375],
+          [5.460905, 12.88838, 657.2812],
+          [6.182193, 13.360004, 642.4219],
+          [6.13823, 13.112304, 664.1094],
+          [5.187109, 12.474069, 647.1562]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "a4b7027631616b25cc6eec605ce385272f8b574e9bdf7cacc804b0451bfc8b59",
+          "graph.gfa": "a12cf03cbe55631c579d51c89203d74a997c642c24c6a2ce888c3722778c38e1",
+          "transcripts.fa": "bef6409b7e48d91a762cffb4eaf7f8d99683c149bad082178e5dce1fc1fc766f"
+        },
+        "panel": "fly150",
+        "input_sha256": [
+          "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+          "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+        ],
+        "pairs": 1000000,
+        "threads": 4,
+        "correction": true,
+        "records": 16564,
+        "report_sha256": "89959913e927d73951dc02df08881efbafe537b00a4558d7ed337825ebf81fc8",
+        "build_ms": [
+          5116,
+          4316,
+          5065,
+          4410,
+          4383,
+          5277,
+          4513,
+          5275,
+          5236,
+          4273
+        ]
+      },
+      "real3m": {
+        "command": "mintx assemble -1 reads_1.fq.gz -2 reads_2.fq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 6.997639,
+            "final": 6.933905,
+            "delta_percent": -0.91
+          },
+          "cpu": {
+            "base": 16.658989,
+            "final": 15.2695795,
+            "delta_percent": -8.34
+          },
+          "rss": {
+            "base": 702.77345,
+            "final": 696.85155,
+            "delta_percent": -0.84
+          }
+        },
+        "samples": [
+          [7.019112, 16.786936, 706.4844],
+          [6.748957, 14.759404, 560.3281],
+          [6.925556, 16.422758, 705.9688],
+          [7.050127, 15.452526, 695.7969],
+          [7.011578, 15.469668, 558.4844],
+          [6.989095, 16.687102, 706.5469],
+          [6.762354, 14.810551, 703.7656],
+          [7.006183, 16.630876, 557.7656],
+          [7.058269, 16.79922, 699.5781],
+          [6.856232, 15.086633, 697.9062]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "dcbf1ab0a47461c6c3cac7cd600d0f7eb3abb1ce426cdd520b8eba01083eb5bf",
+          "graph.gfa": "9ae2c896169fc718b483673f5593b97ea657c3bcf9855be67967f00fc878ca32",
+          "transcripts.fa": "3db9abc5565d0af7fff89c730466ef4ecb220cb0a2f60e4004fd0e0e099b4bb8"
+        },
+        "panel": "real3m",
+        "input_sha256": [
+          "bcf24c9a12749730fe5624d499b600d07d2ea66a0bc8cf7f984b4242268564c8",
+          "9f011e3d2d5bb1685f5ef9e4c1a9b4cbb01793be96b4a2f7bf1a7c1c8b3aff57"
+        ],
+        "pairs": 3000000,
+        "threads": 4,
+        "correction": false,
+        "records": 26299,
+        "report_sha256": "a14fc4ce1429f4abb41c552e14efa7325af112fd1e711800a261052d419e80dc",
+        "build_ms": [
+          4675,
+          4375,
+          4451,
+          4550,
+          4457,
+          4476,
+          4374,
+          4459,
+          4640,
+          4425
+        ]
+      }
+    },
+    "repeat": {
+      "trial150-one": {
+        "command": "mintx assemble -1 sim_1.fq -2 sim_2.fq -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 1",
+        "median": {
+          "wall": {
+            "base": 0.5453115,
+            "final": 0.543167,
+            "delta_percent": -0.39
+          },
+          "cpu": {
+            "base": 0.5418885,
+            "final": 0.5396445,
+            "delta_percent": -0.41
+          },
+          "rss": {
+            "base": 66.0547,
+            "final": 67.0469,
+            "delta_percent": 1.5
+          }
+        },
+        "samples": [
+          [0.591847, 0.586771, 67.4375],
+          [0.549235, 0.541041, 67.0156],
+          [0.55949, 0.556279, 66.6719],
+          [0.563027, 0.559216, 67.5],
+          [0.584314, 0.581476, 66.4219],
+          [0.54681, 0.543817, 65.2031],
+          [0.50142, 0.498851, 66.5938],
+          [0.543813, 0.53996, 67.4375],
+          [0.533715, 0.531018, 65.4375],
+          [0.523307, 0.520073, 71.1094]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "e46117d296c9b914a0281f4f8cd2f392314060186caadf63583d0494a4bc3906",
+          "graph.gfa": "2615cbc9dc2d6ef97c5fb515ad91e6b2c8d5dcdfe031bfcb0c63e41f690d5af6",
+          "transcripts.fa": "9e1e482ed7205c40437dd24a49186d9c9999738ff6c5478fb143bf0c2da4cf87"
+        },
+        "panel": "trial150",
+        "input_sha256": [
+          "61f4ee6020b389b6bf34f7300ffdf1ac8dc68ab73b0b85152a4d1268d6a9e91c",
+          "0f1a389265a832bf456da416ea1e5cd92d1eebceeac202e8589bd7f1f8cb559f"
+        ],
+        "pairs": 52000,
+        "threads": 1,
+        "correction": true,
+        "records": 1296,
+        "report_sha256": "eef589e54e338243208241089fcded8cbf27f17df7cb1379bf3abf9daa0ca8a3",
+        "build_ms": [
+          550,
+          502,
+          522,
+          524,
+          541,
+          508,
+          462,
+          502,
+          497,
+          484
+        ]
+      },
+      "fixed1m": {
+        "command": "mintx assemble -1 DRR016127.seed20260720.n1m_1.fq.gz -2 DRR016127.seed20260720.n1m_2.fq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 2.054559,
+            "final": 1.894911,
+            "delta_percent": -7.77
+          },
+          "cpu": {
+            "base": 4.9685585,
+            "final": 4.5297025,
+            "delta_percent": -8.83
+          },
+          "rss": {
+            "base": 373.5547,
+            "final": 383.6797,
+            "delta_percent": 2.71
+          }
+        },
+        "samples": [
+          [2.067821, 4.95874, 362.1406],
+          [1.878337, 4.540295, 399.6406],
+          [2.070062, 4.97257, 385.5156],
+          [1.942942, 4.588836, 363.5625],
+          [1.898317, 4.508355, 387.7188],
+          [2.035478, 4.922645, 372.375],
+          [1.865643, 4.492108, 389.0312],
+          [2.092157, 5.014893, 367.5938],
+          [2.039056, 4.964547, 374.7344],
+          [1.891505, 4.55105, 379.6406]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "6e067bdfd2d5201a2c2ebce7288fba7a2ad781af771757c045b9d3cad5b79473",
+          "graph.gfa": "6c0050ad4a92125fd6b243a89ae2d255f337acb5c9073c811908d16f6ce283bc",
+          "transcripts.fa": "7ba006fca09a97ea2fd1a177aa7ecc526f9f8b7d44906d0e563d5eadf6e830bf"
+        },
+        "panel": "fixed1m",
+        "input_sha256": [
+          "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+          "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+        ],
+        "pairs": 1000000,
+        "threads": 4,
+        "correction": false,
+        "records": 16007,
+        "report_sha256": "89cb91a30367c996b321e6a30d6119bead9f69482fb69d92c06ae1cf4c3ae5c9",
+        "build_ms": [
+          1189,
+          1050,
+          1194,
+          1071,
+          1027,
+          1184,
+          1011,
+          1195,
+          1189,
+          1024
+        ]
+      },
+      "plant75": {
+        "command": "mintx assemble -1 SRR5285888_1.fastq.gz -2 SRR5285888_2.fastq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4",
+        "median": {
+          "wall": {
+            "base": 5.046819,
+            "final": 4.982176,
+            "delta_percent": -1.28
+          },
+          "cpu": {
+            "base": 9.715312,
+            "final": 9.4513375,
+            "delta_percent": -2.72
+          },
+          "rss": {
+            "base": 667.4453,
+            "final": 614.875,
+            "delta_percent": -7.88
+          }
+        },
+        "samples": [
+          [5.116806, 9.785374, 630.4062],
+          [4.98436, 9.450476, 643.2188],
+          [5.063593, 9.747185, 666.6406],
+          [4.949632, 9.399629, 661.7969],
+          [5.030255, 9.506683, 622.375],
+          [5.145878, 9.825346, 668.25],
+          [5.010069, 9.481971, 607.375],
+          [5.030045, 9.683439, 770.6094],
+          [5.016672, 9.653849, 595.0156],
+          [4.954283, 9.420704, 604.0156]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "52d5edbfd75e41c07e0f0559761fc856bc17955be256e6287215601eecfec680",
+          "graph.gfa": "d5f72639ae3af1f9d243a6f882e8ae2eaade169687a2b5c310683015d5c949f1",
+          "transcripts.fa": "6ed8a438266f070be6da7141486ab75b4a8780bbe42a4be3d386ab8dbba3ce41"
+        },
+        "panel": "plant75",
+        "input_sha256": [
+          "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+          "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+        ],
+        "pairs": 992011,
+        "threads": 4,
+        "correction": true,
+        "records": 12035,
+        "report_sha256": "57678e804e4b3766d8d2a18b1b32519480505b4356ea3564867d9bc12297b94e",
+        "build_ms": [
+          3128,
+          3033,
+          3146,
+          3006,
+          3034,
+          3136,
+          3063,
+          3104,
+          3097,
+          3041
+        ]
+      },
+      "fixed1m-rep": {
+        "command": "mintx assemble -1 DRR016127.seed20260720.n1m_1.fq.gz -2 DRR016127.seed20260720.n1m_2.fq.gz -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t 4 --representatives reps.fa --representative-map groups.tsv",
+        "median": {
+          "wall": {
+            "base": 2.547584,
+            "final": 1.9817205,
+            "delta_percent": -22.21
+          },
+          "cpu": {
+            "base": 5.4572975,
+            "final": 4.5876765,
+            "delta_percent": -15.94
+          },
+          "rss": {
+            "base": 377.54685,
+            "final": 388.2969,
+            "delta_percent": 2.85
+          }
+        },
+        "samples": [
+          [2.470539, 5.365507, 399.7031],
+          [1.955729, 4.587846, 384.8594],
+          [2.523174, 5.390714, 374.7656],
+          [1.941494, 4.527701, 392.8438],
+          [1.906469, 4.504096, 369.2812],
+          [2.497255, 5.438879, 380.3281],
+          [2.021947, 4.647652, 387.0],
+          [2.571994, 5.586479, 393.7188],
+          [2.577296, 5.475716, 362.6719],
+          [2.091755, 4.729253, 389.5938]
+        ],
+        "output_sha256": {
+          "confidence.tsv": "6e067bdfd2d5201a2c2ebce7288fba7a2ad781af771757c045b9d3cad5b79473",
+          "graph.gfa": "6c0050ad4a92125fd6b243a89ae2d255f337acb5c9073c811908d16f6ce283bc",
+          "groups.tsv": "aea9f1409770d32ccdeb239bbdf8b7b709dd8b5ad2cb548db43d2a1a773d89cd",
+          "reps.fa": "52d8a709b3dc302c9de4c6a79f3cae64e0daf1aad2f8092c93d808790a54dd97",
+          "transcripts.fa": "7ba006fca09a97ea2fd1a177aa7ecc526f9f8b7d44906d0e563d5eadf6e830bf"
+        },
+        "panel": "fixed1m",
+        "input_sha256": [
+          "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+          "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+        ],
+        "pairs": 1000000,
+        "threads": 4,
+        "correction": false,
+        "records": 16007,
+        "report_sha256": "e13eecf74040ea73ff2b6a13d4f69a88dc55b8da28e2212205f57dc0b099514f",
+        "build_ms": [
+          1194,
+          1022,
+          1191,
+          1007,
+          1003,
+          1203,
+          1039,
+          1214,
+          1190,
+          1058
+        ]
+      }
+    }
+  },
+  "regression": {
+    "command": "mintx assemble -1 READ1 -2 READ2 -o transcripts.fa --report report.tsv --component-confidence confidence.tsv --gfa graph.gfa",
+    "inputs": "v3_preflight_2026-12-21.json",
+    "file_hashes_matched": "v3_auto_2026-12-21.json: panels.*.hashes",
+    "report_hashes_matched": "v3_default_2026-12-21.json: regression.report_hashes",
+    "report_digest": "SHA-256 of ASCII JSON with sorted keys and no spaces, names and values are strings, omit keys ending in _ms",
+    "conditions": {
+      "real": 19,
+      "simulated": 38
+    },
+    "records": 359738,
+    "controls_command": "python3 bench/v3_preflight.py --baseline BASE --candidate FINAL --out DIR",
+    "matched_default_control_fasta": {
+      "isoforms": "193117ccc9559206b36f5099f0befa244d21b3ffc6a4da78f002d82670f8df2b",
+      "sparse": "535f6a097e7c1ed67cccb889b2949eafa9cc1c80722e6bccca974ace90015c39",
+      "short": "0e5eaae5d85b3e48ca1bf89f84ba38cac37ae3624af59e78d4ebcea3cd05faac",
+      "deep": "6107a09e778a8ae5335b16e6c50cadef9587f56e54c85ac66432d223c3b97ec6",
+      "fixed": "6f9a7c45c56084056ffbecc646420ec53d78e55cbaff967281833dca2e2712d8"
+    }
+  },
+  "graph_size_examples": {
+    "real3m": {
+      "input_records": 6000000,
+      "graph_nodes": 8409755,
+      "unitigs": 431131,
+      "fragment_scratch_bytes": 63995235
+    },
+    "newath": {
+      "input_records": 1903626,
+      "graph_nodes": 16838729,
+      "unitigs": 1575065,
+      "fragment_scratch_bytes": 65786080
+    }
+  },
+  "extra_checks": {
+    "representatives": {
+      "query": "query.fa",
+      "map": "tx1 through tx500 mapped in pairs to g0 through g249, strand omitted",
+      "map_sha256": "2f310555b7f9ba43b2110dab50a4a89cbc6abacff494cd160f90715834b8fa1b",
+      "command": "mintx representatives -i query.fa --gene-map testmap.tsv -o reps.fa --coding-only --genetic-code CODE --orf-starts START",
+      "matched_output_sha256": {
+        "1": {
+          "atg": "1cfc1bd99fbf5324fdc0300d87cadea8487d8fed56ed3c7b8fc0a832423aafff",
+          "table": "0677edaa29b7bb0aff8b5d4cdc161d44fcf191232ce256026cc8ee281e58f0d9"
+        },
+        "2": {
+          "atg": "805436702454b9b712e84577ce67fef910d8b879b89328bacd9c26fb0df16d3c",
+          "table": "65431c7db22b698dafa61b91e02d3cb83bb69cbbf40d55ef65ef33b43e0afdef"
+        },
+        "3": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "eee8479bd7a19b2c38ab2a03679c0936f9f775d71699c1651e8475135695ba2a"
+        },
+        "4": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "fe8b8b25a93915f94f65d3511174376e70a9a10892abd28011af2edbff4771a4"
+        },
+        "5": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "fe8b8b25a93915f94f65d3511174376e70a9a10892abd28011af2edbff4771a4"
+        },
+        "6": {
+          "atg": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c",
+          "table": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c"
+        },
+        "9": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "80197d116377bae27979bc237b50675b99cc0e5d9907b0ac9df0f1595f47d51a"
+        },
+        "10": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73"
+        },
+        "11": {
+          "atg": "1cfc1bd99fbf5324fdc0300d87cadea8487d8fed56ed3c7b8fc0a832423aafff",
+          "table": "701b8ddfd49dab75f0711888031fd4f0e41bb0bafda28e15a18a4e16c7af1912"
+        },
+        "12": {
+          "atg": "1cfc1bd99fbf5324fdc0300d87cadea8487d8fed56ed3c7b8fc0a832423aafff",
+          "table": "5fee4a0c1406f378487b33e1fbde6810382c3b4bd0184c0ecd3709fe5a03a4f4"
+        },
+        "13": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "86bae29d0b88c68bc4fc624e34120198b36592eeae41a97cc9044e30686f37ed"
+        },
+        "14": {
+          "atg": "03faad03d893db1147927419a5c11e1f77ec33e72c34c2add80d9da8bfc8bf2f",
+          "table": "03faad03d893db1147927419a5c11e1f77ec33e72c34c2add80d9da8bfc8bf2f"
+        },
+        "15": {
+          "atg": "189e0205228a7876f9d58e73313274e0bf8e9957fbd553eb9ffaebaf412e72da",
+          "table": "189e0205228a7876f9d58e73313274e0bf8e9957fbd553eb9ffaebaf412e72da"
+        },
+        "16": {
+          "atg": "189e0205228a7876f9d58e73313274e0bf8e9957fbd553eb9ffaebaf412e72da",
+          "table": "189e0205228a7876f9d58e73313274e0bf8e9957fbd553eb9ffaebaf412e72da"
+        },
+        "21": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "80197d116377bae27979bc237b50675b99cc0e5d9907b0ac9df0f1595f47d51a"
+        },
+        "22": {
+          "atg": "5ca21d5db9d36294588229388e3f298fa1f97667c460b55d7f2dccaae3f59baf",
+          "table": "5ca21d5db9d36294588229388e3f298fa1f97667c460b55d7f2dccaae3f59baf"
+        },
+        "23": {
+          "atg": "a5bbc7eb820d93e6ce3c26131af18559a39fc3d8dd3ba66249c53cae7b8e9524",
+          "table": "b691974b44d0408a166f18b272179188256b53157c056ad1bd3793a17c72e958"
+        },
+        "24": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "e1abe36b4710fa478cebf79db2e460ec1ed8e75f06c93031ad74be30c28f6763"
+        },
+        "25": {
+          "atg": "69b1989a61a3195310dc2fc44f7187e34e5f05c40a80a9b4a0496cdc9b623c73",
+          "table": "c27ce9a2d7b12c07c85d1137272afa34f42513ffafcdc93f49a3c29423db435e"
+        },
+        "26": {
+          "atg": "1cfc1bd99fbf5324fdc0300d87cadea8487d8fed56ed3c7b8fc0a832423aafff",
+          "table": "5fee4a0c1406f378487b33e1fbde6810382c3b4bd0184c0ecd3709fe5a03a4f4"
+        },
+        "27": {
+          "atg": "9c4b930eb26b042e6dc8638107c9f29ae3609712766f91ed05cc25aa9e1a06fe",
+          "table": "9c4b930eb26b042e6dc8638107c9f29ae3609712766f91ed05cc25aa9e1a06fe"
+        },
+        "28": {
+          "atg": "d6b78c0b5c839aae3d765d36904c48f7d9313a50b1a111aa13e91d4081b2cf54",
+          "table": "d6b78c0b5c839aae3d765d36904c48f7d9313a50b1a111aa13e91d4081b2cf54"
+        },
+        "29": {
+          "atg": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c",
+          "table": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c"
+        },
+        "30": {
+          "atg": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c",
+          "table": "131a3c876708e213d4e4608a984d1f62fe5442b21bf9f3ad5eecfd77608e569c"
+        },
+        "31": {
+          "atg": "b5c7297e8798f57a0ef8dbc6f60e5e47749adcc739ee79f39eafcb894ebf05be",
+          "table": "b5c7297e8798f57a0ef8dbc6f60e5e47749adcc739ee79f39eafcb894ebf05be"
+        },
+        "32": {
+          "atg": "189e0205228a7876f9d58e73313274e0bf8e9957fbd553eb9ffaebaf412e72da",
+          "table": "4afa0b0b58d70fa8f71587b27d7906f0b7d3539df5566ab4644b5962612ecd0b"
+        },
+        "33": {
+          "atg": "03faad03d893db1147927419a5c11e1f77ec33e72c34c2add80d9da8bfc8bf2f",
+          "table": "133e9f43fe2029bc195a5038b39fc50069f4e3059c69def1411bef82ed6eff94"
+        }
+      }
+    },
+    "assembly": {
+      "panel": "simulation",
+      "threads": [
+        1,
+        2,
+        3,
+        4,
+        7
+      ],
+      "storage": [
+        "memory",
+        "disk"
+      ],
+      "command": "mintx assemble -1 READ1 -2 READ2 -o transcripts.fa --report report.tsv --gfa graph.gfa --component-confidence confidence.tsv -t THREADS --representatives reps.fa --representative-map groups.tsv --correction on --fragment-storage STORAGE --filtered rejected.fa",
+      "matched_output_sha256": {
+        "confidence.tsv": "f970f0ae2bd4fffc3a6431680606e239b00625004e4d663636651ee2ab5dfdf2",
+        "graph.gfa": "81bc47b5e2fd56ac715130d4d41b6c50c4fe4ede34a4e0fc107d410138871189",
+        "groups.tsv": "5115616e42fbcc3c22d92d97b96865cbbb175120ecb0b8dae1b5e9b19546feca",
+        "rejected.fa": "f56ec2d4fee104fc47ccc9568c127364490136071ea2b2417453b76832593b5e",
+        "reps.fa": "4e2046b2a137f946a53786963fd354827c60ce11c7a71c59ab91ec0ff3db3163",
+        "transcripts.fa": "5da2eed5a914d3c04c7d909552fe26bb7afb0d0204a1336b3e4df6a36dac0d76"
+      }
+    }
+  }
+}

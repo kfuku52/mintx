@@ -75,12 +75,14 @@
 
 本試験は Mintx v3、rnaSPAdes、Trinity、TransLiG、RNA-Bloom の5手法で行う。
 Mintxは[全27遺伝暗号表](v3.md#genetic-codes)と[2種類の自動判定](v3_auto_2026-12-21.md)に対応した
-[単一エンジン版](v3_default_2026-12-21.md#旧エンジン削除後の再検証) `1b86346f`、比較ランナーは `b1a36127`、
+[単一エンジン版](v3_default_2026-12-21.md#旧エンジン削除後の再検証)を
+[高速化した版](v3_efficiency_2026-12-21.md) `e7406e4f`、比較ランナーは `b1a36127`、
 原核生物の採点は `d4b7886e`、外部4手法は順に
 4.3.0、2.15.2、1.3、2.0.1を候補とする。アセンブラには参照情報を渡さない。
 
 [従来の実行条件](v3_shirokane_busco_2026-12-20.md)を基に、`mjobs.q` の4スロットで
 [旧版v2を含む6手法の予備試験](v3_default_pilot_2026-12-21.md)を行い、5手法が両試料で完走した。
+本試験の版を固定する前に、同じ2試料で更新後のLinux版の出力一致、実時間、CPU時間、最大RSSを確認する。
 TrinityはJavaの設定を変更した再試行でも両試料で80分の上限に達した。
 本試験の前にTrinityの時間配分と分割の要否を決め、失敗した試行も記録に残す。
 比較ランナーには `--tools mintx-v3,rnaspades,trinity,translig,rnabloom`、`--threads 4 --rnabloom-rcr` と

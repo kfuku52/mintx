@@ -158,6 +158,7 @@ Cache writers use an OS file lock. Finish older MinTx writers before upgrading a
 ## Documentation
 
 - [Assembly options, algorithms and Rust API](docs/v3.md)
+- [Local runtime, memory use and output checks](docs/v3_efficiency_2026-12-21.md)
 - [SHIROKANE pilot results](docs/v3_default_pilot_2026-12-21.md)
 - [Multispecies benchmark plan](docs/v3_multispecies_plan.md)
 - [Historical benchmark records](docs/benchmarking.md)
