@@ -261,8 +261,20 @@ impl Graph {
         }
     }
 
+    #[cfg(test)]
     pub fn simplify(&mut self) -> Pruned {
-        let forks = self.states().filter(|&v| self.fork(v)).collect::<Vec<_>>();
+        self.simplify_parallel(1).unwrap()
+    }
+
+    pub fn simplify_parallel(&mut self, threads: usize) -> anyhow::Result<Pruned> {
+        let parts = self.scan(threads, |v, out| {
+            for id in [v, v.rev()] {
+                if self.fork(id) {
+                    out.push(id);
+                }
+            }
+        })?;
+        let forks = parts.into_iter().flatten().collect::<Vec<_>>();
         let mut stats = Pruned {
             low_fraction: self.prune_low_fraction(&forks),
             ..Pruned::default()
@@ -294,7 +306,7 @@ impl Graph {
             }
             forks.retain(|f| edited[f.vertex.index()] != pass || self.fork(f.vertex));
         }
-        stats
+        Ok(stats)
     }
 }
 

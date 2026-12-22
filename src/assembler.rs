@@ -27,7 +27,7 @@ pub struct AssembleArgs {
     #[arg(short = 'l', long, default_value_t = mintx_v3::DEFAULT_MIN_LEN)]
     min_len: usize,
 
-    /// Thread budget for read preparation and graph construction (default 4).
+    /// Total thread budget across assembly stages (default 4).
     #[arg(short, long)]
     threads: Option<usize>,
 

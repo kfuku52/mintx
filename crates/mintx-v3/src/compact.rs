@@ -93,18 +93,41 @@ impl Translation {
             Some(id.rev())
         }
     }
+
+    // Only unassigned, live edges can belong to cycles. Each cycle starts
+    // at its smallest oriented vertex, just as in a full state scan.
+    // Bound the list even on an entirely cyclic input.
+    fn cycle_starts(&self, graph: &Graph) -> Option<Vec<Handle>> {
+        let mut starts = Vec::new();
+        for (i, &id) in self.0.iter().enumerate() {
+            if id != Handle::NONE {
+                continue;
+            }
+            let edge = Handle::new(i);
+            if graph.count(edge) == 0 {
+                continue;
+            }
+            if starts.len() == 65_536 {
+                return None;
+            }
+            starts.push(graph.end(edge.rev()).rev().min(graph.end(edge).rev()));
+        }
+        starts.sort_unstable();
+        Some(starts)
+    }
 }
 
 impl Compact {
     #[cfg(test)]
     pub fn build(graph: Graph, tails: Vec<Overhang>) -> (Self, Translation, (usize, usize)) {
-        Self::build_with_limit(graph, tails, crate::MemoryLimit::default()).unwrap()
+        Self::build_with_limit(graph, tails, crate::MemoryLimit::default(), 1).unwrap()
     }
 
     pub fn build_with_limit(
         graph: Graph,
         mut tails: Vec<Overhang>,
         memory: crate::MemoryLimit,
+        threads: usize,
     ) -> anyhow::Result<(Self, Translation, (usize, usize))> {
         let k = graph.k;
         let mut segments = Vec::new();
@@ -115,11 +138,24 @@ impl Compact {
         let mut translation = Translation(vec![Handle::NONE; graph.edges()]);
         // Pure cycles have no boundary vertex. Process them only after the
         // ordinary segments, so a walk never starts halfway along a chain.
-        for cycles in [false, true] {
-            for v in graph.states() {
-                if !cycles && graph.linear(v) {
-                    continue;
+        let boundaries = graph.scan(threads, |v, out| {
+            if !graph.linear(v) {
+                for id in [v, v.rev()] {
+                    if graph.first(id) != Handle::NONE {
+                        out.push(id);
+                    }
                 }
+            }
+        })?;
+        for pass in [Some(boundaries), None] {
+            let starts: &mut dyn Iterator<Item = Handle> = match pass {
+                Some(parts) => &mut parts.into_iter().flatten(),
+                None => match translation.cycle_starts(&graph) {
+                    Some(ids) => &mut ids.into_iter(),
+                    None => &mut graph.states(),
+                },
+            };
+            for v in starts {
                 for first in graph.outgoing(v) {
                     if translation.get(first).is_some() {
                         continue;

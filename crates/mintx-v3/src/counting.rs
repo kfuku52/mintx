@@ -1,0 +1,143 @@
+//! One ordered producer and independent exact-count tables. A table has one
+//! owner for the entire pass. Interleave hot and cold tables across workers
+//! and bound the amount of data in flight, irrespective of input depth.
+use std::sync::mpsc::{sync_channel, SyncSender};
+
+use anyhow::Result;
+
+pub(crate) trait Table: Default + Send {
+    type Key: Send;
+    const BATCH: usize;
+    fn insert(&mut self, key: Self::Key);
+}
+
+pub(crate) struct Counter<T: Table> {
+    tables: Vec<T>,
+    pending: Vec<Vec<T::Key>>,
+    routes: Vec<SyncSender<(usize, Vec<T::Key>)>>,
+}
+
+impl<T: Table> Counter<T> {
+    pub fn empty(n: usize) -> Self {
+        Self {
+            tables: (0..n).map(|_| T::default()).collect(),
+            pending: (0..n).map(|_| Vec::new()).collect(),
+            routes: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub fn push(&mut self, i: usize, key: T::Key) {
+        let batch = &mut self.pending[i];
+        batch.push(key);
+        if batch.len() == T::BATCH {
+            if self.routes.is_empty() {
+                let table = &mut self.tables[i];
+                for key in batch.drain(..) {
+                    table.insert(key);
+                }
+            } else {
+                let keys = std::mem::replace(batch, Vec::with_capacity(T::BATCH));
+                self.routes[i % self.routes.len()]
+                    .send((i / self.routes.len(), keys))
+                    .expect("counter disconnected");
+            }
+        }
+    }
+
+    pub fn populate(
+        mut self,
+        workers: usize,
+        fill: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<Self> {
+        let workers = workers.min(self.tables.len());
+        if workers == 0 {
+            fill(&mut self)?;
+            return Ok(self);
+        }
+        let mut tables = std::mem::take(&mut self.tables);
+        let mut counter = std::thread::scope(|scope| {
+            let mut producer = self;
+            let mut lanes: Vec<Vec<&mut T>> = (0..workers).map(|_| Vec::new()).collect();
+
+            for (i, table) in tables.iter_mut().enumerate() {
+                lanes[i % workers].push(table);
+            }
+            for mut lane in lanes {
+                let (tx, rx) = sync_channel::<(usize, Vec<T::Key>)>(4);
+                producer.routes.push(tx);
+                std::thread::Builder::new().spawn_scoped(scope, move || {
+                    for (i, keys) in rx {
+                        let table = &mut lane[i];
+                        for key in keys {
+                            table.insert(key);
+                        }
+                    }
+                })?;
+            }
+            fill(&mut producer)?;
+            producer.routes.clear();
+            Ok::<_, anyhow::Error>(producer)
+        })?;
+        counter.tables = tables;
+        Ok(counter)
+    }
+
+    pub fn into_tables(self) -> Vec<T> {
+        let mut tables = self.tables;
+        for (t, keys) in tables.iter_mut().zip(self.pending) {
+            for k in keys {
+                t.insert(k);
+            }
+        }
+        tables
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Trace(Vec<usize>);
+
+    impl Table for Trace {
+        type Key = usize;
+        const BATCH: usize = 7;
+        fn insert(&mut self, k: usize) {
+            self.0.push(k);
+        }
+    }
+
+    #[test]
+    fn interleaved_tables_keep_order_and_flush_partial_batches() {
+        for workers in [0, 1, 3, 7, 16] {
+            let tables = Counter::<Trace>::empty(11)
+                .populate(workers, |c| {
+                    for i in 0..10013 {
+                        c.push(i % 11, i);
+                    }
+                    Ok(())
+                })
+                .unwrap()
+                .into_tables();
+            for (i, t) in tables.iter().enumerate() {
+                assert!(t.0.iter().copied().eq((i..10013).step_by(11)));
+            }
+        }
+    }
+
+    #[test]
+    fn failing_producer_closes_every_lane() {
+        let error = Counter::<Trace>::empty(9)
+            .populate(3, |c| {
+                for i in 0..1024 {
+                    c.push(0, i);
+                }
+                anyhow::bail!("bad input")
+            })
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "bad input");
+    }
+}

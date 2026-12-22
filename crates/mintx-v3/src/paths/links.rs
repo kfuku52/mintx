@@ -27,7 +27,7 @@ fn oriented(value: usize) -> Handle {
 }
 
 #[derive(Default)]
-struct Block {
+pub(super) struct Block {
     slots: Vec<u64>,
     size: usize,
     // Only counts above INLINE_MAX need separate storage. Keep the same
@@ -90,40 +90,25 @@ impl Block {
 
 // Batch updates to the same block for locality. Queries and bridge scans
 // are only available after draining the last partial batch in every block.
-pub(super) struct Counter {
-    blocks: Vec<Block>,
-    pending: Vec<Vec<u64>>,
+impl crate::counting::Table for Block {
+    type Key = u64;
+    const BATCH: usize = BATCH;
+    fn insert(&mut self, key: u64) {
+        self.add(key);
+    }
 }
 
+pub(super) type Counter = crate::counting::Counter<Block>;
+
 impl Counter {
-    pub fn new(segments: usize) -> Self {
-        let n = segments.div_ceil(SEGMENTS_PER_BLOCK);
-        Self {
-            blocks: (0..n).map(|_| Block::default()).collect(),
-            pending: vec![Vec::new(); n],
-        }
+    pub(super) fn new(segments: usize) -> Self {
+        Self::empty(segments.div_ceil(SEGMENTS_PER_BLOCK))
     }
-
-    pub fn add(&mut self, (a, b): (Handle, Handle)) {
-        let i = a.index() / SEGMENTS_PER_BLOCK;
-        self.pending[i].push(pack(a, b));
-        if self.pending[i].len() == BATCH {
-            self.flush(i);
-        }
+    pub(super) fn add(&mut self, (a, b): (Handle, Handle)) {
+        self.push(a.index() / SEGMENTS_PER_BLOCK, pack(a, b));
     }
-
-    fn flush(&mut self, i: usize) {
-        let block = &mut self.blocks[i];
-        for key in self.pending[i].drain(..) {
-            block.add(key);
-        }
-    }
-
-    pub fn finish(mut self) -> Links {
-        for i in 0..self.blocks.len() {
-            self.flush(i);
-        }
-        Links(self.blocks)
+    pub(super) fn finish(self) -> Links {
+        Links(self.into_tables())
     }
 }
 
@@ -143,8 +128,31 @@ impl Links {
         self.0.iter().map(|b| b.size).sum()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (Handle, Handle, u32)> + '_ {
-        self.0.iter().enumerate().flat_map(|(i, block)| {
+    pub fn ranges(&self, threads: usize) -> Vec<std::ops::Range<usize>> {
+        // Partition consecutive blocks by load, since a few blocks often
+        // hold most of the links. Keep small scans on the caller.
+        let n = self.len();
+        let width = n.div_ceil(threads).max(180_000);
+        let mut parts = Vec::new();
+        let (mut start, mut count) = (0, 0);
+        for (i, block) in self.0.iter().enumerate() {
+            count += block.size;
+            if count >= width && i + 1 < self.0.len() && parts.len() + 1 < threads {
+                parts.push(start..i + 1);
+                start = i + 1;
+                count = 0;
+            }
+        }
+        parts.push(start..self.0.len());
+        parts
+    }
+
+    pub fn scan(
+        &self,
+        range: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = (Handle, Handle, u32)> + '_ {
+        range.flat_map(move |i| {
+            let block = &self.0[i];
             block
                 .slots
                 .iter()
@@ -199,7 +207,12 @@ mod tests {
         for (&pair, &n) in &expected {
             assert_eq!(links.get(pair), n);
         }
-        let observed: HashMap<_, _> = links.iter().map(|(a, b, n)| ((a, b), n)).collect();
+        let observed: HashMap<_, _> = links
+            .ranges(4)
+            .into_iter()
+            .flat_map(|r| links.scan(r))
+            .map(|(a, b, n)| ((a, b), n))
+            .collect();
         assert_eq!(observed, expected);
     }
 

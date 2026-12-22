@@ -229,6 +229,26 @@ impl Graph {
         self.links.len()
     }
 
+    /// Each worker scans contiguous vertices. Only the ordered writer
+    /// mutates the graph, after all read-only scans have finished.
+    pub fn scan(
+        &self,
+        threads: usize,
+        visit: impl Fn(Handle, &mut Vec<Handle>) + Sync,
+    ) -> anyhow::Result<Vec<Vec<Handle>>> {
+        let n = self.vertices();
+        let workers = threads.min(n.div_ceil(128 * 1024)).max(1);
+        let width = n.div_ceil(workers);
+        let scan = |i: usize| {
+            let mut out = Vec::new();
+            for j in i * width..((i + 1) * width).min(n) {
+                visit(Handle::new(j), &mut out);
+            }
+            out
+        };
+        crate::parallel::ordered(workers, scan)
+    }
+
     pub fn states(&self) -> impl Iterator<Item = Handle> {
         (0..(self.vertices.len() as u32 * 2)).map(Handle)
     }
@@ -316,11 +336,13 @@ impl Graph {
         })
     }
 
+    #[inline]
     pub fn fork(&self, v: Handle) -> bool {
         let e = self.first(v);
         e != Handle::NONE && self.next(e) != Handle::NONE
     }
 
+    #[inline]
     pub fn linear(&self, v: Handle) -> bool {
         let a = self.first(v);
         let b = self.first(v.rev());
@@ -366,9 +388,13 @@ impl Graph {
 
     fn connect(&mut self, from: Handle, to: Handle, gap: u8, origin: u16) -> Handle {
         let first = self.first(from);
+        // A new vertex cannot already be a destination. For a busy fork
+        // search from the other incidence as well. If its list ends first,
+        // the transition is absent. A self-mirror has just one incidence.
+        let mut back = self.first(to.rev());
         let mut cursor = first;
         let mut prev = Handle::NONE;
-        while cursor != Handle::NONE {
+        while cursor != Handle::NONE && back != Handle::NONE {
             let link = &self.links[cursor.index()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
                 self.observe(cursor, origin);
@@ -381,6 +407,15 @@ impl Graph {
                     self.vertices[from.index()].first[from.strand()] = cursor;
                 }
                 return cursor;
+            }
+            // Check the opposite list after testing the forward head.
+            // Leave short lists on the ordinary promotion path.
+            if prev != Handle::NONE && from != to.rev() {
+                if self.end(back) == from.rev() && self.gap(back) == usize::from(gap) {
+                    self.observe(back.rev(), origin);
+                    return back.rev();
+                }
+                back = self.next(back);
             }
             prev = cursor;
             cursor = self.next(cursor);
@@ -444,6 +479,26 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_at_a_busy_fork_respects_direction_gap_and_reverse_origin() {
+        let mut b = Builder::new(21);
+        let g = &mut b.graph;
+        let source = b.index.intern(&mut g.vertices, 0);
+        let end = b.index.intern(&mut g.vertices, 1);
+        let edge = g.connect(source, end, 3, 12);
+        for i in 2..35 {
+            let v = b.index.intern(&mut g.vertices, i);
+            g.connect(source, v, 4, 16);
+        }
+        assert_eq!(g.connect(source, end, 3, 12), edge);
+        assert!(g.repeated_start(edge));
+        assert_ne!(g.connect(source, end, 4, 12), edge);
+        assert_eq!(g.connect(end.rev(), source.rev(), 3, 12), edge.rev());
+        assert_eq!(g.count(edge), 3);
+        assert!(g.varied_starts(edge));
+        assert_eq!(g.edges(), 35);
+    }
 
     #[test]
     fn dense_forks_keep_both_incidence_lists_across_storage_blocks() {

@@ -321,23 +321,27 @@ pub(crate) fn load(
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
-        let mut counter = Counter::new();
+        // Keep one slot each for input, merging, and dispatch. Further
+        // workers update disjoint tables while batches arrive in order.
+        let count_workers = threads.saturating_sub(3).min(4);
         let mut stored = Replay::new(
             memory.bytes().is_some() && storage == crate::FragmentStorage::Disk,
             config.scratch_dir.as_deref(),
         )?;
-        pipeline(
-            Source::Reads,
-            batch,
-            |records, worker| store(records, worker, &pairs),
-            |(batch, counts)| {
-                stats.add(counts);
-                batch.visit(|seq, _| counter.observe(seq));
-                memory.check("correction spectrum")?;
-                stored.push(batch)
-            },
-            threads,
-        )?;
+        let counter = Counter::new().populate(count_workers, |counter| {
+            pipeline(
+                Source::Reads,
+                batch,
+                |records, worker| store(records, worker, &pairs),
+                |(batch, counts)| {
+                    stats.add(counts);
+                    batch.visit(|seq, _| counter.observe(seq));
+                    memory.check("correction spectrum")?;
+                    stored.push(batch)
+                },
+                threads - count_workers,
+            )
+        })?;
         let spectrum = counter.finish();
         stats.correction_scratch_bytes = stored.rewind()?;
         pipeline(

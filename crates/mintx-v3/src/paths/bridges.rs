@@ -100,7 +100,11 @@ impl Bridges {
         self.links.len() / 2
     }
 
-    pub(super) fn build(graph: &mut Compact, support: &Support) -> Self {
+    fn candidates(
+        graph: &Compact,
+        support: &Support,
+        range: std::ops::Range<usize>,
+    ) -> [Choices; 5] {
         let mut exact = HashMap::new();
         let mut tentative = HashMap::new();
         let mut indirect = Choices::new();
@@ -112,7 +116,7 @@ impl Bridges {
         // that have outgoing arms but no eligible tip among them. Dead ends
         // must stay eligible for direct overlap, even at low support.
         let mut blocked = vec![[false; 2]; graph.segments.len()];
-        for (a, b, fragments) in support.links.iter() {
+        for (a, b, fragments) in support.links.scan(range) {
             if a.index() == b.index()
                 || blocked[a.index()][a.strand()]
                 || blocked[b.index()][b.rev().strand()]
@@ -169,6 +173,33 @@ impl Bridges {
             }
         }
 
+        [exact, tentative, indirect, rescued, extended]
+    }
+
+    pub(super) fn build(
+        graph: &mut Compact,
+        support: &Support,
+        threads: usize,
+    ) -> anyhow::Result<Self> {
+        let ranges = support.links.ranges(threads);
+        let mut parts = crate::parallel::ordered(ranges.len(), |i| {
+            Self::candidates(graph, support, ranges[i].clone())
+        })?
+        .into_iter();
+        let mut proposals = parts.next().unwrap();
+        // Resolve competing nominations at the same priority across all
+        // partitions before considering any lower-priority evidence.
+        for part in parts {
+            for (dst, src) in proposals.iter_mut().zip(part) {
+                for (id, candidate) in src {
+                    let old = dst.entry(id).or_insert(candidate);
+                    if old.map(|c| c.next) != candidate.map(|c| c.next) {
+                        *old = None;
+                    }
+                }
+            }
+        }
+        let [mut exact, tentative, indirect, rescued, extended] = proposals;
         // An ambiguous match also blocks proposals of lower priority.
         // Resolve both directions before changing any bases.
         for mut proposals in [tentative, indirect, rescued, extended] {
@@ -206,7 +237,7 @@ impl Bridges {
             );
         }
         bridges.join_sparse(graph, support, &exact);
-        bridges
+        Ok(bridges)
     }
 }
 

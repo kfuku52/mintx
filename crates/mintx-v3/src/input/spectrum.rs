@@ -11,7 +11,7 @@ const TABLES: usize = 1 << (2 * K - KEY_BITS);
 const BATCH: usize = 4096;
 
 #[derive(Default)]
-struct Table {
+pub(super) struct Table {
     slots: Vec<u32>,
     len: usize,
 }
@@ -39,7 +39,7 @@ impl Table {
         }
     }
 
-    fn insert(&mut self, key: u32) {
+    fn add(&mut self, key: u32) {
         if 4 * self.len >= 3 * self.slots.len() {
             self.grow();
         }
@@ -51,52 +51,38 @@ impl Table {
             self.slots[i] = (key << 2) | 2;
         }
     }
+}
 
-    fn flush(&mut self, pending: &mut Vec<u32>) {
-        for key in pending.drain(..) {
-            self.insert(key);
-        }
+impl crate::counting::Table for Table {
+    type Key = u32;
+    const BATCH: usize = BATCH;
+    fn insert(&mut self, key: u32) {
+        self.add(key);
     }
 }
 
-/// Keep insertions local to one table while retaining encounter order
-/// within each table. At most 4 MiB of keys wait across all 256 buffers.
-pub(super) struct Counter {
-    tables: [Table; TABLES],
-    pending: [Vec<u32>; TABLES],
-}
+pub(super) type Counter = crate::counting::Counter<Table>;
 
 impl Counter {
-    pub fn new() -> Self {
-        Self {
-            tables: std::array::from_fn(|_| Table::default()),
-            pending: std::array::from_fn(|_| Vec::new()),
-        }
+    pub(super) fn new() -> Self {
+        Self::empty(TABLES)
     }
 
     #[inline]
-    pub fn add(&mut self, word: u64) {
-        let i = (word >> KEY_BITS) as usize;
-        let pending = &mut self.pending[i];
-        pending.push(word as u32 & KEY_MASK);
-        if pending.len() == BATCH {
-            self.tables[i].flush(pending);
-        }
+    pub(super) fn add(&mut self, word: u64) {
+        self.push((word >> KEY_BITS) as usize, word as u32 & KEY_MASK);
     }
 
-    pub fn finish(mut self) -> Spectrum {
-        for (table, pending) in self.tables.iter_mut().zip(&mut self.pending) {
-            table.flush(pending);
-        }
+    pub(super) fn finish(self) -> Spectrum {
         Spectrum {
-            tables: self.tables,
+            tables: self.into_tables(),
         }
     }
 }
 
 /// Correction can only query a fully flushed spectrum.
 pub(super) struct Spectrum {
-    tables: [Table; TABLES],
+    tables: Vec<Table>,
 }
 
 impl Spectrum {

@@ -2,6 +2,7 @@
 
 mod abundance;
 mod compact;
+mod counting;
 mod filters;
 pub mod genetic_code;
 mod graph;
@@ -10,6 +11,7 @@ mod memory;
 pub use memory::MemoryLimit;
 mod output;
 mod overlap;
+mod parallel;
 mod paths;
 pub mod quant;
 pub mod representatives;
@@ -487,12 +489,12 @@ pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats
     let edges = graph.edges();
     let build_ms = start.elapsed().as_millis();
     let stage = Instant::now();
-    let pruned = graph.simplify();
+    let pruned = graph.simplify_parallel(threads)?;
     memory.reserve("edge translation", edges as u64 * 4)?;
     let simplify_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
     let (mut graph, translation, (completed_ends, completed_bases)) =
-        Compact::build_with_limit(graph, std::mem::take(&mut fragments.tails), memory)?;
+        Compact::build_with_limit(graph, std::mem::take(&mut fragments.tails), memory, threads)?;
     memory.check("graph compaction")?;
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
