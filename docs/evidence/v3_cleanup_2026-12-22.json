@@ -1,0 +1,718 @@
+{
+  "baseline": "df851c5b",
+  "selector": "bdd7b2a7",
+  "candidate": "2e7c57e8",
+  "scoring": "b1dc7e52",
+  "baseline_binary": "f7df859e37840eed620e70f78823ad0fcf5b201de918e93b7ea659ac2608d5db",
+  "candidate_binary": "6a5a7a170170ce487dc4a2f2e904b33b21c823b5c4bde4d3cad02fabdb0a7e38",
+  "frozen": "Tue Dec 22 22:28:24 2026 JST",
+  "platform": "Apple M2 Max, 12 cores, 64 GiB, macOS arm64",
+  "versions": {
+    "fastp": "1.4.0",
+    "chelae": "0.3.0",
+    "cutadapt": "5.2",
+    "minimap2": "2.31-r1302",
+    "salmon": "2.13.0",
+    "rnaSPAdes": "4.3.0",
+    "SRA": "3.4.1",
+    "python": "3.12.16",
+    "rustc": "1.94.0"
+  },
+  "seed": 20261222,
+  "reference": {
+    "at": {
+      "rna_fasta_gz": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "genome_fasta_gz": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+    },
+    "rice": {
+      "rna_fasta_gz": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "genome_fasta_gz": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4",
+      "nuclear_ids": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2"
+    },
+    "human": {
+      "rna_fasta_gz": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0"
+    }
+  },
+  "libraries": {
+    "SRR1162166": {
+      "split": "development",
+      "study": "PRJNA237342",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 82.64043,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina Genome Analyzer IIx",
+      "spots": 10302803,
+      "source_sha256": [
+        "b7ed8fd56153117f42af38ba1043a6948de6f0a2328fbfc83cc90af62aaf2701"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "6917fe8fdb0ede40f6c9315bc92454c6b67d9c63b6a5b23ab371dee3c685ed30",
+        "10.1.fq": "c92921b7a90a90325672fe9da86e8d9046ad93be707867d98d8591cc53b53868"
+      },
+      "salmon": "e2aa64b0c85965dbd7071e9914cb5cf7139e35a4af66a1afa71194fc29ff4bfb",
+      "fasta_sha256": "e9c28783afcd06b9349d357061b09b762e35083d4fe86fff0b01b9fdd0321db1",
+      "quant_sha256": "05aa566bcbeaa46455d0c9d88d619a9c8e59d5ceef4e1dc32c2630944336b507",
+      "confidence_sha256": "e80ac16ed7b658566f2bd5b5c538b3b37768a6082ded432ce388650411342658",
+      "selected_sha256": "efc2582c8d387b524ca6f9679503967db69da21e2a693a4f6a31ffeb00794890"
+    },
+    "SRR1161813": {
+      "split": "development",
+      "study": "PRJNA237342",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 46.13514,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina Genome Analyzer IIx",
+      "spots": 10495542,
+      "source_sha256": [
+        "b27fd1bedd70fdd05fbb9f812b7c2ed041b81c61c3323a1b5ac8d6f6b0122af5"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "fd56743a63451e1d621827f77660cbb9aee754e4295789a225612aca9ad07a1e",
+        "10.1.fq": "7351b11567fba991f580dafb5d46be647a46b5e970f0ca6b39c1d347767362e6"
+      },
+      "salmon": "0e18ca80b9bf4e7619d3fa6e650c014cbb80313a24602a4960b52fae8d5efd82",
+      "fasta_sha256": "0e5b2385ac3f9a3a9fa4b4583645dba1d8330dee41169a22e4efc7ecc1bb4567",
+      "quant_sha256": "9cb51e502f8764764b5f0890463a81dbfabfa8888b27c540ebd1a5044af2b6c9",
+      "confidence_sha256": "ae5518c1f23307f03c6775a2cc731d823c00b43c5af28322fe2bf0aad7e9cd4a",
+      "selected_sha256": "e9628cbfc8f98a5d151a6a5dc90065ec8855e91942de7f75d375641b5e22d2cd"
+    },
+    "SRR17882806": {
+      "split": "development",
+      "study": "PRJNA803361",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 96.86282,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "BGISEQ-500",
+      "spots": 16762342,
+      "source_sha256": [
+        "edb85b0297f616b6a5de9066b5a30b6681d1a5edf46b8a99256f00f47e3c46f7"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "4c1790f29a55fd053ef5f08422f923facb1475b745c953a6dfeb95926e993ecd",
+        "10.1.fq": "77d39c3ef1a269522c31b463a3039f31ac262ae7cdbd130e9983fad381fae537"
+      },
+      "salmon": "7b3b2b620d0b1c04e3517b89f563f67b1401c6bfbd1876d976254436a88e16f1",
+      "fasta_sha256": "6420572bc695a43846855153a15c627d16b05f263bdc50dc8cc3d8c964551942",
+      "quant_sha256": "d664894e3dde656ecc0c0caf1bb4e8da641f9db4164208e9e6143169cc5125e5",
+      "confidence_sha256": "833c98c20cfe2e6b40bf17440da2f310e02adb587e7f601e5f1d0f9c890d67e2",
+      "selected_sha256": "aa14ed52060cc0c98e2265563212c01a083c3f72b6dfeee70efd58ad589c4436"
+    },
+    "SRR1162222": {
+      "split": "development",
+      "study": "PRJNA237342",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 70.61769,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina Genome Analyzer IIx",
+      "spots": 10003789,
+      "source_sha256": [
+        "bfc6e992669f2794894c5ca28ac254431f323ed425360efb222900f253514cc3"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "19b2f795959f6fe8094034b549aa042fad2f8a78556248fa329a11ce2c2a14ec",
+        "10.1.fq": "b4003beb25ee9894963f979e670634a44464799fbc0f74e0e73c38f580efc06e"
+      },
+      "salmon": "c28de3f8f7dbaff46deb6ca0dd37d43f90631a5b54af8b31e07645d507665f44",
+      "fasta_sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730",
+      "quant_sha256": "d071dd1b7fc16007b3716134c90b743ed4875ef864fd5ddc8c8f8b879009480c",
+      "confidence_sha256": "12a66944884463b81e064f288b631990e59c824af6896564287321df7556b16e",
+      "selected_sha256": "3a6ce3f02078d908afa6433beef6a67e22a1937659b071c9edafb579ba5b2820"
+    },
+    "DRR290978": {
+      "split": "development",
+      "study": "PRJDB11645",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 84.5923,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "NextSeq 550",
+      "spots": 10007869,
+      "source_sha256": [
+        "ab760fa35c70b6eb5e7397c58f88a5d524e3499b9758cb5aa68164be2dcfb214"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "a416beca9c5145de0ced462b294b57e4f2b6e660a9344fc40d37c402e9d87476",
+        "10.1.fq": "3307e302a2d210aa190ef490da9c20070eaea412b433d6a8edec0c4e093e031c"
+      },
+      "salmon": "e65d9c39afa459d81125bc3d874ffe6ce73564db0c40f1205f94eb47440a1088",
+      "fasta_sha256": "05e29bed1e51b7e6bff639bce2ea8afcd630a171b0885f31c20f502b4b820370",
+      "quant_sha256": "c0d4db0a8c3f33207788f621530a002f68cc9df9b90d24777e3c9b1181722cde",
+      "confidence_sha256": "246b3108d1b3aeaa68c0dd71e24a943131f1b821706675220e5f118518d17071",
+      "selected_sha256": "13d1c7a0f48405c709a2f49dc258be21ece4c8bd4f92856b4ca11277030b2bb6"
+    },
+    "SRR11551041": {
+      "split": "development",
+      "study": "PRJNA625566",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 88.76018,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina HiSeq 4000",
+      "spots": 10001804,
+      "source_sha256": [
+        "4f881cfa562ddeda0ccd5565108d382d4c879bbbd602ed94c2e4c49680189e7f"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "ab866d1f2cf6d8928aa1bb335f9b9ea2a158f3341620c9f631c22922a4b59caf",
+        "10.1.fq": "53fb46c654668381bbf5f43f3704d4518bfbcacd817b186ac441dac6c0aa59a3"
+      },
+      "salmon": "8e59c3e2249988d396826171656eb6c3003b931adc1121ec2c4a61456335d2fa",
+      "fasta_sha256": "7ab1d8ef20287799275f1e124edfc10da3b0b80278a1eb13fcb6dc926b444a19",
+      "quant_sha256": "c72d1eb9e0c5adba58e39cfc531c11db5e8c37e1579fcf4a9523574a0a17f1fd",
+      "confidence_sha256": "82790a674540fe35e4fa6f53e51bba0169a32293789bc1f9e5fc77ff9e0ce9f9",
+      "selected_sha256": "14fb15ca63ce6212109254c06ad8f300d5b95871578fe5a41a3e45749804d43a"
+    },
+    "SRR18808256": {
+      "split": "development",
+      "study": "PRJNA828011",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 96.53982,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "NextSeq 500",
+      "spots": 10003826,
+      "source_sha256": [
+        "806c49a34172a08365e1ece654e5d83fd2a16f04472ba5e59a5fdafc4b956825"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "cf52ad9736f1a4f6cadf4b0b0323b48a3fa24ae9af40a3b47e8903429cb30b22",
+        "10.1.fq": "b9b47e609b8a459bc85c904430f926f34bc529473404a03dc59c80226e3c1151"
+      },
+      "salmon": "5f1a1db3747599885bcbfddbeabda99731087c86ba4648e7f62493aae6b64a4c",
+      "fasta_sha256": "0873d3ca4a0c831318ed588e4b4681bd5f6539a6173bf4a3db6ccd77df133053",
+      "quant_sha256": "3f46d5af161658a1951263c3a29533279c1c8fc7163a7aa32161b4d5186c5a6d",
+      "confidence_sha256": "d8626deeceeed7ddc4281a8f1750a791d7499ed814b82086138ad711ded7361c",
+      "selected_sha256": "f78db40dd47dce9d2840a190d768e5621969e3bb4b39f08374286f2d395b7d0f"
+    },
+    "SRR13257556": {
+      "split": "development",
+      "study": "PRJNA685591",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 97.48798,
+      "salmon_fragments": 10000000,
+      "layout": "SINGLE",
+      "instrument": "BGISEQ-500",
+      "spots": 18975131,
+      "source_sha256": [
+        "c404c9b42b708210c4f44107f39725964535da42ef076498c7a8825afdbbd4d7"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "0a73187a015321cdd93d58710d94f963c28a52cfe9957c61df65b3758c4327ea",
+        "10.1.fq": "23f114cc6f559044b6b623b31cb0e56501f01a5243859033bf10acf3f107bfe5"
+      },
+      "salmon": "816c56cba7b85c79506c4d09cc4d6770948f39bde0b4c3fc4cf9f6fbff8b1f45",
+      "fasta_sha256": "8413fec3731df34968643c9f086819fd77ad60968c7af531f16226ab1d00e2ad",
+      "quant_sha256": "ecab85b7cfc6c37214b4335055aca6b920c0bcd8b9b50e9b00ee4b9b521ba9a4",
+      "confidence_sha256": "0cc71fb21f7e8d024bfe16fbda942e61ef87ad050086b3139bde652cfcb5a8b4",
+      "selected_sha256": "09ebcfe9285e2dda9876877f52b7587525e2e027272ca8c4ee6f202feefb32ac"
+    },
+    "SRR12023559": {
+      "split": "development",
+      "study": "PRJNA639684",
+      "species": "Oryza sativa Japonica Group",
+      "salmon_mapped_pct": 92.18928,
+      "salmon_fragments": 10000000,
+      "layout": "PAIRED",
+      "instrument": "Illumina NovaSeq 6000",
+      "spots": 18930413,
+      "source_sha256": [
+        "d695c70d41295518bd750c4bf8eb7527c1047d008466a3e76abb904aefc6e1e7",
+        "3c3d43bfcf522a4c9358ef220a13589d4a4158550bd506d133a8c5c9466815ae"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "525898d65fa75b388ec759da8e47d7f6b7d1e05a7f6152c38b52f76165d5c165",
+        "1.2.fq": "30a3594fff1eeb7c26ed422a4ea61ea8f1c1104d91dd288309d71f570bdbcb8c",
+        "10.1.fq": "e18ebc906d43b204d3258b3194d97e7e1fb46ebb7a18084c7175f88777af20a7",
+        "10.2.fq": "58f64c0e1eaef55c78a06d7f885b1486d7bcd40db95264d384b8bd56720f767f"
+      },
+      "salmon": "ebf1718befd3784fcca07f11b6b9a3300fecded1b6e361329f02c062fd96e24e",
+      "fasta_sha256": "22e5d9524661ed1620623f174b6e4985597dc22a961389cdf93efdf99e5e13a9",
+      "quant_sha256": "2ac04e3adfa17a3e78a35eaf3e3ae18a87e42af83afce6581e481c655a6c1802",
+      "confidence_sha256": "d48241aedc2af0fc1c30c8f086b9205e69fe5b85cc1cdfeaec28a584cea8e22e",
+      "selected_sha256": "61e8476108379123aa02a842daa07e11d07de39e7ea2dac54786e5dfb078e93f"
+    },
+    "SRR27588189": {
+      "split": "development",
+      "study": "PRJNA1065785",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 97.83379,
+      "salmon_fragments": 10000000,
+      "layout": "PAIRED",
+      "instrument": "BGISEQ-500",
+      "spots": 13624108,
+      "source_sha256": [
+        "e52eb0d7e0a5e37310070e464a66f0463b09ef9692d93ee08810099477225745"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "efbb8255dd897b4b9ed1a5a74725f9fd43586f837786a334826ffb4af2132a07",
+        "1.2.fq": "a22a32b9f28cfac91f7c9754e2537d5e00fbfdbda9f05bf8183b5c3beeb7c968",
+        "10.1.fq": "c295533af1a86e93acc62cd6203d85a0ec14ad0f559c21cb378e3ca636ef80b6",
+        "10.2.fq": "69c9ee8aa435ba2bcefbba2fd80a707655bc4901f23310aa329742a48831e85b"
+      },
+      "salmon": "79cc6d248412bd621c50d2519d0e790a855a238a2a66628fc2404b006bcb86db",
+      "fasta_sha256": "f1a5e717b743058f00d9eb7e3ddb4aa933ee2bd8beaa8506ca0cff68413342ce",
+      "quant_sha256": "5eec24be8d7a3ecbcbd9708fb8b93ab390398e9b9fc08ab9e3ae10a764edac6a",
+      "confidence_sha256": "6175b0409e63ea1d4efcafa839b24a25110f885235b42992577380b651009414",
+      "selected_sha256": "88b7650e288356598974d5f5fc32e8bf2041476212896707673faba35db984ae"
+    },
+    "DRR706993": {
+      "split": "development",
+      "study": "PRJDB35721",
+      "species": "Oryza sativa Japonica Group",
+      "salmon_mapped_pct": 91.14244,
+      "salmon_fragments": 10000000,
+      "layout": "PAIRED",
+      "instrument": "DNBSEQ-G400",
+      "spots": 15286525,
+      "source_sha256": [
+        "8b80868d206b5deccf16b3b5a260d1a6f26d36a3cbb73de00e5c670c88f4ccb3"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "f7059bb2fd9ba1322c4d3358391ece539f77836fde3afe8e047e9ad6b907b8e4",
+        "1.2.fq": "e2a486d97a60424194d173e0f0b41503e4ede0a978ac8a4bcb633c4b018be277",
+        "10.1.fq": "1df65650b89d8d2ed1639ba38d4e7afae1619ce34dd682d2c2fb4a2ace3856c2",
+        "10.2.fq": "79c1561d8f476889ba3f2d753110ef344ad1b396797c17fb2d8c99622fd0465f"
+      },
+      "salmon": "d263373b9df4b44bad5b660869e50a356fe62cb2b56a53ad533d5a0593c21520",
+      "fasta_sha256": "cabbd60ed6e8efc577cdc3390baec94c39f1651bbcc053257ad3c2a341dd93e9",
+      "quant_sha256": "9e7963dda533db9a41040842c6874e4c34e10959516e5c4d027f00d4d617e1d6",
+      "confidence_sha256": "5b83032919d5444b9da6d21656c542cbbfbd5e1a54fc79d3a6b39ae9970f5936",
+      "selected_sha256": "cf07194cc7ce27c6d3c3c50a95ced7222d63612e7d06da0543790c3591e016bc"
+    },
+    "SRR3380735": {
+      "split": "development",
+      "study": "PRJNA318407",
+      "species": "Homo sapiens",
+      "salmon_mapped_pct": 86.06238,
+      "salmon_fragments": 10000000,
+      "layout": "PAIRED",
+      "instrument": "Illumina HiSeq 2500",
+      "spots": 21892250,
+      "source_sha256": [
+        "ee1aca50bbe4a7c2d7ba572ac3ae724daed5487813154486885be1b034eb0afa"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "f9d36745c0fe9cb65577e321f4c6004e1a1710a8fb5945e9241832fcec698e74",
+        "1.2.fq": "2b2be17d31c72debf504cab71dd77cc4cff145d948b9d8bd0eb0fc55455c75e7",
+        "10.1.fq": "3ae140948b003cee8d69fcf80540ab04df9da660b315cbd3de7d181979342b24",
+        "10.2.fq": "401123895d691484d7225f612be8846ab65d6e9ebaf1220a12489f0b66af630f"
+      },
+      "salmon": "5d233d74b74ac9fda7e0139e1a3a907abf1918a4336b12ba852e667a77b06b7b",
+      "fasta_sha256": "e52a6cae177cec44b21478e9d802c7b4495f9fd199f0878744d4572162ecc6d1",
+      "quant_sha256": "e281339f5a7d739c7d0ab92c40f2b359ba675525736a513376680fa479f79658",
+      "confidence_sha256": "ab99933cecc34b9c03f39de7746222c0cf312b77737e079d665abff47e00d7c7",
+      "selected_sha256": "06ddfcddc0b7a9946279f7414a146d209f6735e0ee2cfe31e6b653e7ac0d4b4b"
+    },
+    "SRR3380743": {
+      "split": "development",
+      "study": "PRJNA318407",
+      "species": "Homo sapiens",
+      "salmon_mapped_pct": 86.92592,
+      "salmon_fragments": 10000000,
+      "layout": "PAIRED",
+      "instrument": "Illumina HiSeq 2500",
+      "spots": 28598296,
+      "source_sha256": [
+        "800a3f516051f705c76bea8f23f74703186a6c9ed94478084a64ae0563511c9b"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "86d83c7618ce62f48871f3c988937b18a1fd7fef238f618407ca437b3fe94ac1",
+        "1.2.fq": "7e01445a8a30d52641bb0abe27b286ae6c3c467c8705de52a9ac0c75916b0c52",
+        "10.1.fq": "f913779e7fb641b32c11c55cf1173bc2e8893f1b3c886041b360e2c82a9b1461",
+        "10.2.fq": "eb89630976637e1106f90d10092157084c1ebc5a6fbda0d99c096af31187ecf0"
+      },
+      "salmon": "93903c6af5b62f583bbd8f781bc057f11ef10e75258c2219710d5c7fef8aa860",
+      "fasta_sha256": "e864362406c6b570936385d81fd4e51ee28237adff9d916b43c33bac68005c9f",
+      "quant_sha256": "e124c8a3a425dcae3f498a0d2d9d7c56cc0de2a50f50f6b8967f7aa884ef154d",
+      "confidence_sha256": "12679e5734a3d996e957e5c6b6a7bad84a58fc02611caa12b1f4475eeefe495e",
+      "selected_sha256": "1e3a664e3dc7cc6c466415628f40caee1651fd184720aa0b3eb71d81a83c6c4f"
+    },
+    "SRR4295786": {
+      "split": "validation",
+      "study": "PRJNA344453",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 93.4288,
+      "salmon_fragments": 1000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina HiSeq 2500",
+      "spots": 1362829,
+      "source_sha256": [
+        "47f6fa1e0a2ebaa1e9f3121ee1e486ee60b9db3a1c4792300a1fbd74e5c9dc09"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "39549a7ed6fde51ce62033fc1c87440f1e633c8292f5369d7893482d66a9a1f0"
+      },
+      "salmon": "07dad6542a24a01fc5ac98e4e81d0177a98195f3010ca89a9018ab298be7df9d",
+      "assembly": {
+        "raw": {
+          "input_bases": "50000000",
+          "input_records": "1000000",
+          "k": "19",
+          "correction": "false",
+          "merged_pairs": "0",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "2513735",
+          "output_records": "7374",
+          "output_bases": "2386320",
+          "fasta_sha256": "f35c7231d7e958a9889079089aa1f39a01ac1373c584feb0a64b451b09611b2c",
+          "quant_sha256": "98722b24d66f8700370e9fa7d900460ec925880a126c6e8a572a4f07f2bd8d3f",
+          "rank_sha256": "b14af67377bfab3b03dde7278d3170dfdfd78e2d1758019ce935e9ac03d7fba5",
+          "selected_sha256": "a9b047063c04f6a8bd59808286ffa5d23eea4111b33e2bd94a3a3ca071760595"
+        },
+        "clean": {
+          "input_bases": "50000000",
+          "input_records": "1000000",
+          "quality_clipped_reads": "12425",
+          "quality_clipped_bases": "158594",
+          "k": "19",
+          "correction": "false",
+          "merged_pairs": "0",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "2505862",
+          "output_records": "7368",
+          "output_bases": "2384754",
+          "fasta_sha256": "8b6de3ad073b5c7ad6b603c24f35df4728556f9b4a088fd65d38a84a9759e97e",
+          "quant_sha256": "387081fc5e582ff991510b0439876e3b82259b358f11016ccf728e256035de71",
+          "rank_sha256": "72a98fe6ab2044ac1fa84ac5f5534c0fe52171482dca140a33e05e50ada8239a",
+          "selected_sha256": "624bd972ebb5d3adaa8b22e93a76cbb9879daf0144f5adc6f72e3478c72b8c47"
+        },
+        "spades": {
+          "fasta_sha256": "2c14b11c31bafa84afffb7ee4d16b2870f9b48cb572ffa57738de171d239123b"
+        }
+      }
+    },
+    "SRR4426588": {
+      "split": "validation",
+      "study": "PRJNA348676",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 93.2414,
+      "salmon_fragments": 1000000,
+      "layout": "SINGLE",
+      "instrument": "Illumina HiSeq 2500",
+      "spots": 3494187,
+      "source_sha256": [
+        "b8b130ac5f4423c987525ef8d646c706a9ed80b2a26524345427065703802e9f"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "6b29b4826f2fdcf0969282f78199cf8a5f9a0c49ce9cc6f12cbb2b12b8ee92bc"
+      },
+      "salmon": "9b533b3ac6f234bcd8e6b3c02e661c912fe77a2ef4d46ddcad39b92b617f4524",
+      "assembly": {
+        "raw": {
+          "input_bases": "100000000",
+          "input_records": "1000000",
+          "k": "25",
+          "correction": "false",
+          "merged_pairs": "0",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "4354694",
+          "output_records": "30078",
+          "output_bases": "10745263",
+          "fasta_sha256": "07b99781a0f3872b894d26a2c8049e04f2d9df35de050258c2171d44de88dad7",
+          "quant_sha256": "602cf656af20df400ee53221cbaf947bc3748f8ea6912fa1262445dfb256e4a1",
+          "rank_sha256": "56e99bfd78c852f6fb9b3029c01f45057f87c50d4b38eaf8aaa035664519e0d4",
+          "selected_sha256": "096fec581c1ee7e6ff99d82a28dde7a65ee372638aea514149673a69caed3e39"
+        },
+        "clean": {
+          "input_bases": "100000000",
+          "input_records": "1000000",
+          "quality_clipped_reads": "139531",
+          "quality_clipped_bases": "3332307",
+          "k": "25",
+          "correction": "false",
+          "merged_pairs": "0",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "3813105",
+          "output_records": "29807",
+          "output_bases": "10604385",
+          "fasta_sha256": "930da475eee63c39437498b7b3ea130ba1a712f9cc222cdc4b1cbfe15130e468",
+          "quant_sha256": "ee671461e0de378f1d63cbb4a21e1eb987f74ac4ef027e89a7bb125a1630eaf4",
+          "rank_sha256": "5affde60f119650526c76bbce39e7b3de7d90ee4a5a103b81904cc36141658b2",
+          "selected_sha256": "aa9aa5c2b548f74a6acbdfd31563678d1c3478c011b6c39c064987554ae7fc07"
+        },
+        "spades": {
+          "fasta_sha256": "fe9e51a3be0ad3e5884ded5e6b232ebbfdabd296d299a0a1bfb003f909365c49"
+        }
+      }
+    },
+    "SRR12983928": {
+      "split": "validation",
+      "study": "PRJNA674487",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 95.3434,
+      "salmon_fragments": 1000000,
+      "layout": "PAIRED",
+      "instrument": "Illumina HiSeq 2500",
+      "spots": 3480572,
+      "source_sha256": [
+        "92e4d0db8d06c88e6bf31d5ed6baaa134ab4d288d7854aa62503350909f5197c"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "b68d1be76c041bfedb29f6144675cf76e3d2aa22a93becc4e01c50dc512324b9",
+        "1.2.fq": "f25b6692c7f75218949b53ea43262fc6c7731930a3136cf9154ef79f0226d926"
+      },
+      "salmon": "6058141c7a7d283c71875c77793d3f1acfd0f6930cad0f788cd6578dda319277",
+      "assembly": {
+        "raw": {
+          "input_bases": "300000000",
+          "input_records": "2000000",
+          "k": "31",
+          "correction": "false",
+          "merged_pairs": "464738",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "7769889",
+          "output_records": "27601",
+          "output_bases": "29551564",
+          "fasta_sha256": "bd96817e63a2cbfb7c5a4329a47d7e1d5ebc2414496c090d362f567916e25b34",
+          "quant_sha256": "83506395cd193b702bd5ce99ed5c5aa0e1b43a3d607bb5d9bea6a14407a7c705",
+          "rank_sha256": "4521e0b47899bc396b3a523289bb97811e2c53a0e10313a238400aad863c01b1",
+          "selected_sha256": "d8cacaeb8f2fdaa1255717e36f37964ef9caee92a2f6ee74c6e30de88e1a962b"
+        },
+        "clean": {
+          "input_bases": "300000000",
+          "input_records": "2000000",
+          "quality_clipped_reads": "10989",
+          "quality_clipped_bases": "39355",
+          "k": "31",
+          "correction": "false",
+          "merged_pairs": "464816",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "7762841",
+          "output_records": "27600",
+          "output_bases": "29551285",
+          "fasta_sha256": "3ac55a0fd1de1960ee9736f0f81e7c9326c19e00310a60b099a6bf115dbce3ab",
+          "quant_sha256": "4cd5bbfe05364307a48e893aff82fd327e51c7eba616584f4c55e25f0272590c",
+          "rank_sha256": "ec562d3dde69f6df55cd1221d33d3013046c9c9ae1d43186887d51dea657f4a3",
+          "selected_sha256": "ffc7802daf4f5623e61965e925c3b1f46278f1963f46f0a724b93b923653378a"
+        },
+        "spades": {
+          "fasta_sha256": "0bd27ada0a1a579d12efca4449d5d61681ee0c659371fb5a0e67b194ebce3880"
+        }
+      }
+    },
+    "SRR6057939": {
+      "split": "validation",
+      "study": "PRJNA408295",
+      "species": "Arabidopsis thaliana",
+      "salmon_mapped_pct": 10.9418,
+      "salmon_fragments": 1000000,
+      "layout": "PAIRED",
+      "instrument": "Illumina MiSeq",
+      "spots": 3487987,
+      "source_sha256": [
+        "a843a9af808a1539b241b4e2a9ac599f154d1630a43b1ea597abf6c446635e94"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "c7eb99eecf6c9f0017763a295d6fb976e956b990c9cc6bf83f8412c5ec737757",
+        "1.2.fq": "039d632119e12902545561f5978521b85d03cf8ff2fd6a603c8d9d9be9611515"
+      },
+      "salmon": "ad80fcfd65285683413c62fc908fdb0a7c4431f878190aee9eedfa39e93c160c",
+      "assembly": {
+        "raw": {
+          "input_bases": "600000000",
+          "input_records": "2000000",
+          "k": "31",
+          "correction": "true",
+          "merged_pairs": "927802",
+          "adapter_clipped_pairs": "12441",
+          "graph_nodes": "8278008",
+          "output_records": "24481",
+          "output_bases": "18804188",
+          "fasta_sha256": "c7580ac49a8ce2bea9d32c92999d0c3621b8d0d9a74913fe94d30b0bd333cf11",
+          "quant_sha256": "cd4fefdc9aa902ef782921f352c6e538b0493c193f8aa6396b79c27dc87a05ab",
+          "rank_sha256": "ea288c53bb939802ddb0f07c0d574efe968a911d2f925bc1d9df03b3d31834ea",
+          "selected_sha256": "2e2cb6eee1005485c902f16d4de5ddcbeac6c6c5641cf6014ffab551ac1dd643"
+        },
+        "clean": {
+          "input_bases": "600000000",
+          "input_records": "2000000",
+          "quality_clipped_reads": "1893716",
+          "quality_clipped_bases": "151156753",
+          "k": "31",
+          "correction": "true",
+          "merged_pairs": "946734",
+          "adapter_clipped_pairs": "10710",
+          "graph_nodes": "5192864",
+          "output_records": "24010",
+          "output_bases": "18304887",
+          "fasta_sha256": "34f67e293ab3ce6bbe8a8585c45cdbb4c61f75661ae833a63f86148e6f223549",
+          "quant_sha256": "e1264b214d91529bb15c04ba931b69da4fd486b17e5da9a42504892595e82f6a",
+          "rank_sha256": "35bb6206634d7d3d1e541870d092fb47578836f9a6c95df4ab8625b7a0282285",
+          "selected_sha256": "4a218517ed236a029ae1fca3b97ba2216329cbcb89a9e7e7aaa089656301c4ca"
+        },
+        "spades": {
+          "fasta_sha256": "66874e52f4dd50eae8b9249037217fa563f505e4ab0a30965b813cd73acca024"
+        }
+      }
+    },
+    "SRR28867087": {
+      "split": "validation",
+      "study": "PRJNA1106882",
+      "species": "Homo sapiens",
+      "salmon_mapped_pct": 84.586,
+      "salmon_fragments": 1000000,
+      "layout": "PAIRED",
+      "instrument": "NextSeq 550",
+      "spots": 4034248,
+      "source_sha256": [
+        "0ea67e1c40d8e9a31db3c0776b06a4dd905f5e7c27cc9f73c0bf96c88b506fae"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "2e632233a6657f2d81c3de6e90b33451bb0fe2747e58a371d0ae8d796042920c",
+        "1.2.fq": "474618097673798bb683eb1d30abf73010a256bce21ac5c627f570e80596b21a"
+      },
+      "salmon": "884ff8a2acac3ba33a417c4d098dabf4157eeaf063972f64e19b06d940cf43c2",
+      "assembly": {
+        "raw": {
+          "input_bases": "151157629",
+          "input_records": "2000000",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "118808",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "5601256",
+          "output_records": "1910",
+          "output_bases": "925176",
+          "fasta_sha256": "373afd788dc342715a9a52b892034703cd39f95dd912660bc3bf98b67dfc917a",
+          "quant_sha256": "972a735f9e51fdecdc141840ccebfe7378bbbd41fa87f57d1ca4a8a37644d348",
+          "rank_sha256": "04d941d6bbb4618f71d1f18d2f242c5fb899ff06a9ba90569e15ba098be86e41",
+          "selected_sha256": "cf7b6f562a84d170edf09fbeef626bb6d603fe7156f01f1c6dc46022009275fb"
+        },
+        "clean": {
+          "input_bases": "151157629",
+          "input_records": "2000000",
+          "quality_clipped_reads": "258968",
+          "quality_clipped_bases": "1060354",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "119162",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "5466574",
+          "output_records": "1957",
+          "output_bases": "956693",
+          "fasta_sha256": "42fb16dfa2bb917a09b6703d54abbe8e219857fefb07dd1ee4acfc9b740926be",
+          "quant_sha256": "ca832d87ac8a59bb02d078008431ccddb89f914f588c08e68fc425204e007176",
+          "rank_sha256": "af62b8e0ab3f605a4e19b6244c21a5461f360af47cb7c99a5709d111ec668a9e",
+          "selected_sha256": "ea8ae7a71662850cbbe9a0687287c49e91b24691d7f2e830726512524d0dd12c"
+        },
+        "spades": {
+          "fasta_sha256": "786f25d5b60f04494ee8fc0cb16524d504d6b19cc0b3078b30cb5fac8976870b"
+        }
+      }
+    },
+    "SRR28867080": {
+      "split": "validation",
+      "study": "PRJNA1106882",
+      "species": "Homo sapiens",
+      "salmon_mapped_pct": 91.5477,
+      "salmon_fragments": 1000000,
+      "layout": "PAIRED",
+      "instrument": "NextSeq 550",
+      "spots": 4390895,
+      "source_sha256": [
+        "4a66a019779db0dd17c7e56b622121fc24c58155df9adeba9ea1b5ef3ad5a58a"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "4cd90ccf834d175515f3754906a4ecd2c94848c73780fb694c19284bcded2849",
+        "1.2.fq": "9e70390f559c557b00460bf9ff080ceebaf7084fb452a9f3f625190270d66b97"
+      },
+      "salmon": "0484e4034992333eefc792210ce7f443a8df48ea3726a77d35cac43067f7f022",
+      "assembly": {
+        "raw": {
+          "input_bases": "151132618",
+          "input_records": "2000000",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "214789",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "3247256",
+          "output_records": "1232",
+          "output_bases": "652916",
+          "fasta_sha256": "00603e97cc98cc1e2a56352a2dc51c50b55cd0323f44ceb577a60080d43d9b8f",
+          "quant_sha256": "2e5245e1fe01c7851b9dd1e0a6a490c056b4d7d31fa5e0a17f4d32b9784634e1",
+          "rank_sha256": "62a0c0345536c13647d2a826fb44f128976e90bd71615bc8fd49c4d514398f3f",
+          "selected_sha256": "3458197c31ee7616084eb540c2104c31937623128e6fb4a6d97236937ebc9e94"
+        },
+        "clean": {
+          "input_bases": "151132618",
+          "input_records": "2000000",
+          "quality_clipped_reads": "212938",
+          "quality_clipped_bases": "851239",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "215152",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "3149658",
+          "output_records": "1264",
+          "output_bases": "669324",
+          "fasta_sha256": "1efa09d3d4e87b4dafc2b7135e421acbb389ea28be7ea620bd505223792eed61",
+          "quant_sha256": "c4c2caa6c5e059ef5ef59bcf0b116ffc132a16d76974ca7fcd26a2ce3c9f4871",
+          "rank_sha256": "f4215e77cf23d686039b218a41842e1a769b8f6bb9e6c58dfde24f1f9c4811f8",
+          "selected_sha256": "cde527433cc8d6b22d10e85ef0072b7141a445fc683ce2c44d321a4138cdb447"
+        },
+        "spades": {
+          "fasta_sha256": "dcda6f360072f64014a3b0a7d12ac193617b084d014a674fae01f7e22dd2421c"
+        }
+      }
+    },
+    "SRR28867081": {
+      "split": "validation",
+      "study": "PRJNA1106882",
+      "species": "Homo sapiens",
+      "salmon_mapped_pct": 88.6948,
+      "salmon_fragments": 1000000,
+      "layout": "PAIRED",
+      "instrument": "NextSeq 550",
+      "spots": 3958058,
+      "source_sha256": [
+        "6c76a0b77de09c991078b8ba165dd4f097c5343d4923db551a760b9663a80afb"
+      ],
+      "fastq_sha256": {
+        "1.1.fq": "3e9e3c09019c7160739a12f044c00c1d4b425de03e7c93bbf7c58bafd5808dfa",
+        "1.2.fq": "4f99fd4f611d85439ae080ab832ccd25a7e4d7a73438862a40e94cfe8f6d5095"
+      },
+      "salmon": "8c95bfcb554a81222ebfb74364bd9fb3a8456d819cc083b51722f9d4460a0b1d",
+      "assembly": {
+        "raw": {
+          "input_bases": "151183126",
+          "input_records": "2000000",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "111012",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "3305927",
+          "output_records": "1555",
+          "output_bases": "771709",
+          "fasta_sha256": "75db3cb633e06469443fae35260ab0dbda69ea519cd2993be0a42bef2860ed57",
+          "quant_sha256": "6bed0fbee530f0aaab05e53d69c50ef8f295761488247cac33b66fea34299bb9",
+          "rank_sha256": "13c4592e7ba702b495a7c84815c2878543e6ff6cc2b2d5178b5971e4afb5565b",
+          "selected_sha256": "4577cbea56e18b02cbadca36c685d3f9ab62ecbe408966e7f5209cbe92e1d971"
+        },
+        "clean": {
+          "input_bases": "151183126",
+          "input_records": "2000000",
+          "quality_clipped_reads": "225628",
+          "quality_clipped_bases": "862468",
+          "k": "25",
+          "correction": "true",
+          "merged_pairs": "111194",
+          "adapter_clipped_pairs": "0",
+          "graph_nodes": "3212801",
+          "output_records": "1583",
+          "output_bases": "782366",
+          "fasta_sha256": "608af289b8191aa3ccf9cd5755321e80e193f8babae1722a931028eb8812a56b",
+          "quant_sha256": "d7ac8a731ef0d2ea494b2a850db6be45706e3f12d95b6a600c37bec0fb91017f",
+          "rank_sha256": "b2c37c333b8fd142249c9c687e9fb6ba7e7adebebf4d178ebb5758de8eea567f",
+          "selected_sha256": "2acefb0510cc029b2bfe28f21f55bc32ca8dcfc122cefe44e43620ca6d06e309"
+        },
+        "spades": {
+          "fasta_sha256": "f476d57fe95b6f4f684d6d248d6dee7339e039da23109f01539100070bed05e8"
+        }
+      }
+    }
+  }
+}
