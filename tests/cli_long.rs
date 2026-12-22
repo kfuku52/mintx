@@ -911,3 +911,46 @@ fn direct_rna_polishing_corrects_anchored_interiors_without_changing_membership(
         .success());
     assert_eq!(fs::read(d.join("out.fa")).unwrap(), saved);
 }
+
+#[test]
+fn sorted_overlaps_require_a_tail_and_an_unconfirmed_flank_to_clip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut seed = 508;
+    let core = dna(&mut seed, 1800);
+    let extra = dna(&mut seed, 220);
+    let marker = "A".repeat(26);
+    let left = format!("{extra}{marker}{core}");
+    let right = rc(&left);
+    let natural = format!("{extra}{core}");
+    let opts = [
+        "--long-platform",
+        "pacbio",
+        "--long-overlap",
+        "--long-sort",
+        "--long-trim-polya",
+    ];
+    for (template, second, expected, clipped) in [
+        (&left, &core, &core, 246),
+        (&right, &core, &core, 246),
+        (&natural, &core, &natural, 0),
+        (&left, &left, &left, 0),
+    ] {
+        fs::write(
+            d.join("long.fa"),
+            format!(">a\n{core}\n>b\n{template}\n>c\n{second}\n"),
+        )
+        .unwrap();
+        let run = only(d, &opts);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(records(d), vec![rc(expected).min(expected.clone())]);
+        let report = fs::read_to_string(d.join("report")).unwrap();
+        assert!(
+            report.contains(&format!("long_clipped_overhang_bases\t{clipped}\n")),
+            "{report}"
+        );
+    }
+    fs::write(d.join("long.fa"), format!(">a\n{core}\n>b\n{left}\n")).unwrap();
+    assert!(only(d, &opts[..4]).status.success());
+    assert_eq!(records(d), vec![rc(&left).min(left)]);
+}

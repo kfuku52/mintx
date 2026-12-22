@@ -57,6 +57,15 @@ pub(super) fn trim_tail(seq: &mut Vec<u8>) {
     }
 }
 
+// A long, unconfirmed extension plus an internal homopolymer can mark a
+// second insert. Ignore terminal runs and allow for an adapter separating
+// the tract from the last aligned base. All coordinates are on the draft.
+fn internal_tail(flank: &[u8]) -> bool {
+    flank
+        .windows(12)
+        .any(|w| w == [b'A'; 12] || w == [b'T'; 12])
+}
+
 struct Cluster {
     template: Vec<u8>,
     count: usize,
@@ -268,6 +277,7 @@ pub struct ConsensusStats {
     pub supported_reads: usize,
     pub trimmed_bases: usize,
     pub polished_records: usize,
+    pub clipped_overhang_bases: usize,
     pub partial_voters: usize,
 }
 
@@ -400,6 +410,13 @@ pub fn assemble_with_options(
             writeln!(out, "output_bases\t{}", stats.output_bases)?;
             if options.sort {
                 writeln!(out, "long_sort\tlength")?;
+                if ends.overlap && ends.trim_polya {
+                    writeln!(
+                        out,
+                        "long_clipped_overhang_bases\t{}",
+                        stats.clipped_overhang_bases
+                    )?;
+                }
             }
             if options.polish {
                 writeln!(out, "long_polished_records\t{}", stats.polished_records)?;
@@ -535,11 +552,32 @@ fn build(
     let mut catalog = Vec::new();
     for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
         let voters = c.count.min(MAX_VOTERS);
-        let seq = if c.partial.is_empty() {
+        let mut seq = if c.partial.is_empty() {
             consensus(&c.template, c.changes, voters)
         } else {
             partial_consensus(&c.template, c.changes, voters, &c.partial)
         };
+        // Longest-first can promote a concatenated molecule over every
+        // shorter insert that supports only its core. A full-length voter
+        // validates both flanks. With only partial voters, bound a long
+        // overhang by the outermost covered position on each side.
+        if options.sort && ends.trim_polya && c.partial.len() == voters - 1 {
+            let left = c.partial.iter().map(|r| r.start).min().unwrap();
+            let right = c.template.len() - c.partial.iter().map(|r| r.end).max().unwrap();
+            // No edits can occur in uncovered flanks. Count from either end
+            // of the consensus to allow for indels in the shared interval.
+            let len = c.template.len();
+            if right >= 100
+                && internal_tail(&c.template[(len - right).saturating_sub(100)..len - 50])
+            {
+                seq.truncate(seq.len() - right);
+                stats.clipped_overhang_bases += right;
+            }
+            if left >= 100 && internal_tail(&c.template[50..(left + 100).min(len)]) {
+                seq.drain(..left);
+                stats.clipped_overhang_bases += left;
+            }
+        }
         if seq.len() >= min_len {
             stats.output_bases += seq.len();
             stats.supported_reads += c.count;

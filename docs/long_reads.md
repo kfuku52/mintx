@@ -181,6 +181,16 @@ T-rich prefix before standalone clustering. It requires at least 12 bases
 and 90% agreement. The report includes `long_trimmed_bases`. This heuristic
 may trim real terminal sequence. Remove kit-specific primers separately.
 
+When all three options are enabled, longer templates can contain an
+extra insert beyond the supported region. Clip a flank only if at least
+100 bases lack any other consensus voter and an internal run of 12 or
+more consecutive A or T bases is present. The scan skips the outermost
+50 bases and extends 100 bases into the supported region. A full-length
+voter prevents this clipping. The report counts removed bases across
+clusters in `long_clipped_overhang_bases` before the minimum length check.
+This heuristic can miss unmarked joins or shorten a real rare extension.
+It does not split reads or emit an additional transcript.
+
 ```sh
 mintx assemble --long inserts.fq.gz --long-platform ont-cdna \
   --long-trim-polya --long-overlap --report stats.tsv -o consensus.fa
