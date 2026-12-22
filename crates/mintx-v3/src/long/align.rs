@@ -10,7 +10,16 @@ pub(super) enum Change {
     Base(usize, u8), // zero denotes a deletion
 }
 
-pub(super) fn consensus(template: &[u8], mut changes: Vec<Change>, voters: usize) -> Vec<u8> {
+pub(super) fn consensus(template: &[u8], changes: Vec<Change>, voters: usize) -> Vec<u8> {
+    partial_consensus(template, changes, voters, &[])
+}
+
+pub(super) fn partial_consensus(
+    template: &[u8],
+    mut changes: Vec<Change>,
+    voters: usize,
+    partial: &[std::ops::Range<usize>],
+) -> Vec<u8> {
     changes.sort_unstable();
     let mut result = Vec::with_capacity(template.len());
     let mut calls = Vec::new();
@@ -20,7 +29,16 @@ pub(super) fn consensus(template: &[u8], mut changes: Vec<Change>, voters: usize
         while j < changes.len() && changes[j] == changes[i] {
             j += 1;
         }
-        if j - i > voters / 2 {
+        // Missing flanks abstain. An insertion before the last base + 1
+        // is also observable at the boundary of a covered interval.
+        let missing = partial
+            .iter()
+            .filter(|range| match &changes[i] {
+                Change::Base(pos, _) => !range.contains(pos),
+                Change::Insert(pos, _) => *pos < range.start || *pos > range.end,
+            })
+            .count();
+        if j - i > (voters - missing) / 2 {
             calls.push(&changes[i]);
         }
         i = j;
@@ -56,7 +74,65 @@ pub(super) struct Aligner {
     edits: Vec<Change>,
 }
 
+pub(super) struct Overlap {
+    pub score: usize,
+    pub range: std::ops::Range<usize>,
+    pub edits: Vec<Change>,
+}
+
 impl Aligner {
+    // The terminal anchors estimate how much sequence is missing from
+    // each end. Try both flanks, then retry between well separated anchors
+    // if the ends disagree (e.g. residual adapters).
+    pub fn overlap(
+        &mut self,
+        target: &[u8],
+        query: &[u8],
+        anchors: &[(usize, usize)],
+        k: usize,
+        platform: Platform,
+        clip: (usize, usize),
+    ) -> Option<Overlap> {
+        let &(a, b) = anchors.first()?;
+        let &(x, y) = anchors.last()?;
+        if x < a + k || y < b + k {
+            return None;
+        }
+        let u = target.len() - x - k;
+        let v = query.len() - y - k;
+        for (prefix, suffix) in [(a.min(b), u.min(v)), (0, 0)] {
+            let left = (a - prefix, b - prefix);
+            let right = (u - suffix, v - suffix);
+            let ct = left.0 + right.0;
+            let cq = left.1 + right.1;
+            if ct > clip.0 || cq > clip.1 {
+                break;
+            }
+            let mut local = Vec::with_capacity(anchors.len());
+            for &(i, j) in anchors {
+                if i > x || j > y {
+                    return None;
+                }
+                local.push((i.checked_sub(left.0)?, j.checked_sub(left.1)?));
+            }
+            let range = left.0..target.len() - right.0;
+            if let Some((score, edits)) = self.align(
+                &target[range.clone()],
+                &query[left.1..query.len() - right.1],
+                &local,
+                k,
+                platform,
+            ) {
+                return Some(Overlap {
+                    score: score + ct + cq,
+                    range,
+                    edits,
+                });
+            }
+        }
+        None
+    }
+
     // Coordinates are zero-based starts of exact matches in the template
     // and the oriented query. Overlapping anchors only contribute once.
     pub fn align(
@@ -164,6 +240,24 @@ impl Aligner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_coverage_abstains_from_substitution_and_indel_votes() {
+        let mut changes = Vec::new();
+        for _ in 0..2 {
+            changes.extend([
+                Change::Base(1, b'G'),
+                Change::Base(2, 0),
+                Change::Insert(3, vec![b'C']),
+            ]);
+        }
+        let partial = [4..7, 4..7];
+        assert_eq!(
+            partial_consensus(b"AAAAAAA", changes.clone(), 5, &partial),
+            b"AGCAAAA"
+        );
+        assert_eq!(consensus(b"AAAAAAA", changes, 5), b"AAAAAAA");
+    }
+
     #[test]
     fn traceback_round_trip_and_ties() {
         let mut align = Aligner::default();

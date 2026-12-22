@@ -511,3 +511,169 @@ fn combined_catalog_retains_graph_ids_and_supplements_missing_inserts() {
     }
     assert_eq!(main, fs::read(dir.join("out.fa")).unwrap());
 }
+
+fn long_quant(dir: &Path, extra: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "long-quant",
+            "--transcripts",
+            "catalog.fa",
+            "--long",
+            "reads.fa",
+            "--long-platform",
+            "pacbio",
+            "-o",
+            "counts.tsv",
+        ])
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn long_counts_are_conserved_and_overhangs_are_not_expression() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut rng = 528;
+    let full = dna(&mut rng, 1700);
+    let alt = dna(&mut rng, 1200);
+    let other = dna(&mut rng, 1000);
+    fs::write(
+        d.join("catalog.fa"),
+        format!(
+            ">a\n{full}\n>b\n{}\n>short\n{}\n>c\n{alt}\n>other\n{other}\n",
+            rc(&full),
+            &full[200..1400]
+        ),
+    )
+    .unwrap();
+    fs::write(
+        d.join("reads.fa"),
+        format!(
+            ">a\n{full}\n>b\n{}\n>c\n{}\n>truncated\n{}\n",
+            rc(&full),
+            &alt[40..],
+            &other[..550]
+        ),
+    )
+    .unwrap();
+    let mut first = None;
+    for t in ["1", "4"] {
+        let result = long_quant(
+            d,
+            &[
+                "-t",
+                t,
+                "--max-memory",
+                "1G",
+                "--supported",
+                "supported.fa",
+                "--retained",
+                "retained.fa",
+            ],
+        );
+        assert!(result.status.success(), "{:?}", result);
+        let counts = fs::read_to_string(d.join("counts.tsv")).unwrap();
+        assert!(counts.contains("a\t1700\t333333.333333\t1.000000\t0\t2\t0\n"));
+        assert!(counts.contains("b\t1700\t333333.333333\t1.000000\t0\t2\t0\n"));
+        assert!(counts.contains("short\t1200\t0.000000\t0.000000\t0\t0\t2\n"));
+        assert!(counts.contains("c\t1200\t333333.333333\t1.000000\t1\t0\t0\n"));
+        let supported = fs::read_to_string(d.join("supported.fa")).unwrap();
+        let retained = fs::read_to_string(d.join("retained.fa")).unwrap();
+        assert_eq!(supported.matches('>').count(), 3);
+        assert_eq!(retained.matches('>').count(), 4);
+        assert!(!supported.contains(">other") && retained.contains(">other"));
+        assert!(!retained.contains(">short"));
+        let outputs = (counts, supported, retained);
+        assert_eq!(first.get_or_insert_with(|| outputs.clone()), &outputs);
+    }
+    // A shorter alternative with its own whole read survives the filter.
+    fs::write(
+        d.join("reads.fa"),
+        format!(">a\n{full}\n>b\n{full}\n>c\n{}\n", &full[200..1400]),
+    )
+    .unwrap();
+    assert!(long_quant(d, &["--retained", "retained.fa"])
+        .status
+        .success());
+    assert!(fs::read_to_string(d.join("retained.fa"))
+        .unwrap()
+        .contains(">short "));
+}
+
+#[test]
+fn long_quant_rejects_inconsistent_inputs_before_output() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let seq = dna(&mut 71, 900);
+    fs::write(d.join("reads.fa"), format!(">a\n{seq}\n")).unwrap();
+    fs::write(d.join("catalog.fa"), format!(">a\n{seq}\n>b\n{seq}\n")).unwrap();
+    fs::write(d.join("counts.tsv"), "old").unwrap();
+    for opts in [
+        &["--supported", "counts.tsv"],
+        &["--retained", "reads.fa"],
+        &["-t", "0"],
+        &["--max-memory", "1K"],
+    ] {
+        assert!(!long_quant(d, opts).status.success());
+    }
+    fs::write(d.join("catalog.fa"), format!(">a\n{seq}\n>a\n{seq}\n")).unwrap();
+    assert!(!long_quant(d, &[]).status.success());
+    assert_eq!(fs::read_to_string(d.join("counts.tsv")).unwrap(), "old");
+}
+
+#[test]
+fn clipped_reads_vote_in_template_coordinates_without_deleting_flanks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut rng = 200;
+    let truth = dna(&mut rng, 1800);
+    let mut template = truth.clone();
+    template.replace_range(920..921, "N");
+    let sub = &truth[240..];
+    let seqs = format!(">first\n{template}\n>second\n{sub}\n>third\n{}\n", rc(sub));
+    fs::write(d.join("long.fa"), seqs).unwrap();
+    let opts = ["--long-platform", "pacbio", "--long-overlap"];
+    assert!(only(d, &opts).status.success());
+    let out = fs::read_to_string(d.join("out.fa")).unwrap();
+    assert_eq!(out.lines().skip(1).collect::<String>(), truth);
+    let report = fs::read_to_string(d.join("report")).unwrap();
+    assert!(report.contains("long_partial_voters\t2\n"));
+    assert!(!assemble(d, &["--long", "long.fa", "--long-overlap"])
+        .status
+        .success());
+}
+
+#[test]
+fn tail_trimming_is_optional_and_keeps_internal_runs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let seq = format!(
+        "CGGG{}{}{}CCCG",
+        dna(&mut 311, 800),
+        "A".repeat(32),
+        dna(&mut 42, 900)
+    );
+    let input = format!(
+        ">a\n{seq}{}\n>b\n{}{}\n>tail\n{}\n",
+        "A".repeat(25),
+        "T".repeat(25),
+        rc(&seq),
+        "A".repeat(100)
+    );
+    fs::write(d.join("long.fa"), input).unwrap();
+    let run = only(d, &["--long-platform", "ont-cdna", "--long-trim-polya"]);
+    assert!(run.status.success(), "{run:?}");
+    let out = fs::read_to_string(d.join("out.fa")).unwrap();
+    assert_eq!(out.lines().skip(1).collect::<String>(), seq);
+    assert!(fs::read_to_string(d.join("report"))
+        .unwrap()
+        .contains("long_trimmed_bases\t150\n"));
+    assert!(only(d, &["--long-platform", "ont-cdna"]).status.success());
+    let original = fs::read_to_string(d.join("out.fa")).unwrap();
+    assert_eq!(
+        original.lines().skip(1).collect::<String>(),
+        format!("{seq}{}", "A".repeat(25))
+    );
+}

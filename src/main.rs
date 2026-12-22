@@ -19,7 +19,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Assemble transcript fragments from short reads.
+    /// Assemble short reads, long RNA inserts or matched libraries.
     Assemble(Box<assembler::AssembleArgs>),
     /// Estimate fragment counts and TPM against a fixed transcript FASTA (experimental).
     Quant {
@@ -50,6 +50,35 @@ enum Command {
         /// Also write group totals using the supplied membership table.
         #[arg(long, requires = "representative_map", value_name = "TSV")]
         representative_quant: Option<std::path::PathBuf>,
+    },
+    /// Count nearly full-length long reads against an existing catalog (experimental).
+    LongQuant {
+        /// Unique-ID transcript FASTA, including an optional combined catalog.
+        #[arg(long)]
+        transcripts: std::path::PathBuf,
+        /// Long RNA inserts in FASTA or FASTQ.
+        #[arg(long)]
+        long: std::path::PathBuf,
+        /// Distance and error preset.
+        #[arg(
+            long,
+            default_value = "auto",
+            value_name = "auto|pacbio|ont-cdna|ont-drna"
+        )]
+        long_platform: mintx_v3::long::Platform,
+        /// Long-read counts and CPM for all transcripts.
+        #[arg(short, long)]
+        output: std::path::PathBuf,
+        /// Separate FASTA of transcripts with at least one best match, including ties.
+        #[arg(long)]
+        supported: Option<std::path::PathBuf>,
+        /// Remove unsupported sequences spanned by at least two substantially longer reads.
+        #[arg(long)]
+        retained: Option<std::path::PathBuf>,
+        #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
+        threads: usize,
+        #[arg(long, value_name = "SIZE")]
+        max_memory: Option<mintx_v3::MemoryLimit>,
     },
     /// Rank a catalog by estimated fragment count or graph depth (experimental).
     Select {
@@ -107,6 +136,34 @@ enum Command {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Assemble(args) => assembler::run(*args),
+        Command::LongQuant {
+            transcripts,
+            long,
+            long_platform,
+            output,
+            supported,
+            retained,
+            threads,
+            max_memory,
+        } => {
+            let stats = mintx_v3::long::quant::quantify(
+                &transcripts,
+                &long,
+                &output,
+                mintx_v3::long::quant::Options {
+                    platform: long_platform,
+                    threads,
+                    memory: max_memory.unwrap_or_default(),
+                    supported: supported.as_deref(),
+                    retained: retained.as_deref(),
+                },
+            )?;
+            eprintln!(
+                "mintx long-quant: {} of {} reads assigned, {} tied, {} transcripts supported",
+                stats.assigned, stats.reads, stats.ambiguous, stats.supported
+            );
+            Ok(())
+        }
         Command::Select {
             transcripts,
             support,

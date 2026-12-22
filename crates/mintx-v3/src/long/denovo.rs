@@ -10,28 +10,61 @@ use anyhow::{ensure, Result};
 use mintx_io::{paths::validate_paths, Reader};
 use mintx_kmer::reverse_complement_sequence;
 
-use super::align::{consensus, Aligner, Change};
+use super::align::{consensus, partial_consensus, Aligner, Change, Overlap};
 use super::{seeds, LongReads, Platform};
 use crate::output::{atomic, fasta_record};
 use crate::MemoryLimit;
 
 const MAX_VOTERS: usize = 31;
-const MAX_POSTINGS: usize = 24;
+pub(super) const MAX_POSTINGS: usize = 24;
+
+/// Optional handling of terminal variation in standalone long-read assembly.
+#[derive(Default, Clone, Copy)]
+pub struct EndOptions {
+    pub trim_polya: bool,
+    pub overlap: bool,
+}
+
+// A run of twelve at the very end, allowing one error per ten bases.
+// Stop at the last matching base. Never trim internal runs or the opposite end.
+fn trim_tail(seq: &mut Vec<u8>) {
+    fn tail(bases: impl Iterator<Item = u8>, base: u8) -> usize {
+        let (mut length, mut errors) = (0, 0);
+        for (i, b) in bases.enumerate() {
+            if b != base {
+                errors += 1;
+                if errors > 1 + i / 10 {
+                    break;
+                }
+            } else if i + 1 >= 12 && errors * 10 <= i + 1 {
+                length = i + 1;
+            }
+        }
+        length
+    }
+    let right = tail(seq.iter().rev().copied(), b'A');
+    seq.truncate(seq.len() - right);
+    let left = tail(seq.iter().copied(), b'T');
+    if left > 0 {
+        seq.drain(..left);
+    }
+}
 
 struct Cluster {
     template: Vec<u8>,
     count: usize,
     changes: Vec<Change>,
+    partial: Vec<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, Copy)]
-struct Seed {
-    key: u64,
-    offset: usize,
-    forward: bool,
+pub(super) struct Seed {
+    pub key: u64,
+    pub offset: usize,
+    pub forward: bool,
 }
 
-fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
+pub(super) fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
     let mut result = Vec::new();
     seeds(seq, k, |key, offset, forward| {
         // Deterministic strand-invariant thinning. Keep more seeds for
@@ -72,6 +105,7 @@ struct Groups {
     index: HashMap<u64, Vec<Posting>>,
     clusters: Vec<Cluster>,
     aligner: Aligner,
+    overlap: bool,
 }
 
 impl Groups {
@@ -85,10 +119,18 @@ impl Groups {
         if sketch.len() < 2 {
             return Ok(());
         }
-        if let Some((id, edits)) = self.closest(&seq, &sketch, k, platform) {
+        if let Some((id, hit)) = self.closest(&seq, &sketch, k, platform) {
             let c = &mut self.clusters[id];
             if c.count < MAX_VOTERS {
-                c.changes.extend(edits);
+                let offset = hit.range.start;
+                if hit.range.len() != c.template.len() {
+                    c.partial.push(hit.range);
+                }
+                c.changes
+                    .extend(hit.edits.into_iter().map(|change| match change {
+                        Change::Insert(pos, x) => Change::Insert(pos + offset, x),
+                        Change::Base(pos, x) => Change::Base(pos + offset, x),
+                    }));
             }
             c.count += 1;
         } else {
@@ -103,7 +145,7 @@ impl Groups {
         sketch: &[Seed],
         k: usize,
         platform: Platform,
-    ) -> Option<(usize, Vec<Change>)> {
+    ) -> Option<(usize, Overlap)> {
         let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
         for seed in sketch {
             let Some(list) = self.index.get(&seed.key) else {
@@ -125,7 +167,11 @@ impl Groups {
                     seed.offset
                 };
                 let length = self.clusters[id].template.len();
-                let tolerance = (length / 20).clamp(10, 80);
+                let tolerance = if self.overlap {
+                    length.max(seq.len()) / 4
+                } else {
+                    (length / 20).clamp(10, 80)
+                };
                 if a.abs_diff(b) <= tolerance && length.abs_diff(seq.len()) <= tolerance {
                     candidates.entry((id, reverse)).or_default().push((a, b));
                 }
@@ -147,12 +193,31 @@ impl Groups {
                 seq
             };
             let template = &self.clusters[id].template;
-            if let Some((score, edits)) = self
+            let matched = self
                 .aligner
                 .align(template, oriented, &anchors, k, platform)
-            {
+                .map(|(score, edits)| Overlap {
+                    score,
+                    range: 0..template.len(),
+                    edits,
+                })
+                .or_else(|| {
+                    if !self.overlap || anchors.len() < 3 {
+                        return None;
+                    }
+                    self.aligner.overlap(
+                        template,
+                        oriented,
+                        &anchors,
+                        k,
+                        platform,
+                        (template.len() / 4, oriented.len() / 4),
+                    )
+                });
+            if let Some(hit) = matched {
+                let score = hit.score;
                 if best.as_ref().is_none_or(|(min, _, _)| score < *min) {
-                    best = Some((score, id, edits));
+                    best = Some((score, id, hit));
                 }
                 if score == 0 {
                     break;
@@ -181,6 +246,7 @@ impl Groups {
             template: seq,
             count: 1,
             changes: Vec::new(),
+            partial: Vec::new(),
         });
         Ok(())
     }
@@ -193,6 +259,8 @@ pub struct ConsensusStats {
     pub output_records: usize,
     pub output_bases: usize,
     pub supported_reads: usize,
+    pub trimmed_bases: usize,
+    pub partial_voters: usize,
 }
 
 /// Construct multi-read consensus transcripts without a short-read graph.
@@ -205,6 +273,26 @@ pub fn assemble(
     min_len: usize,
     threads: usize,
     memory: MemoryLimit,
+) -> Result<ConsensusStats> {
+    assemble_with_ends(
+        input,
+        output,
+        report,
+        min_len,
+        threads,
+        memory,
+        EndOptions::default(),
+    )
+}
+
+pub fn assemble_with_ends(
+    input: &LongReads,
+    output: &Path,
+    report: Option<&Path>,
+    min_len: usize,
+    threads: usize,
+    memory: MemoryLimit,
+    ends: EndOptions,
 ) -> Result<ConsensusStats> {
     ensure!(
         input.resolved.is_none(),
@@ -230,7 +318,7 @@ pub fn assemble(
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let (stats, catalog) = build(input, min_len, threads, memory)?;
+    let (stats, catalog) = build(input, min_len, threads, memory, ends)?;
     let k = seed_length(input.platform);
     if let Some(file) = &input.evidence {
         atomic(file, |out| {
@@ -252,6 +340,12 @@ pub fn assemble(
             writeln!(out, "long_supported_reads\t{}", stats.supported_reads)?;
             writeln!(out, "output_records\t{}", stats.output_records)?;
             writeln!(out, "output_bases\t{}", stats.output_bases)?;
+            if ends.overlap {
+                writeln!(out, "long_partial_voters\t{}", stats.partial_voters)?;
+            }
+            if ends.trim_polya {
+                writeln!(out, "long_trimmed_bases\t{}", stats.trimmed_bases)?;
+            }
             if let Some(limit) = memory.bytes() {
                 writeln!(out, "max_memory_bytes\t{limit}")?;
                 writeln!(
@@ -273,7 +367,7 @@ pub fn assemble(
 }
 
 type Catalog = Vec<(Vec<u8>, usize)>;
-fn seed_length(platform: Platform) -> usize {
+pub(super) fn seed_length(platform: Platform) -> usize {
     match platform {
         Platform::PacBio => 21,
         Platform::Auto => 17,
@@ -287,12 +381,23 @@ fn build(
     min_len: usize,
     threads: usize,
     memory: MemoryLimit,
+    ends: EndOptions,
 ) -> Result<(ConsensusStats, Catalog)> {
     let k = seed_length(input.platform);
     let mut stats = ConsensusStats::default();
     let mut reader = Reader::from_path(&input.path)?;
-    let mut groups = Groups::default();
-    (stats.input_records, stats.input_bases) = super::batches(&mut reader, memory, |batch| {
+    let mut groups = Groups {
+        overlap: ends.overlap,
+        ..Groups::default()
+    };
+    (stats.input_records, stats.input_bases) = super::batches(&mut reader, memory, |mut batch| {
+        if ends.trim_polya {
+            for seq in &mut batch {
+                let before = seq.len();
+                trim_tail(seq);
+                stats.trimmed_bases += before - seq.len();
+            }
+        }
         let workers = threads.min(batch.len());
         let width = batch.len().div_ceil(workers);
         let sketches = crate::parallel::ordered(workers, |i| {
@@ -318,10 +423,16 @@ fn build(
     drop(groups.index);
     let mut catalog = Vec::new();
     for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
-        let seq = consensus(&c.template, c.changes, c.count.min(MAX_VOTERS));
+        let voters = c.count.min(MAX_VOTERS);
+        let seq = if c.partial.is_empty() {
+            consensus(&c.template, c.changes, voters)
+        } else {
+            partial_consensus(&c.template, c.changes, voters, &c.partial)
+        };
         if seq.len() >= min_len {
             stats.output_bases += seq.len();
             stats.supported_reads += c.count;
+            stats.partial_voters += c.partial.len();
             catalog.push((seq, c.count));
         }
     }
@@ -340,7 +451,7 @@ pub(super) fn supplement(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<Catalog> {
-    let (_, mut consensus) = build(input, min_len, threads, memory)?;
+    let (_, mut consensus) = build(input, min_len, threads, memory, EndOptions::default())?;
     consensus.sort_by_key(|(_, count)| Reverse(*count));
     let mut groups = Groups::default();
     let k = seed_length(Platform::PacBio);

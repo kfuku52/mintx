@@ -152,3 +152,63 @@ The main FASTA, graph, evidence, confidence, representative and integrated
 quantification outputs continue to refer to graph paths. `--long-resolved`
 is independent of the combined catalog. Use the separate short-read
 quantification pass above to estimate abundance for the combined catalog.
+
+## Standalone inserts with variable ends
+
+Use `--long-overlap` to allow partial matches when the original full insert
+alignment fails. This is optional and applies only to standalone assembly.
+It allows up to one quarter of each insert to be clipped and requires at
+least three shared seeds for the fallback. Anchors locate a common interval
+for alignment under the usual platform-specific error and gap limits.
+Only the aligned portion contributes votes. The template sets the extent
+of the transcript, so this cannot join fragments through an intermediate
+read or reconstruct unobserved ends. The report field `long_partial_voters`
+counts votes covering only a portion of a retained template.
+
+`--long-trim-polya` independently removes a terminal A-rich suffix and a
+T-rich prefix before standalone clustering. It requires at least 12 bases
+and 90% agreement. The report includes `long_trimmed_bases`. This heuristic
+may trim real terminal sequence. Remove kit-specific primers separately.
+
+```sh
+mintx assemble --long inserts.fq.gz --long-platform ont-cdna \
+  --long-trim-polya --long-overlap --report stats.tsv -o consensus.fa
+```
+
+## Long-read counts and partial transcripts
+
+```sh
+mintx long-quant --transcripts combined.fa --long inserts.fq.gz \
+  --long-platform pacbio -o long.tsv --supported supported.fa \
+  --retained retained.fa -t 4 --max-memory 8G
+```
+
+The input catalog may be any nonempty transcript FASTA with unique IDs.
+Use one long library per run. Both orientations are searched because a
+catalog can have mixed orientations. The preset controls anchor length and
+edit tolerance. The estimator considers up to 24 candidates and ignores
+seeds indexed in more than 24 targets. Ties at the shortlist boundary are
+skipped. Each hit requires at least two nonoverlapping exact anchors plus
+a gapped alignment after clipping at most 10% of each sequence. The best
+score minimizes edits plus clipped bases. Shared exons and partial reads
+alone usually do not count. Read assignment is approximate and can miss
+rare or repetitive isoforms.
+
+The TSV gives `Name`, `Length`, `CPM`, `NumReads`, `UniqueReads`,
+`AmbiguousReads` and `OverhangReads`. Each assigned read contributes one
+count split equally among tied best targets. The ambiguous column counts
+participation in ties, before splitting. CPM scales the resulting counts
+to one million assigned reads and is zero when none were assigned. There
+is no effective-length adjustment, UMI correction or mixing with short-read
+TPM. Truncation, protocol and the discovery of transcripts using the same
+reads can bias counts. Use independent reads to evaluate expression.
+
+- `--supported` keeps only best matches, including ties. This can lose
+  many real transcripts at low coverage.
+- `--retained` keeps unsupported transcripts unless at least two reads
+  each at least 25% longer align across at least 90% of the transcript.
+  Such overhangs provide evidence for a possible fragment. A shorter real
+  isoform without its own spanning read can also be affected.
+- Both optional FASTAs preserve input order and IDs. Neither changes the
+  quantification table or refits counts. The overhang column is diagnostic
+  and is excluded from abundance.

@@ -29,6 +29,24 @@ pub struct AssembleArgs {
     )]
     long_platform: Option<mintx_v3::long::Platform>,
 
+    /// Allow clipped overlaps to vote only on covered bases in standalone consensus.
+    #[arg(
+        long,
+        requires = "long",
+        conflicts_with = "left",
+        help_heading = "Long reads"
+    )]
+    long_overlap: bool,
+
+    /// Trim terminal poly(A) or reverse-complement poly(T) in standalone consensus.
+    #[arg(
+        long,
+        requires = "long",
+        conflicts_with = "left",
+        help_heading = "Long reads"
+    )]
+    long_trim_polya: bool,
+
     /// Report long-read evidence without adding new paths.
     #[arg(long, requires_all = ["long","left"], help_heading = "Long reads")]
     long_map_only: bool,
@@ -215,13 +233,17 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         eprintln!(
             "mintx long: experimental consensus of coextensive inserts. Singletons are excluded."
         );
-        let stats = mintx_v3::long::assemble(
+        let stats = mintx_v3::long::assemble_with_ends(
             reads,
             &args.output,
             args.report.as_deref(),
             args.min_len,
             args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             memory,
+            mintx_v3::long::EndOptions {
+                overlap: args.long_overlap,
+                trim_polya: args.long_trim_polya,
+            },
         )?;
         eprintln!(
             "mintx long: {} consensus transcripts ({} bases) supported by {} of {} reads",

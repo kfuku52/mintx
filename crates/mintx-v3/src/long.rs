@@ -2,7 +2,8 @@
 //! intact. Pairwise votes cannot distinguish distant combinations of forks.
 mod align;
 mod denovo;
-pub use denovo::{assemble, ConsensusStats};
+pub mod quant;
+pub use denovo::{assemble, assemble_with_ends, ConsensusStats, EndOptions};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
