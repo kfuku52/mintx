@@ -108,3 +108,7 @@ read-through can affect assignment. The model omits sequence and GC bias,
 quality-dependent placement probabilities and bootstrap uncertainty. Avoid
 interpreting agreement on known catalogs as validation for differential
 expression. No external index or Salmon installation is needed to run MinTx.
+
+The [development and validation results](abundance_refinement_2026-12-22.md)
+include synthetic count errors, real library comparisons, and losses in
+splice-junction recovery after filtering.
