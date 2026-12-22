@@ -1431,6 +1431,50 @@ fn quant_pairs_once_across_strands_and_rejects_bad_catalogs_and_mates() {
 }
 
 #[test]
+fn single_end_barcode_matches_manual_clipping_in_assembly_and_quant() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Continue past the detection sample to test trimming on streamed reads too.
+    const READS: usize = 8200;
+    const INSERT: usize = 54; // Automatic k changes from 21 to 19 after clipping.
+    let mut state = 71u64;
+    let transcript: String = (0..READS + INSERT - 1)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect();
+    let run = |tag: &str| {
+        let mut reads = String::new();
+        let quality = "I".repeat(tag.len() + INSERT);
+        for start in 0..READS {
+            let seq = &transcript[start..start + INSERT];
+            reads.push_str(&format!("@r{start}\n{tag}{seq}\n+\n{quality}\n"));
+        }
+        fs::write(dir.join("reads.fa"), reads).unwrap();
+        let out = assemble(dir, &["--correction", "off", "--quant-out", "quant.tsv"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        assert!(report.lines().any(|line| line == "k\t19"));
+        assert!(report.contains(&format!("input_bases\t{}\n", READS * quality.len())));
+        if tag.is_empty() {
+            assert!(!report.contains("inline_clipped_bases"));
+        } else {
+            assert!(report.contains(&format!("inline_clipped_bases\t{}\n", READS * tag.len())));
+        }
+        let fasta = fs::read(dir.join("out.fa")).unwrap();
+        let quant = fs::read_to_string(dir.join("quant.tsv")).unwrap();
+        assert!(!fasta.is_empty() && quant.lines().count() > 1);
+        (fasta, quant)
+    };
+    assert_eq!(run(""), run("GTAT"));
+}
+
+#[test]
 fn quant_out_is_opt_in_and_replays_the_published_fasta() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
