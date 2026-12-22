@@ -56,6 +56,15 @@ pub struct AssembleArgs {
     )]
     long_sort: bool,
 
+    /// Correct standalone ont-drna drafts with up to two extra passes over a regular file.
+    #[arg(
+        long,
+        requires = "long",
+        conflicts_with = "left",
+        help_heading = "Long reads"
+    )]
+    long_polish: bool,
+
     /// Report long-read evidence without adding new paths.
     #[arg(long, requires_all = ["long","left"], help_heading = "Long reads")]
     long_map_only: bool,
@@ -250,6 +259,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             memory,
             mintx_v3::long::ConsensusOptions {
+                polish: args.long_polish,
                 sort: args.long_sort,
                 ends: mintx_v3::long::EndOptions {
                     overlap: args.long_overlap,

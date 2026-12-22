@@ -2,6 +2,7 @@
 //! intact. Pairwise votes cannot distinguish distant combinations of forks.
 mod align;
 mod denovo;
+mod polish;
 pub mod quant;
 pub use denovo::{
     assemble, assemble_with_ends, assemble_with_options, ConsensusOptions, ConsensusStats,

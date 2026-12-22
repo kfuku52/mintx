@@ -68,6 +68,8 @@ pub(super) fn partial_consensus(
     result
 }
 
+pub(super) const MAX_RUN: usize = 6;
+
 #[derive(Default)]
 pub(super) struct Aligner {
     costs: Vec<u16>,
@@ -178,6 +180,57 @@ impl Aligner {
         Some((score, self.edits.clone()))
     }
 
+    // Clip noisy molecules to runs of non-overlapping anchors. A rejected
+    // gap breaks the run. No vote may cross it or extend beyond the anchors.
+    pub(super) fn blocks(
+        &mut self,
+        template: &[u8],
+        query: &[u8],
+        anchors: &[(usize, usize)],
+        k: usize,
+    ) -> Vec<Overlap> {
+        let mut blocks = Vec::new();
+        let mut finish =
+            |start: usize, end: usize, count: usize, score: usize, edits: &mut Vec<Change>| {
+                if count >= 3 && end - start >= 90 && score * 4 <= end - start {
+                    blocks.push(Overlap {
+                        range: start..end,
+                        score,
+                        edits: std::mem::take(edits),
+                    });
+                }
+                edits.clear();
+            };
+        self.edits.clear();
+        let (mut start, mut x, mut y, mut count, mut cost) = (0, 0, 0, 0, 0);
+        for &(a, b) in anchors {
+            if a < x || b < y {
+                continue;
+            }
+            let mark = self.edits.len();
+            let gap = if count == 0 {
+                None
+            } else {
+                self.gap(&template[x..a], &query[y..b], x, 28)
+            };
+            if let Some(delta) = gap {
+                cost += delta;
+            } else {
+                // Traceback can reject a long edit run after recording edits.
+                self.edits.truncate(mark);
+                finish(start, x, count, cost, &mut self.edits);
+                start = a;
+                cost = 0;
+                count = 0;
+            }
+            x = a + k;
+            y = b + k;
+            count += 1;
+        }
+        finish(start, x, count, cost, &mut self.edits);
+        blocks
+    }
+
     fn gap(&mut self, a: &[u8], b: &[u8], start: usize, limit: usize) -> Option<usize> {
         if a == b {
             return Some(0);
@@ -251,7 +304,7 @@ impl Aligner {
                     .push(Change::Insert(start + i, b[j..end].to_vec()));
                 run += end - j;
             }
-            if run > 6 {
+            if run > MAX_RUN {
                 return None;
             }
         }

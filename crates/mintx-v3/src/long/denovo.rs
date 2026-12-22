@@ -15,7 +15,7 @@ use super::{seeds, LongReads, Platform};
 use crate::output::{atomic, fasta_record};
 use crate::MemoryLimit;
 
-const MAX_VOTERS: usize = 31;
+pub(super) const MAX_VOTERS: usize = 31;
 pub(super) const MAX_POSTINGS: usize = 24;
 
 /// Optional handling of terminal variation in standalone long-read assembly.
@@ -28,12 +28,13 @@ pub struct EndOptions {
 #[derive(Default, Clone, Copy)]
 pub struct ConsensusOptions {
     pub ends: EndOptions,
+    pub polish: bool,
     pub sort: bool,
 }
 
 // A run of twelve at the very end, allowing one error per ten bases.
 // Stop at the last matching base. Never trim internal runs or the opposite end.
-fn trim_tail(seq: &mut Vec<u8>) {
+pub(super) fn trim_tail(seq: &mut Vec<u8>) {
     fn tail(bases: impl Iterator<Item = u8>, base: u8) -> usize {
         let (mut length, mut errors) = (0, 0);
         for (i, b) in bases.enumerate() {
@@ -266,6 +267,7 @@ pub struct ConsensusStats {
     pub output_bases: usize,
     pub supported_reads: usize,
     pub trimmed_bases: usize,
+    pub polished_records: usize,
     pub partial_voters: usize,
 }
 
@@ -325,6 +327,14 @@ pub fn assemble_with_options(
 ) -> Result<ConsensusStats> {
     let ends = options.ends;
     ensure!(
+        !options.polish || input.platform == Platform::OntDrna,
+        "--long-polish requires --long-platform ont-drna"
+    );
+    ensure!(
+        !options.polish || input.path.is_file(),
+        "--long-polish requires a re-readable regular input file"
+    );
+    ensure!(
         input.resolved.is_none(),
         "--long-resolved requires short reads"
     );
@@ -348,7 +358,25 @@ pub fn assemble_with_options(
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let (stats, catalog) = build(input, min_len, threads, memory, options)?;
+    let (mut stats, mut catalog) = build(input, min_len, threads, memory, options)?;
+    if options.polish {
+        // Re-index once so newly corrected anchors can recruit additional
+        // evidence. Start each round with fresh counts from the raw reads.
+        let original = catalog.clone();
+        for _ in 0..2 {
+            if super::polish::round(input, &mut catalog, &stats, min_len, threads, memory, ends)?
+                == 0
+            {
+                break;
+            }
+        }
+        stats.polished_records = catalog
+            .iter()
+            .zip(&original)
+            .filter(|(a, b)| a != b)
+            .count();
+        stats.output_bases = catalog.iter().map(|(seq, _)| seq.len()).sum();
+    }
     let k = seed_length(input.platform);
     if let Some(file) = &input.evidence {
         atomic(file, |out| {
@@ -372,6 +400,9 @@ pub fn assemble_with_options(
             writeln!(out, "output_bases\t{}", stats.output_bases)?;
             if options.sort {
                 writeln!(out, "long_sort\tlength")?;
+            }
+            if options.polish {
+                writeln!(out, "long_polished_records\t{}", stats.polished_records)?;
             }
             if ends.overlap {
                 writeln!(out, "long_partial_voters\t{}", stats.partial_voters)?;
@@ -399,7 +430,7 @@ pub fn assemble_with_options(
     Ok(stats)
 }
 
-type Catalog = Vec<(Vec<u8>, usize)>;
+pub(super) type Catalog = Vec<(Vec<u8>, usize)>;
 pub(super) fn seed_length(platform: Platform) -> usize {
     match platform {
         Platform::PacBio => 21,

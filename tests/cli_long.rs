@@ -861,3 +861,53 @@ fn sorted_templates_keep_observed_ends_and_break_ties_by_input_order() {
         .status
         .success());
 }
+
+#[test]
+fn direct_rna_polishing_corrects_anchored_interiors_without_changing_membership() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let truth = dna(&mut 917, 1800);
+    let mut draft = truth.clone();
+    draft.replace_range(600..601, "N");
+    draft.remove(857);
+    draft.insert(1004, 'A');
+    let mut data = format!(">a\n{draft}\n>b\n{draft}\n");
+    for i in 0..4 {
+        data.push_str(&format!(">q{i}\n{}\n", &truth[330 + i..1410]));
+    }
+    fs::write(d.join("long.fa"), &data).unwrap();
+    let opts = ["--long-platform", "ont-drna", "--long-evidence", "ev"];
+    assert!(only(d, &opts).status.success());
+    let evidence = fs::read(d.join("ev")).unwrap();
+    assert_eq!(records(d)[0], rc(&draft).min(draft.clone()));
+    for threads in ["1", "4"] {
+        let args = [opts.as_slice(), &["--long-polish", "-t", threads]].concat();
+        let run = only(d, &args);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(records(d)[0], rc(&truth).min(truth.clone()));
+        assert_eq!(fs::read(d.join("ev")).unwrap(), evidence);
+        let report = fs::read_to_string(d.join("report")).unwrap();
+        assert!(report.contains("long_polished_records\t1\n"));
+    }
+    fs::write(
+        d.join("long.fa"),
+        format!(
+            ">a\n{draft}\n>b\n{draft}\n>c\n{}\n>d\n{}\n>e\n{}\n",
+            rc(&truth),
+            rc(&truth),
+            rc(&truth)
+        ),
+    )
+    .unwrap();
+    let run = only(d, &["--long-platform", "ont-drna", "--long-polish"]);
+    assert!(run.status.success());
+    assert_eq!(records(d)[0], rc(&draft).min(draft));
+    let saved = fs::read(d.join("out.fa")).unwrap();
+    assert!(!only(d, &["--long-platform", "pacbio", "--long-polish"])
+        .status
+        .success());
+    assert!(!assemble(d, &["--long", "long.fa", "--long-polish"])
+        .status
+        .success());
+    assert_eq!(fs::read(d.join("out.fa")).unwrap(), saved);
+}

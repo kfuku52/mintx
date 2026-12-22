@@ -186,6 +186,36 @@ mintx assemble --long inserts.fq.gz --long-platform ont-cdna \
   --long-trim-polya --long-overlap --report stats.tsv -o consensus.fa
 ```
 
+## Local correction of standalone ONT direct RNA
+
+```sh
+mintx assemble --long direct.fq.gz --long-platform ont-drna \
+  --long-trim-polya --long-overlap --long-polish \
+  -t 4 --max-memory 4G --long-evidence clusters.tsv --report stats.tsv -o polished.fa
+```
+
+`--long-polish` rereads the same regular file up to twice. It is off by
+default and requires standalone `--long-platform ont-drna`. Each round
+indexes the current drafts and starts new vote counts. It stops early
+if no draft changes. Keep the input file unchanged throughout the run.
+
+- A forward read can inform up to four drafts, even if its ends did not
+  qualify it for clustering. A block must span at least 90 draft bases,
+  include three nonoverlapping exact anchors and have at most 25% edits.
+  A rejected gap breaks the block. No extension past the anchors is allowed.
+- Count at most the first 31 observations per position in input order.
+  A substitution, deletion or exact inserted string requires coverage
+  of at least three and a strict majority. Keep the previous draft if
+  the correction would bring it below `--min-len`.
+- The original cluster sizes, IDs and record count stay fixed. The evidence
+  file describes initial cluster membership. Local votes can be shared
+  between drafts and must not be interpreted as expression counts.
+  `long_polished_records` counts final sequences differing from their drafts.
+
+This option increases runtime and memory use. It can suppress true minor
+alleles in shared regions and leaves errors outside the anchors untouched.
+Use caution with closely related isoforms and rare variants.
+
 ## Long-read counts and partial transcripts
 
 ```sh
