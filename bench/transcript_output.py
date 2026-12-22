@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
@@ -57,17 +58,39 @@ def covered_bases(intervals: list[tuple[int, int]]) -> int:
     return covered
 
 
-def analyze(
+@dataclass
+class TranscriptHits:
+    """Reference evidence kept separate from candidate selection."""
+
+    graph: dict[str, set[str]]
+    stringent: dict[str, set[str]]
+    spans: dict[str, list[tuple[str, int, int]]]
+    sizes: dict[str, int]
+    partial: set[str]
+    non_nuclear: set[str]
+
+    def union90(self, keep: set[str]) -> int:
+        return sum(
+            covered_bases([(a, b) for q, a, b in xs if q in keep]) * 10
+            >= 9 * self.sizes[t]
+            for t, xs in self.spans.items()
+        )
+
+    def matched(self, keep: set[str], *, stringent: bool = False) -> int:
+        graph = self.stringent if stringent else self.graph
+        return matching_size({q: ts for q, ts in graph.items() if q in keep})
+
+
+def collect_hits(
     lengths: dict[str, int],
     paf: Path,
     nuclear: set[str],
     eligible: set[str],
-    records: int,
-    bases: int,
-) -> dict:
+) -> TranscriptHits:
     if not eligible <= nuclear:
         raise ValueError("eligible transcripts must be nuclear")
     graph = defaultdict(set)
+    stringent = defaultdict(set)
     spans = defaultdict(list)
     sizes = {}
     nuclear_hits, other_hits, explained = set(), set(), set()
@@ -88,28 +111,52 @@ def analyze(
         if t not in eligible:
             continue
         explained.add(q)
-        spans[t].append((hit["tstart"], hit["tend"]))
+        spans[t].append((q, hit["tstart"], hit["tend"]))
         sizes[t] = hit["tlen"]
         if hit["tend"] - hit["tstart"] >= 0.90 * sizes[t]:
             graph[q].add(t)
 
+            if (
+                hit["qend"] - hit["qstart"] >= 0.95 * lengths[q]
+                and hit["tend"] - hit["tstart"] >= 0.95 * sizes[t]
+            ):
+                stringent[q].add(t)
+    return TranscriptHits(
+        graph,
+        stringent,
+        spans,
+        sizes,
+        explained - graph.keys(),
+        other_hits - nuclear_hits,
+    )
+
+
+def analyze(
+    lengths: dict[str, int],
+    paf: Path,
+    nuclear: set[str],
+    eligible: set[str],
+    records: int,
+    bases: int,
+) -> dict:
+    hits = collect_hits(lengths, paf, nuclear, eligible)
     subsets = limits(lengths, records, bases)
-    subsets["without_non_nuclear"] = subsets["all"] - (other_hits - nuclear_hits)
+    subsets["without_non_nuclear"] = subsets["all"] - hits.non_nuclear
     output = {}
     for name, keep in subsets.items():
-        n = matching_size({q: ts for q, ts in graph.items() if q in keep})
-        output[name] = dict(
-            records=len(keep),
-            bases=sum(lengths[q] for q in keep),
-            one_to_one=n,
-            f1=200 * n / (len(eligible) + len(keep)) if eligible else None,
-        )
-    return dict(
-        eligible=len(eligible),
-        partial=len(explained - graph.keys()),
-        union_recovered=sum(covered_bases(xs) * 10 >= 9 * sizes[t] for t, xs in spans.items()),
-        subsets=output,
-    )
+        n = hits.matched(keep)
+        output[name] = {
+            "records": len(keep),
+            "bases": sum(lengths[q] for q in keep),
+            "one_to_one": n,
+            "f1": 200 * n / (len(eligible) + len(keep)) if eligible else None,
+        }
+    return {
+        "eligible": len(eligible),
+        "partial": len(hits.partial),
+        "union_recovered": hits.union90(subsets["all"]),
+        "subsets": output,
+    }
 
 
 if __name__ == "__main__":
@@ -121,7 +168,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     ids = set(args.nuclear.read_text().split())
     result = analyze(
-        lengths_of(args.assembly), args.paf, ids, ev.read_expressed_transcripts(args.quant) & ids,
-        args.records, args.bases,
+        lengths_of(args.assembly),
+        args.paf,
+        ids,
+        ev.read_expressed_transcripts(args.quant) & ids,
+        args.records,
+        args.bases,
     )
     print(json.dumps(result, indent=2))
