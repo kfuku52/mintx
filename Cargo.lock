@@ -212,6 +212,7 @@ name = "mintx-v3"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "libc",
  "mintx-io",
  "mintx-kmer",
  "tempfile",

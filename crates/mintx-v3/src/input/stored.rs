@@ -4,6 +4,101 @@
 
 use mintx_kmer::{decode_base, encode_base};
 
+use anyhow::{Context, Result};
+use std::collections::VecDeque;
+use std::io::{Read, Seek, Write};
+use std::path::Path;
+
+/// Replay the same packed batches, optionally backed by a private scratch file.
+/// Batch sizes and exceptional lengths stay in memory, never inferred from disk.
+#[derive(Default)]
+pub(super) struct Replay {
+    queue: VecDeque<Stored>,
+    disk: Option<Disk>,
+}
+
+struct Disk {
+    file: std::fs::File,
+    batches: VecDeque<(usize, usize, Vec<usize>)>,
+    buffer: Vec<u8>,
+}
+
+impl Replay {
+    pub fn new(spill: bool, dir: Option<&Path>) -> Result<Self> {
+        let mut replay = Self::default();
+        if spill {
+            let dir = dir.map_or_else(std::env::temp_dir, Path::to_owned);
+            replay.disk = Some(Disk {
+                file: tempfile::tempfile_in(&dir).with_context(|| {
+                    format!("creating correction scratch file in {}", dir.display())
+                })?,
+                batches: VecDeque::new(),
+                buffer: Vec::new(),
+            });
+        }
+        Ok(replay)
+    }
+
+    pub fn push(&mut self, batch: Stored) -> Result<()> {
+        if let Some(d) = &mut self.disk {
+            d.buffer.clear();
+            for header in &batch.reads {
+                d.buffer.extend_from_slice(&header.to_ne_bytes());
+            }
+            d.file
+                .write_all(&d.buffer)
+                .context("writing read headers")?;
+            d.file
+                .write_all(&batch.bases)
+                .context("writing correction scratch")?;
+            d.batches
+                .push_back((d.buffer.len(), batch.bases.len(), batch.long_lengths));
+        } else {
+            self.queue.push_back(batch);
+        }
+        Ok(())
+    }
+
+    pub fn rewind(&mut self) -> Result<u64> {
+        let Some(d) = &mut self.disk else {
+            return Ok(0);
+        };
+        let bytes = d.file.stream_position()?;
+        d.file.rewind()?;
+        Ok(bytes)
+    }
+
+    pub fn next(&mut self) -> Result<Option<Stored>> {
+        let Some(d) = &mut self.disk else {
+            return Ok(self.queue.pop_front());
+        };
+        let Some((headers, n, long_lengths)) = d.batches.pop_front() else {
+            return Ok(None);
+        };
+        d.buffer.resize(headers, 0);
+        d.file
+            .read_exact(&mut d.buffer)
+            .context("reading correction headers")?;
+        let reads = d
+            .buffer
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_ne_bytes)
+            .collect();
+        let mut bases = vec![0; n];
+        d.file
+            .read_exact(&mut bases)
+            .context("reading correction scratch")?;
+        Ok(Some(Stored {
+            bases,
+            reads,
+            long_lengths,
+        }))
+    }
+}
+
 // Two flags and a 14-bit length per read. Reserve the largest length
 // for an entry in long_lengths, in the same order as the reads.
 const PACKED: u16 = 1;

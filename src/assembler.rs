@@ -31,6 +31,10 @@ pub struct AssembleArgs {
     #[arg(short, long)]
     threads: Option<usize>,
 
+    /// Process peak RSS budget (e.g. 8G or 512MiB). Checked between batches and stages.
+    #[arg(long, value_name = "SIZE", help_heading = "Temporary storage")]
+    max_memory: Option<mintx_v3::MemoryLimit>,
+
     /// Trim 3-prime FASTQ ends below mean Q20 over four bases, keeping at least 15 bases (experimental).
     #[arg(long)]
     trim_quality: bool,
@@ -138,30 +142,33 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         map: args.representative_map,
     });
     let defaults = Config::new(args.left, args.output);
-    let stats = mintx_v3::assemble(&Config {
-        right: args.right,
-        report: args.report,
-        confidence: args.component_confidence,
-        quant_out: args.quant_out,
-        representative_quant: args.representative_quant,
-        gfa: args.gfa,
-        k: args.k,
-        min_len: args.min_len,
-        threads: args.threads.unwrap_or(defaults.threads),
-        trim_quality: args.trim_quality,
-        correction: args.correction.unwrap_or(defaults.correction),
-        keep_short_fragments: args.keep_short_fragments,
-        prune_shallow_fragments: args.prune_shallow_fragments,
-        representatives,
-        filtered: args.filtered,
-        fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
-        scratch_dir: args.scratch_dir,
-        organism: args.organism.unwrap_or(defaults.organism),
-        genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
-        high_depth: args.high_depth.unwrap_or(defaults.high_depth),
-        orf_starts: args.orf_starts,
-        ..defaults
-    })?;
+    let stats = mintx_v3::assemble_with_limit(
+        &Config {
+            right: args.right,
+            report: args.report,
+            confidence: args.component_confidence,
+            quant_out: args.quant_out,
+            representative_quant: args.representative_quant,
+            gfa: args.gfa,
+            k: args.k,
+            min_len: args.min_len,
+            threads: args.threads.unwrap_or(defaults.threads),
+            trim_quality: args.trim_quality,
+            correction: args.correction.unwrap_or(defaults.correction),
+            keep_short_fragments: args.keep_short_fragments,
+            prune_shallow_fragments: args.prune_shallow_fragments,
+            representatives,
+            filtered: args.filtered,
+            fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
+            scratch_dir: args.scratch_dir,
+            organism: args.organism.unwrap_or(defaults.organism),
+            genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
+            high_depth: args.high_depth.unwrap_or(defaults.high_depth),
+            orf_starts: args.orf_starts,
+            ..defaults
+        },
+        args.max_memory.unwrap_or_default(),
+    )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
         stats.k, stats.output_records, stats.output_bases

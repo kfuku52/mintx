@@ -63,6 +63,7 @@ fn assemble_with_model(
         paired_read_len,
         &mut filters::Audit::default(),
         options,
+        crate::MemoryLimit::default(),
     )
     .unwrap();
     (assembly, pruned)

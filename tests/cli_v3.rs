@@ -1859,3 +1859,74 @@ fn quality_trimming_matches_manual_pe_clipping_and_standalone_quant() {
         assert_eq!(run(threads, "TTTTTTTTTT"), expected);
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn rss_budget_uses_scratch_and_keeps_outputs_intact_on_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let scratch = dir.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">r\n{FRAGMENT}\n").repeat(2400),
+    )
+    .unwrap();
+    let run = |opts: &[&str]| {
+        let mut flags = vec!["--correction", "on", "--quant-out", "quant.tsv"];
+        flags.extend_from_slice(opts);
+        assemble(dir, &flags)
+    };
+    let plain = run(&["-t", "1"]);
+    assert!(plain.status.success(), "{plain:?}");
+    let previous = |name: &str| fs::read(dir.join(name)).unwrap();
+    let fasta = previous("out.fa");
+    let quant = previous("quant.tsv");
+    assert!(!fasta.is_empty());
+    let capped = run(&[
+        "-t",
+        "6",
+        "--max-memory",
+        "1GiB",
+        "--scratch-dir",
+        "scratch",
+    ]);
+    assert!(capped.status.success(), "{capped:?}");
+    assert_eq!(previous("out.fa"), fasta);
+    assert_eq!(previous("quant.tsv"), quant);
+    let report = previous("report.tsv");
+    let text = std::str::from_utf8(&report).unwrap();
+    assert!(text.contains("max_memory_bytes\t1073741824\n"));
+    for key in ["assembly_peak_rss_bytes", "correction_scratch_bytes"] {
+        assert!(text
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .any(|(k, v)| k == key && v.parse::<u64>().unwrap() > 0));
+    }
+    for limit in ["1", "0", "-2G", "3apples", "18446744073709551615T"] {
+        let failed = run(&["--max-memory", limit, "--scratch-dir", "scratch"]);
+        assert!(!failed.status.success());
+        assert_eq!(previous("out.fa"), fasta);
+        assert_eq!(previous("report.tsv"), report);
+        assert_eq!(previous("quant.tsv"), quant);
+        assert!(scratch.read_dir().unwrap().next().is_none());
+    }
+    let standalone = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "quant",
+            "--transcripts",
+            "out.fa",
+            "-1",
+            "reads.fa",
+            "-o",
+            "quant.tsv",
+            "--max-memory",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(!standalone.status.success());
+    assert!(String::from_utf8_lossy(&standalone.stderr).contains("--max-memory"));
+    assert_eq!(previous("quant.tsv"), quant);
+}

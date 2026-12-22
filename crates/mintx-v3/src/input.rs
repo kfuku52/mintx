@@ -11,14 +11,16 @@ use mintx_io::{normalized_pair_id, Reader, Record};
 use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::{self, Overlap};
 use crate::Correction;
+use crate::MemoryLimit;
 use correct::{Corrector, Sample};
 use inline::InlineTag;
 use spectrum::{Counter, Spectrum};
-use stored::Stored;
+use stored::{Replay, Stored};
 
 #[derive(Default)]
 pub(crate) struct InputStats {
     pub records: u64,
+    pub correction_scratch_bytes: u64,
     pub bases: u64,
     pub merged: u64,
     pub inline_clipped_bases: u64,
@@ -131,6 +133,7 @@ impl Input {
     pub fn map_fragments<Worker: Default, Item: Send>(
         mut self,
         threads: usize,
+        memory: MemoryLimit,
         map: impl Fn(&mut Worker, &[u8], Option<&[u8]>) -> Item + Sync,
         mut visit: impl FnMut(Item) + Send,
     ) -> Result<u64> {
@@ -162,6 +165,7 @@ impl Input {
                 items
             },
             |items| {
+                memory.check("read placement")?;
                 for item in items {
                     visit(item);
                 }
@@ -281,6 +285,7 @@ fn trim_tail(seq: &[u8]) -> &[u8] {
 pub(crate) fn load(
     config: &crate::Config,
     threads: usize,
+    memory: MemoryLimit,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input::open(&config.left, config.right.as_deref(), config.trim_quality)?;
     let (sample, estimate) = input.sample(config.correction)?;
@@ -303,16 +308,24 @@ pub(crate) fn load(
     } else {
         config.k
     };
+    memory.check("sampling")?;
     let batch = input.batches(sample);
     let mut builder = Builder::new(k);
+    let storage = match config.fragment_storage {
+        crate::FragmentStorage::Auto if memory.bytes().is_some() => crate::FragmentStorage::Disk,
+        mode => mode,
+    };
     builder
         .fragments
-        .configure_storage(config.fragment_storage, config.scratch_dir.as_deref())?;
+        .configure_storage(storage, config.scratch_dir.as_deref())?;
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
         let mut counter = Counter::new();
-        let mut stored = std::collections::VecDeque::new();
+        let mut stored = Replay::new(
+            memory.bytes().is_some() && storage == crate::FragmentStorage::Disk,
+            config.scratch_dir.as_deref(),
+        )?;
         pipeline(
             Source::Reads,
             batch,
@@ -320,18 +333,20 @@ pub(crate) fn load(
             |(batch, counts)| {
                 stats.add(counts);
                 batch.visit(|seq, _| counter.observe(seq));
-                stored.push_back(batch);
-                Ok(())
+                memory.check("correction spectrum")?;
+                stored.push(batch)
             },
             threads,
         )?;
         let spectrum = counter.finish();
+        stats.correction_scratch_bytes = stored.rewind()?;
         pipeline(
             Source::Stored,
-            || Ok(stored.pop_front()),
+            || stored.next(),
             |batch, worker| batch.prepare(worker, &spectrum, k),
             |(prepared, counts)| {
                 stats.add(counts);
+                memory.check("graph construction")?;
                 builder.consume(prepared)
             },
             threads,
@@ -349,6 +364,7 @@ pub(crate) fn load(
             },
             |(prepared, counts)| {
                 stats.add(counts);
+                memory.check("graph construction")?;
                 builder.consume(prepared)
             },
             threads,
@@ -359,6 +375,7 @@ pub(crate) fn load(
     stats.quality_clipped_bases = input.clipped_bases;
     stats.bases += input.tag.clipped + input.clipped_bases;
     stats.overlap = pairs;
+    memory.check("building the graph index")?;
     let (graph, fragments) = builder.finish();
     Ok((graph, fragments, stats))
 }

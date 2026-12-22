@@ -96,7 +96,16 @@ impl Translation {
 }
 
 impl Compact {
-    pub fn build(graph: Graph, mut tails: Vec<Overhang>) -> (Self, Translation, (usize, usize)) {
+    #[cfg(test)]
+    pub fn build(graph: Graph, tails: Vec<Overhang>) -> (Self, Translation, (usize, usize)) {
+        Self::build_with_limit(graph, tails, crate::MemoryLimit::default()).unwrap()
+    }
+
+    pub fn build_with_limit(
+        graph: Graph,
+        mut tails: Vec<Overhang>,
+        memory: crate::MemoryLimit,
+    ) -> anyhow::Result<(Self, Translation, (usize, usize))> {
         let k = graph.k;
         let mut segments = Vec::new();
         // Keep the sequence storage in small reusable allocations while the
@@ -114,6 +123,9 @@ impl Compact {
                 for first in graph.outgoing(v) {
                     if translation.get(first).is_some() {
                         continue;
+                    }
+                    if segments.len() % 4096 == 0 {
+                        memory.check("compacting segments")?;
                     }
                     let id = Handle::new(segments.len());
                     if blocks.last().unwrap().len() >= BLOCK {
@@ -166,6 +178,7 @@ impl Compact {
         }
         let vertices = graph.vertices();
         drop(graph);
+        memory.check("compact adjacency")?;
         let outgoing = Adjacency::build(vertices, &mut segments, &mut tails);
         let mut compact = Self {
             k,
@@ -174,7 +187,7 @@ impl Compact {
             outgoing,
         };
         let completed = compact.complete_ends(tails);
-        (compact, translation, completed)
+        Ok((compact, translation, completed))
     }
 
     pub fn outgoing(&self, v: Handle) -> &[Handle] {

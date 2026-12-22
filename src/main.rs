@@ -35,6 +35,9 @@ enum Command {
         /// Total read processing thread budget.
         #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
         threads: usize,
+        /// Process peak RSS budget, e.g. 8G or 512MiB.
+        #[arg(long, value_name = "SIZE")]
+        max_memory: Option<mintx_v3::MemoryLimit>,
         /// Trim low-quality FASTQ ends as in assemble --trim-quality.
         #[arg(long)]
         trim_quality: bool,
@@ -121,6 +124,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Quant {
+            max_memory,
             transcripts,
             threads,
             trim_quality,
@@ -130,7 +134,7 @@ fn main() -> Result<()> {
             representative_map,
             representative_quant,
         } => {
-            let stats = mintx_v3::quant::quantify_with_options(
+            let stats = mintx_v3::quant::quantify_with_limit(
                 &transcripts,
                 &left,
                 right.as_deref(),
@@ -142,6 +146,7 @@ fn main() -> Result<()> {
                 representative_map
                     .as_deref()
                     .zip(representative_quant.as_deref()),
+                max_memory.unwrap_or_default(),
             )?;
             report_quant(&stats);
             Ok(())

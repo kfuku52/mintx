@@ -6,6 +6,8 @@ mod filters;
 pub mod genetic_code;
 mod graph;
 mod input;
+mod memory;
+pub use memory::MemoryLimit;
 mod output;
 mod overlap;
 mod paths;
@@ -274,6 +276,7 @@ pub struct Stats {
     saturated_segments: usize,
     dense_fragments: usize,
     scratch_bytes: usize,
+    memory: MemoryLimit,
     retry_paths: usize,
     filtered: filters::Counts,
     input: InputStats,
@@ -418,6 +421,15 @@ impl Stats {
         writeln!(out, "segments_ge255\t{}", self.high_depth_segments)?;
         writeln!(out, "segments_saturated\t{}", self.saturated_segments)?;
         writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
+        if let Some(bytes) = self.memory.bytes() {
+            writeln!(out, "max_memory_bytes\t{bytes}")?;
+            writeln!(out, "assembly_peak_rss_bytes\t{}", memory::peak_rss()?)?;
+            writeln!(
+                out,
+                "correction_scratch_bytes\t{}",
+                self.input.correction_scratch_bytes
+            )?;
+        }
         writeln!(out, "fragment_scratch_bytes\t{}", self.scratch_bytes)?;
         writeln!(out, "retry_paths\t{}", self.retry_paths)?;
         self.filtered.report(out)?;
@@ -452,7 +464,13 @@ impl Stats {
 /// # Ok::<(), anyhow::Error>(())
 /// ```
 pub fn assemble(config: &Config) -> Result<Stats> {
+    assemble_with_limit(config, MemoryLimit::default())
+}
+
+/// Assemble under a process RSS budget, including the optional quantification pass.
+pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats> {
     config.validate()?;
+    memory.check("startup")?;
     let orf_starts = config
         .orf_starts
         .unwrap_or_else(|| config.genetic_code.default_starts());
@@ -461,7 +479,8 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, input) = input::load(config, threads)?;
+    let (mut graph, mut fragments, input) = input::load(config, threads, memory)?;
+    memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
     let vertices = graph.vertices();
@@ -469,10 +488,12 @@ pub fn assemble(config: &Config) -> Result<Stats> {
     let build_ms = start.elapsed().as_millis();
     let stage = Instant::now();
     let pruned = graph.simplify();
+    memory.reserve("edge translation", edges as u64 * 4)?;
     let simplify_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
     let (mut graph, translation, (completed_ends, completed_bases)) =
-        Compact::build(graph, std::mem::take(&mut fragments.tails));
+        Compact::build_with_limit(graph, std::mem::take(&mut fragments.tails), memory)?;
+    memory.check("graph compaction")?;
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
     let paired_read_len = (config.right.is_some() && !config.keep_short_fragments)
@@ -484,8 +505,9 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         paired_read_len,
         &mut audit,
         config,
+        memory,
     )?;
-    let filtered = audit.finish(config.filtered.as_deref())?;
+    memory.check("path inference")?;
     let inference_ms = stage.elapsed().as_millis();
     let selection = config.representatives.as_ref().map(|_| {
         representatives::select(
@@ -495,7 +517,10 @@ pub fn assemble(config: &Config) -> Result<Stats> {
             orf_starts,
         )
     });
+    memory.check("representative selection")?;
+    let filtered = audit.finish(config.filtered.as_deref())?;
     let mut stats = Stats {
+        memory,
         quantification: None,
         organism: config.organism,
         genetic_code: config.genetic_code,
@@ -569,6 +594,7 @@ pub fn assemble(config: &Config) -> Result<Stats> {
                 trim_quality: config.trim_quality,
             },
             groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
+            memory,
         )?);
     }
     Ok(stats)

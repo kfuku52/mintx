@@ -71,6 +71,7 @@ impl Support {
         translation: Translation,
         segments: usize,
         high_depth: HighDepth,
+        memory: crate::MemoryLimit,
     ) -> anyhow::Result<Self> {
         let mut links = links::Counter::new(segments);
         let mut support = Self {
@@ -82,7 +83,10 @@ impl Support {
         let mut mirrored = Vec::new();
         let translation = translation.runs();
         reads.visit_batches(|batch| {
-            for steps in batch.runs() {
+            for (i, steps) in batch.runs().enumerate() {
+                if i % 4096 == 0 {
+                    memory.check("fragment links")?;
+                }
                 path.clear();
                 let mut fold = false;
                 for segment in steps.flat_map(|(first, n)| translation.segments(first, n)) {
@@ -135,6 +139,7 @@ impl Support {
                     }
                 }
             }
+            Ok(())
         })?;
         support.links = links.finish();
         Ok(support)
@@ -873,9 +878,18 @@ pub(crate) fn infer(
     paired_read_len: Option<usize>,
     audit: &mut Audit,
     config: &crate::Config,
+    memory: crate::MemoryLimit,
 ) -> anyhow::Result<Assembly> {
-    let support = Support::build(reads, translation, graph.segments.len(), config.high_depth)?;
+    let support = Support::build(
+        reads,
+        translation,
+        graph.segments.len(),
+        config.high_depth,
+        memory,
+    )?;
+    memory.check("fragment links")?;
     let bridges = Bridges::build(graph, &support);
+    memory.check("fragment bridges")?;
     Ok(Extender {
         audit,
         graph,

@@ -142,7 +142,7 @@ impl Fragments {
         Ok(())
     }
 
-    pub fn visit_batches(mut self, mut visit: impl FnMut(&Self)) -> Result<()> {
+    pub fn visit_batches(mut self, mut visit: impl FnMut(&Self) -> Result<()>) -> Result<()> {
         if let Some(mut spool) = self.spool.take() {
             spool.file.rewind()?;
             let mut batch = Self::default();
@@ -166,11 +166,10 @@ impl Fragments {
                     .file
                     .read_exact(&mut batch.lengths)
                     .context("reading fragment lengths")?;
-                visit(&batch);
+                visit(&batch)?;
             }
         }
-        visit(&self);
-        Ok(())
+        visit(&self)
     }
 
     pub(super) fn push(&mut self, edge: Handle) {
@@ -245,8 +244,11 @@ mod tests {
         }
         assert_eq!(f.scratch_bytes(), 40);
         let mut seen = Vec::new();
-        f.visit_batches(|batch| seen.extend(batch.iter().map(|r| r.collect::<Vec<_>>())))
-            .unwrap();
+        f.visit_batches(|batch| {
+            seen.extend(batch.iter().map(|r| r.collect::<Vec<_>>()));
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(seen, expected);
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }
@@ -279,8 +281,11 @@ mod tests {
         f.push(Handle::new(9));
         f.finish_fragment();
         let mut sizes = Vec::new();
-        f.visit_batches(|b| sizes.extend(b.iter().map(Iterator::count)))
-            .unwrap();
+        f.visit_batches(|b| {
+            sizes.extend(b.iter().map(Iterator::count));
+            Ok(())
+        })
+        .unwrap();
         assert_eq!(sizes.len(), n);
         assert_eq!(sizes[BLOCK_RUNS - 1], 2);
         assert_eq!(sizes.iter().sum::<usize>(), n + 1);

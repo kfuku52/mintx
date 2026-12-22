@@ -15,6 +15,7 @@ use mintx_kmer::{
 };
 
 use crate::abundance::Classes;
+use crate::MemoryLimit;
 use crate::{input::Input, output::atomic};
 
 pub(crate) const QUANT_HEADER: &str =
@@ -101,13 +102,16 @@ struct Placement {
 }
 
 impl<'a> Index<'a> {
-    fn new(targets: &'a [Vec<u8>]) -> Result<Self> {
+    fn new(targets: &'a [Vec<u8>], memory: MemoryLimit) -> Result<Self> {
         ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
         let mut index = Self {
             targets,
             catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
         };
         for (target, seq) in targets.iter().enumerate() {
+            if target % 128 == 0 {
+                memory.check("quantification index")?;
+            }
             ensure!(
                 seq.len() <= u32::MAX as usize,
                 "transcript exceeds 32-bit positions"
@@ -369,6 +373,27 @@ pub fn quantify_with_options(
     options: Options,
     groups: Option<(&Path, &Path)>,
 ) -> Result<QuantStats> {
+    quantify_with_limit(
+        fasta,
+        left,
+        right,
+        out,
+        options,
+        groups,
+        MemoryLimit::default(),
+    )
+}
+
+/// Quantify with a process RSS budget.
+pub fn quantify_with_limit(
+    fasta: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: &Path,
+    options: Options,
+    groups: Option<(&Path, &Path)>,
+    memory: MemoryLimit,
+) -> Result<QuantStats> {
     run(
         fasta,
         left,
@@ -376,6 +401,7 @@ pub fn quantify_with_options(
         Some(out),
         options,
         groups.map(|(path, out)| (Membership::File(path), out)),
+        memory,
     )
 }
 
@@ -386,6 +412,7 @@ pub(crate) fn run(
     out: Option<&Path>,
     options: Options,
     groups: Option<(Membership<'_>, &Path)>,
+    memory: MemoryLimit,
 ) -> Result<QuantStats> {
     let Options {
         threads,
@@ -410,6 +437,7 @@ pub(crate) fn run(
         ],
         None,
     )?;
+    memory.check("quantification startup")?;
     let mut reader = Reader::from_path(fasta)?;
     let mut ids = Vec::new();
     let mut targets = Vec::new();
@@ -418,6 +446,9 @@ pub(crate) fn run(
             !rec.id.is_empty() && !rec.seq.is_empty() && rec.qual.is_none(),
             "expected nonempty transcript FASTA records"
         );
+        if ids.len() % 256 == 0 {
+            memory.check("reading transcripts")?;
+        }
         ids.push(rec.id);
         targets.push(rec.seq);
     }
@@ -429,7 +460,8 @@ pub(crate) fn run(
         Some((members, path)) => Some((members.resolve(&ids, &targets)?, path)),
         None => None,
     };
-    let index = Index::new(&targets)?;
+    let index = Index::new(&targets, memory)?;
+    memory.check("quantification index")?;
     let input = Input::open(left, right, trim_quality)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
@@ -445,6 +477,7 @@ pub(crate) fn run(
     }
     let fragments = input.map_fragments(
         threads,
+        memory,
         |matches: &mut Matches, left, right| {
             let span = matches.assign(&index, left, right);
             match matches.targets.as_slice() {
@@ -482,11 +515,13 @@ pub(crate) fn run(
         },
     )?;
     drop(index);
+    memory.check("read placement")?;
     for (placements, count) in deferred {
         classes.add_weighted(span_weights(&placements, &hist), count);
     }
     let effective = effective_lengths(&targets, &hist);
     let est = classes.fit(&effective);
+    memory.check("abundance estimation")?;
     let total: f64 = est.counts.iter().zip(&effective).map(|(n, l)| n / l).sum();
     let tpm = |i: usize| {
         let rate = est.counts[i] / effective[i];
@@ -565,7 +600,7 @@ mod tests {
         // A target at the threshold is retained, one above it is rejected.
         targets[0][..4].fill(b'N');
         targets[0][read.len() + 3..read.len() + 8].fill(b'N');
-        let index = Index::new(&targets).unwrap();
+        let index = Index::new(&targets, MemoryLimit::default()).unwrap();
         let mut hits = Vec::new();
         index.place(read, &mut hits);
         assert_eq!(
