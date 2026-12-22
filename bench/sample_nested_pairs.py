@@ -75,13 +75,24 @@ def sample(files, md5, out, small=1_000_000, large=5_000_000, seed=20261221, bot
         lengths[1][b[1]] += 1
     if count < large:
         raise ValueError(f"only {count} pairs, need {large}")
+    info = {"pairs": count, "lengths": lengths, "seed": seed, "md5": md5}
+    return write_nested(pairs(files), 2, count, out, small, large, seed, both, info)
+
+
+def write_nested(records, mates, count, out, small, large, seed, both, metadata):
+    """Sample ordered fragments with a known count, verifying the count at EOF."""
+    if out.exists():
+        raise FileExistsError(out)
+    if not 0 < small <= large <= count:
+        raise ValueError("invalid sample sizes")
     rng = random.Random(seed)
     sizes = sorted({small, large} if both else {small})
     # A common draw gives nested selections. Conditional on every prefix,
-    # each remaining pair has probability remaining_quota / remaining_pairs.
+    # each remaining fragment has probability remaining_quota / remaining_fragments.
     remaining = {size: size for size in sizes}
     bases = dict.fromkeys(sizes, 0)
-    info = {"pairs": count, "lengths": lengths, "seed": seed, "md5": md5, "samples": {}}
+    info = {**metadata, "samples": {}}
+    ends = range(1, mates + 1)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         root = Path(temp) / "sample"
@@ -90,9 +101,9 @@ def sample(files, md5, out, small=1_000_000, large=5_000_000, seed=20261221, bot
             sinks = {}
             for size in sizes:
                 sinks[size] = [stack.enter_context((root / f"{size}_{mate}.fq").open("wb"))
-                               for mate in (1, 2)]
+                               for mate in ends]
             left_to_read = count
-            for a, b in pairs(files):
+            for fragment in records:
                 if not left_to_read:
                     raise ValueError("input grew during sampling")
                 draw = rng.randrange(left_to_read)
@@ -100,15 +111,14 @@ def sample(files, md5, out, small=1_000_000, large=5_000_000, seed=20261221, bot
                 for size in sizes:
                     if draw < remaining[size]:
                         remaining[size] -= 1
-                        bases[size] += a[1] + b[1]
-                        left, right = sinks[size]
-                        left.write(a[2])
-                        right.write(b[2])
+                        for sink, (_, length, record) in zip(sinks[size], fragment, strict=True):
+                            bases[size] += length
+                            sink.write(record)
             if any(remaining.values()) or left_to_read:
                 raise ValueError("input changed during sampling")
         for size in sizes:
             info["samples"][size] = {
-                "bases": bases[size], "sha256": [digest(root / f"{size}_{mate}.fq") for mate in (1, 2)]
+                "bases": bases[size], "sha256": [digest(root / f"{size}_{mate}.fq") for mate in ends]
             }
         (root / "qc.json").write_text(json.dumps(info, indent=2) + "\n")
         root.rename(out)
