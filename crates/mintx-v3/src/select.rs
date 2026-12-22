@@ -7,6 +7,7 @@ use std::path::Path;
 use anyhow::{bail, ensure, Context, Result};
 use mintx_io::{paths::validate_paths, Reader};
 
+use crate::long::quant::LONG_HEADER;
 use crate::output::{atomic, fasta_record, CONFIDENCE_HEADER};
 use crate::quant::QUANT_HEADER;
 
@@ -59,10 +60,11 @@ pub fn select_with_support(
     )?;
     let file = File::open(support).with_context(|| format!("opening {}", support.display()))?;
     let mut lines = BufReader::new(file).lines();
-    let (metric, columns) = match lines.next().transpose()?.as_deref() {
-        Some(QUANT_HEADER) => ("NumReads", 7),
-        Some(CONFIDENCE_HEADER) => ("mean_depth", 5),
-        _ => bail!("expected a Mintx --quant-out or --component-confidence header"),
+    let (metric, columns, column) = match lines.next().transpose()?.as_deref() {
+        Some(QUANT_HEADER) => ("NumReads", 7, 4),
+        Some(LONG_HEADER) => ("NumReads", 7, 3),
+        Some(CONFIDENCE_HEADER) => ("mean_depth", 5, 4),
+        _ => bail!("expected a Mintx quantification or --component-confidence header"),
     };
     ensure!(
         !require_fragment_support || metric == "NumReads",
@@ -80,7 +82,7 @@ pub fn select_with_support(
         let length = fields[1]
             .parse::<usize>()
             .context("invalid support length")?;
-        let score = fields[4]
+        let score = fields[column]
             .parse::<f64>()
             .with_context(|| format!("invalid {metric} for {id}"))?;
         ensure!(
@@ -88,12 +90,12 @@ pub fn select_with_support(
             "invalid {metric} for {id}"
         );
         let eligible = if require_fragment_support {
-            let unique = fields[5]
+            let unique = fields[column + 1]
                 .parse::<u64>()
-                .context("invalid UniqueFragments")?;
-            let ambiguous = fields[6]
+                .with_context(|| format!("invalid unique count for {id}"))?;
+            let ambiguous = fields[column + 2]
                 .parse::<u64>()
-                .context("invalid AmbiguousFragments")?;
+                .with_context(|| format!("invalid ambiguous count for {id}"))?;
             ensure!(
                 unique != 0 || ambiguous != 0 || score == 0.0,
                 "nonzero count without fragment evidence for {id}"

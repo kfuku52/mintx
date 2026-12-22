@@ -180,7 +180,7 @@ mintx assemble --long inserts.fq.gz --long-platform ont-cdna \
 ```sh
 mintx long-quant --transcripts combined.fa --long inserts.fq.gz \
   --long-platform pacbio -o long.tsv --supported supported.fa \
-  --retained retained.fa -t 4 --max-memory 8G
+  --retained retained.fa --coding-rescue coding.fa -t 4 --max-memory 8G
 ```
 
 The input catalog may be any nonempty transcript FASTA with unique IDs.
@@ -209,9 +209,19 @@ reads can bias counts. Use independent reads to evaluate expression.
   each at least 25% longer align across at least 90% of the transcript.
   Such overhangs provide evidence for a possible fragment. A shorter real
   isoform without its own spanning read can also be affected.
-- Both optional FASTAs preserve input order and IDs. Neither changes the
-  quantification table or refits counts. The overhang column is diagnostic
+- `--coding-rescue` starts from `--supported` and adds members of
+  `--retained` with a complete ORF of at least 100 amino acids on either
+  strand. `--genetic-code` and `--orf-starts` control the ORF test.
+  This favors protein-coding genes. It can discard real noncoding RNAs
+  and retain coding fragments with an incidental complete ORF.
+- All three FASTAs preserve input order and IDs. These options leave the
+  full quantification unchanged. The overhang column is diagnostic
   and is excluded from abundance.
+
+To apply a record or base limit, pass `long.tsv` to `mintx select` with
+the same full transcript FASTA. It ranks by fractional `NumReads`.
+`--require-fragment-support` accepts unique and tied long-read assignments
+and ignores the overhang column.
 
 ### Representatives selected by long-read abundance
 
@@ -222,7 +232,7 @@ mintx long-quant --transcripts combined.fa --long inserts.fq.gz \
 ```
 
 Representatives are selected on the **full** input, independently of the
-two optional filters. Higher assigned counts take priority. Ties prefer
+three optional filters. Higher assigned counts take priority. Ties prefer
 a longer complete ORF of at least 100 amino acids, then a longer sequence,
 then input order. The usual `--genetic-code` and `--orf-starts` options
 control the ORF tie breaker. Unexpressed groups remain in the output.

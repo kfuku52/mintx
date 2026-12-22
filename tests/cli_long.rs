@@ -778,3 +778,56 @@ fn unassigned_long_reads_have_finite_zero_counts() {
     );
     assert!(fs::read(d.join("pass.fa")).unwrap().is_empty());
 }
+
+#[test]
+fn coding_rescue_uses_complete_orfs_and_keeps_read_supported_noncoding_rna() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let observed = dna(&mut 8287, 210);
+    let coding = format!("ATG{}TAA", "CCC".repeat(99));
+    let truncated = format!("ATG{}", "CCC".repeat(120));
+    fs::write(
+        d.join("catalog.fa"),
+        format!(">coding\n{coding}\n>short\n{observed}\n>truncated\n{truncated}\n"),
+    )
+    .unwrap();
+    fs::write(d.join("reads.fa"), format!(">r\n{observed}\n")).unwrap();
+    assert!(!long_quant(d, &["--genetic-code", "1"]).status.success());
+    assert!(!long_quant(d, &["--coding-rescue", "catalog.fa"])
+        .status
+        .success());
+    for (code, n) in [("1", 2), ("6", 1)] {
+        let result = long_quant(d, &["--genetic-code", code, "--coding-rescue", "coding.fa"]);
+        assert!(result.status.success(), "{result:?}");
+        let fa = fs::read_to_string(d.join("coding.fa")).unwrap();
+        assert_eq!(fa.matches('>').count(), n);
+        assert!(!fa.contains(">truncated "));
+        assert!(fa.contains(">short "));
+    }
+    let run = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(d)
+        .args([
+            "select",
+            "--transcripts",
+            "catalog.fa",
+            "--support",
+            "counts.tsv",
+            "--require-fragment-support",
+            "--ranking",
+            "rank.tsv",
+            "-o",
+            "rank.fa",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    let table = fs::read_to_string(d.join("rank.tsv")).unwrap();
+    assert!(table.contains("1\tshort\t210\t1.000000\ttrue\ttrue"));
+    assert_eq!(
+        fs::read_to_string(d.join("rank.fa"))
+            .unwrap()
+            .matches('>')
+            .count(),
+        1
+    );
+}

@@ -1,7 +1,7 @@
 //! Prefer observed molecules, then coding potential, then length. A
 //! member must overlap its own representative directly in one orientation.
 use super::{atomic, fasta_record, sketch, Count, Index, MemoryLimit, Platform, Record, Result};
-use crate::representatives::{orf_aa, GeneticCode, OrfStarts, MAP_HEADER};
+use crate::representatives::MAP_HEADER;
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::io::Write;
@@ -11,8 +11,6 @@ pub struct Representatives<'a> {
     pub fasta: &'a Path,
     pub map: Option<&'a Path>,
     pub quant: Option<&'a Path>,
-    pub code: GeneticCode,
-    pub starts: OrfStarts,
 }
 
 #[derive(Default, Clone)]
@@ -36,9 +34,9 @@ pub(super) fn write(
     let mut groups: Vec<_> = records
         .iter()
         .enumerate()
-        .map(|(i, rec)| Group {
+        .map(|(i, _)| Group {
             head: i,
-            orf: orf_aa(&rec.seq, spec.code, spec.starts),
+            orf: counts[i].orf,
             ..Group::default()
         })
         .collect();

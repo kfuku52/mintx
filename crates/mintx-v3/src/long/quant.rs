@@ -15,7 +15,11 @@ use super::align::Aligner;
 use super::denovo::{seed_length, sketch, MAX_POSTINGS};
 use super::{batches, Platform};
 use crate::output::{atomic, fasta_record};
+use crate::representatives::{orf_aa, GeneticCode, OrfStarts};
 use crate::MemoryLimit;
+
+pub(crate) const LONG_HEADER: &str =
+    "Name\tLength\tCPM\tNumReads\tUniqueReads\tAmbiguousReads\tOverhangReads";
 
 pub struct Options<'a> {
     pub platform: Platform,
@@ -23,6 +27,9 @@ pub struct Options<'a> {
     pub memory: MemoryLimit,
     pub supported: Option<&'a Path>,
     pub retained: Option<&'a Path>,
+    pub coding_rescue: Option<&'a Path>,
+    pub code: GeneticCode,
+    pub starts: OrfStarts,
     pub representatives: Option<Representatives<'a>>,
 }
 
@@ -41,6 +48,7 @@ struct Count {
     unique: usize,
     ambiguous: usize,
     overhang: usize,
+    orf: usize,
 }
 
 #[derive(Default)]
@@ -213,6 +221,7 @@ pub fn quantify(
             ("output", Some(output)),
             ("supported", opt.supported),
             ("retained", opt.retained),
+            ("coding-rescue", opt.coding_rescue),
             ("representatives", reps.map(|r| r.fasta)),
             ("representative-map", reps.and_then(|r| r.map)),
             ("representative-quant", reps.and_then(|r| r.quant)),
@@ -282,6 +291,12 @@ pub fn quantify(
         opt.memory.check("long quantification")
     })?;
     drop(index);
+    if opt.coding_rescue.is_some() || reps.is_some() {
+        for (target, count) in targets.iter().zip(&mut counts) {
+            count.orf = orf_aa(&target.seq, opt.code, opt.starts);
+        }
+        opt.memory.check("long coding potential")?;
+    }
     if let Some(spec) = reps {
         stats.representatives = Some(groups::write(
             spec,
@@ -292,11 +307,25 @@ pub fn quantify(
         )?);
     }
     stats.supported = counts.iter().filter(|c| c.reads > 0.0).count();
-    for (path, retain) in [(opt.supported, false), (opt.retained, true)] {
+    enum Filter {
+        Best,
+        Retained,
+        Coding,
+    }
+    for (path, filter) in [
+        (opt.supported, Filter::Best),
+        (opt.retained, Filter::Retained),
+        (opt.coding_rescue, Filter::Coding),
+    ] {
         let Some(path) = path else { continue };
         atomic(path, |out| {
             for (r, c) in targets.iter().zip(&counts) {
-                if c.reads > 0.0 || (retain && c.overhang < 2) {
+                let rescue = match filter {
+                    Filter::Best => false,
+                    Filter::Retained => c.overhang < 2,
+                    Filter::Coding => c.overhang < 2 && c.orf >= 100,
+                };
+                if c.reads > 0.0 || rescue {
                     fasta_record(out, format_args!("{}", r.id), &r.seq)?;
                 }
             }
@@ -304,10 +333,7 @@ pub fn quantify(
         })?;
     }
     atomic(output, |out| {
-        writeln!(
-            out,
-            "Name\tLength\tCPM\tNumReads\tUniqueReads\tAmbiguousReads\tOverhangReads"
-        )?;
+        writeln!(out, "{LONG_HEADER}")?;
         for (r, c) in targets.iter().zip(&counts) {
             writeln!(
                 out,
