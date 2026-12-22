@@ -1,4 +1,5 @@
 mod correct;
+mod inline;
 mod spectrum;
 mod stored;
 
@@ -11,6 +12,7 @@ use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::{self, Overlap};
 use crate::Correction;
 use correct::{Corrector, Sample};
+use inline::InlineTag;
 use spectrum::{Counter, Spectrum};
 use stored::Stored;
 
@@ -19,6 +21,7 @@ pub(crate) struct InputStats {
     pub records: u64,
     pub bases: u64,
     pub merged: u64,
+    pub inline_clipped_bases: u64,
     pub adapter_clipped_pairs: u64,
     pub adapter_clipped_bases: u64,
     pub overlap: overlap::Sample,
@@ -37,6 +40,7 @@ pub(crate) struct Input {
     left: Reader,
     right: Option<Reader>,
     index: u64,
+    tag: InlineTag,
 }
 
 impl Input {
@@ -45,6 +49,7 @@ impl Input {
             left: Reader::from_path(left)?,
             right: right.map(Reader::from_path).transpose()?,
             index: 0,
+            tag: InlineTag::default(),
         })
     }
     fn next(&mut self) -> Result<Option<Fragment>> {
@@ -61,7 +66,9 @@ impl Input {
                 mate
             }
         };
-        let Some(left) = left else { return Ok(None) };
+        let Some(mut left) = left else {
+            return Ok(None);
+        };
         self.index += 1;
         if let Some(b) = &right {
             ensure!(
@@ -72,6 +79,7 @@ impl Input {
                 b.id
             );
         }
+        self.tag.clip(&mut left);
         Ok(Some(Fragment { left, right }))
     }
 
@@ -101,7 +109,7 @@ impl Input {
         map: impl Fn(&mut Worker, &[u8], Option<&[u8]>) -> Item + Sync,
         mut visit: impl FnMut(Item) + Send,
     ) -> Result<u64> {
-        let (sample, _) = self.sample(25, Correction::Off)?;
+        let (sample, _) = self.sample(Correction::Off)?;
         let pairs = overlap::Sample::measure(
             sample
                 .iter()
@@ -141,22 +149,16 @@ impl Input {
 
     /// Grow the prefix when repeated contexts are scarce or the disagreement
     /// rate is borderline. Bound both bases and record count.
-    fn sample(
-        &mut self,
-        requested_k: usize,
-        correction: Correction,
-    ) -> Result<(Vec<Fragment>, Sample)> {
+    fn sample(&mut self, correction: Correction) -> Result<(Vec<Fragment>, Sample)> {
         const MAX_BASES: usize = 4_000_000;
         const MAX_READS: usize = 65_536;
         let paired = self.right.is_some();
-        let mut limit = if correction == Correction::Auto {
+        let mut limit = if !paired {
+            inline::SAMPLE
+        } else if correction == Correction::Auto {
             8192
-        } else if paired {
-            overlap::SAMPLE_PAIRS
-        } else if requested_k == 0 {
-            256
         } else {
-            1
+            overlap::SAMPLE_PAIRS
         };
         let max_fragments = if paired { MAX_READS / 2 } else { MAX_READS };
         let mut fragments = Vec::new();
@@ -168,6 +170,14 @@ impl Input {
                 bases +=
                     fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
                 fragments.push(fragment);
+            }
+            if !paired && estimate.fragments == 0 {
+                if let Some(tag) = InlineTag::detect(&fragments) {
+                    self.tag = tag;
+                    for fragment in &mut fragments {
+                        self.tag.clip(&mut fragment.left);
+                    }
+                }
             }
             if correction != Correction::Auto || fragments.len() == estimate.fragments {
                 break;
@@ -227,7 +237,7 @@ pub(crate) fn load(
     threads: usize,
 ) -> Result<(Graph, Fragments, InputStats)> {
     let mut input = Input::open(&config.left, config.right.as_deref())?;
-    let (sample, estimate) = input.sample(config.k, config.correction)?;
+    let (sample, estimate) = input.sample(config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
             .iter()
@@ -298,6 +308,8 @@ pub(crate) fn load(
             threads,
         )?;
     }
+    stats.inline_clipped_bases = input.tag.clipped;
+    stats.bases += input.tag.clipped;
     stats.overlap = pairs;
     let (graph, fragments) = builder.finish();
     Ok((graph, fragments, stats))
@@ -542,8 +554,9 @@ mod tests {
                 left: Reader::from_path(&path).unwrap(),
                 right: paired.then(|| Reader::from_path(&path).unwrap()),
                 index: 0,
+                tag: InlineTag::default(),
             };
-            let (prefix, estimate) = input.sample(0, Correction::Auto).unwrap();
+            let (prefix, estimate) = input.sample(Correction::Auto).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);
             assert!(!estimate.settled());

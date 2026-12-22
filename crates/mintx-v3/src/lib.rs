@@ -299,6 +299,13 @@ impl Stats {
         writeln!(out, "min_len\t{}", config.min_len)?;
         writeln!(out, "input_records\t{}", self.input.records)?;
         writeln!(out, "input_bases\t{}", self.input.bases)?;
+        if self.input.inline_clipped_bases > 0 {
+            writeln!(
+                out,
+                "inline_clipped_bases\t{}",
+                self.input.inline_clipped_bases
+            )?;
+        }
         writeln!(out, "merged_pairs\t{}", self.input.merged)?;
         let sample = &self.input.overlap;
         let mode = match sample.mode() {

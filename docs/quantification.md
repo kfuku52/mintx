@@ -10,6 +10,8 @@ also come from another assembler. Keep the entire catalog fixed when comparing
 samples. Each invocation quantifies one library. Both commands accept single
 reads or inward-facing pairs and use either strand. `-t` defaults to 4.
 Input FASTA identifiers are the first whitespace-delimited tokens and must be unique.
+Single-end FASTQ goes through the same [inline barcode check](v3.md#single-end-inline-barcodes)
+in assembly, integrated quantification and standalone quantification.
 
 With more than one thread, the reader also collects assignments in input
 order. The other threads place reads. At the default budget this gives three
