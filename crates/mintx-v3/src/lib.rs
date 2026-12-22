@@ -64,6 +64,8 @@ pub struct Config {
     pub threads: usize,
     pub correction: Correction,
     pub keep_short_fragments: bool,
+    /// Apply additional short-path filters below depth two in paired eukaryotic reads.
+    pub prune_shallow_fragments: bool,
     pub organism: Organism,
     pub high_depth: HighDepth,
     pub filtered: Option<PathBuf>,
@@ -161,6 +163,7 @@ impl Config {
             threads: DEFAULT_THREADS,
             correction: Correction::default(),
             keep_short_fragments: false,
+            prune_shallow_fragments: false,
             organism: Organism::default(),
             high_depth: HighDepth::default(),
             filtered: None,
@@ -175,6 +178,16 @@ impl Config {
     fn validate(&self) -> Result<()> {
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
+        if self.prune_shallow_fragments {
+            ensure!(
+                self.right.is_some() && self.organism == Organism::Eukaryote,
+                "--prune-shallow-fragments requires paired-end reads and --organism eukaryote"
+            );
+            ensure!(
+                !self.keep_short_fragments,
+                "--prune-shallow-fragments is incompatible with --keep-short-fragments"
+            );
+        }
         ensure!(
             self.orf_starts.is_none() || representatives.is_some(),
             "--orf-starts requires --representatives"
@@ -230,6 +243,7 @@ pub struct Stats {
     deep_incomplete: usize,
     fragment_storage: FragmentStorage,
     keep_short_fragments: bool,
+    prune_shallow_fragments: bool,
     high_depth_segments: usize,
     saturated_segments: usize,
     dense_fragments: usize,
@@ -351,6 +365,11 @@ impl Stats {
             }
         )?;
         writeln!(out, "keep_short_fragments\t{}", self.keep_short_fragments)?;
+        writeln!(
+            out,
+            "prune_shallow_fragments\t{}",
+            self.prune_shallow_fragments
+        )?;
         writeln!(out, "segments_ge255\t{}", self.high_depth_segments)?;
         writeln!(out, "segments_saturated\t{}", self.saturated_segments)?;
         writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
@@ -442,6 +461,7 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         deep_incomplete: assembly.deep_incomplete,
         fragment_storage: config.fragment_storage,
         keep_short_fragments: config.keep_short_fragments,
+        prune_shallow_fragments: config.prune_shallow_fragments,
         high_depth_segments: assembly.high_depth_segments,
         saturated_segments: assembly.saturated_segments,
         dense_fragments: assembly.dense_fragments,

@@ -128,22 +128,24 @@ fn paired_short_fragments_need_evidence_beyond_a_shallow_overlap() {
 fn a_one_sided_pileup_can_hide_a_full_kmer_of_single_observations() {
     let seq = bases(9061, 200);
     for s in [seq.clone(), rc(&seq)] {
-        let build = |paired, organism, extra| {
+        let build = |paired, organism, extra, prune_shallow_fragments| {
             let mut builder = Builder::new(25);
             add(&mut builder, 2, &[&s[..144]]);
             add(&mut builder, extra, &[&s[100..]]);
             add(&mut builder, 3, &[&bases(9059, 600)]);
             let options = Config {
                 organism,
+                prune_shallow_fragments,
                 ..test_config()
             };
             sequences(&assemble_with_model(builder, paired, &options).0)
                 .contains(&s.clone().min(rc(&s)))
         };
-        assert!(!build(Some(100), Organism::Eukaryote, 1));
-        assert!(build(Some(100), Organism::Eukaryote, 2));
-        assert!(build(None, Organism::Eukaryote, 1));
-        assert!(build(Some(100), Organism::Prokaryote, 1));
+        assert!(build(Some(100), Organism::Eukaryote, 1, false));
+        assert!(!build(Some(100), Organism::Eukaryote, 1, true));
+        assert!(build(Some(100), Organism::Eukaryote, 2, true));
+        assert!(build(None, Organism::Eukaryote, 1, true));
+        assert!(build(Some(100), Organism::Prokaryote, 1, true));
     }
 }
 
@@ -309,6 +311,7 @@ fn very_shallow_intermediate_walks_stop_at_unresolved_graph_edges() {
         add(&mut builder, 3, &[&bases(9059, 600)]);
         let options = Config {
             organism,
+            prune_shallow_fragments: true,
             ..test_config()
         };
         sequences(&assemble_with_model(builder, Some(60), &options).0)
@@ -335,6 +338,7 @@ fn a_mate_beyond_a_bridged_walk_needs_a_weak_tail_on_that_side() {
         add(&mut builder, 3, &[&control]);
         let options = Config {
             organism,
+            prune_shallow_fragments: true,
             ..test_config()
         };
         let assembly = assemble_with_model(builder, Some(100), &options).0;

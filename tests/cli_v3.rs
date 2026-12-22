@@ -362,12 +362,17 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         let n = 1 + usize::from(starts.len() == 3);
         assert!(report.contains(&format!("merged_pairs\t{}\n", starts.len() + 7)));
         assert!(report.contains(&format!("output_records\t{n}\n")));
+        assert!(report.contains("prune_shallow_fragments\tfalse\n"));
         assert!(read("out.fa").starts_with(">tx1 len=450\n"));
         assert_eq!(read("out.fa").matches('>').count(), n);
         assert_eq!(read("confidence.tsv").lines().count(), n + 1);
         let graph = read("out.gfa");
         assert!(graph.contains(FRAGMENT) || graph.contains(&reverse(FRAGMENT)));
         assert_eq!(graph.lines().filter(|s| s.starts_with("P\t")).count(), n);
+        let mut prune = flags.to_vec();
+        prune.push("--prune-shallow-fragments");
+        assert!(assemble(dir, &prune).status.success());
+        assert!(read("report.tsv").contains("prune_shallow_fragments\ttrue\n"));
         let mut keep = flags.to_vec();
         keep.push("--keep-short-fragments");
         assert!(assemble(dir, &keep).status.success());
@@ -378,6 +383,23 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
         assert!(assemble(dir, &keep).status.success());
         assert!(read("out.fa").starts_with(">tx1 len=450\n"));
         assert_eq!(read("out.fa").matches('>').count(), 1);
+    }
+}
+
+#[test]
+fn shallow_fragment_pruning_requires_paired_eukaryotic_filtering() {
+    let temp = tempfile::tempdir().unwrap();
+    for flags in [
+        vec![],
+        vec!["-2", "mates.fa", "--organism", "prokaryote"],
+        vec!["-2", "mates.fa", "--keep-short-fragments"],
+    ] {
+        let mut args = vec!["--prune-shallow-fragments"];
+        args.extend(flags);
+        let out = assemble(temp.path(), &args);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("--prune-shallow-fragments"));
+        assert!(!temp.path().join("out.fa").exists());
     }
 }
 

@@ -39,6 +39,10 @@ pub struct AssembleArgs {
     #[arg(long)]
     keep_short_fragments: bool,
 
+    /// Discard more fragments below depth two in paired eukaryotic reads. May lose short transcripts.
+    #[arg(long)]
+    prune_shallow_fragments: bool,
+
     /// Assembly model (default eukaryote).
     #[arg(long, value_name = "eukaryote|prokaryote")]
     organism: Option<Organism>,
@@ -127,6 +131,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         threads: args.threads.unwrap_or(defaults.threads),
         correction: args.correction.unwrap_or(defaults.correction),
         keep_short_fragments: args.keep_short_fragments,
+        prune_shallow_fragments: args.prune_shallow_fragments,
         representatives,
         filtered: args.filtered,
         fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),

@@ -731,13 +731,9 @@ impl Extender<'_> {
         }
     }
 
-    fn assemble(
-        mut self,
-        min_len: usize,
-        fragment_limit: usize,
-        organism: crate::Organism,
-    ) -> Assembly {
-        let eukaryote = organism == crate::Organism::Eukaryote;
+    fn assemble(mut self, fragment_limit: usize, config: &crate::Config) -> Assembly {
+        let min_len = config.min_len;
+        let eukaryote = config.organism == crate::Organism::Eukaryote;
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
@@ -822,7 +818,7 @@ impl Extender<'_> {
                     self.audit.record(Reason::Tail, &tx.sequence);
                     return false;
                 }
-                if check && eukaryote {
+                if check && config.prune_shallow_fragments && eukaryote {
                     if let Some(reason) = self.partial_walk(tx, fragment_limit) {
                         self.audit.record(reason, &tx.sequence);
                         return false;
@@ -879,8 +875,7 @@ pub(crate) fn infer(
         path: Vec::new(),
     }
     .assemble(
-        config.min_len,
         paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
-        config.organism,
+        config,
     ))
 }
