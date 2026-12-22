@@ -1,5 +1,7 @@
 //! Count nearly coextensive long inserts on a fixed catalog. Do not turn
 //! coverage of an internal exon into expression of a shorter transcript.
+mod groups;
+pub use groups::Representatives;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -21,6 +23,7 @@ pub struct Options<'a> {
     pub memory: MemoryLimit,
     pub supported: Option<&'a Path>,
     pub retained: Option<&'a Path>,
+    pub representatives: Option<Representatives<'a>>,
 }
 
 #[derive(Default)]
@@ -29,6 +32,7 @@ pub struct Stats {
     pub assigned: usize,
     pub ambiguous: usize,
     pub supported: usize,
+    pub representatives: Option<usize>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -202,12 +206,16 @@ pub fn quantify(
     opt: Options<'_>,
 ) -> Result<Stats> {
     ensure!(opt.threads > 0, "thread count must be positive");
+    let reps = opt.representatives.as_ref();
     validate_paths(
         &[("transcripts", Some(transcripts)), ("long", Some(reads))],
         &[
             ("output", Some(output)),
             ("supported", opt.supported),
             ("retained", opt.retained),
+            ("representatives", reps.map(|r| r.fasta)),
+            ("representative-map", reps.and_then(|r| r.map)),
+            ("representative-quant", reps.and_then(|r| r.quant)),
         ],
         None,
     )?;
@@ -274,6 +282,15 @@ pub fn quantify(
         opt.memory.check("long quantification")
     })?;
     drop(index);
+    if let Some(spec) = reps {
+        stats.representatives = Some(groups::write(
+            spec,
+            &targets,
+            &counts,
+            stats.assigned,
+            opt.memory,
+        )?);
+    }
     stats.supported = counts.iter().filter(|c| c.reads > 0.0).count();
     for (path, retain) in [(opt.supported, false), (opt.retained, true)] {
         let Some(path) = path else { continue };

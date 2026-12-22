@@ -75,6 +75,21 @@ enum Command {
         /// Remove unsupported sequences spanned by at least two substantially longer reads.
         #[arg(long)]
         retained: Option<std::path::PathBuf>,
+        /// One transcript per sequence group, prioritizing long-read counts.
+        #[arg(long)]
+        representatives: Option<std::path::PathBuf>,
+        /// Membership TSV for every input transcript.
+        #[arg(long, requires = "representatives")]
+        representative_map: Option<std::path::PathBuf>,
+        /// Sum full-catalog long-read counts and CPM by representative.
+        #[arg(long, requires = "representatives")]
+        representative_quant: Option<std::path::PathBuf>,
+        /// NCBI code for the ORF tie breaker (default 1).
+        #[arg(long, requires = "representatives")]
+        genetic_code: Option<mintx_v3::representatives::GeneticCode>,
+        /// Start codons for representative ORFs.
+        #[arg(long, requires = "representatives", value_name = "atg|table")]
+        orf_starts: Option<mintx_v3::representatives::OrfStarts>,
         #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
         threads: usize,
         #[arg(long, value_name = "SIZE")]
@@ -143,6 +158,11 @@ fn main() -> Result<()> {
             output,
             supported,
             retained,
+            representatives,
+            representative_map,
+            representative_quant,
+            genetic_code,
+            orf_starts,
             threads,
             max_memory,
         } => {
@@ -156,12 +176,26 @@ fn main() -> Result<()> {
                     memory: max_memory.unwrap_or_default(),
                     supported: supported.as_deref(),
                     retained: retained.as_deref(),
+                    representatives: representatives.as_deref().map(|fasta| {
+                        let code = genetic_code
+                            .unwrap_or(mintx_v3::representatives::GeneticCode::Standard);
+                        mintx_v3::long::quant::Representatives {
+                            fasta,
+                            map: representative_map.as_deref(),
+                            quant: representative_quant.as_deref(),
+                            code,
+                            starts: orf_starts.unwrap_or_else(|| code.default_starts()),
+                        }
+                    }),
                 },
             )?;
             eprintln!(
                 "mintx long-quant: {} of {} reads assigned, {} tied, {} transcripts supported",
                 stats.assigned, stats.reads, stats.ambiguous, stats.supported
             );
+            if let Some(n) = stats.representatives {
+                eprintln!("mintx long-quant: {n} representatives");
+            }
             Ok(())
         }
         Command::Select {

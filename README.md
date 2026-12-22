@@ -58,6 +58,8 @@ Use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs
 
 For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the command above. For a second FASTA that includes full-length consensus sequences missing from the graph, add `--long-combined combined.fa`. For [long reads alone](docs/long_reads.md#long-reads-alone), keep `--long` and omit both short-read files and `--gfa`. This experimental mode omits singletons and has limited recovery on noisy or incomplete reads. See the [PacBio and ONT comparison](docs/long_reads_2026-12-23.md).
 
+Use [`mintx long-quant`](docs/long_reads.md#long-read-counts-and-partial-transcripts) to count long inserts on a fixed catalog, select a separate FASTA with fewer partial transcripts, or choose representatives by long-read abundance.
+
 On Linux or macOS, `--max-memory 8G` sets a [process RSS budget](docs/v3.md) for `assemble` or `quant`. Mintx checks memory between batches and stages, so temporary overshoot is possible. For assembly, use `--scratch-dir DIR` to place temporary data on a local disk.
 
 For FASTQ with low-quality 3′ ends, [`--trim-quality`](docs/v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default.

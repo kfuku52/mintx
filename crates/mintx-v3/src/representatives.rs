@@ -131,6 +131,10 @@ pub(crate) struct Choice {
     pub orf_aa: usize,
 }
 
+pub(crate) fn orf_aa(sequence: &[u8], code: GeneticCode, starts: OrfStarts) -> usize {
+    (cds(sequence, Strand::Both, Rules { code, starts }).len() / 3).saturating_sub(1)
+}
+
 pub(crate) fn select(
     g: &Compact,
     tx: &[Transcript],
@@ -150,7 +154,7 @@ fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usi
         .enumerate()
         .map(|(i, t)| Choice {
             representative: i,
-            orf_aa: (cds(&t.sequence, Strand::Both, rules).len() / 3).saturating_sub(1),
+            orf_aa: orf_aa(&t.sequence, rules.code, rules.starts),
         })
         .collect();
     let length = |i: usize| tx[i].sequence.len() - k;

@@ -677,3 +677,104 @@ fn tail_trimming_is_optional_and_keeps_internal_runs() {
         format!("{seq}{}", "A".repeat(25))
     );
 }
+
+#[test]
+fn long_representatives_follow_read_counts_and_preserve_tied_mass() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut state = 529;
+    let left = dna(&mut state, 900);
+    let right = dna(&mut state, 1000);
+    let major = format!("{left}{right}");
+    let minor = format!("{left}{}{right}", dna(&mut state, 260));
+    let separate = dna(&mut state, 1100);
+    fs::write(
+        d.join("catalog.fa"),
+        format!(
+            ">minor\n{minor}\n>major\n{major}\n>other\n{separate}\n>copy\n{}\n",
+            rc(&separate)
+        ),
+    )
+    .unwrap();
+    fs::write(
+        d.join("reads.fa"),
+        format!(">1\n{major}\n>2\n{minor}\n>3\n{major}\n>4\n{separate}\n"),
+    )
+    .unwrap();
+    assert!(!long_quant(d, &["--representative-map", "map"])
+        .status
+        .success());
+    assert!(!long_quant(d, &["--representatives", "counts.tsv"])
+        .status
+        .success());
+    assert!(long_quant(d, &[]).status.success());
+    let counts = fs::read(d.join("counts.tsv")).unwrap();
+    let result = long_quant(
+        d,
+        &[
+            "--representatives",
+            "reps.fa",
+            "--representative-map",
+            "map",
+            "--representative-quant",
+            "groups.tsv",
+            "--genetic-code",
+            "6",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(fs::read(d.join("counts.tsv")).unwrap(), counts);
+    let reps = fs::read_to_string(d.join("reps.fa")).unwrap();
+    assert_eq!(reps.matches('>').count(), 2);
+    assert!(reps.contains(">major ") && reps.contains(">other "));
+    let map = fs::read_to_string(d.join("map")).unwrap();
+    assert!(map.contains("minor\tmajor\t2160\t"));
+    assert!(map.contains("copy\tother\t1100\t"));
+    assert_eq!(fs::read_to_string(d.join("groups.tsv")).unwrap(),
+        "Name\tMembers\tCPM\tNumReads\nmajor\t2\t750000.000000\t3.000000\nother\t2\t250000.000000\t1.000000\n");
+    // The full-catalog map can also be used with short-read quantification.
+    fs::write(d.join("short.fa"), format!(">r\n{}\n", &major[..100])).unwrap();
+    let short = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(d)
+        .args([
+            "quant",
+            "--transcripts",
+            "catalog.fa",
+            "-1",
+            "short.fa",
+            "-o",
+            "short.tsv",
+            "--representative-map",
+            "map",
+            "--representative-quant",
+            "short-group.tsv",
+        ])
+        .output()
+        .unwrap();
+    assert!(short.status.success(), "{short:?}");
+}
+
+#[test]
+fn unassigned_long_reads_have_finite_zero_counts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    fs::write(d.join("catalog.fa"), format!(">x\n{}\n", dna(&mut 3, 1200))).unwrap();
+    fs::write(d.join("reads.fa"), format!(">1\n{}\n", dna(&mut 78, 1200))).unwrap();
+    let result = long_quant(
+        d,
+        &[
+            "--representatives",
+            "reps.fa",
+            "--representative-quant",
+            "totals",
+            "--supported",
+            "pass.fa",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        fs::read_to_string(d.join("totals")).unwrap().lines().nth(1),
+        Some("x\t1\t0.000000\t0.000000")
+    );
+    assert!(fs::read(d.join("pass.fa")).unwrap().is_empty());
+}

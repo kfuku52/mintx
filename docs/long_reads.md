@@ -212,3 +212,31 @@ reads can bias counts. Use independent reads to evaluate expression.
 - Both optional FASTAs preserve input order and IDs. Neither changes the
   quantification table or refits counts. The overhang column is diagnostic
   and is excluded from abundance.
+
+### Representatives selected by long-read abundance
+
+```sh
+mintx long-quant --transcripts combined.fa --long inserts.fq.gz \
+  --long-platform pacbio -o long.tsv --representatives reps.fa \
+  --representative-map groups.tsv --representative-quant group-counts.tsv
+```
+
+Representatives are selected on the **full** input, independently of the
+two optional filters. Higher assigned counts take priority. Ties prefer
+a longer complete ORF of at least 100 amino acids, then a longer sequence,
+then input order. The usual `--genetic-code` and `--orf-starts` options
+control the ORF tie breaker. Unexpressed groups remain in the output.
+
+The grouping sketch uses 17-base closed syncmers. An input can join only
+an already selected representative sharing at least four seeds in one
+relative orientation, at least half the smaller sketch and a quarter of
+the larger one. The most shared seeds win, then earlier catalog order.
+Partial matches cannot join two groups transitively. Similar paralogs can
+still be grouped together and noisy isoforms may separate. These are
+sequence groups and may differ from short-read graph groups or gene loci.
+
+The membership table covers every input ID and works with `mintx quant`
+on the same FASTA. The separate group-counts table sums fractional
+allocations and CPM over members. The denominator and total assigned read
+count stay fixed. Re-quantifying only the representative FASTA can give
+different results.
