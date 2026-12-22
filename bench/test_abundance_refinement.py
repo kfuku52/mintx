@@ -89,3 +89,36 @@ class AbundanceTests(TestCase):
             self.assertEqual(results["subset"]["union90"], 0)
             self.assertEqual(results["subset"]["partial"], 1)
             self.assertEqual(results["subset"]["recovered"], 0)
+
+    def test_native_scores_keep_original_ids_and_break_ties_in_fasta_order(self):
+        with TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            report, quant = d / "audit", d / "counts"
+            lengths = {"tx1": 150, "tx2": 150, "tx3": 900}
+            header = "candidate\ttranscript\tlength\testimated\tdecision\n"
+            rows = (
+                "tx3\ttx2\t900\t2\tkeep\n"
+                "tx2\ttx1\t150\t2\tunresolved\n"
+                "tx1\t.\t150\t1\tweak_short\n"
+            )
+            report.write_text(header + rows)
+            quant.write_text(
+                "Name\tLength\tNumReads\ntx1\t150\t4\ntx2\t150\t1\ntx3\t900\t1\n"
+            )
+            sets = ar.native_selections(lengths, report, quant, 1)
+            self.assertEqual(sets["refine"], {"tx2", "tx3"})
+            self.assertEqual(sets["same_size_length"], {"tx1", "tx3"})
+            self.assertEqual(sets["matched_graph"], {"tx2"})
+            self.assertEqual(sets["matched_quant"], {"tx1"})
+            self.assertEqual(sets["keep80_graph"], sets["refine"])
+            self.assertEqual(
+                ar.native_selections(lengths, report, None, None)["refine"],
+                sets["refine"],
+            )
+            for bad in (
+                rows.replace("keep", "bad"),
+                rows.replace("\t2\tkeep", "\tnan\tkeep"),
+            ):
+                report.write_text(header + bad)
+                with self.assertRaises(ValueError):
+                    ar.native_selections(lengths, report, None, None)
