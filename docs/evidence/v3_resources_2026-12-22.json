@@ -1,0 +1,223 @@
+{
+  "environment": {
+    "host": "Apple M2 Max",
+    "cpus": 12,
+    "ram_bytes": 68719476736,
+    "macos": "27.0.1",
+    "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02)",
+    "build": "cargo build --locked --release"
+  },
+  "builds": {
+    "base": {
+      "commit": "24a8239fd79d3c158ff9dd6ea3da1cda24197919",
+      "sha256": "6a5a7a170170ce487dc4a2f2e904b33b21c823b5c4bde4d3cad02fabdb0a7e38"
+    },
+    "cand": {
+      "commit": "fbca7ff06ce2e77ede43433177583ada73fa963e",
+      "sha256": "9dda69e52e550701bc755279736610705610a2d846def146fce98252b9bbc213"
+    }
+  },
+  "timing_and_auxiliary_outputs": {
+    "DRR016127": {
+      "pairs": 1000000,
+      "seed": 20260720,
+      "fastq_sha256": {
+        "1.fq": "6650e622ccfbc460b867def5d66872e401ba6ed22da8b427e334edaf6a8487b9",
+        "2.fq": "853cda859b3efc6ff77ecd18a15eb9f054751d65cbf246686afb131bbc9200b8"
+      },
+      "correction": false,
+      "output_sha256": {
+        "out.fa": "7ba006fca09a97ea2fd1a177aa7ecc526f9f8b7d44906d0e563d5eadf6e830bf",
+        "data.gfa": "6c0050ad4a92125fd6b243a89ae2d255f337acb5c9073c811908d16f6ce283bc",
+        "conf.tsv": "6e067bdfd2d5201a2c2ebce7288fba7a2ad781af771757c045b9d3cad5b79473",
+        "repr.fa": "52d8a709b3dc302c9de4c6a79f3cae64e0daf1aad2f8092c93d808790a54dd97",
+        "map.tsv": "aea9f1409770d32ccdeb239bbdf8b7b709dd8b5ad2cb548db43d2a1a773d89cd",
+        "quant.tsv": "45f454ea5bc121396ebec21f1ceb27bb6cb477d6a7bcd56387b2898d00af26de",
+        "rq.tsv": "4d31d59e755499fdd7bb162a76ade1af571d156c6f6075ff905ac73b78daefe0",
+        "filtered.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+      }
+    },
+    "SRR28867081": {
+      "pairs": 1000000,
+      "seed": 20261222,
+      "fastq_sha256": {
+        "1.1.fq": "3e9e3c09019c7160739a12f044c00c1d4b425de03e7c93bbf7c58bafd5808dfa",
+        "1.2.fq": "4f99fd4f611d85439ae080ab832ccd25a7e4d7a73438862a40e94cfe8f6d5095"
+      },
+      "correction": true,
+      "output_sha256": {
+        "out.fa": "75db3cb633e06469443fae35260ab0dbda69ea519cd2993be0a42bef2860ed57",
+        "data.gfa": "18961183e488a58b434b14b4ce6e5616a2ca402450ccb2a6906422c17d2ade60",
+        "conf.tsv": "84d60c7ee61f94132969d3a0ecb994dda87aeeb5963416a88ad04bbac98078f0",
+        "repr.fa": "ba10478a4a0015d1b1d38ba62296c9aa5757395cc40bf928c7141389c67ac4f3",
+        "map.tsv": "a67ff13f05e37a207f525e7ce2daa3a050a1b58abd1f3d601c7b136d58b84afe",
+        "quant.tsv": "6bed0fbee530f0aaab05e53d69c50ef8f295761488247cac33b66fea34299bb9",
+        "rq.tsv": "1724974a260f50abde4df1fe1ea7c6fb3118825e93b39d27a1fb0013d0bc7dd2",
+        "filtered.fa": "4f2f4e66c13adaf577102ddfe2712e1eb742eec3593cef7e52b8fe2e44f137a5"
+      }
+    }
+  },
+  "human_reference": {
+    "accession": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+    "sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0"
+  },
+  "human_inputs": {
+    "SRR28867081": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152880",
+      "instrument_model": "NextSeq 550",
+      "read_count": "3958058",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246062: xGen RIN 4 Homo sapiens RNA-Seq",
+      "sra_sha256": "6c76a0b77de09c991078b8ba165dd4f097c5343d4923db551a760b9663a80afb",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "3e9e3c09019c7160739a12f044c00c1d4b425de03e7c93bbf7c58bafd5808dfa",
+        "1.2.fq": "4f99fd4f611d85439ae080ab832ccd25a7e4d7a73438862a40e94cfe8f6d5095"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "8c95bfcb554a81222ebfb74364bd9fb3a8456d819cc083b51722f9d4460a0b1d",
+      "salmon_percent_mapped": 88.6948,
+      "full_fastq_sha256": {
+        "SRR28867081_1.fastq": "e5849010cea0678568763213be89bb51eba22693dd4447309aac1ef7539af3c0",
+        "SRR28867081_2.fastq": "b82f227de1ce79f8be50546a6b9b643b11261ed9b266e48bf26762ce41d72be8"
+      }
+    },
+    "SRR28867080": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152879",
+      "instrument_model": "NextSeq 550",
+      "read_count": "4390895",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246063: xGen RIN 1 Homo sapiens RNA-Seq",
+      "sra_sha256": "4a66a019779db0dd17c7e56b622121fc24c58155df9adeba9ea1b5ef3ad5a58a",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "4cd90ccf834d175515f3754906a4ecd2c94848c73780fb694c19284bcded2849",
+        "1.2.fq": "9e70390f559c557b00460bf9ff080ceebaf7084fb452a9f3f625190270d66b97"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "0484e4034992333eefc792210ce7f443a8df48ea3726a77d35cac43067f7f022",
+      "salmon_percent_mapped": 91.5477
+    },
+    "SRR28867087": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152886",
+      "instrument_model": "NextSeq 550",
+      "read_count": "4034248",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246056: xGen 100 ng Homo sapiens RNA-Seq",
+      "sra_sha256": "0ea67e1c40d8e9a31db3c0776b06a4dd905f5e7c27cc9f73c0bf96c88b506fae",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "2e632233a6657f2d81c3de6e90b33451bb0fe2747e58a371d0ae8d796042920c",
+        "1.2.fq": "474618097673798bb683eb1d30abf73010a256bce21ac5c627f570e80596b21a"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "884ff8a2acac3ba33a417c4d098dabf4157eeaf063972f64e19b06d940cf43c2",
+      "salmon_percent_mapped": 84.586
+    },
+    "SRR3380743": {
+      "study_accession": "PRJNA318407",
+      "sample_accession": "SAMN04851140",
+      "instrument_model": "Illumina HiSeq 2500",
+      "read_count": "28598296",
+      "experiment_title": "Illumina HiSeq 2500 sequencing: GSM2113320: UHR84 Homo sapiens RNA-Seq",
+      "sra_sha256": "800a3f516051f705c76bea8f23f74703186a6c9ed94478084a64ae0563511c9b",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "86d83c7618ce62f48871f3c988937b18a1fd7fef238f618407ca437b3fe94ac1",
+        "1.2.fq": "7e01445a8a30d52641bb0abe27b286ae6c3c467c8705de52a9ac0c75916b0c52"
+      },
+      "salmon_pairs": 10000000,
+      "salmon_quant_sha256": "93903c6af5b62f583bbd8f781bc057f11ef10e75258c2219710d5c7fef8aa860",
+      "salmon_percent_mapped": 86.92592
+    },
+    "SRR3380735": {
+      "study_accession": "PRJNA318407",
+      "sample_accession": "SAMN04851136",
+      "instrument_model": "Illumina HiSeq 2500",
+      "read_count": "21892250",
+      "experiment_title": "Illumina HiSeq 2500 sequencing: GSM2113316: UHR39 Homo sapiens RNA-Seq",
+      "sra_sha256": "ee1aca50bbe4a7c2d7ba572ac3ae724daed5487813154486885be1b034eb0afa",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "f9d36745c0fe9cb65577e321f4c6004e1a1710a8fb5945e9241832fcec698e74",
+        "1.2.fq": "2b2be17d31c72debf504cab71dd77cc4cff145d948b9d8bd0eb0fc55455c75e7"
+      },
+      "salmon_pairs": 10000000,
+      "salmon_quant_sha256": "5d233d74b74ac9fda7e0139e1a3a907abf1918a4336b12ba852e667a77b06b7b",
+      "salmon_percent_mapped": 86.06238
+    },
+    "SRR28867082": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152881",
+      "instrument_model": "NextSeq 550",
+      "read_count": "1960252",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246061: SMART-Seq RIN 1 Homo sapiens RNA-Seq",
+      "sra_sha256": "a394ada0daf85b5ea6a3f95a3e827931aa877b6694d667a98bdde3d11b4dc694",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "76d4e1ad38a532a34a164336811ec9c1b8ed40e085b2792a331e673308693e98",
+        "1.2.fq": "a8351e6f094e1d99aa75f6f92d2050310f86d369323e24667412315f598a1ef5"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "c984d879cec5042b9d8d650576341d6b1d4afd6ad2ff44843b6218cfd514df9f",
+      "salmon_percent_mapped": 67.3745
+    },
+    "SRR28867083": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152882",
+      "instrument_model": "NextSeq 550",
+      "read_count": "5330503",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246060: SMART-Seq RIN 4 Homo sapiens RNA-Seq",
+      "sra_sha256": "68120850f483eec2cde7defc5cb08286a2574838f4d9bec10d053461d0e35fdb",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "25451ac5dbbe1cdb3c10217fd86081b04ed72d34ffe904e7204d548166fc4743",
+        "1.2.fq": "b7b25e891c48b847cc4404fdaca659da53d13da9c24fe1e74f74da9100c75a54"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "e668cb89ed94c4c28ff2db0b3bfec03364e1c19b2d462c3af2faaeb64aed7f26",
+      "salmon_percent_mapped": 69.304
+    },
+    "SRR28867070": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152869",
+      "instrument_model": "NextSeq 550",
+      "read_count": "7913980",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246073: xGen rRNA depletion RIN 1 Homo sapiens RNA-Seq",
+      "sra_sha256": "d7f34fe36db3f0613b0a7ce9ac6837940bd7719ae09fb1aa0913528498ea20b9",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "4c1c658c5507803c21a952b3faa7adfd97cd2a6a121fa7a40ab9640e7153214a",
+        "1.2.fq": "5daa4eb7dd39db25d49b4a39818d0302d16265448c712443b5d7fe7e44cda154"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "ca83a181a2a25a031fe4e1ab5ae09dd6ab9c2fee7ac575a94898231c8df55d24",
+      "salmon_percent_mapped": 0.8499
+    },
+    "SRR28867071": {
+      "study_accession": "PRJNA1106882",
+      "sample_accession": "SAMN41152870",
+      "instrument_model": "NextSeq 550",
+      "read_count": "7716186",
+      "experiment_title": "NextSeq 550 sequencing: GSM8246072: xGen rRNA depletion RIN 4 Homo sapiens RNA-Seq",
+      "sra_sha256": "38a909711a61ba0c602a8d7dac4d2cf33f5f2241d1186396570e52394f20a2f6",
+      "seed": 20261222,
+      "pairs": 1000000,
+      "fastq_sha256": {
+        "1.1.fq": "21a2546678b4d0bd9fb4b2f00af87abf52171678dbe278ba7233e55cb8db676d",
+        "1.2.fq": "3a5991e8159a5fb8950e1b5eea0816dd624fc15a059abe1bb256bde642dd5fb5"
+      },
+      "salmon_pairs": 1000000,
+      "salmon_quant_sha256": "04f7333e96ea354ffa998fff0ce35b29ee17582a06f8f20c3bc3789e48883e60",
+      "salmon_percent_mapped": 14.9316
+    }
+  }
+}
