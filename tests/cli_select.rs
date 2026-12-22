@@ -105,3 +105,30 @@ fn reject_bad_evidence_mismatched_catalogs_and_path_aliases_before_writing() {
     assert!(!d.join("rank.tsv").exists());
     assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), "old\n");
 }
+
+#[test]
+fn optional_fragment_evidence_keeps_ambiguous_zero_estimates_and_excludes_no_hits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    fs::write(d.join("all.fa"), FASTA).unwrap();
+    let rows = format!("{COUNTS}a\t5\t1\t0\t0\t0\t0\nb\t4\t1\t0\t0\t0\t2\nc\t2\t1\t1\t1\t1\t0\n");
+    fs::write(d.join("support.tsv"), &rows).unwrap();
+    let args = ["--require-fragment-support", "--ranking", "rank.tsv"];
+    let result = select(d, &args);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        fs::read_to_string(d.join("subset.fa")).unwrap(),
+        ">c len=2\nGG\n>b len=4\nCCCC\n"
+    );
+    let rank = fs::read_to_string(d.join("rank.tsv")).unwrap();
+    assert!(rank.contains("2\tb\t4\t0.000000\ttrue\ttrue\n3\ta\t5\t0.000000\tfalse\tfalse\n"));
+    for invalid in [
+        rows.replace("\t2\nc", "\t-2\nc"),
+        rows.replace("\t1\t0\n", "\t0\t0\n"),
+        DEPTH.to_owned(),
+    ] {
+        fs::write(d.join("support.tsv"), invalid).unwrap();
+        assert!(!select(d, &args).status.success());
+        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), rank);
+    }
+}

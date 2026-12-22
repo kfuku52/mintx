@@ -65,6 +65,9 @@ enum Command {
         /// Write scores, ranks and selection status for the entire catalog.
         #[arg(long, value_name = "TSV")]
         ranking: Option<std::path::PathBuf>,
+        /// Require a unique or ambiguous fragment in the full Mintx quantification.
+        #[arg(long)]
+        require_fragment_support: bool,
         /// Stop before the next full transcript would exceed this many bases.
         #[arg(long)]
         max_bases: Option<usize>,
@@ -109,16 +112,18 @@ fn main() -> Result<()> {
             support,
             output,
             ranking,
+            require_fragment_support,
             max_bases,
             max_records,
         } => {
-            let (records, bases) = mintx_v3::select::select(
+            let (records, bases) = mintx_v3::select::select_with_support(
                 &transcripts,
                 &support,
                 &output,
                 ranking.as_deref(),
                 max_bases,
                 max_records,
+                require_fragment_support,
             )?;
             eprintln!("mintx select: {records} transcripts, {bases} bases");
             Ok(())

@@ -33,21 +33,30 @@ def lengths_of(assembly: Path) -> dict[str, int]:
 
 
 def read_ranking(path: Path, lengths: dict[str, int]) -> list[str]:
-    """Use all rows of a mintx select table, irrespective of its original cap."""
+    """Reapply eligibility while ignoring the original base and record limits."""
     with path.open(newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         columns = ["rank", "transcript", "length", "NumReads", "selected"]
-        if reader.fieldnames not in (columns, [*columns[:3], "mean_depth", "selected"]):
+        filtered = reader.fieldnames == [*columns, "eligible"]
+        if not filtered and reader.fieldnames not in (
+            columns,
+            [*columns[:3], "mean_depth", "selected"],
+        ):
             raise ValueError("expected a mintx select ranking")
         order = []
+        eligible = []
         for rank, row in enumerate(reader, 1):
             name = row["transcript"]
             if int(row["rank"]) != rank or lengths.get(name) != int(row["length"]):
                 raise ValueError(f"bad rank or transcript length at rank {rank}")
             order.append(name)
+            if filtered and row["eligible"] not in ("true", "false"):
+                raise ValueError(f"invalid eligibility at rank {rank}")
+            if not filtered or row["eligible"] == "true":
+                eligible.append(name)
     if len(order) != len(lengths) or set(order) != lengths.keys():
         raise ValueError("ranking must contain every FASTA ID exactly once")
-    return order
+    return eligible
 
 
 def limits(
@@ -68,8 +77,8 @@ def limits(
         bases -= lengths[q]
         by_bases.add(q)
     return {
-        "all": set(order),
-        "at_least_200": {q for q in order if lengths[q] >= 200},
+        "all": set(lengths),
+        "at_least_200": {q for q in lengths if lengths[q] >= 200},
         "by_records": set(order[:records]),
         "by_bases": by_bases,
     }

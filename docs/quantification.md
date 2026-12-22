@@ -15,7 +15,10 @@ in assembly, integrated quantification and standalone quantification.
 If assembly used [`--trim-quality`](v3.md#optional-quality-trimming), repeat the
 flag on `mintx quant` to reproduce its estimates. The integrated pass already
 uses the assembly setting. Use the full fit to [rank transcripts](v3.md#ranking-a-catalog)
-under a base or record limit.
+under a base or record limit. `mintx select --require-fragment-support`
+keeps transcripts with at least one unique or ambiguous assignment, including
+those whose fitted count rounds to zero. Both `quant` and `assemble` support
+a cooperative [process RSS budget](v3.md) via `--max-memory`.
 
 With more than one thread, the reader also collects assignments in input
 order. The other threads place reads. At the default budget this gives three

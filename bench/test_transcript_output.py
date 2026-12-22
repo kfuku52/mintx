@@ -76,3 +76,15 @@ class TranscriptOutputTests(TestCase):
             path.write_text(">q\nAT\n>q\nAA\n")
             with self.assertRaises(ValueError):
                 output.lengths_of(path)
+
+    def test_evidence_filter_survives_budget_replay(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ranks.tsv"
+            path.write_text(
+                "rank\ttranscript\tlength\tNumReads\tselected\teligible\n"
+                "1\ta\t400\t0\tfalse\ttrue\n2\tb\t300\t0\tfalse\tfalse\n"
+            )
+            limits = output.limits({"a": 400, "b": 300}, 10, 1000, ranking=path)
+            self.assertEqual(limits["all"], {"a", "b"})
+            self.assertEqual(limits["by_bases"], {"a"})
+            self.assertEqual(limits["by_records"], {"a"})
