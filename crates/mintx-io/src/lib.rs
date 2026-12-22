@@ -73,7 +73,13 @@ impl Reader {
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
         if !std::mem::take(&mut self.pending_header) {
-            let buf = self.input.fill_buf()?;
+            // Match read_line's retry behavior when a signal interrupts I/O.
+            let buf = loop {
+                match self.input.fill_buf() {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    result => break result?,
+                }
+            };
             if buf.is_empty() {
                 return Ok(None);
             }
@@ -316,6 +322,23 @@ mod tests {
             let result = for_each_record(std::slice::from_ref(&path), |_| Ok(()));
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn fastq_lookahead_retries_an_interrupted_read() {
+        struct InterruptedOnce(&'static [u8], bool);
+        impl std::io::Read for InterruptedOnce {
+            fn read(&mut self, dst: &mut [u8]) -> std::io::Result<usize> {
+                if std::mem::take(&mut self.1) {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                self.0.read(dst)
+            }
+        }
+        let input = InterruptedOnce(b"@r\nACGT\n+\nIIII\n", true);
+        let mut reader = Reader::from_bufread(Box::new(BufReader::new(input)));
+        assert_eq!(reader.next_record().unwrap().unwrap().seq, b"ACGT");
+        assert!(reader.next_record().unwrap().is_none());
     }
 
     #[test]
