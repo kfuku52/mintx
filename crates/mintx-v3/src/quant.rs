@@ -17,6 +17,9 @@ use mintx_kmer::{
 use crate::abundance::Classes;
 use crate::{input::Input, output::atomic};
 
+pub(crate) const QUANT_HEADER: &str =
+    "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments";
+
 const SEEDS: ClosedSyncmerConfig = ClosedSyncmerConfig { k: 25, s: 11 };
 const MAX_OCCURRENCES: usize = 64;
 const MAX_INSERT: usize = 2000;
@@ -462,10 +465,7 @@ pub(crate) fn run(
     };
     if let Some(out) = out {
         atomic(out, |w| {
-            writeln!(
-                w,
-                "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments"
-            )?;
+            writeln!(w, "{QUANT_HEADER}")?;
             for (i, name) in ids.iter().enumerate() {
                 writeln!(
                     w,

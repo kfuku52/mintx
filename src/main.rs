@@ -45,6 +45,27 @@ enum Command {
         #[arg(long, requires = "representative_map", value_name = "TSV")]
         representative_quant: Option<std::path::PathBuf>,
     },
+    /// Rank a catalog by estimated fragment count or graph depth (experimental).
+    Select {
+        /// Complete transcript FASTA, optionally gzipped.
+        #[arg(long)]
+        transcripts: std::path::PathBuf,
+        /// Matching Mintx --quant-out or --component-confidence TSV.
+        #[arg(long, value_name = "TSV")]
+        support: std::path::PathBuf,
+        /// Separate FASTA in descending support order, with original IDs.
+        #[arg(short, long)]
+        output: std::path::PathBuf,
+        /// Write scores, ranks and selection status for the entire catalog.
+        #[arg(long, value_name = "TSV")]
+        ranking: Option<std::path::PathBuf>,
+        /// Stop before the next full transcript would exceed this many bases.
+        #[arg(long)]
+        max_bases: Option<usize>,
+        /// Stop after this many records.
+        #[arg(long)]
+        max_records: Option<usize>,
+    },
     /// Select one full transcript per gene from an existing FASTA and gene map.
     Representatives {
         /// Transcript FASTA (optionally gzipped).
@@ -77,6 +98,25 @@ enum Command {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Assemble(args) => assembler::run(*args),
+        Command::Select {
+            transcripts,
+            support,
+            output,
+            ranking,
+            max_bases,
+            max_records,
+        } => {
+            let (records, bases) = mintx_v3::select::select(
+                &transcripts,
+                &support,
+                &output,
+                ranking.as_deref(),
+                max_bases,
+                max_records,
+            )?;
+            eprintln!("mintx select: {records} transcripts, {bases} bases");
+            Ok(())
+        }
         Command::Quant {
             transcripts,
             threads,

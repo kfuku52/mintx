@@ -11,6 +11,9 @@ use crate::paths::{key, Assembly};
 use crate::representatives::{Choice, MAP_HEADER};
 use crate::{Config, Stats};
 
+pub(crate) const CONFIDENCE_HEADER: &str =
+    "transcript\tlength\tsegments\tfragment_bridges\tmean_depth";
+
 pub(crate) fn atomic(
     path: &Path,
     emit: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>,
@@ -127,10 +130,7 @@ pub(crate) fn publish(
     }
     if let Some(path) = &cfg.confidence {
         atomic(path, |out| {
-            writeln!(
-                out,
-                "transcript\tlength\tsegments\tfragment_bridges\tmean_depth"
-            )?;
+            writeln!(out, "{CONFIDENCE_HEADER}")?;
             for (i, t) in assembly.transcripts.iter().enumerate() {
                 let depth = t.mass as f64 / (t.sequence.len() - g.k) as f64;
                 writeln!(

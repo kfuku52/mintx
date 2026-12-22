@@ -11,6 +11,7 @@ mod overlap;
 mod paths;
 pub mod quant;
 pub mod representatives;
+pub mod select;
 mod simplify;
 
 use std::io::Write;
