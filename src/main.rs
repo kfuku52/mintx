@@ -21,6 +21,24 @@ struct Cli {
 enum Command {
     /// Assemble transcript fragments from short reads.
     Assemble(Box<assembler::AssembleArgs>),
+    /// Estimate fragment counts and TPM against a fixed transcript FASTA (experimental).
+    Quant {
+        /// Transcript FASTA. IDs must be unique.
+        #[arg(long)]
+        transcripts: std::path::PathBuf,
+        /// Left or single-end FASTQ/FASTA.
+        #[arg(short = '1', long)]
+        left: std::path::PathBuf,
+        /// Right mate for inward-facing pairs.
+        #[arg(short = '2', long)]
+        right: Option<std::path::PathBuf>,
+        /// Total read processing thread budget.
+        #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
+        threads: usize,
+        /// Output abundance TSV.
+        #[arg(short, long)]
+        output: std::path::PathBuf,
+    },
     /// Select one full transcript per gene from an existing FASTA and gene map.
     Representatives {
         /// Transcript FASTA (optionally gzipped).
@@ -53,6 +71,18 @@ enum Command {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Assemble(args) => assembler::run(*args),
+        Command::Quant {
+            transcripts,
+            threads,
+            left,
+            right,
+            output,
+        } => {
+            let stats =
+                mintx_v3::quant::quantify(&transcripts, &left, right.as_deref(), &output, threads)?;
+            report_quant(&stats);
+            Ok(())
+        }
         Command::Representatives {
             input,
             gene_map,
@@ -78,5 +108,15 @@ fn main() -> Result<()> {
         Command::Db(args) => swissprot::run_db(args),
         Command::Swissprot(args) => swissprot::run(args),
         Command::Simulate(args) => simulate::run(args),
+    }
+}
+
+fn report_quant(stats: &mintx_v3::quant::QuantStats) {
+    eprintln!(
+        "mintx quant: {} of {} fragments assigned, {} EM iterations",
+        stats.assigned, stats.fragments, stats.iterations
+    );
+    if !stats.converged {
+        eprintln!("warning: EM reached its iteration limit before convergence");
     }
 }

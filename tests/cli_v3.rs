@@ -1313,3 +1313,115 @@ fn rust_api_and_cli_use_the_same_defaults_and_output_files() {
     assert!(mintx_v3::assemble(&config).is_err());
     assert!(!dir.join("rejected.fa").exists());
 }
+
+#[test]
+fn quant_pairs_once_across_strands_and_rejects_bad_catalogs_and_mates() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let run = |threads| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "quant",
+                "--transcripts",
+                "catalog.fa",
+                "-1",
+                "l.fa",
+                "-2",
+                "r.fa",
+                "-o",
+                "q.tsv",
+                "-t",
+                threads,
+            ])
+            .output()
+            .unwrap()
+    };
+    let catalog = format!(
+        ">a\n{FRAGMENT}\n>b\n{}\n>c\n{}\n",
+        reverse(FRAGMENT),
+        "A".repeat(100)
+    );
+    fs::write(dir.join("catalog.fa"), &catalog).unwrap();
+    fs::write(
+        dir.join("l.fa"),
+        format!(
+            ">read/1\n{}\n>noise/1\n{}\n",
+            &FRAGMENT[..80],
+            "N".repeat(80)
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("r.fa"),
+        format!(
+            ">read/2\n{}\n>noise/2\n{}\n",
+            reverse(&FRAGMENT[110..]),
+            "G".repeat(80)
+        ),
+    )
+    .unwrap();
+    let out = run("1");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("1 of 2 fragments"));
+    let table = fs::read_to_string(dir.join("q.tsv")).unwrap();
+    let lines = table.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 4);
+    for line in &lines[1..3] {
+        assert!(
+            line.ends_with("\t1.000000\t500000.000000\t0.500000\t0\t1"),
+            "{line}"
+        );
+    }
+    assert!(lines[3].ends_with("\t0.000000\t0.000000\t0\t0"));
+    assert!(run("4").status.success());
+    assert_eq!(fs::read_to_string(dir.join("q.tsv")).unwrap(), table);
+    fs::write(dir.join("catalog.fa"), catalog.replace(">b", ">a")).unwrap();
+    assert!(!run("1").status.success());
+    fs::write(dir.join("catalog.fa"), catalog).unwrap();
+    fs::write(dir.join("r.fa"), ">wrong\nAAAA\n").unwrap();
+    assert!(!run("4").status.success());
+    assert_eq!(fs::read_to_string(dir.join("q.tsv")).unwrap(), table);
+}
+
+#[test]
+fn quant_out_is_opt_in_and_replays_the_published_fasta() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">a\n{FRAGMENT}\n>b\n{}\n", reverse(FRAGMENT)),
+    )
+    .unwrap();
+    assert!(assemble(dir, &[]).status.success());
+    let raw = fs::read(dir.join("out.fa")).unwrap();
+    assert!(!raw.is_empty());
+    assert!(!assemble(dir, &["--quant-out", "out.fa"]).status.success());
+    assert!(!assemble(dir, &["--quant-out", "reads.fa"]).status.success());
+    assert!(assemble(dir, &["--quant-out", "integrated.tsv"])
+        .status
+        .success());
+    assert_eq!(raw, fs::read(dir.join("out.fa")).unwrap());
+    let run = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "quant",
+            "--transcripts",
+            "out.fa",
+            "-1",
+            "reads.fa",
+            "-o",
+            "standalone.tsv",
+        ])
+        .output()
+        .unwrap();
+    assert!(run.status.success());
+    assert_eq!(
+        fs::read(dir.join("integrated.tsv")).unwrap(),
+        fs::read(dir.join("standalone.tsv")).unwrap()
+    );
+}

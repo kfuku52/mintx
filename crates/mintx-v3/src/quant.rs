@@ -1,0 +1,405 @@
+//! Experimental, unstranded quantification against a fixed transcript catalog.
+//! Exact seeds propose ungapped placements. Count a pair once, splitting tied
+//! best transcripts with EM rather than counting all alignments as fragments.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
+use std::path::Path;
+
+use anyhow::{ensure, Result};
+use mintx_io::{paths::validate_paths, Reader};
+use mintx_kmer::{complement_base, for_each_closed_syncmer, ClosedSyncmerConfig};
+
+use crate::abundance::Classes;
+use crate::{input::Input, output::atomic};
+
+const SEEDS: ClosedSyncmerConfig = ClosedSyncmerConfig { k: 25, s: 11 };
+const MAX_OCCURRENCES: usize = 64;
+const MAX_INSERT: usize = 2000;
+
+#[derive(Clone, Copy)]
+struct Site {
+    target: u32,
+    position: u32,
+    forward: bool,
+}
+
+struct Index<'a> {
+    targets: &'a [Vec<u8>],
+    // Store the first site inline. Only repeated keys need a list.
+    first: HashMap<u64, Site>,
+    extra: HashMap<u64, Vec<Site>>,
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct Placement {
+    target: usize,
+    reverse: bool,
+    start: usize,
+    errors: usize,
+}
+
+impl<'a> Index<'a> {
+    fn new(targets: &'a [Vec<u8>]) -> Result<Self> {
+        ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
+        let mut index = Self {
+            targets,
+            first: HashMap::new(),
+            extra: HashMap::new(),
+        };
+        for (target, seq) in targets.iter().enumerate() {
+            ensure!(
+                seq.len() <= u32::MAX as usize,
+                "transcript exceeds 32-bit positions"
+            );
+            for_each_closed_syncmer(seq, SEEDS, |seed, forward| {
+                let key = seed.key.bits() as u64;
+                let site = Site {
+                    target: target as u32,
+                    position: seed.position as u32,
+                    forward,
+                };
+                if let Some(old) = index.first.insert(key, site) {
+                    let v = index.extra.entry(key).or_default();
+                    if v.len() < MAX_OCCURRENCES {
+                        v.push(old);
+                    }
+                }
+            });
+        }
+        Ok(index)
+    }
+
+    fn place(&self, read: &[u8], hits: &mut Vec<Placement>) {
+        hits.clear();
+        // Use a rare anchor from each half. A variant near one end should
+        // not prevent the other end from proposing the correct placement.
+        type Anchor<'a> = (usize, usize, bool, &'a Site, &'a [Site]);
+        let mut anchors: [Option<Anchor>; 2] = [None; 2];
+        for_each_closed_syncmer(read, SEEDS, |seed, forward| {
+            let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
+            let key = seed.key.bits() as u64;
+            if let Some(site) = self.first.get(&key) {
+                let extra = self.extra.get(&key).map_or(&[][..], Vec::as_slice);
+                if extra.len() < MAX_OCCURRENCES
+                    && anchors[side].is_none_or(|(n, ..)| extra.len() < n)
+                {
+                    anchors[side] = Some((extra.len(), seed.position, forward, site, extra));
+                }
+            }
+        });
+        for (_, pos, forward, first, extra) in anchors.into_iter().flatten() {
+            for site in std::iter::once(first).chain(extra) {
+                let reverse = site.forward != forward;
+                let offset = if reverse {
+                    read.len() - SEEDS.k - pos
+                } else {
+                    pos
+                };
+                let Some(start) = (site.position as usize).checked_sub(offset) else {
+                    continue;
+                };
+                let target = site.target as usize;
+                let Some(seq) = self.targets[target].get(start..start + read.len()) else {
+                    continue;
+                };
+                let mut errors = 0;
+                for (i, &base) in seq.iter().enumerate() {
+                    let call = if reverse {
+                        complement_base(read[read.len() - i - 1])
+                    } else {
+                        read[i]
+                    };
+                    errors += usize::from(base != call || call == b'N');
+                    if errors > read.len() / 20 {
+                        break;
+                    }
+                }
+                if errors <= read.len() / 20 {
+                    hits.push(Placement {
+                        target,
+                        reverse,
+                        start,
+                        errors,
+                    });
+                }
+            }
+        }
+        hits.sort_unstable();
+        hits.dedup();
+    }
+}
+
+#[derive(Default)]
+struct Matches {
+    left: Vec<Placement>,
+    right: Vec<Placement>,
+    targets: Vec<usize>,
+    placements: Vec<(usize, usize)>,
+}
+
+impl Matches {
+    /// Return a length observation only when all best placements agree.
+    fn assign(&mut self, index: &Index<'_>, left: &[u8], right: Option<&[u8]>) -> Option<usize> {
+        index.place(left, &mut self.left);
+        self.targets.clear();
+        self.placements.clear();
+        if self.left.is_empty() {
+            return None;
+        }
+        if let Some(mate) = right {
+            index.place(mate, &mut self.right);
+        }
+        let mut best = usize::MAX;
+        let mut length = None;
+        let mut vote = |target, errors, span| {
+            if errors < best {
+                best = errors;
+                self.targets.clear();
+                self.placements.clear();
+                length = Some(span);
+            }
+            if errors == best {
+                self.placements.push((target, span));
+                if self.targets.last() != Some(&target) {
+                    self.targets.push(target);
+                }
+                if length != Some(span) {
+                    length = None;
+                }
+            }
+        };
+        for a in &self.left {
+            if let Some(mate) = right {
+                let first = self.right.partition_point(|b| b.target < a.target);
+                for b in self.right[first..]
+                    .iter()
+                    .take_while(|b| a.target == b.target)
+                {
+                    if a.reverse != b.reverse {
+                        continue;
+                    }
+                    let (start, end) = if a.reverse {
+                        (b.start, a.start + left.len())
+                    } else {
+                        (a.start, b.start + mate.len())
+                    };
+                    let span = end.saturating_sub(start);
+                    if (left.len().max(mate.len())..=MAX_INSERT).contains(&span) {
+                        vote(a.target, a.errors + b.errors, span);
+                    }
+                }
+            } else {
+                vote(a.target, a.errors, left.len());
+            }
+        }
+        length
+    }
+}
+
+/// Learn insert probabilities only from pairs with an unambiguous span.
+/// Use the most likely placement for a repeated hit to the same transcript.
+fn span_weights(placements: &[(usize, usize)], hist: &[u64]) -> Vec<(usize, f64)> {
+    let mut weights: Vec<(usize, f64)> = Vec::new();
+    for &(target, span) in placements {
+        let bin = &hist[span.saturating_sub(5)..(span + 6).min(hist.len())];
+        let w = 1.0 + bin.iter().sum::<u64>() as f64;
+        if let Some((prev, weight)) = weights.last_mut() {
+            if *prev == target {
+                *weight = weight.max(w);
+                continue;
+            }
+        }
+        weights.push((target, w));
+    }
+    weights
+}
+
+/// Mean number of legal start positions over the observed fragment lengths
+/// that fit a transcript. Never give a zero denominator to an unsupported row.
+fn effective_lengths(targets: &[Vec<u8>], histogram: &[u64]) -> Vec<f64> {
+    let mut total = 0.0;
+    let mut bases = 0.0;
+    let prefix: Vec<_> = histogram
+        .iter()
+        .enumerate()
+        .map(|(span, &n)| {
+            total += n as f64;
+            bases += span as f64 * n as f64;
+            if total > 0.0 {
+                bases / total
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    targets
+        .iter()
+        .map(|seq| {
+            let avg = prefix[seq.len().min(prefix.len() - 1)];
+            if avg > 0.0 {
+                (seq.len() as f64 + 1.0 - avg).max(1.0)
+            } else {
+                seq.len() as f64
+            }
+        })
+        .collect()
+}
+
+/// Per-library accounting. Unassigned fragments are included in `fragments`.
+pub struct QuantStats {
+    pub fragments: u64,
+    pub assigned: u64,
+    pub iterations: usize,
+    pub converged: bool,
+}
+
+/// Quantify one library against a fixed FASTA, accepting either transcript orientation.
+pub fn quantify(
+    fasta: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: &Path,
+    threads: usize,
+) -> Result<QuantStats> {
+    ensure!(threads > 0, "thread count must be positive");
+    let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
+    validate_paths(
+        &[
+            ("transcripts", Some(fasta)),
+            ("left", Some(left)),
+            ("right", right),
+        ],
+        &[("quant-out", Some(out))],
+        None,
+    )?;
+    let mut reader = Reader::from_path(fasta)?;
+    let mut ids = Vec::new();
+    let mut targets = Vec::new();
+    while let Some(rec) = reader.next_record()? {
+        ensure!(
+            !rec.id.is_empty() && !rec.seq.is_empty() && rec.qual.is_none(),
+            "expected nonempty transcript FASTA records"
+        );
+        ids.push(rec.id);
+        targets.push(rec.seq);
+    }
+    ensure!(
+        ids.iter().collect::<HashSet<_>>().len() == ids.len(),
+        "duplicate transcript ID"
+    );
+    let index = Index::new(&targets)?;
+    let input = Input::open(left, right)?;
+    let mut classes = Classes::new(ids.len());
+    let mut hist = vec![0; MAX_INSERT + 1];
+    let mut deferred = BTreeMap::new();
+    let mut assigned = 0;
+    // Most fragments have just one target. Batch only a compact assignment,
+    // never the reads, placements or transcript sequences.
+    enum Assignment {
+        None,
+        One(usize, Option<usize>),
+        Shared(Vec<usize>, usize),
+        Variable(Vec<(usize, usize)>),
+    }
+    let fragments = input.map_fragments(
+        threads,
+        |matches: &mut Matches, left, right| {
+            let span = matches.assign(&index, left, right);
+            match matches.targets.as_slice() {
+                [] => Assignment::None,
+                &[id] => Assignment::One(id, span),
+                ids => match span {
+                    Some(n) => Assignment::Shared(ids.to_vec(), n),
+                    None => Assignment::Variable(matches.placements.clone()),
+                },
+            }
+        },
+        |item| {
+            let span = match item {
+                Assignment::None => return,
+                Assignment::One(id, span) => {
+                    classes.add(&[id], 1);
+                    span
+                }
+                Assignment::Shared(ids, span) => {
+                    classes.add(&ids, 1);
+                    Some(span)
+                }
+                Assignment::Variable(placements) => {
+                    *deferred.entry(placements).or_insert(0u64) += 1;
+                    None
+                }
+            };
+            assigned += 1;
+            if let Some(span) = span {
+                if span >= hist.len() {
+                    hist.resize(span + 1, 0);
+                }
+                hist[span] += 1;
+            }
+        },
+    )?;
+    drop(index);
+    for (placements, count) in deferred {
+        classes.add_weighted(span_weights(&placements, &hist), count);
+    }
+    let effective = effective_lengths(&targets, &hist);
+    let est = classes.fit(&effective);
+    let total: f64 = est.counts.iter().zip(&effective).map(|(n, l)| n / l).sum();
+    atomic(out, |w| {
+        writeln!(
+            w,
+            "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments"
+        )?;
+        for (i, name) in ids.iter().enumerate() {
+            let rate = est.counts[i] / effective[i];
+            let tpm = if total > 0.0 { 1e6 * rate / total } else { 0.0 };
+            writeln!(
+                w,
+                "{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
+                name,
+                targets[i].len(),
+                effective[i],
+                tpm,
+                est.counts[i],
+                est.unique[i],
+                est.ambiguous[i]
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(QuantStats {
+        fragments,
+        assigned,
+        iterations: est.iterations,
+        converged: est.converged,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_placements_are_not_extra_votes() {
+        let mut hist = vec![0; MAX_INSERT + 1];
+        hist[230] = 100;
+        let weights = span_weights(&[(0, 400), (0, 230), (1, 450)], &hist);
+        assert_eq!(weights, [(0, 101.0), (1, 1.0)]);
+        let mut c = Classes::new(2);
+        c.add_weighted(weights, 100);
+        let est = c.fit(&[500.0; 2]);
+        assert!(est.converged && est.counts[0] > 99.99);
+        assert_eq!(est.unique, [0, 0]);
+        assert_eq!(est.ambiguous, [100, 100]);
+    }
+
+    #[test]
+    fn conditional_length_ignores_fragments_longer_than_the_target() {
+        let targets = [vec![0; 250], vec![0; 300]];
+        let mut hist = vec![0; 301];
+        hist[200] = 10;
+        hist[300] = 10;
+        assert_eq!(effective_lengths(&targets, &hist), [51., 51.]);
+    }
+}

@@ -98,6 +98,10 @@ pub struct AssembleArgs {
     )]
     orf_starts: Option<OrfStarts>,
 
+    /// Re-read the library and quantify the final FASTA (experimental).
+    #[arg(long, value_name = "TSV")]
+    quant_out: Option<PathBuf>,
+
     /// Key/value report.
     #[arg(long, help_heading = "Diagnostics")]
     report: Option<PathBuf>,
@@ -125,6 +129,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         right: args.right,
         report: args.report,
         confidence: args.component_confidence,
+        quant_out: args.quant_out,
         gfa: args.gfa,
         k: args.k,
         min_len: args.min_len,
@@ -148,6 +153,9 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     );
     if let Some(count) = stats.representative_records {
         eprintln!("mintx v3: {count} representatives");
+    }
+    if let Some(q) = &stats.quantification {
+        crate::report_quant(q);
     }
     Ok(())
 }

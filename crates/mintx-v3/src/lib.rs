@@ -1,5 +1,6 @@
 //! Sparse, fragment-supported assembly of short-read transcript isoforms.
 
+mod abundance;
 mod compact;
 mod filters;
 pub mod genetic_code;
@@ -8,6 +9,7 @@ mod input;
 mod output;
 mod overlap;
 mod paths;
+pub mod quant;
 pub mod representatives;
 mod simplify;
 
@@ -56,6 +58,8 @@ pub struct Config {
     pub right: Option<PathBuf>,
     pub output: PathBuf,
     pub report: Option<PathBuf>,
+    /// Quantify the final FASTA in a separate read pass.
+    pub quant_out: Option<PathBuf>,
     pub confidence: Option<PathBuf>,
     pub gfa: Option<PathBuf>,
     /// Zero selects an odd k from the median left read length.
@@ -157,6 +161,7 @@ impl Config {
             output: output.into(),
             report: None,
             confidence: None,
+            quant_out: None,
             gfa: None,
             k: 0,
             min_len: DEFAULT_MIN_LEN,
@@ -204,11 +209,18 @@ impl Config {
             self.fragment_storage != FragmentStorage::Memory || self.scratch_dir.is_none(),
             "--scratch-dir is incompatible with --fragment-storage memory"
         );
+        if self.quant_out.is_some() {
+            ensure!(
+                self.left.is_file() && self.right.as_ref().is_none_or(|path| path.is_file()),
+                "--quant-out needs regular read files for a second pass"
+            );
+        }
         validate_paths(
             &[("left", Some(&self.left)), ("right", self.right.as_deref())],
             &[
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
+                ("quant-out", self.quant_out.as_deref()),
                 ("filtered", self.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
@@ -236,6 +248,8 @@ pub struct Stats {
     pub output_bases: usize,
     pub representative_records: Option<usize>,
     pub total_ms: u128,
+    /// Optional second pass, excluded from assembly timings.
+    pub quantification: Option<quant::QuantStats>,
     organism: Organism,
     genetic_code: representatives::GeneticCode,
     orf_starts: representatives::OrfStarts,
@@ -453,7 +467,8 @@ pub fn assemble(config: &Config) -> Result<Stats> {
             ),
         )
     });
-    let stats = Stats {
+    let mut stats = Stats {
+        quantification: None,
         organism: config.organism,
         genetic_code: config.genetic_code,
         orf_starts,
@@ -509,6 +524,17 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         inference_ms,
     };
     output::publish(config, &stats, &graph, &assembly, selection)?;
+    if let Some(out) = &config.quant_out {
+        drop(assembly);
+        drop(graph);
+        stats.quantification = Some(quant::quantify(
+            &config.output,
+            &config.left,
+            config.right.as_deref(),
+            out,
+            threads,
+        )?);
+    }
     Ok(stats)
 }
 

@@ -33,13 +33,20 @@ struct Fragment {
     right: Option<Record>,
 }
 
-struct Input {
+pub(crate) struct Input {
     left: Reader,
     right: Option<Reader>,
     index: u64,
 }
 
 impl Input {
+    pub fn open(left: &std::path::Path, right: Option<&std::path::Path>) -> Result<Self> {
+        Ok(Self {
+            left: Reader::from_path(left)?,
+            right: right.map(Reader::from_path).transpose()?,
+            index: 0,
+        })
+    }
     fn next(&mut self) -> Result<Option<Fragment>> {
         let left = self.left.next_record()?;
         let right = match &mut self.right {
@@ -66,6 +73,70 @@ impl Input {
             );
         }
         Ok(Some(Fragment { left, right }))
+    }
+
+    fn batches(
+        &mut self,
+        sample: Vec<Fragment>,
+    ) -> impl FnMut() -> Result<Option<Vec<Fragment>>> + '_ {
+        let mut stream = sample
+            .into_iter()
+            .map(Ok)
+            .chain(std::iter::from_fn(|| self.next().transpose()));
+        move || {
+            let records = stream
+                .by_ref()
+                .take(BATCH_SIZE)
+                .collect::<Result<Vec<_>>>()
+                .context("reading RNA fragments")?;
+            Ok((!records.is_empty()).then_some(records))
+        }
+    }
+
+    /// Reuse assembly's mate checks, adapter clipping and overlap consensus.
+    /// The second read, when present, is in fragment orientation.
+    pub fn map_fragments<Worker: Default, Item: Send>(
+        mut self,
+        threads: usize,
+        map: impl Fn(&mut Worker, &[u8], Option<&[u8]>) -> Item + Sync,
+        mut visit: impl FnMut(Item) + Send,
+    ) -> Result<u64> {
+        let (sample, _) = self.sample(25, Correction::Off)?;
+        let pairs = overlap::Sample::measure(
+            sample
+                .iter()
+                .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
+        );
+        pipeline(
+            Source::Reads,
+            self.batches(sample),
+            |batch, state: &mut (Worker, Overlap, Vec<u8>)| {
+                let (worker, overlap, first) = state;
+                let mut items = Vec::with_capacity(batch.len());
+                let mut paired = false;
+                merge(batch, overlap, &pairs, |seq, last| {
+                    if !last {
+                        first.extend_from_slice(seq);
+                        paired = true;
+                    } else if !paired {
+                        items.push(map(worker, seq, None));
+                    } else {
+                        items.push(map(worker, first, Some(seq)));
+                        first.clear();
+                        paired = false;
+                    }
+                });
+                items
+            },
+            |items| {
+                for item in items {
+                    visit(item);
+                }
+                Ok(())
+            },
+            threads,
+        )?;
+        Ok(self.index)
     }
 
     /// Grow the prefix when repeated contexts are scarce or the disagreement
@@ -155,11 +226,7 @@ pub(crate) fn load(
     config: &crate::Config,
     threads: usize,
 ) -> Result<(Graph, Fragments, InputStats)> {
-    let mut input = Input {
-        left: Reader::from_path(&config.left)?,
-        right: config.right.as_deref().map(Reader::from_path).transpose()?,
-        index: 0,
-    };
+    let mut input = Input::open(&config.left, config.right.as_deref())?;
     let (sample, estimate) = input.sample(config.k, config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
@@ -180,18 +247,7 @@ pub(crate) fn load(
     } else {
         config.k
     };
-    let mut stream = sample
-        .into_iter()
-        .map(Ok)
-        .chain(std::iter::from_fn(|| input.next().transpose()));
-    let batch = || {
-        let records = stream
-            .by_ref()
-            .take(BATCH_SIZE)
-            .collect::<Result<Vec<_>>>()
-            .context("reading RNA fragments")?;
-        Ok((!records.is_empty()).then_some(records))
-    };
+    let batch = input.batches(sample);
     let mut builder = Builder::new(k);
     builder
         .fragments
