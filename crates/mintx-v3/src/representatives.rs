@@ -124,6 +124,8 @@ fn cds(seq: &[u8], strand: Strand, rules: Rules) -> Cow<'_, [u8]> {
     Cow::Borrowed(forward)
 }
 
+pub(crate) const MAP_HEADER: &str = "transcript\trepresentative\tlength\torf_aa";
+
 pub(crate) struct Choice {
     pub representative: usize,
     pub orf_aa: usize,

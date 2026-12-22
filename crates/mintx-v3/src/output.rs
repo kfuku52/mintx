@@ -8,8 +8,8 @@ use tempfile::NamedTempFile;
 use crate::compact::Compact;
 use crate::graph::Handle;
 use crate::paths::{key, Assembly};
-use crate::representatives::Choice;
-use crate::{Config, RepresentativeOutput, Stats};
+use crate::representatives::{Choice, MAP_HEADER};
+use crate::{Config, Stats};
 
 pub(crate) fn atomic(
     path: &Path,
@@ -120,7 +120,7 @@ pub(crate) fn publish(
     stats: &Stats,
     g: &Compact,
     assembly: &Assembly,
-    selection: Option<(&RepresentativeOutput, Vec<Choice>)>,
+    selection: Option<&[Choice]>,
 ) -> Result<()> {
     if let Some(path) = &cfg.gfa {
         atomic(path, |out| gfa(out, g, assembly))?;
@@ -146,10 +146,10 @@ pub(crate) fn publish(
             Ok(())
         })?;
     }
-    if let Some((paths, choices)) = selection {
+    if let Some((paths, choices)) = cfg.representatives.as_ref().zip(selection) {
         if let Some(map) = &paths.map {
             atomic(map, |out| {
-                writeln!(out, "transcript\trepresentative\tlength\torf_aa")?;
+                writeln!(out, "{MAP_HEADER}")?;
                 for (i, c) in choices.iter().enumerate() {
                     writeln!(
                         out,

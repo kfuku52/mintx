@@ -80,6 +80,15 @@ pub struct AssembleArgs {
     )]
     representative_map: Option<PathBuf>,
 
+    /// Sum full-catalog counts and TPM per representative (experimental).
+    #[arg(
+        long,
+        requires = "representatives",
+        value_name = "TSV",
+        help_heading = "Representative transcripts"
+    )]
+    representative_quant: Option<PathBuf>,
+
     /// NCBI genetic code for representative ORFs (1-6, 9-16, 21-33, default 1).
     #[arg(
         long,
@@ -130,6 +139,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         report: args.report,
         confidence: args.component_confidence,
         quant_out: args.quant_out,
+        representative_quant: args.representative_quant,
         gfa: args.gfa,
         k: args.k,
         min_len: args.min_len,

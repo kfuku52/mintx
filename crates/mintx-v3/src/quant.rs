@@ -1,6 +1,9 @@
 //! Experimental, unstranded quantification against a fixed transcript catalog.
 //! Exact seeds propose ungapped placements. Count a pair once, splitting tied
 //! best transcripts with EM rather than counting all alignments as fragments.
+mod groups;
+
+pub(crate) use groups::Membership;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
@@ -261,6 +264,41 @@ pub fn quantify(
     out: &Path,
     threads: usize,
 ) -> Result<QuantStats> {
+    quantify_with_map(fasta, left, right, out, threads, None)
+}
+
+/// Quantify a library and optionally also aggregate by a saved assembly map.
+/// The pair contains the membership TSV input and group abundance TSV output.
+pub fn quantify_with_map(
+    fasta: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: &Path,
+    threads: usize,
+    groups: Option<(&Path, &Path)>,
+) -> Result<QuantStats> {
+    run(
+        fasta,
+        left,
+        right,
+        Some(out),
+        threads,
+        groups.map(|(path, out)| (Membership::File(path), out)),
+    )
+}
+
+pub(crate) fn run(
+    fasta: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: Option<&Path>,
+    threads: usize,
+    groups: Option<(Membership<'_>, &Path)>,
+) -> Result<QuantStats> {
+    let map = match &groups {
+        Some((Membership::File(path), _)) => Some(*path),
+        _ => None,
+    };
     ensure!(threads > 0, "thread count must be positive");
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
     validate_paths(
@@ -268,8 +306,12 @@ pub fn quantify(
             ("transcripts", Some(fasta)),
             ("left", Some(left)),
             ("right", right),
+            ("representative-map", map),
         ],
-        &[("quant-out", Some(out))],
+        &[
+            ("quant-out", out),
+            ("representative-quant", groups.as_ref().map(|g| g.1)),
+        ],
         None,
     )?;
     let mut reader = Reader::from_path(fasta)?;
@@ -287,6 +329,10 @@ pub fn quantify(
         ids.iter().collect::<HashSet<_>>().len() == ids.len(),
         "duplicate transcript ID"
     );
+    let aggregation = match groups {
+        Some((members, path)) => Some((members.resolve(&ids, &targets)?, path)),
+        None => None,
+    };
     let index = Index::new(&targets)?;
     let input = Input::open(left, right)?;
     let mut classes = Classes::new(ids.len());
@@ -346,28 +392,39 @@ pub fn quantify(
     let effective = effective_lengths(&targets, &hist);
     let est = classes.fit(&effective);
     let total: f64 = est.counts.iter().zip(&effective).map(|(n, l)| n / l).sum();
-    atomic(out, |w| {
-        writeln!(
-            w,
-            "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments"
-        )?;
-        for (i, name) in ids.iter().enumerate() {
-            let rate = est.counts[i] / effective[i];
-            let tpm = if total > 0.0 { 1e6 * rate / total } else { 0.0 };
+    let tpm = |i: usize| {
+        let rate = est.counts[i] / effective[i];
+        if total > 0.0 {
+            1e6 * rate / total
+        } else {
+            0.0
+        }
+    };
+    if let Some(out) = out {
+        atomic(out, |w| {
             writeln!(
                 w,
-                "{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
-                name,
-                targets[i].len(),
-                effective[i],
-                tpm,
-                est.counts[i],
-                est.unique[i],
-                est.ambiguous[i]
+                "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments"
             )?;
-        }
-        Ok(())
-    })?;
+            for (i, name) in ids.iter().enumerate() {
+                writeln!(
+                    w,
+                    "{}\t{}\t{:.6}\t{:.6}\t{:.6}\t{}\t{}",
+                    name,
+                    targets[i].len(),
+                    effective[i],
+                    tpm(i),
+                    est.counts[i],
+                    est.unique[i],
+                    est.ambiguous[i]
+                )?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some((members, path)) = aggregation {
+        groups::write(path, &members, &ids, &targets, &est.counts, tpm)?;
+    }
     Ok(QuantStats {
         fragments,
         assigned,

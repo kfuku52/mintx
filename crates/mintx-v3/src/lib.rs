@@ -60,6 +60,8 @@ pub struct Config {
     pub report: Option<PathBuf>,
     /// Quantify the final FASTA in a separate read pass.
     pub quant_out: Option<PathBuf>,
+    /// Sum full-catalog estimates according to the inferred representative map.
+    pub representative_quant: Option<PathBuf>,
     pub confidence: Option<PathBuf>,
     pub gfa: Option<PathBuf>,
     /// Zero selects an odd k from the median left read length.
@@ -162,6 +164,7 @@ impl Config {
             report: None,
             confidence: None,
             quant_out: None,
+            representative_quant: None,
             gfa: None,
             k: 0,
             min_len: DEFAULT_MIN_LEN,
@@ -209,10 +212,14 @@ impl Config {
             self.fragment_storage != FragmentStorage::Memory || self.scratch_dir.is_none(),
             "--scratch-dir is incompatible with --fragment-storage memory"
         );
-        if self.quant_out.is_some() {
+        ensure!(
+            self.representative_quant.is_none() || representatives.is_some(),
+            "--representative-quant requires --representatives"
+        );
+        if self.quant_out.is_some() || self.representative_quant.is_some() {
             ensure!(
                 self.left.is_file() && self.right.as_ref().is_none_or(|path| path.is_file()),
-                "--quant-out needs regular read files for a second pass"
+                "quantification needs regular read files for a second pass"
             );
         }
         validate_paths(
@@ -221,6 +228,7 @@ impl Config {
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
+                ("representative-quant", self.representative_quant.as_deref()),
                 ("filtered", self.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
@@ -456,15 +464,12 @@ pub fn assemble(config: &Config) -> Result<Stats> {
     )?;
     let filtered = audit.finish(config.filtered.as_deref())?;
     let inference_ms = stage.elapsed().as_millis();
-    let selection = config.representatives.as_ref().map(|paths| {
-        (
-            paths,
-            representatives::select(
-                &graph,
-                &assembly.transcripts,
-                config.genetic_code,
-                orf_starts,
-            ),
+    let selection = config.representatives.as_ref().map(|_| {
+        representatives::select(
+            &graph,
+            &assembly.transcripts,
+            config.genetic_code,
+            orf_starts,
         )
     });
     let mut stats = Stats {
@@ -483,7 +488,7 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         retry_paths: assembly.retry_paths,
         filtered,
         scratch_bytes,
-        representative_records: selection.as_ref().map(|(_, choices)| {
+        representative_records: selection.as_ref().map(|choices| {
             choices
                 .iter()
                 .enumerate()
@@ -523,16 +528,21 @@ pub fn assemble(config: &Config) -> Result<Stats> {
         compact_ms,
         inference_ms,
     };
-    output::publish(config, &stats, &graph, &assembly, selection)?;
-    if let Some(out) = &config.quant_out {
+    output::publish(config, &stats, &graph, &assembly, selection.as_deref())?;
+    let groups = config
+        .representative_quant
+        .as_deref()
+        .zip(selection.as_deref());
+    if config.quant_out.is_some() || groups.is_some() {
         drop(assembly);
         drop(graph);
-        stats.quantification = Some(quant::quantify(
+        stats.quantification = Some(quant::run(
             &config.output,
             &config.left,
             config.right.as_deref(),
-            out,
+            config.quant_out.as_deref(),
             threads,
+            groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
         )?);
     }
     Ok(stats)

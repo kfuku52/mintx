@@ -73,6 +73,7 @@ Run `mintx assemble --help` for the complete option list.
 | `--filtered` | Rejected candidate sequences with filter reasons. |
 | `--representatives` | One full transcript per inferred group. |
 | `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
+| `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
 | `--quant-out` | Experimental fragment counts and TPM against the final assembly. |
 
 ## Experimental quantification
@@ -81,6 +82,12 @@ Run `mintx assemble --help` for the complete option list.
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o transcripts.fa --quant-out counts.tsv
 mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o other.tsv
 ```
+
+To get one abundance row per representative, add
+`--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv`
+to `assemble`. Use the full `transcripts.fa` and the same `groups.tsv` to quantify
+another sample with `mintx quant --representative-map groups.tsv --representative-quant other-totals.tsv`
+in addition to the arguments above.
 
 Omit `-2` for single-end data. Use one fixed catalog across samples. The optional
 second pass reads the original library again after publishing the FASTA.

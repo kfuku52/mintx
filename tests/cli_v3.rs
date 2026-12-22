@@ -1425,3 +1425,257 @@ fn quant_out_is_opt_in_and_replays_the_published_fasta() {
         fs::read(dir.join("standalone.tsv")).unwrap()
     );
 }
+
+#[test]
+fn representative_quant_is_optional_and_replays_the_same_fit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mintx = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_mintx"));
+        cmd.current_dir(dir);
+        cmd
+    };
+    let result = mintx()
+        .args([
+            "simulate",
+            "-o",
+            "sim",
+            "--model",
+            "isoform",
+            "--genes",
+            "8",
+            "--fragments",
+            "10000",
+            "--seed",
+            "321703",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let reads = ["-1", "sim_1.fq", "-2", "sim_2.fq"];
+    let build = |flags: &[&str]| {
+        mintx()
+            .arg("assemble")
+            .args(reads)
+            .args(["-o", "full.fa", "--representatives", "rep.fa"])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let read = |file| fs::read_to_string(dir.join(file)).unwrap();
+    assert!(build(&[]).status.success());
+    let full = read("full.fa");
+    let reps = read("rep.fa");
+    assert!(build(&["--representative-quant", "alone.tsv", "-t", "1"])
+        .status
+        .success());
+    assert_eq!(read("full.fa"), full);
+    assert_eq!(read("rep.fa"), reps);
+    assert!(build(&[
+        "--representative-map",
+        "map.tsv",
+        "--quant-out",
+        "tx.tsv",
+        "--representative-quant",
+        "both.tsv",
+        "-t",
+        "4"
+    ])
+    .status
+    .success());
+    assert_eq!(read("full.fa"), full);
+    assert_eq!(read("rep.fa"), reps);
+    let out = mintx()
+        .arg("quant")
+        .args(reads)
+        .args([
+            "--transcripts",
+            "full.fa",
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "groups.tsv",
+            "-o",
+            "replay.tsv",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(read("tx.tsv"), read("replay.tsv"));
+    let groups = read("groups.tsv");
+    assert_eq!(groups, read("alone.tsv"));
+    assert_eq!(groups, read("both.tsv"));
+    let ids: Vec<_> = reps
+        .lines()
+        .filter_map(|l| l.strip_prefix('>'))
+        .map(|s| s.split_whitespace().next().unwrap())
+        .collect();
+    let rows: Vec<_> = groups
+        .lines()
+        .skip(1)
+        .map(|row| row.split('\t').collect::<Vec<_>>())
+        .collect();
+    assert_eq!(rows.iter().map(|r| r[0]).collect::<Vec<_>>(), ids);
+    assert!(rows.iter().any(|r| r[2] != "1"));
+    let n = rows
+        .iter()
+        .map(|r| r[2].parse::<usize>().unwrap())
+        .sum::<usize>();
+    assert_eq!(n, full.matches('>').count());
+    let tx = read("tx.tsv");
+    for (group_col, tx_col) in [(3, 4), (4, 3)] {
+        let total: f64 = rows
+            .iter()
+            .map(|r| r[group_col].parse::<f64>().unwrap())
+            .sum();
+        let expected: f64 = tx
+            .lines()
+            .skip(1)
+            .map(|r| r.split('\t').nth(tx_col).unwrap().parse::<f64>().unwrap())
+            .sum();
+        assert!((total - expected).abs() < 0.00002);
+    }
+}
+
+#[test]
+fn saved_map_groups_fractional_counts_once_and_includes_empty_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let n = FRAGMENT.len();
+    fs::write(
+        dir.join("catalog.fa"),
+        format!(
+            ">a\n{FRAGMENT}\n>b\n{FRAGMENT}\n>c\n{FRAGMENT}\n>d\n{}\n",
+            "A".repeat(n)
+        ),
+    )
+    .unwrap();
+    fs::write(dir.join("reads.fa"), format!(">read\n{FRAGMENT}\n")).unwrap();
+    let header = "transcript\trepresentative\tlength\torf_aa\n";
+    let map = format!("{header}d\td\t{n}\t0\nc\tb\t{n}\t0\na\ta\t{n}\t0\nb\tb\t{n}\t0\n");
+    let run = |m: &str, flags: &[&str]| {
+        fs::write(dir.join("map.tsv"), m).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "quant",
+                "--transcripts",
+                "catalog.fa",
+                "-1",
+                "reads.fa",
+                "-o",
+                "tx.tsv",
+            ])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let flags = [
+        "--representative-map",
+        "map.tsv",
+        "--representative-quant",
+        "groups.tsv",
+    ];
+    let out = run(&map, &flags);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let expected = format!(
+        "Name\tLength\tIsoforms\tNumReads\tTPM\tRepresentativeTPM\tRepresentativeFraction\n\
+        a\t{n}\t1\t0.333333\t333333.333333\t333333.333333\t1.000000\n\
+        b\t{n}\t2\t0.666667\t666666.666667\t333333.333333\t0.500000\n\
+        d\t{n}\t1\t0.000000\t0.000000\t0.000000\t0.000000\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("groups.tsv")).unwrap(),
+        expected
+    );
+    fs::write(dir.join("tx.tsv"), "keep").unwrap();
+    for bad in [
+        map.replace("c\tb", "c\tx"),
+        map.replace("c\tb", "c\tc\tb"),
+        map.replace("b\tb", "b\ta"),
+        map.replace("b\tb", "b\tc"),
+        map.replace(&format!("d\td\t{n}\t0\n"), ""),
+        map.replace("d\td", "a\ta"),
+        map.replace("orf_aa", "orf"),
+        map.replace(&format!("a\ta\t{n}"), "a\ta\t1"),
+    ] {
+        assert!(!run(&bad, &flags).status.success(), "{bad}");
+    }
+    for bad in [
+        &flags[..2],
+        &flags[2..],
+        &[
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "tx.tsv",
+        ],
+        &[
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "map.tsv",
+        ],
+    ] {
+        assert!(!run(&map, bad).status.success());
+    }
+    assert_eq!(fs::read_to_string(dir.join("tx.tsv")).unwrap(), "keep");
+    assert_eq!(
+        fs::read_to_string(dir.join("groups.tsv")).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn reject_invalid_group_outputs_and_retired_flags_before_writing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let reads = format!(">one\n{FRAGMENT}\n>two\n{FRAGMENT}\n");
+    fs::write(dir.join("reads.fa"), &reads).unwrap();
+    for bad in [
+        &["--representative-quant", "counts.tsv"][..],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--representative-quant",
+            "rep.fa",
+        ],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--representative-quant",
+            "reads.fa",
+        ],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--quant-out",
+            "q.tsv",
+            "--representative-quant",
+            "q.tsv",
+        ],
+        &[
+            "--representatives",
+            "rep.fa",
+            "--representative-map",
+            "m.tsv",
+            "--representative-quant",
+            "m.tsv",
+        ],
+        &["--refine"],
+        &["--refine-report", "obsolete.tsv"],
+    ] {
+        assert!(!assemble(dir, bad).status.success(), "{bad:?}");
+    }
+    assert!(!dir.join("out.fa").exists());
+    assert!(!dir.join("rep.fa").exists());
+    assert_eq!(fs::read_to_string(dir.join("reads.fa")).unwrap(), reads);
+}

@@ -13,10 +13,51 @@ Input FASTA identifiers are the first whitespace-delimited tokens and must be un
 
 The integrated command rereads regular files after publishing the primary
 assembly and dropping its graph. The report's assembly times exclude this pass.
-If quantification fails, the published assembly remains usable. The quantification
-table is written atomically. Omitting `--quant-out` avoids the extra pass.
+If quantification fails, the published assembly remains usable. Each
+quantification table is written atomically. Omit both `--quant-out` and
+`--representative-quant` to avoid the extra pass.
 
-## Table
+## Representative groups
+
+```bash
+mintx assemble -1 A_1.fq.gz -2 A_2.fq.gz -o all.fa \
+  --representatives reps.fa --representative-map groups.tsv \
+  --quant-out A.tx.tsv --representative-quant A.groups.tsv
+mintx quant --transcripts all.fa -1 B_1.fq.gz -2 B_2.fq.gz -o B.tx.tsv \
+  --representative-map groups.tsv --representative-quant B.groups.tsv
+```
+
+`assemble` requires `--representatives` for group quantification. You can omit
+`--quant-out` and the map output if you only need group totals. Both tables
+share one fit on **all** transcripts. A read assigned to several transcripts
+contributes only its fractional allocations. Group totals are calculated
+before rounding. Quantification leaves the [ORF-based representative choice](v3.md#representative-transcripts)
+and FASTA IDs unchanged.
+
+`quant` reads the saved map. Supply both group options together and keep the
+full FASTA and map paired across libraries. Map rows can be reordered. Every
+transcript must occur exactly once with the matching length and each
+representative must map to itself. ID and length checks cannot detect a
+different sequence with the same ID and length. Quantifying `reps.fa` alone
+changes the available targets and can lose reads unique to other isoforms.
+
+One row per representative in full FASTA order, including groups with zero support.
+
+| Column | Meaning |
+|---|---|
+| Name | Representative transcript ID |
+| Length | Representative length in bases |
+| Isoforms | Number of members including the representative |
+| NumReads | Sum of estimated fragment counts for all members |
+| TPM | Sum of member TPM values, each based on its own effective length |
+| RepresentativeTPM | TPM of the selected transcript alone |
+| RepresentativeFraction | RepresentativeTPM divided by group TPM, or zero when the group TPM is zero |
+
+Group and transcript tables have the same total fragment count and total
+TPM up to rounding. These groups are inferred from graph overlap. Similar
+genes can share a group, and transcripts from one gene can form several groups.
+
+## Transcript table
 
 Each FASTA record has one row in input order, including unsupported transcripts.
 Count one fragment per pair or single read.

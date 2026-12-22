@@ -38,6 +38,12 @@ enum Command {
         /// Output abundance TSV.
         #[arg(short, long)]
         output: std::path::PathBuf,
+        /// Group membership TSV from assemble for this full transcript FASTA.
+        #[arg(long, requires = "representative_quant", value_name = "TSV")]
+        representative_map: Option<std::path::PathBuf>,
+        /// Also write group totals using the supplied membership table.
+        #[arg(long, requires = "representative_map", value_name = "TSV")]
+        representative_quant: Option<std::path::PathBuf>,
     },
     /// Select one full transcript per gene from an existing FASTA and gene map.
     Representatives {
@@ -77,9 +83,19 @@ fn main() -> Result<()> {
             left,
             right,
             output,
+            representative_map,
+            representative_quant,
         } => {
-            let stats =
-                mintx_v3::quant::quantify(&transcripts, &left, right.as_deref(), &output, threads)?;
+            let stats = mintx_v3::quant::quantify_with_map(
+                &transcripts,
+                &left,
+                right.as_deref(),
+                &output,
+                threads,
+                representative_map
+                    .as_deref()
+                    .zip(representative_quant.as_deref()),
+            )?;
             report_quant(&stats);
             Ok(())
         }
