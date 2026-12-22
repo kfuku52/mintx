@@ -4,7 +4,7 @@
 mod groups;
 
 pub(crate) use groups::Membership;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -26,11 +26,65 @@ struct Site {
     forward: bool,
 }
 
+// Most keys occur once. A single probe also identifies repeats and seeds
+// above the occurrence limit, without another lookup for unique seeds.
+enum Sites {
+    One(Site),
+    Repeated(usize),
+    Ignored,
+}
+
+#[derive(Default)]
+struct Bucket {
+    keys: HashMap<u64, Sites>,
+    repeats: Vec<Vec<Site>>,
+}
+
+impl Bucket {
+    fn add(&mut self, key: u64, site: Site) {
+        match self.keys.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(Sites::One(site));
+            }
+            Entry::Occupied(mut entry) => match *entry.get() {
+                Sites::One(first) => {
+                    entry.insert(Sites::Repeated(self.repeats.len()));
+                    self.repeats.push(vec![first, site]);
+                }
+                Sites::Repeated(i) => {
+                    let sites = &mut self.repeats[i];
+                    if sites.len() == MAX_OCCURRENCES {
+                        *sites = Vec::new();
+                        entry.insert(Sites::Ignored);
+                    } else {
+                        sites.push(site);
+                    }
+                }
+                Sites::Ignored => {}
+            },
+        }
+    }
+
+    fn get(&self, key: u64) -> Option<&[Site]> {
+        match self.keys.get(&key)? {
+            Sites::One(site) => Some(std::slice::from_ref(site)),
+            Sites::Repeated(i) => Some(&self.repeats[*i]),
+            Sites::Ignored => None,
+        }
+    }
+}
+
+// Each table can grow independently. Only a fraction of the catalog is
+// duplicated during resizing. Full keys are checked within each table.
+const BUCKETS: usize = 256;
+
+fn bucket(key: u64) -> usize {
+    key as usize % BUCKETS
+}
+
 struct Index<'a> {
     targets: &'a [Vec<u8>],
-    // Store the first site inline. Only repeated keys need a list.
-    first: HashMap<u64, Site>,
-    extra: HashMap<u64, Vec<Site>>,
+    catalog: Box<[Bucket]>,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -46,8 +100,7 @@ impl<'a> Index<'a> {
         ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
         let mut index = Self {
             targets,
-            first: HashMap::new(),
-            extra: HashMap::new(),
+            catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
         };
         for (target, seq) in targets.iter().enumerate() {
             ensure!(
@@ -61,12 +114,7 @@ impl<'a> Index<'a> {
                     position: seed.position as u32,
                     forward,
                 };
-                if let Some(old) = index.first.insert(key, site) {
-                    let v = index.extra.entry(key).or_default();
-                    if v.len() < MAX_OCCURRENCES {
-                        v.push(old);
-                    }
-                }
+                index.catalog[bucket(key)].add(key, site);
             });
         }
         Ok(index)
@@ -76,22 +124,24 @@ impl<'a> Index<'a> {
         hits.clear();
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
-        type Anchor<'a> = (usize, usize, bool, &'a Site, &'a [Site]);
+        type Anchor<'a> = (usize, bool, &'a [Site]);
         let mut anchors: [Option<Anchor>; 2] = [None; 2];
         for_each_closed_syncmer(read, SEEDS, |seed, forward| {
             let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
+            // Ties keep the first anchor. A unique hit cannot be improved.
+            let best = anchors[side].map_or(usize::MAX, |(_, _, sites)| sites.len());
+            if best == 1 {
+                return;
+            }
             let key = seed.key.bits() as u64;
-            if let Some(site) = self.first.get(&key) {
-                let extra = self.extra.get(&key).map_or(&[][..], Vec::as_slice);
-                if extra.len() < MAX_OCCURRENCES
-                    && anchors[side].is_none_or(|(n, ..)| extra.len() < n)
-                {
-                    anchors[side] = Some((extra.len(), seed.position, forward, site, extra));
+            if let Some(sites) = self.catalog[bucket(key)].get(key) {
+                if sites.len() < best {
+                    anchors[side] = Some((seed.position, forward, sites));
                 }
             }
         });
-        for (_, pos, forward, first, extra) in anchors.into_iter().flatten() {
-            for site in std::iter::once(first).chain(extra) {
+        for (pos, forward, sites) in anchors.into_iter().flatten() {
+            for site in sites {
                 let reverse = site.forward != forward;
                 let offset = if reverse {
                     read.len() - SEEDS.k - pos
@@ -102,33 +152,37 @@ impl<'a> Index<'a> {
                     continue;
                 };
                 let target = site.target as usize;
-                let Some(seq) = self.targets[target].get(start..start + read.len()) else {
-                    continue;
-                };
-                let mut errors = 0;
-                for (i, &base) in seq.iter().enumerate() {
-                    let call = if reverse {
-                        complement_base(read[read.len() - i - 1])
-                    } else {
-                        read[i]
-                    };
-                    errors += usize::from(base != call || call == b'N');
-                    if errors > read.len() / 20 {
-                        break;
-                    }
-                }
-                if errors <= read.len() / 20 {
-                    hits.push(Placement {
-                        target,
-                        reverse,
-                        start,
-                        errors,
-                    });
-                }
+                hits.push(Placement {
+                    target,
+                    reverse,
+                    start,
+                    errors: 0,
+                });
             }
         }
+        // Both halves often nominate the same alignment. Verify it once.
         hits.sort_unstable();
         hits.dedup();
+        hits.retain_mut(|hit| {
+            let Some(seq) = self.targets[hit.target].get(hit.start..hit.start + read.len()) else {
+                return false;
+            };
+            hit.errors = if hit.reverse {
+                seq.iter()
+                    .zip(read.iter().rev())
+                    .map(|(&base, &call)| {
+                        let call = complement_base(call);
+                        usize::from(base != call || call == b'N')
+                    })
+                    .sum()
+            } else {
+                seq.iter()
+                    .zip(read)
+                    .map(|(&base, &call)| usize::from(base != call || call == b'N'))
+                    .sum()
+            };
+            hit.errors <= read.len() / 20
+        });
     }
 }
 
@@ -436,6 +490,54 @@ pub(crate) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_keeps_all_sites_through_the_limit_then_ignores_the_key() {
+        let mut table = Bucket::default();
+        for i in 0..MAX_OCCURRENCES + 2 {
+            table.add(
+                0,
+                Site {
+                    target: i as u32,
+                    position: 99,
+                    forward: i % 2 == 0,
+                },
+            );
+            if i < MAX_OCCURRENCES {
+                let sites = table.get(0).unwrap();
+                assert_eq!(sites.len(), i + 1);
+                assert!(sites
+                    .iter()
+                    .enumerate()
+                    .all(|(j, s)| s.target as usize == j && s.forward == (j % 2 == 0)));
+            } else {
+                assert!(table.get(0).is_none());
+            }
+        }
+        assert!(table.get(1).is_none());
+    }
+
+    #[test]
+    fn overlapping_anchor_hits_are_scored_once_per_orientation_and_locus() {
+        let read =
+            b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGTCAGTTAGTC";
+        let rc = mintx_kmer::reverse_complement_sequence(read);
+        let mut targets = vec![[read.as_slice(), b"NNN", read.as_slice()].concat(), rc];
+        // A target at the threshold is retained, one above it is rejected.
+        targets[0][..4].fill(b'N');
+        targets[0][read.len() + 3..read.len() + 8].fill(b'N');
+        let index = Index::new(&targets).unwrap();
+        let mut hits = Vec::new();
+        index.place(read, &mut hits);
+        assert_eq!(
+            hits.iter()
+                .map(|h| (h.target, h.reverse, h.start, h.errors))
+                .collect::<Vec<_>>(),
+            [(0, false, 0, 4), (1, true, 0, 0)]
+        );
+        index.place(&read[..20], &mut hits);
+        assert!(hits.is_empty());
+    }
 
     #[test]
     fn repeated_placements_are_not_extra_votes() {

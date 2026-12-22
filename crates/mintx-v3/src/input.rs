@@ -108,7 +108,7 @@ impl Input {
                 .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
         );
         pipeline(
-            Source::Reads,
+            Source::Mapping,
             self.batches(sample),
             |batch, state: &mut (Worker, Overlap, Vec<u8>)| {
                 let (worker, overlap, first) = state;
@@ -350,6 +350,7 @@ const BATCH_SIZE: usize = 1024;
 enum Source {
     Reads,
     Stored,
+    Mapping,
 }
 
 /// A reader, optional preparation workers and a single ordered graph writer.
@@ -371,13 +372,48 @@ fn pipeline<I: Send, O: Send, State: Default>(
     }
     let prepare = &prepare;
     std::thread::scope(|scope| {
-        let workers = threads - 2;
+        let mapping = matches!(source, Source::Mapping);
+        let workers = if mapping { threads - 1 } else { threads - 2 };
         // Replaying the stored batches needs no dedicated I/O thread.
         // Give the caller the last preparation slot in each round.
         let local = workers == 0 || matches!(source, Source::Stored);
         let (mut outputs, results): (Vec<_>, Vec<_>) = (0..workers + usize::from(local))
             .map(|_| sync_channel(1))
             .unzip();
+        let local = local.then(|| outputs.pop().unwrap());
+        let mut jobs = Vec::with_capacity(workers);
+        for send in outputs {
+            let (job, tasks) = sync_channel(1);
+            jobs.push(job);
+            std::thread::Builder::new().spawn_scoped(scope, move || {
+                let mut state = State::default();
+                for records in tasks {
+                    if send.send(prepare(records, &mut state)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        }
+        if mapping {
+            // Mapping's cheap reduction fits on the reader, leaving one
+            // more thread for placement. Dispatch a second batch to each
+            // worker before waiting for its first, then drain in order.
+            let mut pending = 0;
+            let mut receive = results.iter().cycle();
+            for send in jobs.iter().cycle() {
+                let Some(records) = batch()? else { break };
+                send.send(records).expect("mapping worker disconnected");
+                if pending == workers {
+                    consume(receive.next().unwrap().recv()?)?;
+                } else {
+                    pending += 1;
+                }
+            }
+            for receiver in receive.take(pending) {
+                consume(receiver.recv()?)?;
+            }
+            return Ok(());
+        }
         let writer = std::thread::Builder::new().spawn_scoped(scope, move || -> Result<()> {
             for receiver in results.iter().cycle() {
                 let Ok(ready) = receiver.recv() else { break };
@@ -385,22 +421,7 @@ fn pipeline<I: Send, O: Send, State: Default>(
             }
             Ok(())
         })?;
-
         {
-            let local = local.then(|| outputs.pop().unwrap());
-            let mut jobs = Vec::with_capacity(workers);
-            for send in outputs {
-                let (job, tasks) = sync_channel(1);
-                jobs.push(job);
-                std::thread::Builder::new().spawn_scoped(scope, move || {
-                    let mut state = State::default();
-                    for records in tasks {
-                        if send.send(prepare(records, &mut state)).is_err() {
-                            break;
-                        }
-                    }
-                })?;
-            }
             let mut state = State::default();
             'dispatch: loop {
                 for send in &jobs {
@@ -419,6 +440,7 @@ fn pipeline<I: Send, O: Send, State: Default>(
                 }
             }
         }
+        drop((jobs, local));
         // Dropping the senders lets the writer drain the last partial round.
         // A disconnected consumer reports its original graph error here.
         writer.join().expect("graph writer panicked")
@@ -532,7 +554,7 @@ mod tests {
 
     #[test]
     fn pipeline_preserves_order_including_partial_rounds() {
-        for source in [Source::Reads, Source::Stored] {
+        for source in [Source::Reads, Source::Stored, Source::Mapping] {
             for threads in [1, 2, 3, 4, 7] {
                 for count in [0, 1, 4, 5, 13] {
                     let mut input = (1..=count).map(reads);
@@ -556,7 +578,7 @@ mod tests {
 
     #[test]
     fn pipeline_propagates_read_and_graph_errors_with_batches_in_flight() {
-        for source in [Source::Reads, Source::Stored] {
+        for source in [Source::Reads, Source::Stored, Source::Mapping] {
             for threads in [1, 2, 3, 5] {
                 let mut left = 20;
                 let error = pipeline(
