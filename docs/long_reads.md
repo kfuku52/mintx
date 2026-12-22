@@ -17,6 +17,11 @@ greater cost to recall. For noisy ONT data, start with `--long-map-only`
 if short reads are available. For long reads alone, compare the
 [variable-end options](#standalone-inserts-with-variable-ends) on controls.
 
+The [standalone benchmark](long_polish_2026-12-23.md) compares
+`--long-sort` on seven plant runs and `--long-polish` on direct RNA from
+three human cell lines. It includes recovery, split alignments, runtime,
+memory and plant BUSCO results.
+
 ```sh
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \
   --long-platform pacbio --long-evidence evidence.tsv \

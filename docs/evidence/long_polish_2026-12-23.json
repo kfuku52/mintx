@@ -1,0 +1,153 @@
+{
+  "date_jst": "2026-12-23",
+  "environment": "macOS 27.0.1 arm64 Apple M2 Max 64 GiB, rustc 1.94.0",
+  "tools": {
+    "minimap2": "2.31-r1302",
+    "salmon": "2.13.0",
+    "RNA-Bloom2": "2.0.1",
+    "fastq-dump": "3.4.1",
+    "racon": "1.5.0"
+  },
+  "release": {
+    "base": {
+      "commit": "9ea2d08b277f716046e57c32cb42c585f2350445",
+      "binary_sha256": "fa7c28de47b5d3b14cf47923fa1fd624906c4132d6c97902d19a8a5a175af8e6"
+    },
+    "guard": {
+      "commit": "670938e93a3fee5489dc267285b43188685fe909",
+      "binary_sha256": "7156375c7f560bdacecd08283547f6012c5e32438f32d1cf9a3a72caa0ffc3f7"
+    }
+  },
+  "notes": [
+    "base corresponds to the previous benchmark. The documentation-only commit 877754a5 did not change it.",
+    "guard is the final measured binary. Some earlier runs used snapshot binaries. Final timed replays verify both FASTA and cluster TSV hashes for their modes.",
+    "The one-round and unguarded intermediates are exploratory ablations."
+  ],
+  "inputs": {
+    "SRR22719006": {
+      "run_accession": "SRR22719006",
+      "study_accession": "PRJNA911826",
+      "sample_title": "Col_biorep_1",
+      "experiment_title": "Sequel II sequencing: GSM6828405: Col_biorep_1 Arabidopsis thaliana RNA-Seq",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR22719006/SRR22719006",
+      "archive_sha256": "f41c392e58bc477ff58551a7afc10a26abc1c03e80f0cf1b11d1c4c5c42d2284",
+      "reads": 120000,
+      "fastq_sha256": "b536645f25a6ff6489142589dd69446960f7175d809d21709f1de305aa8f745c",
+      "reference": {
+        "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+        "gzip_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+      }
+    },
+    "SRR34539098": {
+      "run_accession": "SRR34539098",
+      "study_accession": "PRJNA1291274",
+      "sample_title": "Plant sample from Oryza sativa Indica Group",
+      "experiment_title": "Sequel II sequencing: IsoSeq of Hybrid RNA: SY63 root",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR34539098/SRR34539098",
+      "archive_sha256": "632149fbf26fdd81b23dfedde38cc7f73798e0d035183424bb343fb419f2bd91",
+      "reads": 120000,
+      "fastq_sha256": "44fed7cbbd797a71d351b7f45931b6f147e0c5420f137e2a1696bcc6d9c6394d",
+      "reference": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      }
+    },
+    "SRR23291401": {
+      "run_accession": "SRR23291401",
+      "study_accession": "PRJNA755474",
+      "sample_title": "Set3 WT #4",
+      "experiment_title": "Sequel sequencing: Set3 WT #4",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR23291401/SRR23291401",
+      "archive_sha256": "93fc8c13e5ceda32e209c4c444564f3cc234e9b8aa5505bff785dbaffd70fbca",
+      "reads": 120000,
+      "fastq_sha256": "40feec16ddfac42158467443deb4dd612a7b9d9442d9122fab7733c4e1711fdd",
+      "reference": {
+        "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+        "gzip_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+      }
+    },
+    "SRR15851184": {
+      "run_accession": "SRR15851184",
+      "study_accession": "PRJNA760839",
+      "sample_title": "Oryza sativa Japonica Group",
+      "experiment_title": "Sequel sequencing: Rice Nipponbare panicle",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR15851184/SRR15851184",
+      "archive_sha256": "ec3fc9544af167e6f1cf6aa0a431903d82a74cd665532f88aae04d72455e6aca",
+      "reads": 120000,
+      "fastq_sha256": "06cdaab3cb743518cc30a6625c4b67b6568a27bca3aa370a53b043191fa6fa32",
+      "reference": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      }
+    },
+    "SRR15851182": {
+      "run_accession": "SRR15851182",
+      "study_accession": "PRJNA760839",
+      "sample_title": "Oryza sativa Indica Group",
+      "experiment_title": "Sequel sequencing: Rice IR64 panicle",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR15851182/SRR15851182",
+      "archive_sha256": "d181fa2894164dc34d7810c0552473cfb335fb0b890eaf4095439f18e3efbf5b",
+      "reads": 120000,
+      "fastq_sha256": "2078ab5cc200e390eea4f66ebca10184407564c36f9ae61e4d1d31e4fb52f30d",
+      "reference": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      }
+    },
+    "SRR18961263": {
+      "run_accession": "SRR18961263",
+      "study_accession": "PRJNA813759",
+      "sample_title": "Plant sample from Oryza sativa Japonica Group",
+      "experiment_title": "Sequel sequencing: Iso-Seq of tissues of O. sativa",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR18961263/SRR18961263",
+      "archive_sha256": "6279c0d288a33ec63362296d6f36a783c29089fa245340f63e57a6cbcc523fa2",
+      "reads": 33504,
+      "fastq_sha256": "e593aac05f004ccbd89899ee3671c027fd2344feb6dbd44aa43fabae17a755b2",
+      "reference": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      }
+    },
+    "SRR15851177": {
+      "run_accession": "SRR15851177",
+      "study_accession": "PRJNA760839",
+      "sample_title": "Oryza sativa",
+      "experiment_title": "Sequel sequencing: Rice IRGC 117534 panicle",
+      "source": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR15851177/SRR15851177",
+      "archive_sha256": "9d991eb37f0bd72780e0145c63da811c3d950b50bd6b38a51e94884addd2eaed",
+      "reads": 120000,
+      "fastq_sha256": "5312b357509352cceb06e142c0e6420c1c2201c36c05cd5874344cd0fc5a4198",
+      "reference": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      }
+    },
+    "MCF7": {
+      "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_MCF7_directRNA_replicate4_run1/SGNex_MCF7_directRNA_replicate4_run1.fastq.gz",
+      "reads": 120000,
+      "fastq_sha256": "ba9ea28f2334b8c1b19c6a6a7b8b4b4ca5dd8ae6f9bf49887e58bdeb409492b4",
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "gzip_sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+      "salmon_sha256": "209d5249fb51d00b2a51e3ecf0feece2e4fd5efc4daef99a3f240af905b82201",
+      "eligible": 22059
+    },
+    "A549": {
+      "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_A549_directRNA_replicate1_run1/SGNex_A549_directRNA_replicate1_run1.fastq.gz",
+      "reads": 120000,
+      "fastq_sha256": "d18364b1b1e67df78757974d096925f0bdf9fc5400935a25bb2150399bbe0f80",
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "gzip_sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+      "salmon_sha256": "a70be6a9b21f4d0bfb17e6d01aab33b471bb3572140996a995b87ba4408f740e",
+      "eligible": 22564
+    },
+    "K562": {
+      "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_K562_directRNA_replicate1_run1/SGNex_K562_directRNA_replicate1_run1.fastq.gz",
+      "reads": 120000,
+      "fastq_sha256": "0a1e99c2ed665702341e6777a51c56a17f2f740b6920628de58865eb4b4553fb",
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "gzip_sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+      "salmon_sha256": "3714b3c331684fda33955a49b238075d9fd59b2960120f62ec9b4a96ced43ec2",
+      "eligible": 24342
+    }
+  }
+}

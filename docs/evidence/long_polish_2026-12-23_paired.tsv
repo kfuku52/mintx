@@ -1,0 +1,4 @@
+sample	paired	draft_identity_median	polished_identity_median	higher	lower	equal
+MCF7	1247	89.1813	92.2535	1155	18	74
+A549	6753	91.126	93.9625	6117	82	554
+K562	6801	91.0695	93.8224	6119	113	569
