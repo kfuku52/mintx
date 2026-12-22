@@ -101,6 +101,15 @@ fn invalid_long_libraries_do_not_publish_outputs() {
         vec!["--long-platform", "pacbio"],
         vec!["--long", "l.fa", "--long-platform", "bad"],
         vec!["--long-evidence", "new"],
+        vec!["--long", "l.fa", "--long-resolved", "l.fa"],
+        vec!["--long", "l.fa", "--long-resolved", "report"],
+        vec![
+            "--long",
+            "l.fa",
+            "--long-map-only",
+            "--long-resolved",
+            "new",
+        ],
         vec!["--long", "out.fa"],
         vec!["--long", "l.fa", "--long-evidence", "l.fa"],
         vec!["--long", "l.fa", "--long-evidence", "report"],
@@ -362,5 +371,71 @@ fn long_only_skips_singletons_and_rejects_inapplicable_graph_flags() {
     ] {
         assert!(!only(dir, &args).status.success(), "{args:?}");
         assert_eq!(records(dir).len(), 1);
+    }
+}
+
+#[test]
+fn resolved_catalog_keeps_low_support_and_unique_sequence() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let all = library(dir);
+    let unique = dna(&mut 402, 740);
+    let mut input = all.clone();
+    input.push(unique.clone());
+    short(dir, &input);
+    let mut long = String::new();
+    for i in [0, 3] {
+        for j in 0..3 {
+            long.push_str(&format!(">{i}.{j}\n{}\n", all[i]));
+        }
+    }
+    let mut expected = vec![all[0].clone(), all[3].clone(), unique];
+    let mut baseline = None;
+    for supported in [false, true] {
+        if supported {
+            // Give each alternative a single vote. No deletion is allowed.
+            for i in [1, 2] {
+                long.push_str(&format!(">rare{i}\n{}\n", all[i]));
+            }
+        }
+        fs::write(dir.join("long.fa"), &long).unwrap();
+        let result = assemble(
+            dir,
+            &[
+                "-k",
+                "25",
+                "--long",
+                "long.fa",
+                "--long-resolved",
+                "resolved.fa",
+            ],
+        );
+        assert!(result.status.success(), "{result:?}");
+        let full = records(dir);
+        if let Some(prev) = baseline {
+            assert_eq!(prev, full);
+        }
+        baseline = Some(full.clone());
+        let data = fs::read(dir.join("resolved.fa")).unwrap();
+        if supported {
+            assert_eq!(data, fs::read(dir.join("out.fa")).unwrap());
+        } else {
+            assert!(full.len() > expected.len());
+            let mut reader = mintx_io::Reader::from_path(&dir.join("resolved.fa")).unwrap();
+            let mut kept = Vec::new();
+            while let Some(rec) = reader.next_record().unwrap() {
+                let i = rec.id.trim_start_matches("tx").parse::<usize>().unwrap() - 1;
+                let seq = String::from_utf8(rec.seq).unwrap();
+                let seq = rc(&seq).min(seq);
+                assert_eq!(seq, full[i]);
+                kept.push(seq);
+            }
+            for s in &mut expected {
+                *s = rc(s).min(s.clone());
+            }
+            expected.sort();
+            kept.sort();
+            assert_eq!(kept, expected);
+        }
     }
 }

@@ -4,7 +4,7 @@ mod align;
 mod denovo;
 pub use denovo::{assemble, ConsensusStats};
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -75,6 +75,7 @@ pub struct LongReads {
     pub platform: Platform,
     pub evidence: Option<PathBuf>,
     pub map_only: bool,
+    pub resolved: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -94,6 +95,7 @@ pub(crate) struct Stats {
     internal: usize,
     added: usize,
     counts: Vec<Votes>,
+    resolved: Option<Vec<bool>>,
 }
 
 impl Stats {
@@ -107,10 +109,31 @@ impl Stats {
         writeln!(out, "long_spanning\t{}", self.spanning)?;
         writeln!(out, "long_internal\t{}", self.internal)?;
         writeln!(out, "long_paths_added\t{}", self.added)?;
+        if let Some(mask) = &self.resolved {
+            writeln!(
+                out,
+                "long_resolved_records\t{}",
+                mask.iter().filter(|&&ok| ok).count()
+            )?;
+        }
         Ok(())
     }
 
-    pub fn publish(&self, input: &LongReads) -> Result<()> {
+    pub fn publish(&self, input: &LongReads, assembly: &Assembly) -> Result<()> {
+        if let Some((path, mask)) = input.resolved.as_ref().zip(self.resolved.as_ref()) {
+            crate::output::atomic(path, |out| {
+                for (i, tx) in assembly.transcripts.iter().enumerate() {
+                    if mask[i] {
+                        crate::output::fasta_record(
+                            out,
+                            format_args!("tx{}", i + 1),
+                            &tx.sequence,
+                        )?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
         if let Some(file) = &input.evidence {
             crate::output::atomic(file, |out| {
                 writeln!(out, "transcript\tspanning_reads\tinternal_reads\tadded")?;
@@ -459,6 +482,9 @@ pub(crate) fn map(
             }
         }
     }
+    if input.resolved.is_some() {
+        stats.resolved = Some(resolve(assembly, &stats.counts));
+    }
     memory.check("long-read recovery")?;
     Ok(stats)
 }
@@ -533,4 +559,55 @@ fn recover(
         mass,
         bridges: 0,
     })
+}
+
+// A path with no long-read vote can be a recombination of two real
+// alternatives. Require the same oriented endpoints and evidence for
+// every local transition. Keep unsupported unique sequence and retain
+// even a single vote for a low-abundance combination.
+fn resolve(assembly: &Assembly, votes: &[Votes]) -> Vec<bool> {
+    #[derive(Default)]
+    struct Alternatives {
+        paths: usize,
+        transitions: HashSet<(Handle, Handle)>,
+    }
+    let mut groups = HashMap::new();
+    let endpoints = |p: &[Handle]| (p[0], p[p.len() - 1]);
+    for (tx, v) in assembly.transcripts.iter().zip(votes) {
+        if v.spanning < 3 || tx.path.len() < 3 {
+            continue;
+        }
+        let path = canonical(tx.path.clone());
+        let group = groups
+            .entry(endpoints(&path))
+            .or_insert_with(Alternatives::default);
+        group.paths += 1;
+        group
+            .transitions
+            .extend(path.windows(2).map(|w| (w[0], w[1])));
+    }
+    assembly
+        .transcripts
+        .iter()
+        .zip(votes)
+        .map(|(tx, v)| {
+            if v.spanning + v.internal > 0 || tx.path.len() < 3 || tx.bridges > 0 {
+                return true;
+            }
+            let path = canonical(tx.path.clone());
+            let Some(group) = groups.get(&endpoints(&path)) else {
+                return true;
+            };
+            if group.paths < 2 {
+                return true;
+            }
+            let mut visited = HashSet::new();
+            if !path.iter().all(|id| visited.insert(id.index())) {
+                return true;
+            }
+            !path
+                .windows(2)
+                .all(|w| group.transitions.contains(&(w[0], w[1])))
+        })
+        .collect()
 }

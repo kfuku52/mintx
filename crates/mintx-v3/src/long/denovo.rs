@@ -191,6 +191,10 @@ pub fn assemble(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<ConsensusStats> {
+    ensure!(
+        input.resolved.is_none(),
+        "--long-resolved requires short reads"
+    );
     ensure!(!input.map_only, "--long-map-only requires short reads");
     ensure!(
         min_len > 0 && threads > 0,

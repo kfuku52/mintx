@@ -97,3 +97,19 @@ sequencing errors. Truncated copies can form separate clusters. High error
 rates can split a cluster or leave no supported consensus. In particular,
 test ONT recovery on controls from the same protocol before relying on this
 mode. Singleton removal may bias the result toward highly expressed genes.
+
+## Optional catalog with resolved alternatives
+
+Add `--long-resolved resolved.fa` in hybrid mode for a second FASTA. The
+main FASTA remains complete. This option cannot be combined with
+`--long-map-only`. IDs are preserved, so the subset can be joined back to
+the full quantification and evidence tables. Counts and TPM are not refit.
+
+A path may recombine parts of other isoforms. Exclude it from this subset
+only when it has no spanning or internal vote, there are at least two
+alternatives with the same oriented terminal segments and at least three
+spanning reads each, and those alternatives collectively cover every
+adjacent segment pair on the path. Keep paths with repeated segments or
+fragment bridges. The report gives `long_resolved_records`. This heuristic
+can remove a real isoform absent from the long-read library. Use matching
+samples, and retain the original catalog, especially at low depth.

@@ -42,6 +42,10 @@ pub struct AssembleArgs {
     )]
     long_evidence: Option<PathBuf>,
 
+    /// Also write a hybrid FASTA excluding unsupported combinations of well-supported alternatives.
+    #[arg(long, requires_all=["long","left"],conflicts_with="long_map_only",value_name="FASTA",help_heading="Long reads")]
+    long_resolved: Option<PathBuf>,
+
     /// Right paired-end input. Mate IDs are always checked.
     #[arg(
         short = '2',
@@ -190,6 +194,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         path,
         platform: args.long_platform.unwrap_or_default(),
         evidence: args.long_evidence,
+        resolved: args.long_resolved,
         map_only: args.long_map_only,
     });
     if reads

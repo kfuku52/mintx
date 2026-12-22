@@ -240,6 +240,7 @@ impl Config {
             &[
                 ("output", Some(&self.output)),
                 ("long-evidence", long.and_then(|r| r.evidence.as_deref())),
+                ("long-resolved", long.and_then(|r| r.resolved.as_deref())),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
                 ("representative-quant", self.representative_quant.as_deref()),
@@ -495,6 +496,10 @@ pub fn assemble_hybrid(
 
 fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> Result<Stats> {
     config.validate(long)?;
+    ensure!(
+        !long.is_some_and(|r| r.map_only && r.resolved.is_some()),
+        "--long-map-only conflicts with --long-resolved"
+    );
     memory.check("startup")?;
     let orf_starts = config
         .orf_starts
@@ -606,7 +611,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
         inference_ms,
     };
     if let Some((evidence, reads)) = stats.long.as_ref().zip(long) {
-        evidence.publish(reads)?;
+        evidence.publish(reads, &assembly)?;
     }
     output::publish(config, &stats, &graph, &assembly, selection.as_deref())?;
     let groups = config
