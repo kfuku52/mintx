@@ -22,6 +22,8 @@ pub(crate) struct InputStats {
     pub bases: u64,
     pub merged: u64,
     pub inline_clipped_bases: u64,
+    pub quality_clipped_reads: u64,
+    pub quality_clipped_bases: u64,
     pub adapter_clipped_pairs: u64,
     pub adapter_clipped_bases: u64,
     pub overlap: overlap::Sample,
@@ -41,15 +43,25 @@ pub(crate) struct Input {
     right: Option<Reader>,
     index: u64,
     tag: InlineTag,
+    trim_quality: bool,
+    clipped_reads: u64,
+    clipped_bases: u64,
 }
 
 impl Input {
-    pub fn open(left: &std::path::Path, right: Option<&std::path::Path>) -> Result<Self> {
+    pub fn open(
+        left: &std::path::Path,
+        right: Option<&std::path::Path>,
+        trim_quality: bool,
+    ) -> Result<Self> {
         Ok(Self {
             left: Reader::from_path(left)?,
             right: right.map(Reader::from_path).transpose()?,
             index: 0,
             tag: InlineTag::default(),
+            trim_quality,
+            clipped_reads: 0,
+            clipped_bases: 0,
         })
     }
     fn next(&mut self) -> Result<Option<Fragment>> {
@@ -66,7 +78,7 @@ impl Input {
                 mate
             }
         };
-        let Some(mut left) = left else {
+        let Some(left) = left else {
             return Ok(None);
         };
         self.index += 1;
@@ -79,18 +91,31 @@ impl Input {
                 b.id
             );
         }
-        self.tag.clip(&mut left);
         Ok(Some(Fragment { left, right }))
+    }
+
+    fn prepare(&mut self, fragment: &mut Fragment) {
+        self.tag.clip(&mut fragment.left);
+        if self.trim_quality {
+            for read in std::iter::once(&mut fragment.left).chain(&mut fragment.right) {
+                let clipped = trim_quality_tail(read);
+                self.clipped_reads += u64::from(clipped != 0);
+                self.clipped_bases += clipped as u64;
+            }
+        }
     }
 
     fn batches(
         &mut self,
         sample: Vec<Fragment>,
     ) -> impl FnMut() -> Result<Option<Vec<Fragment>>> + '_ {
-        let mut stream = sample
-            .into_iter()
-            .map(Ok)
-            .chain(std::iter::from_fn(|| self.next().transpose()));
+        let mut stream = sample.into_iter().map(Ok).chain(std::iter::from_fn(|| {
+            let mut fragment = self.next().transpose()?;
+            if let Ok(f) = &mut fragment {
+                self.prepare(f);
+            }
+            Some(fragment)
+        }));
         move || {
             let records = stream
                 .by_ref()
@@ -165,19 +190,20 @@ impl Input {
         let mut bases = 0;
         let mut estimate = Sample::default();
         loop {
+            let first_new = fragments.len();
             while fragments.len() < limit && (fragments.len() < 256 || bases < MAX_BASES) {
                 let Some(fragment) = self.next()? else { break };
                 bases +=
                     fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
                 fragments.push(fragment);
             }
-            if !paired && estimate.fragments == 0 {
-                if let Some(tag) = InlineTag::detect(&fragments) {
-                    self.tag = tag;
-                    for fragment in &mut fragments {
-                        self.tag.clip(&mut fragment.left);
-                    }
-                }
+            // Detect the tag on raw reads. Prepare each record once, including
+            // the extra batches requested by adaptive correction sampling.
+            if !paired && first_new == 0 {
+                self.tag = InlineTag::detect(&fragments).unwrap_or_default();
+            }
+            for fragment in &mut fragments[first_new..] {
+                self.prepare(fragment);
             }
             if correction != Correction::Auto || fragments.len() == estimate.fragments {
                 break;
@@ -195,6 +221,26 @@ impl Input {
         ensure!(!fragments.is_empty(), "input contains no reads");
         Ok((fragments, estimate))
     }
+}
+
+/// Keep the first passing four-base window intact. The lower bound is
+/// the smallest k supported by the graph. Never drop a record or a mate.
+fn trim_quality_tail(read: &mut Record) -> usize {
+    let Some(quality) = &mut read.qual else {
+        return 0;
+    };
+    let mut end = quality.len();
+    while end > 15 {
+        let total: u16 = quality[end - 4..end].iter().map(|&q| u16::from(q)).sum();
+        if total >= 4 * (33 + 20) {
+            break;
+        }
+        end -= 1;
+    }
+    let removed = quality.len() - end;
+    quality.truncate(end);
+    read.seq.truncate(end);
+    removed
 }
 
 fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
@@ -236,7 +282,7 @@ pub(crate) fn load(
     config: &crate::Config,
     threads: usize,
 ) -> Result<(Graph, Fragments, InputStats)> {
-    let mut input = Input::open(&config.left, config.right.as_deref())?;
+    let mut input = Input::open(&config.left, config.right.as_deref(), config.trim_quality)?;
     let (sample, estimate) = input.sample(config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
@@ -309,7 +355,9 @@ pub(crate) fn load(
         )?;
     }
     stats.inline_clipped_bases = input.tag.clipped;
-    stats.bases += input.tag.clipped;
+    stats.quality_clipped_reads = input.clipped_reads;
+    stats.quality_clipped_bases = input.clipped_bases;
+    stats.bases += input.tag.clipped + input.clipped_bases;
     stats.overlap = pairs;
     let (graph, fragments) = builder.finish();
     Ok((graph, fragments, stats))
@@ -508,6 +556,28 @@ fn merge(
 mod tests {
     use super::*;
 
+    #[test]
+    fn quality_tail_stops_at_the_first_passing_window_and_never_discards() {
+        for (len, quality, removed) in [
+            (25, None, 0),
+            (8, Some(vec![b'!'; 8]), 0),
+            (25, Some(vec![b'!'; 25]), 10),
+            (25, Some(vec![b'5'; 25]), 0),
+            (25, Some([vec![b'I'; 21], vec![b'!'; 4]].concat()), 2),
+        ] {
+            let mut read = Record {
+                id: String::new(),
+                seq: vec![b'G'; len],
+                qual: quality,
+            };
+            assert_eq!(trim_quality_tail(&mut read), removed);
+            assert_eq!(read.seq.len(), len - removed);
+            if let Some(q) = read.qual {
+                assert_eq!(q.len(), read.seq.len());
+            }
+        }
+    }
+
     fn reads(n: usize) -> Vec<Fragment> {
         (0..n)
             .map(|_| Fragment {
@@ -550,12 +620,7 @@ mod tests {
         data.push_str(">end\nACGT\n");
         std::fs::write(&path, data).unwrap();
         for (paired, n, next) in [(true, 32_768, "middle"), (false, 65_536, "end")] {
-            let mut input = Input {
-                left: Reader::from_path(&path).unwrap(),
-                right: paired.then(|| Reader::from_path(&path).unwrap()),
-                index: 0,
-                tag: InlineTag::default(),
-            };
+            let mut input = Input::open(&path, paired.then_some(path.as_path()), false).unwrap();
             let (prefix, estimate) = input.sample(Correction::Auto).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);

@@ -340,12 +340,41 @@ pub fn quantify_with_map(
     threads: usize,
     groups: Option<(&Path, &Path)>,
 ) -> Result<QuantStats> {
+    quantify_with_options(
+        fasta,
+        left,
+        right,
+        out,
+        Options {
+            threads,
+            trim_quality: false,
+        },
+        groups,
+    )
+}
+
+/// Read preparation for standalone quantification.
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub threads: usize,
+    pub trim_quality: bool,
+}
+
+/// Quantify with the same optional quality policy used to build the catalog.
+pub fn quantify_with_options(
+    fasta: &Path,
+    left: &Path,
+    right: Option<&Path>,
+    out: &Path,
+    options: Options,
+    groups: Option<(&Path, &Path)>,
+) -> Result<QuantStats> {
     run(
         fasta,
         left,
         right,
         Some(out),
-        threads,
+        options,
         groups.map(|(path, out)| (Membership::File(path), out)),
     )
 }
@@ -355,9 +384,13 @@ pub(crate) fn run(
     left: &Path,
     right: Option<&Path>,
     out: Option<&Path>,
-    threads: usize,
+    options: Options,
     groups: Option<(Membership<'_>, &Path)>,
 ) -> Result<QuantStats> {
+    let Options {
+        threads,
+        trim_quality,
+    } = options;
     let map = match &groups {
         Some((Membership::File(path), _)) => Some(*path),
         _ => None,
@@ -397,7 +430,7 @@ pub(crate) fn run(
         None => None,
     };
     let index = Index::new(&targets)?;
-    let input = Input::open(left, right)?;
+    let input = Input::open(left, right, trim_quality)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();

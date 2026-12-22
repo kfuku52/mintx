@@ -70,6 +70,8 @@ pub struct Config {
     pub min_len: usize,
     pub threads: usize,
     pub correction: Correction,
+    /// Trim low-quality FASTQ tails before estimating k and merging mates.
+    pub trim_quality: bool,
     pub keep_short_fragments: bool,
     /// Enable short-path filtering for single-end eukaryotes or extra paired checks below depth two.
     pub prune_shallow_fragments: bool,
@@ -171,6 +173,7 @@ impl Config {
             min_len: DEFAULT_MIN_LEN,
             threads: DEFAULT_THREADS,
             correction: Correction::default(),
+            trim_quality: false,
             keep_short_fragments: false,
             prune_shallow_fragments: false,
             organism: Organism::default(),
@@ -300,6 +303,18 @@ impl Stats {
         writeln!(out, "min_len\t{}", config.min_len)?;
         writeln!(out, "input_records\t{}", self.input.records)?;
         writeln!(out, "input_bases\t{}", self.input.bases)?;
+        if config.trim_quality {
+            writeln!(
+                out,
+                "quality_clipped_reads\t{}",
+                self.input.quality_clipped_reads
+            )?;
+            writeln!(
+                out,
+                "quality_clipped_bases\t{}",
+                self.input.quality_clipped_bases
+            )?;
+        }
         if self.input.inline_clipped_bases > 0 {
             writeln!(
                 out,
@@ -461,7 +476,7 @@ pub fn assemble(config: &Config) -> Result<Stats> {
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
     let paired_read_len = (config.right.is_some() && !config.keep_short_fragments)
-        .then(|| (input.bases / input.records) as usize);
+        .then(|| ((input.bases - input.quality_clipped_bases) / input.records) as usize);
     let assembly = paths::infer(
         &mut graph,
         translation,
@@ -549,7 +564,10 @@ pub fn assemble(config: &Config) -> Result<Stats> {
             &config.left,
             config.right.as_deref(),
             config.quant_out.as_deref(),
-            threads,
+            quant::Options {
+                threads,
+                trim_quality: config.trim_quality,
+            },
             groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
         )?);
     }

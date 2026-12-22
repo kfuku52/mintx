@@ -12,6 +12,10 @@ reads or inward-facing pairs and use either strand. `-t` defaults to 4.
 Input FASTA identifiers are the first whitespace-delimited tokens and must be unique.
 Single-end FASTQ goes through the same [inline barcode check](v3.md#single-end-inline-barcodes)
 in assembly, integrated quantification and standalone quantification.
+If assembly used [`--trim-quality`](v3.md#optional-quality-trimming), repeat the
+flag on `mintx quant` to reproduce its estimates. The integrated pass already
+uses the assembly setting. Use the full fit to [rank transcripts](v3.md#ranking-a-catalog)
+under a base or record limit.
 
 With more than one thread, the reader also collects assignments in input
 order. The other threads place reads. At the default budget this gives three

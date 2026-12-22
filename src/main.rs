@@ -35,6 +35,9 @@ enum Command {
         /// Total read processing thread budget.
         #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
         threads: usize,
+        /// Trim low-quality FASTQ ends as in assemble --trim-quality.
+        #[arg(long)]
+        trim_quality: bool,
         /// Output abundance TSV.
         #[arg(short, long)]
         output: std::path::PathBuf,
@@ -120,18 +123,22 @@ fn main() -> Result<()> {
         Command::Quant {
             transcripts,
             threads,
+            trim_quality,
             left,
             right,
             output,
             representative_map,
             representative_quant,
         } => {
-            let stats = mintx_v3::quant::quantify_with_map(
+            let stats = mintx_v3::quant::quantify_with_options(
                 &transcripts,
                 &left,
                 right.as_deref(),
                 &output,
-                threads,
+                mintx_v3::quant::Options {
+                    threads,
+                    trim_quality,
+                },
                 representative_map
                     .as_deref()
                     .zip(representative_quant.as_deref()),

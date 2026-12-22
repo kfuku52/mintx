@@ -31,6 +31,10 @@ pub struct AssembleArgs {
     #[arg(short, long)]
     threads: Option<usize>,
 
+    /// Trim 3-prime FASTQ ends below mean Q20 over four bases, keeping at least 15 bases (experimental).
+    #[arg(long)]
+    trim_quality: bool,
+
     /// Correct substitutions before graph construction (default auto).
     #[arg(long, value_name = "auto|on|off")]
     correction: Option<Correction>,
@@ -144,6 +148,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         k: args.k,
         min_len: args.min_len,
         threads: args.threads.unwrap_or(defaults.threads),
+        trim_quality: args.trim_quality,
         correction: args.correction.unwrap_or(defaults.correction),
         keep_short_fragments: args.keep_short_fragments,
         prune_shallow_fragments: args.prune_shallow_fragments,

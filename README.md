@@ -56,6 +56,8 @@ mintx assemble -t 4 \
 
 Use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
 
+For FASTQ with low-quality 3′ ends, [`--trim-quality`](docs/v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default.
+
 Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and also write one transcript per inferred isoform group. With known gene IDs, use [`mintx representatives`](docs/v3.md#representative-transcripts) on an existing FASTA to select one transcript per assigned gene. Both modes accept [all 27 NCBI genetic codes](docs/v3.md#genetic-codes) with `--genetic-code ID` (default 1).
 
 For a smaller FASTA under a base or record limit, [`mintx select`](docs/v3.md#ranking-a-catalog) ranks existing transcripts using a Mintx abundance or confidence table. It keeps the original IDs and leaves the full catalog intact.

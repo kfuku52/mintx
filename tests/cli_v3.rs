@@ -1444,15 +1444,19 @@ fn single_end_barcode_matches_manual_clipping_in_assembly_and_quant() {
             b"ACGT"[(state >> 62) as usize] as char
         })
         .collect();
-    let run = |tag: &str| {
+    let run = |tag: &str, tail: &str| {
         let mut reads = String::new();
-        let quality = "I".repeat(tag.len() + INSERT);
+        let quality = "5".repeat(tag.len() + INSERT) + &"!".repeat(tail.len());
         for start in 0..READS {
             let seq = &transcript[start..start + INSERT];
-            reads.push_str(&format!("@r{start}\n{tag}{seq}\n+\n{quality}\n"));
+            reads.push_str(&format!("@r{start}\n{tag}{seq}{tail}\n+\n{quality}\n"));
         }
         fs::write(dir.join("reads.fa"), reads).unwrap();
-        let out = assemble(dir, &["--correction", "off", "--quant-out", "quant.tsv"]);
+        let mut flags = vec!["--correction", "off", "--quant-out", "quant.tsv"];
+        if !tail.is_empty() {
+            flags.push("--trim-quality");
+        }
+        let out = assemble(dir, &flags);
         assert!(
             out.status.success(),
             "{}",
@@ -1461,6 +1465,10 @@ fn single_end_barcode_matches_manual_clipping_in_assembly_and_quant() {
         let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
         assert!(report.lines().any(|line| line == "k\t19"));
         assert!(report.contains(&format!("input_bases\t{}\n", READS * quality.len())));
+        if !tail.is_empty() {
+            assert!(report.contains(&format!("quality_clipped_reads\t{READS}\n")));
+            assert!(report.contains(&format!("quality_clipped_bases\t{}\n", READS * tail.len())));
+        }
         if tag.is_empty() {
             assert!(!report.contains("inline_clipped_bases"));
         } else {
@@ -1471,7 +1479,9 @@ fn single_end_barcode_matches_manual_clipping_in_assembly_and_quant() {
         assert!(!fasta.is_empty() && quant.lines().count() > 1);
         (fasta, quant)
     };
-    assert_eq!(run(""), run("GTAT"));
+    let plain = run("", "");
+    assert_eq!(plain, run("GTAT", ""));
+    assert_eq!(plain, run("GTAT", "GGGGGG"));
 }
 
 #[test]
@@ -1764,4 +1774,88 @@ fn reject_invalid_group_outputs_and_retired_flags_before_writing() {
     assert!(!dir.join("out.fa").exists());
     assert!(!dir.join("rep.fa").exists());
     assert_eq!(fs::read_to_string(dir.join("reads.fa")).unwrap(), reads);
+}
+
+#[test]
+fn quality_trimming_matches_manual_pe_clipping_and_standalone_quant() {
+    use flate2::{write::GzEncoder, Compression};
+    use std::io::Write;
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mate = reverse(&FRAGMENT[70..]);
+    let run = |threads: &str, tail: &str| {
+        let mut left = String::new();
+        let mut right = GzEncoder::new(Vec::new(), Compression::fast());
+        for i in 0..8200 {
+            left.push_str(&format!(
+                "@r{i}/1\n{}\n+\n{}\n",
+                &FRAGMENT[..110],
+                "I".repeat(110)
+            ));
+            writeln!(
+                right,
+                "@r{i}/2\n{mate}{tail}\n+\n{}{}",
+                "5".repeat(mate.len()),
+                "!".repeat(tail.len())
+            )
+            .unwrap();
+        }
+        fs::write(d.join("reads.fa"), left).unwrap();
+        fs::write(d.join("right.fq.gz"), right.finish().unwrap()).unwrap();
+        let mut flags = vec![
+            "-2",
+            "right.fq.gz",
+            "-t",
+            threads,
+            "--quant-out",
+            "full.tsv",
+        ];
+        if !tail.is_empty() {
+            flags.push("--trim-quality");
+        }
+        let output = assemble(d, &flags);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report = fs::read_to_string(d.join("report.tsv")).unwrap();
+        assert!(report.contains("input_records\t16400\n"));
+        let quant = fs::read(d.join("full.tsv")).unwrap();
+        let fasta = fs::read(d.join("out.fa")).unwrap();
+        assert!(!fasta.is_empty());
+        if !tail.is_empty() {
+            assert!(report.contains("quality_clipped_reads\t8200\n"));
+            assert!(report.contains(&format!("quality_clipped_bases\t{}\n", tail.len() * 8200)));
+            let check = Command::new(env!("CARGO_BIN_EXE_mintx"))
+                .current_dir(d)
+                .args([
+                    "quant",
+                    "--transcripts",
+                    "out.fa",
+                    "-1",
+                    "reads.fa",
+                    "-2",
+                    "right.fq.gz",
+                    "--trim-quality",
+                    "-o",
+                    "standalone.tsv",
+                    "-t",
+                    threads,
+                ])
+                .output()
+                .unwrap();
+            assert!(
+                check.status.success(),
+                "{}",
+                String::from_utf8_lossy(&check.stderr)
+            );
+            assert_eq!(quant, fs::read(d.join("standalone.tsv")).unwrap());
+        }
+        (fasta, quant)
+    };
+    let expected = run("1", "");
+    for threads in ["1", "4"] {
+        assert_eq!(run(threads, "TTTTTTTTTT"), expected);
+    }
 }
