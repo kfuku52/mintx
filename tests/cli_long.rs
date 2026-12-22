@@ -439,3 +439,75 @@ fn resolved_catalog_keeps_low_support_and_unique_sequence() {
         }
     }
 }
+
+#[test]
+fn combined_catalog_retains_graph_ids_and_supplements_missing_inserts() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let graph = dna(&mut 31, 2432);
+    let missing = dna(&mut 11334, 1500);
+    short(dir, std::slice::from_ref(&graph));
+    let mut similar = rc(&graph);
+    similar.remove(78);
+    let mut reads = String::new();
+    for (i, s) in [
+        similar.clone(),
+        similar,
+        missing.clone(),
+        rc(&missing),
+        dna(&mut 122, 1000),
+    ]
+    .iter()
+    .enumerate()
+    {
+        reads.push_str(&format!(">r{i}\n{s}\n"));
+    }
+    fs::write(dir.join("long.fa"), reads).unwrap();
+    let result = assemble(
+        dir,
+        &[
+            "--long",
+            "long.fa",
+            "--long-platform",
+            "pacbio",
+            "--long-combined",
+            "both.fa",
+            "--long-resolved",
+            "resolved.fa",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let main = fs::read(dir.join("out.fa")).unwrap();
+    assert_eq!(main, fs::read(dir.join("resolved.fa")).unwrap());
+    assert!(fs::read(dir.join("both.fa")).unwrap().starts_with(&main));
+    let mut reader = mintx_io::Reader::from_path(&dir.join("both.fa")).unwrap();
+    assert_eq!(reader.next_record().unwrap().unwrap().id, "tx1");
+    let extra = reader.next_record().unwrap().unwrap();
+    assert_eq!(extra.id, "lr1");
+    assert_eq!(extra.seq, missing.as_bytes());
+    assert!(reader.next_record().unwrap().is_none());
+    let report = fs::read_to_string(dir.join("report")).unwrap();
+    assert!(report.contains("long_combined_records\t2\n"));
+    for args in [
+        vec!["--long", "long.fa", "--long-combined", "long.fa"],
+        vec!["--long", "long.fa", "--long-combined", "out.fa"],
+        vec![
+            "--long",
+            "long.fa",
+            "--long-combined",
+            "both.fa",
+            "--long-resolved",
+            "both.fa",
+        ],
+        vec![
+            "--long",
+            "long.fa",
+            "--long-combined",
+            "both.fa",
+            "--long-map-only",
+        ],
+    ] {
+        assert!(!assemble(dir, &args).status.success());
+    }
+    assert_eq!(main, fs::read(dir.join("out.fa")).unwrap());
+}

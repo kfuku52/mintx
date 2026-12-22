@@ -1,7 +1,7 @@
 # Long RNA reads (experimental)
 
 Use long cDNA or direct RNA reads from the same sample as a separate input.
-The graph is built from short reads only. Supply basecalled, adapter-trimmed
+The graph is built from short reads only. For a standalone assembly, see [long reads alone](#long-reads-alone). Supply basecalled, adapter-trimmed
 FASTA or FASTQ, optionally gzipped, with one record per insert. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
 
@@ -113,3 +113,34 @@ adjacent segment pair on the path. Keep paths with repeated segments or
 fragment bridges. The report gives `long_resolved_records`. This heuristic
 can remove a real isoform absent from the long-read library. Use matching
 samples, and retain the original catalog, especially at low depth.
+
+## Optional combined catalog
+
+For a short-read library with high-accuracy, full-length long reads, use
+`--long-combined` to supplement the graph with independent consensus
+sequences. This takes a second pass over the long reads and needs a
+regular file. It is incompatible with `--long-map-only`.
+
+```sh
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \
+  --long-platform pacbio --long-combined combined.fa \
+  --long-evidence evidence.tsv --report stats.tsv -o graph.fa
+
+mintx quant --transcripts combined.fa -1 R1.fq.gz -2 R2.fq.gz -o combined.tsv
+```
+
+The combined FASTA starts with every record from `graph.fa` in the same
+order. Added `lr` records carry `cluster_reads` in the FASTA description.
+They come from the standalone consensus pass and can supply transcripts
+missing from the short-read graph. Compare each consensus against graph
+transcripts and previously accepted consensuses, processing larger clusters
+first. Skip exact copies on either strand and near matches found by the
+21-base seed and 3% global edit checks, including for ONT inputs. The
+shortlist and gap limits can leave redundancies or merge closely related
+isoforms. Check both the number of extra records and the recovery gain.
+
+The report lists `long_supplement_records` and `long_combined_records`.
+The main FASTA, graph, evidence, confidence, representative and integrated
+quantification outputs continue to refer to graph paths. `--long-resolved`
+is independent of the combined catalog. Use the separate short-read
+quantification pass above to estimate abundance for the combined catalog.

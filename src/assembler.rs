@@ -46,6 +46,10 @@ pub struct AssembleArgs {
     #[arg(long, requires_all=["long","left"],conflicts_with="long_map_only",value_name="FASTA",help_heading="Long reads")]
     long_resolved: Option<PathBuf>,
 
+    /// Also append nonredundant long-read consensuses to a separate hybrid FASTA.
+    #[arg(long, requires_all=["long","left"],conflicts_with="long_map_only",value_name="FASTA",help_heading="Long reads")]
+    long_combined: Option<PathBuf>,
+
     /// Right paired-end input. Mate IDs are always checked.
     #[arg(
         short = '2',
@@ -195,6 +199,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         platform: args.long_platform.unwrap_or_default(),
         evidence: args.long_evidence,
         resolved: args.long_resolved,
+        combined: args.long_combined,
         map_only: args.long_map_only,
     });
     if reads

@@ -76,6 +76,7 @@ pub struct LongReads {
     pub evidence: Option<PathBuf>,
     pub map_only: bool,
     pub resolved: Option<PathBuf>,
+    pub combined: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -96,6 +97,7 @@ pub(crate) struct Stats {
     added: usize,
     counts: Vec<Votes>,
     resolved: Option<Vec<bool>>,
+    supplement: Option<Vec<(Vec<u8>, usize)>>,
 }
 
 impl Stats {
@@ -109,6 +111,14 @@ impl Stats {
         writeln!(out, "long_spanning\t{}", self.spanning)?;
         writeln!(out, "long_internal\t{}", self.internal)?;
         writeln!(out, "long_paths_added\t{}", self.added)?;
+        if let Some(records) = &self.supplement {
+            writeln!(out, "long_supplement_records\t{}", records.len())?;
+            writeln!(
+                out,
+                "long_combined_records\t{}",
+                self.counts.len() + records.len()
+            )?;
+        }
         if let Some(mask) = &self.resolved {
             writeln!(
                 out,
@@ -120,6 +130,21 @@ impl Stats {
     }
 
     pub fn publish(&self, input: &LongReads, assembly: &Assembly) -> Result<()> {
+        if let Some((path, extra)) = input.combined.as_ref().zip(self.supplement.as_ref()) {
+            crate::output::atomic(path, |out| {
+                for (i, tx) in assembly.transcripts.iter().enumerate() {
+                    crate::output::fasta_record(out, format_args!("tx{}", i + 1), &tx.sequence)?;
+                }
+                for (i, (seq, reads)) in extra.iter().enumerate() {
+                    crate::output::fasta_record(
+                        out,
+                        format_args!("lr{} cluster_reads={}", i + 1, reads),
+                        seq,
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
         if let Some((path, mask)) = input.resolved.as_ref().zip(self.resolved.as_ref()) {
             crate::output::atomic(path, |out| {
                 for (i, tx) in assembly.transcripts.iter().enumerate() {
@@ -484,6 +509,11 @@ pub(crate) fn map(
     }
     if input.resolved.is_some() {
         stats.resolved = Some(resolve(assembly, &stats.counts));
+    }
+    if input.combined.is_some() {
+        stats.supplement = Some(denovo::supplement(
+            input, assembly, min_len, threads, memory,
+        )?);
     }
     memory.check("long-read recovery")?;
     Ok(stats)

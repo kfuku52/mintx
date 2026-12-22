@@ -2,7 +2,7 @@
 //! template per cluster prevents merging two isoforms by a chain of partial
 //! overlaps. Sequence for a singleton stays private until another read agrees.
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -85,8 +85,27 @@ impl Groups {
         if sketch.len() < 2 {
             return Ok(());
         }
+        if let Some((id, edits)) = self.closest(&seq, &sketch, k, platform) {
+            let c = &mut self.clusters[id];
+            if c.count < MAX_VOTERS {
+                c.changes.extend(edits);
+            }
+            c.count += 1;
+        } else {
+            self.insert(seq, sketch)?;
+        }
+        Ok(())
+    }
+
+    fn closest(
+        &mut self,
+        seq: &[u8],
+        sketch: &[Seed],
+        k: usize,
+        platform: Platform,
+    ) -> Option<(usize, Vec<Change>)> {
         let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
-        for seed in &sketch {
+        for seed in sketch {
             let Some(list) = self.index.get(&seed.key) else {
                 continue;
             };
@@ -122,10 +141,10 @@ impl Groups {
         for ((id, reverse), mut anchors) in ranked.into_iter().take(4) {
             anchors.sort_unstable();
             let oriented = if reverse {
-                rc.get_or_insert_with(|| reverse_complement_sequence(&seq))
+                rc.get_or_insert_with(|| reverse_complement_sequence(seq))
                     .as_slice()
             } else {
-                &seq
+                seq
             };
             let template = &self.clusters[id].template;
             if let Some((score, edits)) = self
@@ -140,33 +159,29 @@ impl Groups {
                 }
             }
         }
-        if let Some((_, id, edits)) = best {
-            let c = &mut self.clusters[id];
-            if c.count < MAX_VOTERS {
-                c.changes.extend(edits);
+        best.map(|(_, id, edits)| (id, edits))
+    }
+
+    fn insert(&mut self, seq: Vec<u8>, sketch: Vec<Seed>) -> Result<()> {
+        let cluster = u32::try_from(self.clusters.len())?;
+        ensure!(
+            seq.len() <= u32::MAX as usize / 2,
+            "long read exceeds positional range"
+        );
+        for s in sketch {
+            let postings = self.index.entry(s.key).or_default();
+            if postings.len() <= MAX_POSTINGS {
+                postings.push(Posting {
+                    cluster,
+                    position: 2 * s.offset as u32 + u32::from(s.forward),
+                });
             }
-            c.count += 1;
-        } else {
-            let cluster = u32::try_from(self.clusters.len())?;
-            ensure!(
-                seq.len() <= u32::MAX as usize / 2,
-                "long read exceeds positional range"
-            );
-            for s in sketch {
-                let postings = self.index.entry(s.key).or_default();
-                if postings.len() <= MAX_POSTINGS {
-                    postings.push(Posting {
-                        cluster,
-                        position: 2 * s.offset as u32 + u32::from(s.forward),
-                    });
-                }
-            }
-            self.clusters.push(Cluster {
-                template: seq,
-                count: 1,
-                changes: Vec::new(),
-            });
         }
+        self.clusters.push(Cluster {
+            template: seq,
+            count: 1,
+            changes: Vec::new(),
+        });
         Ok(())
     }
 }
@@ -195,6 +210,10 @@ pub fn assemble(
         input.resolved.is_none(),
         "--long-resolved requires short reads"
     );
+    ensure!(
+        input.combined.is_none(),
+        "--long-combined requires short reads"
+    );
     ensure!(!input.map_only, "--long-map-only requires short reads");
     ensure!(
         min_len > 0 && threads > 0,
@@ -211,50 +230,8 @@ pub fn assemble(
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let k = match input.platform {
-        Platform::PacBio => 21,
-        Platform::Auto => 17,
-        Platform::OntCdna => 13,
-        Platform::OntDrna => 11,
-    };
-    let mut stats = ConsensusStats::default();
-    let mut reader = Reader::from_path(&input.path)?;
-    let mut groups = Groups::default();
-    (stats.input_records, stats.input_bases) = super::batches(&mut reader, memory, |batch| {
-        let workers = threads.min(batch.len());
-        let width = batch.len().div_ceil(workers);
-        let sketches = crate::parallel::ordered(workers, |i| {
-            batch
-                .iter()
-                .skip(i * width)
-                .take(width)
-                .map(|seq| sketch(seq, k))
-                .collect::<Vec<_>>()
-        })?;
-        for (i, (seq, seeds)) in batch
-            .into_iter()
-            .zip(sketches.into_iter().flatten())
-            .enumerate()
-        {
-            if i % 128 == 0 {
-                memory.check("long-read clustering")?;
-            }
-            groups.push(seq, seeds, k, input.platform)?;
-        }
-        memory.check("long-read clustering")
-    })?;
-    drop(groups.index);
-    let mut catalog = Vec::new();
-    for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
-        let seq = consensus(&c.template, c.changes, c.count.min(MAX_VOTERS));
-        if seq.len() >= min_len {
-            stats.output_bases += seq.len();
-            stats.supported_reads += c.count;
-            catalog.push((seq, c.count));
-        }
-    }
-    stats.output_records = catalog.len();
-    memory.check("long-read consensus")?;
+    let (stats, catalog) = build(input, min_len, threads, memory)?;
+    let k = seed_length(input.platform);
     if let Some(file) = &input.evidence {
         atomic(file, |out| {
             writeln!(out, "transcript\tcluster_reads\tconsensus_reads")?;
@@ -293,4 +270,110 @@ pub fn assemble(
         Ok(())
     })?;
     Ok(stats)
+}
+
+type Catalog = Vec<(Vec<u8>, usize)>;
+fn seed_length(platform: Platform) -> usize {
+    match platform {
+        Platform::PacBio => 21,
+        Platform::Auto => 17,
+        Platform::OntCdna => 13,
+        Platform::OntDrna => 11,
+    }
+}
+
+fn build(
+    input: &LongReads,
+    min_len: usize,
+    threads: usize,
+    memory: MemoryLimit,
+) -> Result<(ConsensusStats, Catalog)> {
+    let k = seed_length(input.platform);
+    let mut stats = ConsensusStats::default();
+    let mut reader = Reader::from_path(&input.path)?;
+    let mut groups = Groups::default();
+    (stats.input_records, stats.input_bases) = super::batches(&mut reader, memory, |batch| {
+        let workers = threads.min(batch.len());
+        let width = batch.len().div_ceil(workers);
+        let sketches = crate::parallel::ordered(workers, |i| {
+            batch
+                .iter()
+                .skip(i * width)
+                .take(width)
+                .map(|seq| sketch(seq, k))
+                .collect::<Vec<_>>()
+        })?;
+        for (i, (seq, seeds)) in batch
+            .into_iter()
+            .zip(sketches.into_iter().flatten())
+            .enumerate()
+        {
+            if i % 128 == 0 {
+                memory.check("long-read clustering")?;
+            }
+            groups.push(seq, seeds, k, input.platform)?;
+        }
+        memory.check("long-read clustering")
+    })?;
+    drop(groups.index);
+    let mut catalog = Vec::new();
+    for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
+        let seq = consensus(&c.template, c.changes, c.count.min(MAX_VOTERS));
+        if seq.len() >= min_len {
+            stats.output_bases += seq.len();
+            stats.supported_reads += c.count;
+            catalog.push((seq, c.count));
+        }
+    }
+    stats.output_records = catalog.len();
+    memory.check("long-read consensus")?;
+    Ok((stats, catalog))
+}
+
+// Prefer existing graph paths over a close consensus. For new material
+// give the cluster with the most reads first choice, with stable ties.
+// Exact duplicates are also caught when every seed is repetitive.
+pub(super) fn supplement(
+    input: &LongReads,
+    assembly: &crate::paths::Assembly,
+    min_len: usize,
+    threads: usize,
+    memory: MemoryLimit,
+) -> Result<Catalog> {
+    let (_, mut consensus) = build(input, min_len, threads, memory)?;
+    consensus.sort_by_key(|(_, count)| Reverse(*count));
+    let mut groups = Groups::default();
+    let k = seed_length(Platform::PacBio);
+    let mut seen = HashSet::new();
+    for (i, tx) in assembly.transcripts.iter().enumerate() {
+        if i % 512 == 0 {
+            memory.check("catalog index")?;
+        }
+        seen.insert(tx.sequence.as_slice());
+        groups.insert(tx.sequence.clone(), sketch(&tx.sequence, k))?;
+    }
+    let mut keep = Vec::new();
+    for (i, (seq, _)) in consensus.iter().enumerate() {
+        if i % 512 == 0 {
+            memory.check("catalog comparison")?;
+        }
+        if seen.contains(seq.as_slice())
+            || seen.contains(reverse_complement_sequence(seq).as_slice())
+        {
+            continue;
+        }
+        let seeds = sketch(seq, k);
+        if groups.closest(seq, &seeds, k, Platform::PacBio).is_some() {
+            continue;
+        }
+        groups.insert(seq.clone(), seeds)?;
+        seen.insert(seq.as_slice());
+        keep.push(i);
+    }
+    drop(seen);
+    drop(groups);
+    Ok(keep
+        .into_iter()
+        .map(|i| std::mem::take(&mut consensus[i]))
+        .collect())
 }

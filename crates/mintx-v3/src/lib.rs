@@ -241,6 +241,7 @@ impl Config {
                 ("output", Some(&self.output)),
                 ("long-evidence", long.and_then(|r| r.evidence.as_deref())),
                 ("long-resolved", long.and_then(|r| r.resolved.as_deref())),
+                ("long-combined", long.and_then(|r| r.combined.as_deref())),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
                 ("representative-quant", self.representative_quant.as_deref()),
@@ -497,9 +498,15 @@ pub fn assemble_hybrid(
 fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> Result<Stats> {
     config.validate(long)?;
     ensure!(
-        !long.is_some_and(|r| r.map_only && r.resolved.is_some()),
-        "--long-map-only conflicts with --long-resolved"
+        !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
+        "--long-map-only conflicts with --long-resolved and --long-combined"
     );
+    if let Some(r) = long.filter(|r| r.combined.is_some()) {
+        ensure!(
+            r.path.is_file(),
+            "--long-combined needs a regular file for a second long-read pass"
+        );
+    }
     memory.check("startup")?;
     let orf_starts = config
         .orf_starts
@@ -614,6 +621,8 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
         evidence.publish(reads, &assembly)?;
     }
     output::publish(config, &stats, &graph, &assembly, selection.as_deref())?;
+    // Release the optional catalogs before the quantification pass.
+    drop(stats.long.take());
     let groups = config
         .representative_quant
         .as_deref()
