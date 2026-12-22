@@ -5,7 +5,6 @@ mod bridges;
 mod links;
 mod phase;
 mod prefix;
-mod refine;
 mod splice;
 
 use std::cmp::Reverse;
@@ -72,7 +71,6 @@ impl Support {
         translation: Translation,
         segments: usize,
         high_depth: HighDepth,
-        mut observations: Option<&mut refine::Observations>,
     ) -> anyhow::Result<Self> {
         let mut links = links::Counter::new(segments);
         let mut support = Self {
@@ -101,11 +99,6 @@ impl Support {
                 if path.len() > MAX_FRAGMENT_SEGMENTS {
                     support.dense_fragments += 1;
                     continue;
-                }
-                if !fold {
-                    if let Some(obs) = observations.as_deref_mut() {
-                        obs.observe(&path);
-                    }
                 }
                 mirrored.clear();
                 for (i, &a) in path.iter().enumerate() {
@@ -871,17 +864,9 @@ pub(crate) fn infer(
     audit: &mut Audit,
     config: &crate::Config,
 ) -> anyhow::Result<Assembly> {
-    let mut observations = (config.refine || config.refine_report.is_some())
-        .then(|| refine::Observations::new(graph.segments.len()));
-    let support = Support::build(
-        reads,
-        translation,
-        graph.segments.len(),
-        config.high_depth,
-        observations.as_mut(),
-    )?;
+    let support = Support::build(reads, translation, graph.segments.len(), config.high_depth)?;
     let bridges = Bridges::build(graph, &support);
-    let mut assembly = Extender {
+    Ok(Extender {
         audit,
         graph,
         support,
@@ -892,16 +877,5 @@ pub(crate) fn infer(
     .assemble(
         paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
         config,
-    );
-    if let Some(observations) = observations {
-        refine::refine(
-            observations,
-            &mut assembly.transcripts,
-            graph.k,
-            audit,
-            config.refine,
-            config.refine_report.as_deref(),
-        )?;
-    }
-    Ok(assembly)
+    ))
 }

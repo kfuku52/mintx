@@ -60,10 +60,6 @@ pub struct Config {
     pub report: Option<PathBuf>,
     /// Quantify the final FASTA in a separate read pass.
     pub quant_out: Option<PathBuf>,
-    /// Enable the experimental short-candidate filter.
-    pub refine: bool,
-    /// Optional all-candidate graph assignment audit.
-    pub refine_report: Option<PathBuf>,
     pub confidence: Option<PathBuf>,
     pub gfa: Option<PathBuf>,
     /// Zero selects an odd k from the median left read length.
@@ -166,8 +162,6 @@ impl Config {
             report: None,
             confidence: None,
             quant_out: None,
-            refine: false,
-            refine_report: None,
             gfa: None,
             k: 0,
             min_len: DEFAULT_MIN_LEN,
@@ -189,16 +183,6 @@ impl Config {
     fn validate(&self) -> Result<()> {
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
-        if self.refine || self.refine_report.is_some() {
-            ensure!(
-                self.right.is_some() && self.organism == Organism::Eukaryote,
-                "refinement requires paired-end reads and --organism eukaryote"
-            );
-            ensure!(
-                !self.refine || !self.keep_short_fragments,
-                "--refine conflicts with --keep-short-fragments"
-            );
-        }
         if self.prune_shallow_fragments {
             ensure!(
                 self.right.is_some() && self.organism == Organism::Eukaryote,
@@ -237,7 +221,6 @@ impl Config {
                 ("output", Some(&self.output)),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
-                ("refine-report", self.refine_report.as_deref()),
                 ("filtered", self.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
                 ("gfa", self.gfa.as_deref()),
@@ -406,7 +389,7 @@ impl Stats {
         writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
         writeln!(out, "fragment_scratch_bytes\t{}", self.scratch_bytes)?;
         writeln!(out, "retry_paths\t{}", self.retry_paths)?;
-        self.filtered.report(out, config.refine)?;
+        self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
         if let Some(count) = self.representative_records {

@@ -1,4 +1,4 @@
-//! Fractional fragment counts shared by graph evidence and read quantification.
+//! Fractional fragment counts for read quantification.
 //! A class contributes its multiplicity once, regardless of the number of hits.
 mod subsets;
 use std::collections::BTreeMap;
@@ -26,8 +26,6 @@ pub(crate) struct Estimate {
     pub unique: Vec<u64>,
     pub ambiguous: Vec<u64>,
     pub counts: Vec<f64>,
-    /// Shared group without unique evidence, or an unconverged group.
-    pub unresolved: Vec<bool>,
     pub iterations: usize,
     pub converged: bool,
 }
@@ -69,7 +67,6 @@ impl Classes {
         let mut result = Estimate {
             counts: self.unique.iter().map(|&n| n as f64).collect(),
             ambiguous: vec![0; self.unique.len()],
-            unresolved: vec![false; self.unique.len()],
             unique: self.unique,
             iterations: 0,
             converged: true,
@@ -112,11 +109,9 @@ impl Classes {
                 }
             }
             let fixed: Vec<_> = active.iter().map(|&i| result.unique[i] as f64).collect();
-            let shared_only = fixed.iter().all(|&n| n == 0.0);
             let (counts, steps, ok) = solve(&group, &fixed);
             for (i, n) in active.into_iter().zip(counts) {
                 result.counts[i] = n;
-                result.unresolved[i] = shared_only || !ok;
             }
             result.iterations = result.iterations.max(steps);
             result.converged &= ok;
@@ -244,7 +239,6 @@ mod tests {
         classes.add(&[3], 10);
         let est = classes.fit(&[300., 300., 300., 600.]);
         assert_eq!(est.counts[..2], [25., 25.]);
-        assert_eq!(est.unresolved, [true, true, false, false]);
         assert!(est.counts[2] > est.counts[3]);
         assert!(est.iterations > 1 && est.converged);
     }

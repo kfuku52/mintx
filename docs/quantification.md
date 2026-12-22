@@ -16,51 +16,6 @@ assembly and dropping its graph. The report's assembly times exclude this pass.
 If quantification fails, the published assembly remains usable. The quantification
 table is written atomically. Omitting `--quant-out` avoids the extra pass.
 
-## Optional graph refinement
-
-```bash
-mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o raw.fa --refine-report preview.tsv
-mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o selected.fa --refine \
-  --refine-report decisions.tsv --filtered removed.fa --quant-out selected.tsv
-```
-
-For paired eukaryotic reads, the first command reports proposed decisions and
-keeps the ordinary assembly. The second applies those decisions, then quantifies
-the retained FASTA. Omit `--quant-out` to avoid reading the library again.
-The filter is experimental and off by default. It can remove true short
-transcripts or evidence for a splice junction. It conflicts with
-`--keep-short-fragments`.
-
-The graph pass records the first occurrence of each oriented segment per
-fragment after simplification. It skips empty observations, observations
-containing both orientations of a segment, and those with more than 64
-distinct oriented segments. A candidate must contain the observed segments
-in order on one strand. Gaps are allowed. Each compatible fragment contributes
-one count across all compatible candidates. The same EM procedure as below
-uses the number of possible graph transitions (length minus k, minimum one)
-as a length proxy. These estimates depend on graph pruning. Use the separate
-FASTA quantification pass for TPM.
-
-| Graph report column | Meaning |
-|---|---|
-| `candidate` | ID in the unfiltered candidate FASTA for this configuration |
-| `transcript` | Published ID, or `.` if removed by refinement |
-| `length` | Candidate length in bases |
-| `unique` | Fragments compatible with only this candidate |
-| `ambiguous` | Shared fragments before allocation, counted fully for each compatible candidate |
-| `estimated` | Unique plus fractionally allocated fragments |
-| `decision` | `weak_short`, `unresolved` or `keep` |
-
-A `weak_short` candidate has fewer than 300 bases, no fragment bridge and
-an estimated count below two with a margin of 0.000001. A connected group
-of candidates sharing fragments is marked `unresolved` and retained if none
-has unique support or if the group failed to converge. An isolated candidate
-without any support has a count of zero. All other candidates are kept.
-When the filter is applied, `--filtered` includes these rejections with
-`reason=refinement`, and `--report` includes `filtered_refinement_records` and
-`filtered_refinement_bases`. The GFA paths, confidence table, representatives
-and FASTA quantification use the final transcript IDs.
-
 ## Table
 
 Each FASTA record has one row in input order, including unsupported transcripts.
@@ -109,6 +64,6 @@ quality-dependent placement probabilities and bootstrap uncertainty. Avoid
 interpreting agreement on known catalogs as validation for differential
 expression. No external index or Salmon installation is needed to run MinTx.
 
-The [development and validation results](abundance_refinement_2026-12-22.md)
+The [historical refinement experiment](abundance_refinement_2026-12-22.md)
 include synthetic count errors, real library comparisons, and losses in
-splice-junction recovery after filtering.
+splice-junction recovery after filtering. The experimental graph filter was removed.

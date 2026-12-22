@@ -16,28 +16,23 @@ pub(crate) enum Reason {
     Prefix,
     Incomplete,
     Tail,
-    Refinement,
 }
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 6] = [
     "singleton",
     "length",
     "depth",
     "prefix",
     "incomplete",
     "weak_tail",
-    "refinement",
 ];
 
 #[derive(Default)]
 pub(crate) struct Counts([(usize, usize); NAMES.len()]);
 
 impl Counts {
-    pub fn report(&self, out: &mut impl Write, refine: bool) -> Result<()> {
+    pub fn report(&self, out: &mut impl Write) -> Result<()> {
         for (name, (records, bases)) in NAMES.into_iter().zip(self.0) {
-            if name == "refinement" && !refine {
-                continue;
-            }
             writeln!(out, "filtered_{name}_records\t{records}")?;
             writeln!(out, "filtered_{name}_bases\t{bases}")?;
         }

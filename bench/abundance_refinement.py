@@ -188,7 +188,7 @@ def main():
         parser.add_argument("--" + field, type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--eq", type=Path, help="Unweighted Salmon equivalence classes")
-    mode.add_argument("--graph-report", type=Path, help="Mintx --refine-report TSV")
+    mode.add_argument("--graph-report", type=Path, help="Archived Mintx graph audit TSV")
     parser.add_argument("--confidence", type=Path)
     parser.add_argument(
         "--candidate-quant", type=Path, help="Counts on the original assembly"

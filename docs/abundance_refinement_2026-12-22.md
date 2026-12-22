@@ -172,6 +172,9 @@ BUSCOは計測の間だけ停止した。通常のデスクトップ上の計測
 
 ## 再現手順
 
+以下は計測した `952f4a92` のアセンブラーと `1aed9a28` 以降の採点スクリプトを使う。
+現行のアセンブラーではこの実験用フィルターと診断表の出力を廃止した。
+
 ```bash
 cargo build --locked --release
 mintx=target/release/mintx
