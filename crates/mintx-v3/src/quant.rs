@@ -10,7 +10,9 @@ use std::path::Path;
 
 use anyhow::{ensure, Result};
 use mintx_io::{paths::validate_paths, Reader};
-use mintx_kmer::{complement_base, for_each_closed_syncmer, ClosedSyncmerConfig};
+use mintx_kmer::{
+    complement_base, for_each_closed_syncmer, visit_closed_syncmers_until, ClosedSyncmerConfig,
+};
 
 use crate::abundance::Classes;
 use crate::{input::Input, output::atomic};
@@ -126,19 +128,23 @@ impl<'a> Index<'a> {
         // not prevent the other end from proposing the correct placement.
         type Anchor<'a> = (usize, bool, &'a [Site]);
         let mut anchors: [Option<Anchor>; 2] = [None; 2];
-        for_each_closed_syncmer(read, SEEDS, |seed, forward| {
+        visit_closed_syncmers_until(read, SEEDS, |seed, forward| {
             let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
             // Ties keep the first anchor. A unique hit cannot be improved.
             let best = anchors[side].map_or(usize::MAX, |(_, _, sites)| sites.len());
             if best == 1 {
-                return;
+                return false;
             }
             let key = seed.key.bits() as u64;
             if let Some(sites) = self.catalog[bucket(key)].get(key) {
                 if sites.len() < best {
                     anchors[side] = Some((seed.position, forward, sites));
+                    // Once in the second half, no further seed can change
+                    // the first half's choice either.
+                    return side == 1 && sites.len() == 1;
                 }
             }
+            false
         });
         for (pos, forward, sites) in anchors.into_iter().flatten() {
             for site in sites {

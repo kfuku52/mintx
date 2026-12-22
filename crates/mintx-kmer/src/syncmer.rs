@@ -88,7 +88,21 @@ pub fn closed_syncmer_seeds(seq: &[u8], config: ClosedSyncmerConfig) -> Vec<Seed
 pub fn for_each_closed_syncmer(
     seq: &[u8],
     config: ClosedSyncmerConfig,
-    visit: impl FnMut(SeedOccurrence, bool),
+    mut visit: impl FnMut(SeedOccurrence, bool),
+) {
+    visit_closed_syncmers_until(seq, config, |seed, forward| {
+        visit(seed, forward);
+        false
+    });
+}
+
+/// Visit the same ordered seeds as [`for_each_closed_syncmer`], stopping
+/// immediately after the first callback that returns true.
+#[inline]
+pub fn visit_closed_syncmers_until(
+    seq: &[u8],
+    config: ClosedSyncmerConfig,
+    visit: impl FnMut(SeedOccurrence, bool) -> bool,
 ) {
     if seq.len() < config.k || config.validate().is_err() {
         return;
@@ -108,7 +122,7 @@ fn scan<W>(
     config: ClosedSyncmerConfig,
     s_mask: W,
     k_mask: W,
-    mut visit: impl FnMut(SeedOccurrence, bool),
+    mut visit: impl FnMut(SeedOccurrence, bool) -> bool,
 ) where
     W: Copy
         + Ord
@@ -160,14 +174,17 @@ fn scan<W>(
         prefix = prefix.min(score);
         scores[j] = score;
         j += 1;
-        if valid >= config.k && selected {
-            visit(
+        if valid >= config.k
+            && selected
+            && visit(
                 SeedOccurrence {
                     position: i + 1 - config.k,
                     key: SeedKey::exact(forward.min(reverse).into()),
                 },
                 forward <= reverse,
-            );
+            )
+        {
+            break;
         }
     }
 }
@@ -315,6 +332,25 @@ mod tests {
                 observed.push(seed);
             });
             assert_eq!(observed, naive_seeds(&seq, config));
+        }
+    }
+
+    #[test]
+    fn early_stop_delivers_only_the_requested_prefix_on_both_word_sizes() {
+        let seq = b"ACGTTGCAAGTCTGGGAATC".repeat(8);
+        for k in [25, 47] {
+            let config = ClosedSyncmerConfig { k, s: 11 };
+            let mut all = Vec::new();
+            for_each_closed_syncmer(&seq, config, |s, strand| all.push((s, strand)));
+            assert!(all.len() > 2);
+            for limit in [1, 2, all.len(), all.len() + 1] {
+                let mut prefix = Vec::new();
+                visit_closed_syncmers_until(&seq, config, |s, strand| {
+                    prefix.push((s, strand));
+                    prefix.len() == limit
+                });
+                assert_eq!(prefix, &all[..limit.min(all.len())]);
+            }
         }
     }
 
