@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="395" viewBox="0 0 1170 395" role="img" aria-labelledby="title description">
+<title id="title">Mean recovery score and median assembly time for one million read pairs</title>
+<desc id="description">The four methods with results for all 16 samples. Mintx is fastest in all three domains. TransLiG has the highest mean F1 for eukaryotes. Mintx has the highest mean CDS recovery in both prokaryotic domains.</desc>
+<rect width="1170" height="395" rx="8" fill="#f8fafc"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="50.0" y="37.0" font-weight="bold" text-anchor="start" fill="#25364a" font-size="21">Eukaryotes</text>
+<text x="50.0" y="59.0" font-weight="normal" text-anchor="start" fill="#536475" font-size="15">One-to-one F1 (%)   ·   n = 8</text>
+<path d="M50.0 306.0 L355.0 306.0" stroke="#d8e0e9"/>
+<text x="41.0" y="311.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">6</text>
+<path d="M50.0 252.5 L355.0 252.5" stroke="#d8e0e9"/>
+<text x="41.0" y="257.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">7</text>
+<path d="M50.0 199.0 L355.0 199.0" stroke="#d8e0e9"/>
+<text x="41.0" y="204.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">8</text>
+<path d="M50.0 145.5 L355.0 145.5" stroke="#d8e0e9"/>
+<text x="41.0" y="150.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">9</text>
+<path d="M50.0 92.0 L355.0 92.0" stroke="#d8e0e9"/>
+<text x="41.0" y="97.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">10</text>
+<path d="M62.3 92.0 L62.3 306.0" stroke="#e3e8ef"/>
+<text x="62.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">5</text>
+<path d="M100.6 92.0 L100.6 306.0" stroke="#e3e8ef"/>
+<text x="100.6" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">10</text>
+<path d="M161.3 92.0 L161.3 306.0" stroke="#e3e8ef"/>
+<text x="161.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">30</text>
+<path d="M227.8 92.0 L227.8 306.0" stroke="#e3e8ef"/>
+<text x="227.8" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">100</text>
+<path d="M288.5 92.0 L288.5 306.0" stroke="#e3e8ef"/>
+<text x="288.5" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">300</text>
+<path d="M355.0 92.0 L355.0 306.0" stroke="#e3e8ef"/>
+<text x="355.0" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">1,000</text>
+<path d="M50.0 92.0 L50.0 306.0" stroke="#8998aa"/>
+<path d="M50.0 306.0 L355.0 306.0" stroke="#8998aa"/>
+<circle cx="78.0" cy="145.7" r="6.6" fill="#006e60" stroke="white" stroke-width="2"><title>Mintx 8.996%, 6.64 s</title></circle>
+<text x="89.0" y="150.7" font-weight="bold" text-anchor="start" fill="#006e60" font-size="15">Mintx</text>
+<circle cx="338.7" cy="117.0" r="6.6" fill="#a34117" stroke="white" stroke-width="2"><title>TransLiG 9.533%, 744.48 s</title></circle>
+<text x="327.7" y="122.0" font-weight="bold" text-anchor="end" fill="#a34117" font-size="15">TransLiG</text>
+<circle cx="257.4" cy="270.3" r="6.6" fill="#2756a2" stroke="white" stroke-width="2"><title>rnaSPAdes 6.667%, 170.89 s</title></circle>
+<text x="257.4" y="293.3" font-weight="bold" text-anchor="middle" fill="#2756a2" font-size="15">rnaSPAdes</text>
+<circle cx="229.1" cy="251.8" r="6.6" fill="#76368f" stroke="white" stroke-width="2"><title>RNA-Bloom 7.013%, 102.42 s</title></circle>
+<text x="218.1" y="256.8" font-weight="bold" text-anchor="end" fill="#76368f" font-size="15">RNA-Bloom</text>
+<text x="440.0" y="37.0" font-weight="bold" text-anchor="start" fill="#25364a" font-size="21">Bacteria</text>
+<text x="440.0" y="59.0" font-weight="normal" text-anchor="start" fill="#536475" font-size="15">Expressed CDS recovery (%)   ·   n = 5</text>
+<path d="M440.0 306.0 L745.0 306.0" stroke="#d8e0e9"/>
+<text x="431.0" y="311.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">60</text>
+<path d="M440.0 252.5 L745.0 252.5" stroke="#d8e0e9"/>
+<text x="431.0" y="257.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">65</text>
+<path d="M440.0 199.0 L745.0 199.0" stroke="#d8e0e9"/>
+<text x="431.0" y="204.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">70</text>
+<path d="M440.0 145.5 L745.0 145.5" stroke="#d8e0e9"/>
+<text x="431.0" y="150.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">75</text>
+<path d="M440.0 92.0 L745.0 92.0" stroke="#d8e0e9"/>
+<text x="431.0" y="97.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">80</text>
+<path d="M452.3 92.0 L452.3 306.0" stroke="#e3e8ef"/>
+<text x="452.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">5</text>
+<path d="M490.6 92.0 L490.6 306.0" stroke="#e3e8ef"/>
+<text x="490.6" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">10</text>
+<path d="M551.3 92.0 L551.3 306.0" stroke="#e3e8ef"/>
+<text x="551.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">30</text>
+<path d="M617.8 92.0 L617.8 306.0" stroke="#e3e8ef"/>
+<text x="617.8" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">100</text>
+<path d="M678.5 92.0 L678.5 306.0" stroke="#e3e8ef"/>
+<text x="678.5" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">300</text>
+<path d="M745.0 92.0 L745.0 306.0" stroke="#e3e8ef"/>
+<text x="745.0" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">1,000</text>
+<path d="M440.0 92.0 L440.0 306.0" stroke="#8998aa"/>
+<path d="M440.0 306.0 L745.0 306.0" stroke="#8998aa"/>
+<circle cx="477.4" cy="143.7" r="6.6" fill="#006e60" stroke="white" stroke-width="2"><title>Mintx 75.171%, 7.87 s</title></circle>
+<text x="488.4" y="148.7" font-weight="bold" text-anchor="start" fill="#006e60" font-size="15">Mintx</text>
+<circle cx="692.7" cy="204.1" r="6.6" fill="#a34117" stroke="white" stroke-width="2"><title>TransLiG 69.522%, 387.64 s</title></circle>
+<text x="681.7" y="209.1" font-weight="bold" text-anchor="end" fill="#a34117" font-size="15">TransLiG</text>
+<circle cx="628.7" cy="180.8" r="6.6" fill="#2756a2" stroke="white" stroke-width="2"><title>rnaSPAdes 71.702%, 121.69 s</title></circle>
+<text x="628.7" y="167.8" font-weight="bold" text-anchor="middle" fill="#2756a2" font-size="15">rnaSPAdes</text>
+<circle cx="629.6" cy="253.0" r="6.6" fill="#76368f" stroke="white" stroke-width="2"><title>RNA-Bloom 64.952%, 123.75 s</title></circle>
+<text x="618.6" y="258.0" font-weight="bold" text-anchor="end" fill="#76368f" font-size="15">RNA-Bloom</text>
+<text x="830.0" y="37.0" font-weight="bold" text-anchor="start" fill="#25364a" font-size="21">Archaea</text>
+<text x="830.0" y="59.0" font-weight="normal" text-anchor="start" fill="#536475" font-size="15">Expressed CDS recovery (%)   ·   n = 3</text>
+<path d="M830.0 306.0 L1135.0 306.0" stroke="#d8e0e9"/>
+<text x="821.0" y="311.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">78</text>
+<path d="M830.0 252.5 L1135.0 252.5" stroke="#d8e0e9"/>
+<text x="821.0" y="257.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">81</text>
+<path d="M830.0 199.0 L1135.0 199.0" stroke="#d8e0e9"/>
+<text x="821.0" y="204.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">84</text>
+<path d="M830.0 145.5 L1135.0 145.5" stroke="#d8e0e9"/>
+<text x="821.0" y="150.5" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">87</text>
+<path d="M830.0 92.0 L1135.0 92.0" stroke="#d8e0e9"/>
+<text x="821.0" y="97.0" font-weight="normal" text-anchor="end" fill="#52657b" font-size="14">90</text>
+<path d="M842.3 92.0 L842.3 306.0" stroke="#e3e8ef"/>
+<text x="842.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">5</text>
+<path d="M880.6 92.0 L880.6 306.0" stroke="#e3e8ef"/>
+<text x="880.6" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">10</text>
+<path d="M941.3 92.0 L941.3 306.0" stroke="#e3e8ef"/>
+<text x="941.3" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">30</text>
+<path d="M1007.8 92.0 L1007.8 306.0" stroke="#e3e8ef"/>
+<text x="1007.8" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">100</text>
+<path d="M1068.5 92.0 L1068.5 306.0" stroke="#e3e8ef"/>
+<text x="1068.5" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">300</text>
+<path d="M1135.0 92.0 L1135.0 306.0" stroke="#e3e8ef"/>
+<text x="1135.0" y="329.0" font-weight="normal" text-anchor="middle" fill="#52657b" font-size="14">1,000</text>
+<path d="M830.0 92.0 L830.0 306.0" stroke="#8998aa"/>
+<path d="M830.0 306.0 L1135.0 306.0" stroke="#8998aa"/>
+<circle cx="880.6" cy="144.1" r="6.6" fill="#006e60" stroke="white" stroke-width="2"><title>Mintx 87.077%, 10.00 s</title></circle>
+<text x="891.6" y="149.1" font-weight="bold" text-anchor="start" fill="#006e60" font-size="15">Mintx</text>
+<circle cx="1057.4" cy="200.3" r="6.6" fill="#a34117" stroke="white" stroke-width="2"><title>TransLiG 83.925%, 245.52 s</title></circle>
+<text x="1057.4" y="183.3" font-weight="bold" text-anchor="middle" fill="#a34117" font-size="15">TransLiG</text>
+<circle cx="1018.3" cy="206.9" r="6.6" fill="#2756a2" stroke="white" stroke-width="2"><title>rnaSPAdes 83.555%, 120.93 s</title></circle>
+<text x="1007.3" y="213.9" font-weight="bold" text-anchor="end" fill="#2756a2" font-size="15">rnaSPAdes</text>
+<circle cx="1006.5" cy="257.9" r="6.6" fill="#76368f" stroke="white" stroke-width="2"><title>RNA-Bloom 80.698%, 97.61 s</title></circle>
+<text x="995.5" y="262.9" font-weight="bold" text-anchor="end" fill="#76368f" font-size="15">RNA-Bloom</text>
+<text x="585.0" y="370.0" font-weight="normal" text-anchor="middle" fill="#30465c" font-size="16">Median assembly time in seconds (log scale)    /    1 million read pairs per sample    /    4 slots</text>
+</g>
+</svg>
