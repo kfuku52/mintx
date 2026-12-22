@@ -6,12 +6,15 @@ The graph is built from short reads only. For a standalone assembly, see
 FASTA or FASTQ, optionally gzipped, with one record per insert. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
 
-In [tests on two human cell lines](long_reads_2026-12-23.md),
-the [combined catalog](#optional-combined-catalog) with PacBio recovered
-the most reference transcripts among the Mintx modes tested. The standalone
-PacBio catalog gave a higher F1 with fewer records. Recovery from the supplied
-ONT reads alone was weak. For those libraries start with `--long-map-only`
-and inspect the support counts.
+In the [initial two-cell-line comparison](long_reads_2026-12-23.md), the
+[combined PacBio catalog](#optional-combined-catalog) recovered the most
+reference transcripts among the Mintx modes tested. In [follow-up runs on
+three human cell lines](long_extensions_2026-12-23.md), filtering that catalog
+with `long-quant --retained` removed about 40% of partial sequences with a
+loss below 1% in one-to-one recovery. `--coding-rescue` improved F1 at a
+greater cost to recall. For noisy ONT data, start with `--long-map-only`
+if short reads are available. For long reads alone, compare the
+[variable-end options](#standalone-inserts-with-variable-ends) on controls.
 
 ```sh
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \
@@ -71,7 +74,7 @@ mintx assemble --long inserts.fq.gz --long-platform pacbio \
   --max-memory 8G -t 4
 ```
 
-This experimental mode targets **multiple nearly full-length reads per
+The default mode targets **multiple nearly full-length reads per
 isoform**. It cannot extend one partial insert using overlapping pieces of
 another. Provide oriented reads for `ont-drna`. Other presets accept either
 strand. Input order matters because the first member sets the template for

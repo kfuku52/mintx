@@ -1,0 +1,129 @@
+{
+  "date_jst": "2026-12-23",
+  "release": {
+    "base": {
+      "source": "32135e283616bb08f841f9dd92cea10378423ece",
+      "binary_sha256": "c9730ff65d8aed513dbd0f54f712272afd17006510dd3099d29360774d4b8e91"
+    },
+    "o1": {
+      "binary_sha256": "bc2738fde3570c4072184925e9291bf1f3ee9fe9b1d5479221d33aa1d346b1d9",
+      "note": "Development snapshot during 8f5db0c. The variable-end plant and human ONT assemblies were replayed with the banded aligner and compared byte for byte.",
+      "feature_commit": "8f5db0c94d4b88aea8b3616f29db4feb19c9fd9f"
+    },
+    "r1": {
+      "source": "4b3f7b7d19bc996e4cd3bf2fb5adfa37ef156458",
+      "binary_sha256": "d2ee038c04963538b472a7b59b5c53d5764b62c95d47bf243c14281aa911e763"
+    },
+    "fast": {
+      "source": "e47f676b55ddf2f564df6d589e5872096eddc8ae",
+      "binary_sha256": "cbd777e0df72f05dcef76e9f35210d526dc999cd81c9fb27912b8e6f76246fd8",
+      "note": "The subsequent test changes in e47f676 do not affect release code."
+    },
+    "final": {
+      "source": "9ea2d08b277f716046e57c32cb42c585f2350445",
+      "binary_sha256": "fa7c28de47b5d3b14cf47923fa1fd624906c4132d6c97902d19a8a5a175af8e6"
+    }
+  },
+  "host": "macOS 27.0.1 arm64 Apple M2 Max 64 GiB, rustc 1.94.0",
+  "tools": {
+    "minimap2": "2.31-r1302",
+    "salmon": "2.13.0",
+    "RNA-Bloom2": "2.0.1",
+    "cutadapt": "5.2",
+    "fastq-dump": "3.4.1"
+  },
+  "cluster": {
+    "scheduler": "SHIROKANE mjobs.q, 4 slots, 5G per slot, XFS scratch, max 2 concurrent jobs",
+    "BUSCO": "6.0.0",
+    "MetaEuk": "7.bba0d80",
+    "hmmsearch": "3.4",
+    "embryophyta_odb12.2": "2026-05-13",
+    "lineage_tar_sha256": "70df5fe281282ef767de855c68a98fe422dc23313b27e73422d30ef798371607"
+  },
+  "inputs": {
+    "mcf": {
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "eligible": 22059,
+      "quant_sha256": "209d5249fb51d00b2a51e3ecf0feece2e4fd5efc4daef99a3f240af905b82201",
+      "salmon_mapped_percent": 53.93,
+      "source_manifest": "long_reads_2026-12-23.json",
+      "key": "MCF7",
+      "catalog_sha256": "433f1744528076abf447911f11c11ba4f0bbd8fb2db338c5f5d79e7ab2058095",
+      "paf_sha256": "63c0813495e7c9996727ae02e623a1a7be6f87b29987457763de0f465623b482",
+      "cell_line": "MCF7"
+    },
+    "a549": {
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "eligible": 22564,
+      "quant_sha256": "a70be6a9b21f4d0bfb17e6d01aab33b471bb3572140996a995b87ba4408f740e",
+      "salmon_mapped_percent": 69.8358,
+      "source_manifest": "long_reads_2026-12-23.json",
+      "key": "A549",
+      "catalog_sha256": "a2a7148147110fe423130666f79293d6511139747c8a0099982fd8a7becdcd4c",
+      "paf_sha256": "cc68b82dcb0bf59328dc2b59d474d8ea79f20da5ef77a567a94271eb75ceae47",
+      "cell_line": "A549"
+    },
+    "k562": {
+      "reference": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+      "eligible": 24342,
+      "quant_sha256": "3714b3c331684fda33955a49b238075d9fd59b2960120f62ec9b4a96ced43ec2",
+      "salmon_mapped_percent": 62.44195,
+      "sources": {
+        "s1": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_K562_Illumina_replicate3_run1/SGNex_K562_Illumina_replicate3_run1_R1.fastq.gz",
+          "prefix": 2000000,
+          "sha256": "b57760139202ce71fc2ee73f1b6b518199a9d9a19649072a1cae272a35a20ae9"
+        },
+        "s2": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_K562_Illumina_replicate3_run1/SGNex_K562_Illumina_replicate3_run1_R2.fastq.gz",
+          "prefix": 2000000,
+          "sha256": "5b9b9cd2032a3e24af10114d34a18d381a51901ee1f0e6243d752c449ca60820"
+        },
+        "pb": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_pacbio/fastq/SGNex_K562_PacBio-SMRTcell_replicate7_run1/SGNex_K562_PacBio-SMRTcell_replicate7_run1.fastq.gz",
+          "prefix": 120000,
+          "sha256": "ddca2f024e200d7f481125311580ebd392e3412f816962b926e367528186637c"
+        }
+      },
+      "catalog_sha256": "0baf1d37be7750563a9a6a58182526c4cc669d6cd76c2df78924fb5cab973ae2",
+      "paf_sha256": "9bbf5a79d368c0a31c6687729fde8f2d8106e388ae477c0172bca842d0183108",
+      "cell_line": "K562"
+    },
+    "plant": {
+      "run": {
+        "run_accession": "SRR22719006",
+        "study_accession": "PRJNA911826",
+        "sample": "Col_biorep_1",
+        "reported_instrument": "Sequel II",
+        "sra_url": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR22719006/SRR22719006",
+        "sra_sha256": "f41c392e58bc477ff58551a7afc10a26abc1c03e80f0cf1b11d1c4c5c42d2284",
+        "prefix": 120000,
+        "fastq_sha256": "b536645f25a6ff6489142589dd69446960f7175d809d21709f1de305aa8f745c",
+        "reads": "first 120000 spots from SRA, no CCS processing by Mintx"
+      },
+      "ref": {
+        "file": "Arabidopsis_thaliana.TAIR10.cdna.all.fa.gz",
+        "gzip_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8"
+      },
+      "organism": "Arabidopsis thaliana"
+    },
+    "rice": {
+      "run": {
+        "run_accession": "SRR34539098",
+        "study_accession": "PRJNA1291274",
+        "sample": "Plant sample from Oryza sativa Indica Group",
+        "reported_instrument": "Sequel II",
+        "sra_url": "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR34539098/SRR34539098",
+        "sra_sha256": "632149fbf26fdd81b23dfedde38cc7f73798e0d035183424bb343fb419f2bd91",
+        "prefix": 120000,
+        "fastq_sha256": "44fed7cbbd797a71d351b7f45931b6f147e0c5420f137e2a1696bcc6d9c6394d",
+        "reads": "first 120000 spots from SRA, no CCS processing by Mintx"
+      },
+      "ref": {
+        "file": "GCF_034140825.1_rna.fna.gz",
+        "gzip_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4"
+      },
+      "organism": "Oryza sativa"
+    }
+  }
+}
