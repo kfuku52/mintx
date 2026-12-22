@@ -4,7 +4,7 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use anyhow::{ensure, Result};
-use mintx_io::Reader;
+use mintx_io::reads::Reads;
 
 use super::align::{Aligner, Change, Overlap, MAX_RUN};
 use super::denovo::{seed_length, sketch, trim_tail, Catalog, MAX_POSTINGS, MAX_VOTERS};
@@ -150,7 +150,7 @@ pub(super) fn round(
         }
     }
 
-    let mut reader = Reader::from_path(&input.path)?;
+    let mut reader = Reads::long(&input.path)?;
     let totals = batches(&mut reader, memory, |mut batch| {
         if ends.trim_polya {
             for seq in &mut batch {

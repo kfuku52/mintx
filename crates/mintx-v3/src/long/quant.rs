@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{ensure, Result};
-use mintx_io::{paths::validate_paths, Reader, Record};
+use mintx_io::{paths::validate_paths, reads::Reads, Reader, Record};
 use mintx_kmer::reverse_complement_sequence;
 
 use super::align::Aligner;
@@ -254,7 +254,7 @@ pub fn quantify(
     let index = Index::new(&targets, opt.platform, opt.memory)?;
     let mut counts = vec![Count::default(); targets.len()];
     let mut stats = Stats::default();
-    let mut input = Reader::from_path(reads)?;
+    let mut input = Reads::long(reads)?;
     (stats.reads, _) = batches(&mut input, opt.memory, |batch| {
         let workers = threads.min(batch.len());
         let width = batch.len().div_ceil(workers);

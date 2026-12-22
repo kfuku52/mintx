@@ -1,3 +1,4 @@
+mod accession;
 mod assembler;
 mod simulate;
 mod swissprot;
@@ -26,8 +27,13 @@ enum Command {
         /// Transcript FASTA. IDs must be unique.
         #[arg(long)]
         transcripts: std::path::PathBuf,
-        /// Left or single-end FASTQ/FASTA.
-        #[arg(short = '1', long)]
+        #[command(flatten)]
+        download: accession::Download,
+        /// Consecutive R1/R2 records in one FASTA/Q input.
+        #[arg(long, conflicts_with = "right")]
+        interleaved: bool,
+        /// Single library (FASTA/Q[.gz], BAM, .sra, .sralite, SRR/ERR/DRR) or left reads. Use - for FASTX stdin.
+        #[arg(short = '1', long, visible_short_alias = 'i', visible_alias = "input")]
         left: std::path::PathBuf,
         /// Right mate for inward-facing pairs.
         #[arg(short = '2', long)]
@@ -57,7 +63,9 @@ enum Command {
         /// Unique-ID transcript FASTA, including an optional combined catalog.
         #[arg(long)]
         transcripts: std::path::PathBuf,
-        /// Long RNA inserts in FASTA or FASTQ.
+        #[command(flatten)]
+        download: accession::Download,
+        /// Long RNA inserts in FASTA/Q, BAM, SRA or a public run accession.
         #[arg(long)]
         long: std::path::PathBuf,
         /// Distance and error preset.
@@ -156,6 +164,7 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Assemble(args) => assembler::run(*args),
         Command::LongQuant {
+            download,
             transcripts,
             long,
             long_platform,
@@ -174,7 +183,7 @@ fn main() -> Result<()> {
             let code = genetic_code.unwrap_or(mintx_v3::representatives::GeneticCode::Standard);
             let stats = mintx_v3::long::quant::quantify(
                 &transcripts,
-                &long,
+                &download.resolve(long)?,
                 &output,
                 mintx_v3::long::quant::Options {
                     platform: long_platform,
@@ -225,6 +234,8 @@ fn main() -> Result<()> {
             Ok(())
         }
         Command::Quant {
+            download,
+            interleaved,
             max_memory,
             transcripts,
             threads,
@@ -235,10 +246,13 @@ fn main() -> Result<()> {
             representative_map,
             representative_quant,
         } => {
-            let stats = mintx_v3::quant::quantify_with_limit(
+            let left = download.resolve_short(left, right.as_deref(), interleaved, trim_quality)?;
+            let stats = mintx_v3::quant::quantify_library(
                 &transcripts,
-                &left,
-                right.as_deref(),
+                mintx_v3::Library {
+                    interleaved,
+                    ..mintx_v3::Library::new(&left, right.as_deref())
+                },
                 &output,
                 mintx_v3::quant::Options {
                     threads,

@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{ensure, Result};
-use mintx_io::{paths::validate_paths, Reader};
+use mintx_io::{paths::validate_paths, reads::Reads};
 use mintx_kmer::reverse_complement_sequence;
 
 use super::align::{consensus, partial_consensus, Aligner, Change, Overlap};
@@ -341,7 +341,7 @@ pub fn assemble_with_options(
         "--long-polish requires --long-platform ont-drna"
     );
     ensure!(
-        !options.polish || input.path.is_file(),
+        !options.polish || (input.path != Path::new("-") && input.path.is_file()),
         "--long-polish requires a re-readable regular input file"
     );
     ensure!(
@@ -368,7 +368,8 @@ pub fn assemble_with_options(
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let (mut stats, mut catalog) = build(input, min_len, threads, memory, options)?;
+    let (mut stats, mut catalog, excluded_alignments) =
+        build(input, min_len, threads, memory, options)?;
     if options.polish {
         // Re-index once so newly corrected anchors can recruit additional
         // evidence. Start each round with fresh counts from the raw reads.
@@ -404,6 +405,9 @@ pub fn assemble_with_options(
             writeln!(out, "long_platform\t{}", input.platform.name())?;
             writeln!(out, "long_seed_k\t{k}")?;
             writeln!(out, "long_records\t{}", stats.input_records)?;
+            if excluded_alignments > 0 {
+                writeln!(out, "long_excluded_alignments\t{}", excluded_alignments)?;
+            }
             writeln!(out, "long_bases\t{}", stats.input_bases)?;
             writeln!(out, "long_supported_reads\t{}", stats.supported_reads)?;
             writeln!(out, "output_records\t{}", stats.output_records)?;
@@ -460,7 +464,7 @@ pub(super) fn seed_length(platform: Platform) -> usize {
 // A fixed window keeps ordering independent of thread count and RAM budget.
 // Retain only raw bases until each small sketch batch is about to run.
 fn template_batches(
-    reader: &mut Reader,
+    reader: &mut Reads,
     memory: MemoryLimit,
     sort: bool,
     mut visit: impl FnMut(Vec<Vec<u8>>) -> Result<()>,
@@ -508,11 +512,11 @@ fn build(
     threads: usize,
     memory: MemoryLimit,
     options: ConsensusOptions,
-) -> Result<(ConsensusStats, Catalog)> {
+) -> Result<(ConsensusStats, Catalog, u64)> {
     let ends = options.ends;
     let k = seed_length(input.platform);
     let mut stats = ConsensusStats::default();
-    let mut reader = Reader::from_path(&input.path)?;
+    let mut reader = Reads::long(&input.path)?;
     let mut groups = Groups {
         overlap: ends.overlap,
         ..Groups::default()
@@ -548,6 +552,7 @@ fn build(
             }
             memory.check("long-read clustering")
         })?;
+    let excluded_alignments = reader.counts.excluded;
     drop(groups.index);
     let mut catalog = Vec::new();
     for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
@@ -587,7 +592,7 @@ fn build(
     }
     stats.output_records = catalog.len();
     memory.check("long-read consensus")?;
-    Ok((stats, catalog))
+    Ok((stats, catalog, excluded_alignments))
 }
 
 // Prefer existing graph paths over a close consensus. For new material
@@ -600,7 +605,8 @@ pub(super) fn supplement(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<Catalog> {
-    let (_, mut consensus) = build(input, min_len, threads, memory, ConsensusOptions::default())?;
+    let (_, mut consensus, _) =
+        build(input, min_len, threads, memory, ConsensusOptions::default())?;
     consensus.sort_by_key(|(_, count)| Reverse(*count));
     let mut groups = Groups::default();
     let k = seed_length(Platform::PacBio);

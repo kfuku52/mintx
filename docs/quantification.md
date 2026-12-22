@@ -5,7 +5,9 @@ mintx assemble -1 sample_1.fq.gz -2 sample_2.fq.gz -o catalog.fa --quant-out sam
 mintx quant --transcripts catalog.fa -1 sample_1.fq.gz -2 sample_2.fq.gz -o replay.tsv
 ```
 
-Use the same FASTA and library to reproduce the first table. A catalog can
+See [read inputs](read_inputs.md) for interleaved pairs, stdin, BAM and
+local or downloaded SRA libraries. Use the same catalog FASTA, library
+and quality format to reproduce the first table. A catalog can
 also come from another assembler. Keep the entire catalog fixed when comparing
 samples. Each invocation quantifies one library. Both commands accept single
 reads or inward-facing pairs and use either strand. `-t` defaults to 4.

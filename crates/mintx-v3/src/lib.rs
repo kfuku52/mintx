@@ -20,7 +20,7 @@ pub mod select;
 mod simplify;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{ensure, Result};
@@ -30,6 +30,26 @@ use compact::Compact;
 use graph::STEP;
 use input::InputStats;
 use simplify::Pruned;
+
+/// A short-read library. Single-file BAM and SRA carry their own layout.
+#[derive(Clone, Copy)]
+pub struct Library<'a> {
+    pub left: &'a Path,
+    pub right: Option<&'a Path>,
+    pub interleaved: bool,
+    pub scratch: Option<&'a Path>,
+}
+
+impl<'a> Library<'a> {
+    pub fn new(left: &'a Path, right: Option<&'a Path>) -> Self {
+        Self {
+            left,
+            right,
+            interleaved: false,
+            scratch: None,
+        }
+    }
+}
 
 /// Substitution correction before sparse graph construction.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -227,7 +247,12 @@ impl Config {
         );
         if self.quant_out.is_some() || self.representative_quant.is_some() {
             ensure!(
-                self.left.is_file() && self.right.as_ref().is_none_or(|path| path.is_file()),
+                self.left != Path::new("-")
+                    && self.left.is_file()
+                    && self
+                        .right
+                        .as_ref()
+                        .is_none_or(|path| path != Path::new("-") && path.is_file()),
                 "quantification needs regular read files for a second pass"
             );
         }
@@ -317,6 +342,11 @@ impl Stats {
         writeln!(out, "min_len\t{}", config.min_len)?;
         writeln!(out, "input_records\t{}", self.input.records)?;
         writeln!(out, "input_bases\t{}", self.input.bases)?;
+        if mintx_io::reads::is_archive(&config.left) {
+            writeln!(out, "input_pairs\t{}", self.input.counts.pairs)?;
+            writeln!(out, "input_singletons\t{}", self.input.counts.singles)?;
+            writeln!(out, "excluded_alignments\t{}", self.input.counts.excluded)?;
+        }
         if config.trim_quality {
             writeln!(
                 out,
@@ -483,7 +513,7 @@ pub fn assemble(config: &Config) -> Result<Stats> {
 
 /// Assemble under a process RSS budget, including the optional quantification pass.
 pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats> {
-    run(config, memory, None)
+    assemble_with_layout(config, memory, None, false)
 }
 
 /// Project a second, long-read library onto the short-read graph.
@@ -492,10 +522,27 @@ pub fn assemble_hybrid(
     memory: MemoryLimit,
     reads: &long::LongReads,
 ) -> Result<Stats> {
-    run(config, memory, Some(reads))
+    assemble_with_layout(config, memory, Some(reads), false)
 }
 
-fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> Result<Stats> {
+/// Assemble with an optional interleaved FASTX layout and optional long reads.
+pub fn assemble_with_layout(
+    config: &Config,
+    memory: MemoryLimit,
+    long: Option<&long::LongReads>,
+    interleaved: bool,
+) -> Result<Stats> {
+    let library = Library {
+        left: &config.left,
+        right: config.right.as_deref(),
+        interleaved,
+        scratch: config.scratch_dir.as_deref(),
+    };
+    ensure!(
+        !long.is_some_and(|r| r.path == Path::new("-")
+            && (library.left == Path::new("-") || library.right == Some(Path::new("-")))),
+        "only one input can use stdin"
+    );
     config.validate(long)?;
     ensure!(
         !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
@@ -503,7 +550,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
     );
     if let Some(r) = long.filter(|r| r.combined.is_some()) {
         ensure!(
-            r.path.is_file(),
+            r.path != Path::new("-") && r.path.is_file(),
             "--long-combined needs a regular file for a second long-read pass"
         );
     }
@@ -516,7 +563,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, input) = input::load(config, threads, memory)?;
+    let (mut graph, mut fragments, input) = input::load(config, library, threads, memory)?;
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
@@ -533,7 +580,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
     memory.check("graph compaction")?;
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let paired_read_len = (config.right.is_some() && !config.keep_short_fragments)
+    let paired_read_len = (input.counts.pairs > 0 && !config.keep_short_fragments)
         .then(|| ((input.bases - input.quality_clipped_bases) / input.records) as usize);
     let mut assembly = paths::infer(
         &mut graph,
@@ -632,8 +679,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
         drop(graph);
         stats.quantification = Some(quant::run(
             &config.output,
-            &config.left,
-            config.right.as_deref(),
+            library,
             config.quant_out.as_deref(),
             quant::Options {
                 threads,

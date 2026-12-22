@@ -1,0 +1,107 @@
+# Read inputs
+
+Use `-i` (also `--input` or `-1`) for one short-read library in `assemble`
+or `quant`. Use `--long` for one library of long inserts in `assemble` or
+`long-quant`. A hybrid assembly takes both. The transcript catalog for
+quantification remains FASTA.
+
+| Library | Example | Extra executable on PATH |
+|---|---|---|
+| Single-end FASTA or FASTQ | `-i reads.fq.gz` | None |
+| Inward-facing pairs | `-1 R1.fq.gz -2 R2.fq.gz` | None |
+| Interleaved pairs | `-i pairs.fq.gz --interleaved` | None |
+| Uncompressed FASTA or FASTQ on stdin | `-i -` or `--long -` | None |
+| BAM with adjacent mates, or long-read BAM | `-i reads.bam` or `--long inserts.bam` | None |
+| Coordinate-sorted short-read BAM | `-i aligned.bam` | `samtools` with `collate -T` |
+| Local SRA or SRA Lite | `-i run.sra` or `-i run.sralite` | `fasterq-dump` |
+| Public run accession | `-i DRR028433` or `--long SRR18961263` | `fasterq-dump` and, for downloads, `curl` |
+
+MinTx identifies local archives by suffix. BAM and SRA already describe
+the library layout. Omit `-2` and `--interleaved` for these inputs.
+For FASTA/FASTQ, MinTx checks matching mate IDs, ignoring a trailing
+`/1` or `/2`. Interleaved files must contain consecutive R1 then R2
+records with no missing mates.
+
+```bash
+mintx assemble -i DRR028433 -o catalog.fa --quant-out counts.tsv --report run.tsv
+mintx quant -i DRR028433 --transcripts catalog.fa -o replay.tsv
+mintx assemble -i DRR028433 --sra-lite -o lite.fa
+mintx assemble -i short.bam --long inserts.bam --long-platform pacbio -o hybrid.fa
+mintx long-quant --long SRR18961263 --long-platform pacbio --transcripts long.fa -o long.tsv
+gzip -dc pairs.fq.gz | mintx assemble -i - --interleaved -o paired.fa
+```
+
+Only one read stream can use stdin. A second pass needs a regular file
+or a cached accession. This applies to the short reads for `--quant-out`
+and `--representative-quant`, and the long reads for `--long-combined`
+and `--long-polish`. Each pass reopens the original library.
+
+## Public runs and interrupted transfers
+
+A bare SRR, ERR or DRR run ID followed by digits requests a public run.
+An existing file of that name takes precedence. Without `--sra-cache`,
+a matching local `RUN/RUN.sra` directory from `prefetch` also works.
+Use an explicit file path to select a particular local copy. For controlled
+data or archives needing other credentials or dependencies, prepare the
+files with the SRA Toolkit first.
+
+MinTx queries NCBI for the requested archive's size, MD5 and public HTTPS
+locations. By default it requests full qualities. `--sra-lite` selects
+Lite for all run IDs in the command. The two formats have separate cache
+entries. If the requested format is unavailable the command fails.
+
+- Select persistent storage with `--sra-cache DIR`. The default is
+  `$XDG_CACHE_HOME/mintx/sra` or `~/.cache/mintx/sra`. MinTx creates a
+  private subdirectory per run and takes an exclusive lock during verification
+  and transfer. A concurrent request for that lock fails with a diagnostic.
+- **After an interruption, rerun the same command with the same cache.**
+  MinTx keeps a hidden partial file keyed by format, expected size and MD5.
+  It makes up to four transfer attempts with backoff, rotating through
+  available public mirrors. A server refusing byte ranges or an incorrect
+  final checksum triggers a fresh transfer.
+- Only a complete file matching the published size and MD5 is renamed to
+  `DIR/RUN/RUN.sra` or `DIR/RUN/RUN.sralite`. On reuse, MinTx checks both
+  against the saved verification record before skipping network lookup.
+  Keep these files together. To free space, remove the run's cache
+  subdirectory when no process is using it. Assembly restarts from the
+  beginning after an interruption.
+
+## SRA qualities and pairing
+
+MinTx streams [fasterq-dump](https://github.com/ncbi/sra-tools/wiki/HowTo%3A-fasterq-dump)
+output, skips technical reads and groups biological reads by spot ID.
+One read gives a singleton, two give a pair, and more than two fail.
+Singletons are retained even in paired libraries. A nonzero converter
+exit status fails the read pass, including when it follows valid records.
+
+[NCBI SRA Lite](https://www.ncbi.nlm.nih.gov/sra/docs/sra-data-formats/)
+assigns Q30 or Q3 across a whole read. MinTx keeps both classes.
+`--trim-quality` requires per-base qualities and is rejected for Lite.
+Even with trimming off, overlap consensus uses qualities to resolve
+disagreements. The two formats can therefore produce different assemblies.
+
+## BAM
+
+MinTx reads stored sequences and qualities with noodles. It retains
+unmapped reads, skips secondary and supplementary alignments, and restores
+the original orientation before processing mates. Missing qualities are
+treated as unavailable. Soft-clipped bases are retained. Hard-clipped or
+previously discarded data cannot be recovered. Reference coordinates and
+splice alignments do not guide assembly.
+
+MinTx runs `samtools collate` on short-read BAM declaring `SO:coordinate`.
+For other short-read BAMs, keep primary mates adjacent with matching QNAME
+and complementary READ1/READ2 flags. A name-grouped header (`SO:queryname`
+or `GO:query`) permits missing mates, which are kept as singletons.
+If records are scattered and the header lacks sort information, group them
+with `samtools collate -o grouped.bam input.bam` first. Collation may change
+read order. For a comparison against FASTQ, preserve that same order.
+
+Short-read archive reports include `input_pairs`, `input_singletons` and
+`excluded_alignments`. Long-read reports include `long_excluded_alignments`
+when alignments were skipped. Supply [one trimmed insert per long read](long_reads.md).
+
+MinTx does not save a full FASTQ copy. The external tools can still require
+substantial scratch space. Short-read assembly and its quantification pass
+use `--scratch-dir` when provided. Other conversions use the system temporary
+directory. The MinTx process memory and thread budgets exclude external tools.

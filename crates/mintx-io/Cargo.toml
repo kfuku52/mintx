@@ -8,6 +8,9 @@ license = "MIT"
 anyhow = "1.0"
 flate2.workspace = true
 mintx-kmer = { path = "../mintx-kmer" }
+noodles-bam = "0.101"
+noodles-bgzf = "0.55"
+noodles-sam = "0.96"
 tempfile = { version = "3.20", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

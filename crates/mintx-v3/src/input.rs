@@ -5,8 +5,12 @@ mod stored;
 
 use std::sync::mpsc::sync_channel;
 
+use crate::Library;
 use anyhow::{ensure, Context, Result};
-use mintx_io::{normalized_pair_id, Reader, Record};
+use mintx_io::{
+    reads::{Counts, Fragment, Reads},
+    Record,
+};
 
 use crate::graph::{Builder, Fragments, Graph, Prepared};
 use crate::overlap::{self, Overlap};
@@ -19,6 +23,7 @@ use stored::{Replay, Stored};
 
 #[derive(Default)]
 pub(crate) struct InputStats {
+    pub counts: Counts,
     pub records: u64,
     pub correction_scratch_bytes: u64,
     pub bases: u64,
@@ -35,15 +40,9 @@ pub(crate) struct InputStats {
     pub corrected_reads: u64,
 }
 
-struct Fragment {
-    left: Record,
-    right: Option<Record>,
-}
-
 pub(crate) struct Input {
-    left: Reader,
-    right: Option<Reader>,
-    index: u64,
+    reads: Reads,
+    first: Option<Fragment>,
     tag: InlineTag,
     trim_quality: bool,
     clipped_reads: u64,
@@ -51,15 +50,25 @@ pub(crate) struct Input {
 }
 
 impl Input {
-    pub fn open(
-        left: &std::path::Path,
-        right: Option<&std::path::Path>,
-        trim_quality: bool,
-    ) -> Result<Self> {
+    pub fn open(library: Library<'_>, trim_quality: bool) -> Result<Self> {
+        ensure!(
+            !trim_quality
+                || !library
+                    .left
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("sralite")),
+            "--trim-quality needs per-base qualities, unavailable in SRA Lite"
+        );
+        let mut reads = Reads::short(
+            library.left,
+            library.right,
+            library.interleaved,
+            library.scratch,
+        )?;
+        let first = reads.next_fragment()?;
         Ok(Self {
-            left: Reader::from_path(left)?,
-            right: right.map(Reader::from_path).transpose()?,
-            index: 0,
+            reads,
+            first,
             tag: InlineTag::default(),
             trim_quality,
             clipped_reads: 0,
@@ -67,33 +76,10 @@ impl Input {
         })
     }
     fn next(&mut self) -> Result<Option<Fragment>> {
-        let left = self.left.next_record()?;
-        let right = match &mut self.right {
-            None => None,
-            Some(reader) => {
-                let mate = reader.next_record()?;
-                ensure!(
-                    left.is_some() == mate.is_some(),
-                    "mate files have different record counts at pair {}",
-                    self.index + 1
-                );
-                mate
-            }
-        };
-        let Some(left) = left else {
-            return Ok(None);
-        };
-        self.index += 1;
-        if let Some(b) = &right {
-            ensure!(
-                normalized_pair_id(&left.id) == normalized_pair_id(&b.id),
-                "mate ID mismatch at pair {}: {} and {}",
-                self.index,
-                left.id,
-                b.id
-            );
+        match self.first.take() {
+            Some(first) => Ok(Some(first)),
+            None => self.reads.next_fragment(),
         }
-        Ok(Some(Fragment { left, right }))
     }
 
     fn prepare(&mut self, fragment: &mut Fragment) {
@@ -173,7 +159,7 @@ impl Input {
             },
             threads,
         )?;
-        Ok(self.index)
+        Ok(self.reads.counts.pairs + self.reads.counts.singles)
     }
 
     /// Grow the prefix when repeated contexts are scarce or the disagreement
@@ -181,7 +167,7 @@ impl Input {
     fn sample(&mut self, correction: Correction) -> Result<(Vec<Fragment>, Sample)> {
         const MAX_BASES: usize = 4_000_000;
         const MAX_READS: usize = 65_536;
-        let paired = self.right.is_some();
+        let paired = self.reads.counts.pairs != 0;
         let mut limit = if !paired {
             inline::SAMPLE
         } else if correction == Correction::Auto {
@@ -203,7 +189,7 @@ impl Input {
             }
             // Detect the tag on raw reads. Prepare each record once, including
             // the extra batches requested by adaptive correction sampling.
-            if !paired && first_new == 0 {
+            if self.reads.counts.pairs == 0 && first_new == 0 {
                 self.tag = InlineTag::detect(&fragments).unwrap_or_default();
             }
             for fragment in &mut fragments[first_new..] {
@@ -284,10 +270,11 @@ fn trim_tail(seq: &[u8]) -> &[u8] {
 
 pub(crate) fn load(
     config: &crate::Config,
+    library: Library<'_>,
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<(Graph, Fragments, InputStats)> {
-    let mut input = Input::open(&config.left, config.right.as_deref(), config.trim_quality)?;
+    let mut input = Input::open(library, config.trim_quality)?;
     let (sample, estimate) = input.sample(config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
@@ -374,6 +361,7 @@ pub(crate) fn load(
             threads,
         )?;
     }
+    stats.counts = input.reads.counts;
     stats.inline_clipped_bases = input.tag.clipped;
     stats.quality_clipped_reads = input.clipped_reads;
     stats.quality_clipped_bases = input.clipped_bases;
@@ -641,7 +629,8 @@ mod tests {
         data.push_str(">end\nACGT\n");
         std::fs::write(&path, data).unwrap();
         for (paired, n, next) in [(true, 32_768, "middle"), (false, 65_536, "end")] {
-            let mut input = Input::open(&path, paired.then_some(path.as_path()), false).unwrap();
+            let mut input =
+                Input::open(Library::new(&path, paired.then_some(path.as_path())), false).unwrap();
             let (prefix, estimate) = input.sample(Correction::Auto).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);

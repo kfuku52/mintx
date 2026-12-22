@@ -13,7 +13,7 @@ Run `mintx assemble` directly. [Experimental long RNA reads](docs/long_reads.md)
 
 ## Highlights
 
-- Paired-end or single-end FASTA/FASTQ input, including `.gz` files.
+- [Read inputs](docs/read_inputs.md) include FASTA/FASTQ, gzip, stdin, interleaved pairs, BAM, SRA, SRA Lite and public run IDs.
 - Automatic k selection, paired overlap detection and substitution correction.
 - Optional representative transcripts and a map of inferred isoform groups.
 - Per-transcript confidence, graph, filtered FASTA and run-report outputs.
@@ -22,6 +22,8 @@ Run `mintx assemble` directly. [Experimental long RNA reads](docs/long_reads.md)
 ## Requirements
 
 Building MinTx requires a current stable Rust toolchain. The benchmark scripts use Python 3.10 or newer. CI tests them with Python 3.11.
+
+For SRA inputs install `fasterq-dump` from the NCBI SRA Toolkit. Public run downloads also use `curl`. Coordinate-sorted short-read BAM needs `samtools collate`. See [read formats and download recovery](docs/read_inputs.md).
 
 Optional benchmark and annotation workflows use tools such as Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity, and TransLiG. They are not required for assembly itself.
 
@@ -54,7 +56,9 @@ mintx assemble -t 4 \
   --gfa work/mintx-v3/graph.gfa
 ```
 
-Use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
+For a [public run](docs/read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. Local libraries such as `-i reads.bam` or `-i reads.sralite` also carry their own pairing information.
+
+For FASTA or FASTQ, use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
 
 For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the command above. For a second FASTA that includes full-length consensus sequences missing from the graph, add `--long-combined combined.fa`. For [long reads alone](docs/long_reads.md#long-reads-alone), keep `--long` and omit both short-read files and `--gfa`. This experimental mode omits singletons and has limited recovery on noisy or incomplete reads. See the [PacBio and ONT comparison](docs/long_reads_2026-12-23.md) and [filtering, representative selection and plant BUSCO results](docs/long_extensions_2026-12-23.md).
 

@@ -7,16 +7,30 @@ use mintx_v3::{Config, Correction, FragmentStorage, HighDepth, Organism, Represe
 
 #[derive(Args, Debug)]
 pub struct AssembleArgs {
-    /// Left/single-end FASTA or FASTQ input. Gzip is supported with the .gz suffix.
+    #[command(flatten)]
+    download: crate::accession::Download,
+
+    /// One library (FASTA/Q[.gz], BAM, .sra, .sralite, SRR/ERR/DRR) or left reads. Use - for FASTX stdin.
     #[arg(
         short = '1',
+        visible_short_alias = 'i',
+        visible_alias = "input",
         long,
         required_unless_present = "long",
         help_heading = "Reads and assembly"
     )]
     left: Option<PathBuf>,
 
-    /// Long RNA reads (experimental). With -1, resolve graph paths. Alone, build consensus inserts.
+    /// Consecutive R1/R2 records in one FASTA/Q input.
+    #[arg(
+        long,
+        requires = "left",
+        conflicts_with = "right",
+        help_heading = "Reads and assembly"
+    )]
+    interleaved: bool,
+
+    /// Long RNA inserts (FASTA/Q, BAM, SRA or run accession). With -1, resolve paths. Alone, build consensus.
     #[arg(long, value_name = "FILE", help_heading = "Long reads")]
     long: Option<PathBuf>,
 
@@ -230,14 +244,18 @@ pub struct AssembleArgs {
 
 pub fn run(args: AssembleArgs) -> Result<()> {
     let memory = args.max_memory.unwrap_or_default();
-    let reads = args.long.map(|path| mintx_v3::long::LongReads {
-        path,
-        platform: args.long_platform.unwrap_or_default(),
-        evidence: args.long_evidence,
-        resolved: args.long_resolved,
-        combined: args.long_combined,
-        map_only: args.long_map_only,
-    });
+    let reads = args
+        .long
+        .map(|path| args.download.resolve(path))
+        .transpose()?
+        .map(|path| mintx_v3::long::LongReads {
+            path,
+            platform: args.long_platform.unwrap_or_default(),
+            evidence: args.long_evidence,
+            resolved: args.long_resolved,
+            combined: args.long_combined,
+            map_only: args.long_map_only,
+        });
     if reads
         .as_ref()
         .is_some_and(|r| r.platform == mintx_v3::long::Platform::Auto)
@@ -277,7 +295,15 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         fasta,
         map: args.representative_map,
     });
-    let defaults = Config::new(left, args.output);
+    let defaults = Config::new(
+        args.download.resolve_short(
+            left,
+            args.right.as_deref(),
+            args.interleaved,
+            args.trim_quality,
+        )?,
+        args.output,
+    );
     let config = Config {
         right: args.right,
         report: args.report,
@@ -302,11 +328,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         orf_starts: args.orf_starts,
         ..defaults
     };
-    let stats = if let Some(reads) = &reads {
-        mintx_v3::assemble_hybrid(&config, memory, reads)?
-    } else {
-        mintx_v3::assemble_with_limit(&config, memory)?
-    };
+    let stats = mintx_v3::assemble_with_layout(&config, memory, reads.as_ref(), args.interleaved)?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
         stats.k, stats.output_records, stats.output_bases

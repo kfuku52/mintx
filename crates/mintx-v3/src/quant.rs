@@ -15,8 +15,8 @@ use mintx_kmer::{
 };
 
 use crate::abundance::Classes;
-use crate::MemoryLimit;
 use crate::{input::Input, output::atomic};
+use crate::{Library, MemoryLimit};
 
 pub(crate) const QUANT_HEADER: &str =
     "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments";
@@ -394,10 +394,28 @@ pub fn quantify_with_limit(
     groups: Option<(&Path, &Path)>,
     memory: MemoryLimit,
 ) -> Result<QuantStats> {
+    quantify_library(
+        fasta,
+        Library::new(left, right),
+        out,
+        options,
+        groups,
+        memory,
+    )
+}
+
+/// Quantify a library, including a single interleaved FASTX stream.
+pub fn quantify_library(
+    fasta: &Path,
+    library: Library<'_>,
+    out: &Path,
+    options: Options,
+    groups: Option<(&Path, &Path)>,
+    memory: MemoryLimit,
+) -> Result<QuantStats> {
     run(
         fasta,
-        left,
-        right,
+        library,
         Some(out),
         options,
         groups.map(|(path, out)| (Membership::File(path), out)),
@@ -407,8 +425,7 @@ pub fn quantify_with_limit(
 
 pub(crate) fn run(
     fasta: &Path,
-    left: &Path,
-    right: Option<&Path>,
+    library: Library<'_>,
     out: Option<&Path>,
     options: Options,
     groups: Option<(Membership<'_>, &Path)>,
@@ -427,8 +444,8 @@ pub(crate) fn run(
     validate_paths(
         &[
             ("transcripts", Some(fasta)),
-            ("left", Some(left)),
-            ("right", right),
+            ("left", Some(library.left)),
+            ("right", library.right),
             ("representative-map", map),
         ],
         &[
@@ -462,7 +479,7 @@ pub(crate) fn run(
     };
     let index = Index::new(&targets, memory)?;
     memory.check("quantification index")?;
-    let input = Input::open(left, right, trim_quality)?;
+    let input = Input::open(library, trim_quality)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();

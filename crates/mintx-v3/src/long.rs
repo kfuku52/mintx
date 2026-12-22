@@ -14,7 +14,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Result};
-use mintx_io::Reader;
+use mintx_io::reads::Reads;
 use mintx_kmer::{for_each_closed_syncmer, ClosedSyncmerConfig};
 
 use crate::compact::Compact;
@@ -94,6 +94,7 @@ struct Votes {
 pub(crate) struct Stats {
     platform: Platform,
     records: usize,
+    excluded: u64,
     bases: usize,
     unique_seeds: usize,
     anchored: usize,
@@ -110,6 +111,9 @@ impl Stats {
         writeln!(out, "long_platform\t{}", self.platform.name())?;
         writeln!(out, "long_seed_k\t{}", self.platform.k())?;
         writeln!(out, "long_records\t{}", self.records)?;
+        if self.excluded > 0 {
+            writeln!(out, "long_excluded_alignments\t{}", self.excluded)?;
+        }
         writeln!(out, "long_bases\t{}", self.bases)?;
         writeln!(out, "long_unique_seeds\t{}", self.unique_seeds)?;
         writeln!(out, "long_anchored\t{}", self.anchored)?;
@@ -420,7 +424,7 @@ fn batch_full(bases: usize, records: usize) -> bool {
 // Use base and record limits together. One unusually long insert can
 // exceed the batch target and is still processed as a single molecule.
 fn batches(
-    reader: &mut Reader,
+    reader: &mut Reads,
     memory: MemoryLimit,
     mut visit: impl FnMut(Vec<Vec<u8>>) -> Result<()>,
 ) -> Result<(usize, usize)> {
@@ -460,7 +464,7 @@ pub(crate) fn map(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<Stats> {
-    let mut reader = Reader::from_path(&input.path)?;
+    let mut reader = Reads::long(&input.path)?;
     let mut stats = Stats {
         platform: input.platform,
         ..Stats::default()
@@ -496,6 +500,7 @@ pub(crate) fn map(
         }
         memory.check("long-read projection")
     })?;
+    stats.excluded = reader.counts.excluded;
     drop(index);
     for tx in &assembly.transcripts {
         stats.counts.push(

@@ -3,7 +3,8 @@
 Use long cDNA or direct RNA reads from the same sample as a separate input.
 The graph is built from short reads only. For a standalone assembly, see
 [long reads alone](#long-reads-alone). Supply basecalled, adapter-trimmed
-FASTA or FASTQ, optionally gzipped, with one record per insert. Split
+[FASTA/FASTQ, BAM, SRA or a public run ID](read_inputs.md), with one
+record per insert. FASTA and FASTQ can be gzipped. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
 
 In the [initial two-cell-line comparison](long_reads_2026-12-23.md), the
