@@ -1,0 +1,452 @@
+{
+  "date_jst": "2026-12-23",
+  "environment": {
+    "system": "macOS 27.0.1 arm64",
+    "cpu": "Apple M2 Max",
+    "cores": 12,
+    "memory_gib": 64,
+    "rustc": "1.94.0",
+    "python": "3.12.16",
+    "build": "cargo build --locked --release",
+    "minimap2": "2.31-r1302",
+    "salmon": "2.13.0",
+    "cutadapt": "5.2",
+    "rnaSPAdes": "4.3.0",
+    "RNA-Bloom2": "2.0.1"
+  },
+  "builds": {
+    "62fbded0d698dc33f397e9396f6891453cbeac9b": "9dda69e52e550701bc755279736610705610a2d846def146fce98252b9bbc213",
+    "b20a7c71397655019ccee81473afa33a53ad7bd9": "c9730ff65d8aed513dbd0f54f712272afd17006510dd3099d29360774d4b8e91"
+  },
+  "reference": {
+    "name": "GCF_000001405.40_GRCh38.p14_rna.fna.gz",
+    "sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+    "index": {
+      "k": 25,
+      "m": 19,
+      "num_refs": 186716,
+      "keep_duplicates": true,
+      "seq_hash": "288f209b102b3059fb9ba7c795b01226a12b44958a37c8c98d36ae5d0d64faa1",
+      "name_hash": "8d6eb84b857e728b21824a49a7cda223c1f63c728cdfe459d95a49b953b4b5b3"
+    }
+  },
+  "primers": {
+    "url": "https://raw.githubusercontent.com/epi2me-labs/pychopper/master/pychopper/primer_data/cDNA_SSP_VNP.fas",
+    "sha256": "b0e2a296756a55208e869854bd685fc3c1aae95a42cabfdf5ac7dc6d0422bd2a"
+  },
+  "source": "https://github.com/GoekeLab/sg-nex-data",
+  "samples": {
+    "MCF7": {
+      "libraries": {
+        "s1": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_MCF7_Illumina_replicate3_run1/SGNex_MCF7_Illumina_replicate3_run1_R1.fastq.gz",
+          "prefix_records": 2000000,
+          "fastq_sha256": "e7ac880697f6bab1bce722d8d26b9635793dbab341879c3e1646c14214e50747"
+        },
+        "s2": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_MCF7_Illumina_replicate3_run1/SGNex_MCF7_Illumina_replicate3_run1_R2.fastq.gz",
+          "prefix_records": 2000000,
+          "fastq_sha256": "b862badeef3952df32fcf8b09c50fd13daca975cbc02ae9cc317b1fcddb6c2f4"
+        },
+        "cdna": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_MCF7_cDNAStranded_replicate3_run2/SGNex_MCF7_cDNAStranded_replicate3_run2.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "ca71801794534a997625408929d792bd2bf80b645eae683eb32d2d3e8111d2fe",
+          "bases": 41271418,
+          "median_length": 264.0,
+          "p10_length": 194,
+          "p90_length": 605
+        },
+        "rna": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_MCF7_directRNA_replicate4_run1/SGNex_MCF7_directRNA_replicate4_run1.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "ba9ea28f2334b8c1b19c6a6a7b8b4b4ca5dd8ae6f9bf49887e58bdeb409492b4",
+          "bases": 73649119,
+          "median_length": 469.0,
+          "p10_length": 128,
+          "p90_length": 1292
+        },
+        "pb": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_pacbio/fastq/SGNex_MCF7_PacBio-SMRTcell_replicate5_run1/SGNex_MCF7_PacBio-SMRTcell_replicate5_run1.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "684ae17cc074573b3baffe94f43bd4d2d8f11b6d361c17c03048fd99a70365b7",
+          "bases": 395809550,
+          "median_length": 3098.0,
+          "p10_length": 1744,
+          "p90_length": 5194
+        }
+      },
+      "salmon": {
+        "mapped_percent": 53.93,
+        "quant_sha256": "209d5249fb51d00b2a51e3ecf0feece2e4fd5efc4daef99a3f240af905b82201"
+      },
+      "trimmed_cdna": {
+        "records": 26012,
+        "sha256": "f7bf65e3a06bfafd98e8052125c79f1f0896d96f30d1f80c7c398d66c522ffbc"
+      },
+      "pb_catalog_union_no_filter": {
+        "bi90": 3396,
+        "bi95": 2558
+      },
+      "pb_combined": {
+        "both-pb": {
+          "input_records": "4000000",
+          "input_bases": "604000000",
+          "assembly_peak_rss_bytes": "1528512512",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "395809550",
+          "long_unique_seeds": "9459315",
+          "long_anchored": "97235",
+          "long_spanning": "9438",
+          "long_internal": "3065",
+          "long_paths_added": "111",
+          "long_supplement_records": "7070",
+          "long_combined_records": "44580",
+          "long_resolved_records": "37502"
+        },
+        "eq-pb": {
+          "input_records": "1378744",
+          "input_bases": "208190344",
+          "assembly_peak_rss_bytes": "1106919424",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "395809550",
+          "long_unique_seeds": "5056658",
+          "long_anchored": "95957",
+          "long_spanning": "5070",
+          "long_internal": "1421",
+          "long_paths_added": "26",
+          "long_supplement_records": "7061",
+          "long_combined_records": "26108",
+          "long_resolved_records": "19047"
+        }
+      },
+      "replay_t4_5G": [
+        {
+          "run": "short",
+          "pairs": 2000000,
+          "records": "37399",
+          "bases": "31708934",
+          "peak_rss_bytes": 985497600,
+          "fasta_sha256": "61380fddbfe0849f95e5a328b0c57e0bc43970a86e79d1017bc0e8f314f50b3a"
+        },
+        {
+          "run": "observe-pb",
+          "pairs": 2000000,
+          "records": "37399",
+          "bases": "31708934",
+          "peak_rss_bytes": 1117224960,
+          "fasta_sha256": "61380fddbfe0849f95e5a328b0c57e0bc43970a86e79d1017bc0e8f314f50b3a",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "395809550",
+          "long_unique_seeds": "9459315",
+          "long_anchored": "97235",
+          "long_spanning": "9438",
+          "long_internal": "3065",
+          "long_paths_added": "0"
+        },
+        {
+          "run": "hybrid-pb",
+          "pairs": 2000000,
+          "records": "37510",
+          "bases": "32003143",
+          "peak_rss_bytes": 1114308608,
+          "fasta_sha256": "62aa8ba94ed80f4f06c3b0400a948d8e991a8d61a6a1735d4b9ff6fa4c08f571",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "395809550",
+          "long_unique_seeds": "9459315",
+          "long_anchored": "97235",
+          "long_spanning": "9438",
+          "long_internal": "3065",
+          "long_paths_added": "111"
+        },
+        {
+          "run": "only-pb",
+          "pairs": 0,
+          "records": "7443",
+          "bases": "23838755",
+          "peak_rss_bytes": 620101632,
+          "fasta_sha256": "ead346531122c74ecd5ba9cd752a75c952db326252665a1b26b021e6d445bb11",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "395809550",
+          "long_supported_reads": "30269"
+        },
+        {
+          "run": "hybrid-cdna",
+          "pairs": 2000000,
+          "records": "37399",
+          "bases": "31708934",
+          "peak_rss_bytes": 1124777984,
+          "fasta_sha256": "61380fddbfe0849f95e5a328b0c57e0bc43970a86e79d1017bc0e8f314f50b3a",
+          "long_platform": "ont-cdna",
+          "long_seed_k": "17",
+          "long_records": "120000",
+          "long_bases": "41271418",
+          "long_unique_seeds": "9058296",
+          "long_anchored": "30596",
+          "long_spanning": "0",
+          "long_internal": "120",
+          "long_paths_added": "0"
+        },
+        {
+          "run": "only-cdna",
+          "pairs": 0,
+          "records": "697",
+          "bases": "271602",
+          "peak_rss_bytes": 248348672,
+          "fasta_sha256": "802083fe0436a78e17dd7d4cadd810873b686d2ef2a621e150ef4cf57f929947",
+          "long_platform": "ont-cdna",
+          "long_seed_k": "13",
+          "long_records": "120000",
+          "long_bases": "41271418",
+          "long_supported_reads": "1603"
+        },
+        {
+          "run": "hybrid-rna",
+          "pairs": 2000000,
+          "records": "37399",
+          "bases": "31708934",
+          "peak_rss_bytes": 1116192768,
+          "fasta_sha256": "61380fddbfe0849f95e5a328b0c57e0bc43970a86e79d1017bc0e8f314f50b3a",
+          "long_platform": "ont-drna",
+          "long_seed_k": "15",
+          "long_records": "120000",
+          "long_bases": "73649119",
+          "long_unique_seeds": "7304466",
+          "long_anchored": "44040",
+          "long_spanning": "13",
+          "long_internal": "46",
+          "long_paths_added": "0"
+        },
+        {
+          "run": "only-rna",
+          "pairs": 0,
+          "records": "856",
+          "bases": "411418",
+          "peak_rss_bytes": 207601664,
+          "fasta_sha256": "abe17147661be9d4a27fbe1a3617622ef04be5b73fdc2354bf303a3ba864dc80",
+          "long_platform": "ont-drna",
+          "long_seed_k": "11",
+          "long_records": "120000",
+          "long_bases": "73649119",
+          "long_supported_reads": "2334"
+        }
+      ],
+      "map_only_identical_with_baseline": {
+        "assembly": "61380fddbfe0849f95e5a328b0c57e0bc43970a86e79d1017bc0e8f314f50b3a",
+        "representatives": "1d1bf6da03e6235da4be5f7c6c16e3aecbb8d6f01ea0408e069a6badc8bc1f25",
+        "representative_map": "2c4595131365dafc7c46dcfbfd27993fcf7ae1670a7051df7b0ee2212c94b00d",
+        "confidence": "7f2e3f93cfac70814302712cd5fc409b5bbfa586ccca515e80704664af97e835",
+        "quant": "26e791b7b23c80be886c788b24d09dcdfed1e4d4060ff92156cd5e7c35eb4f5a"
+      },
+      "combined_quant": {
+        "sha256": "7eaa82c43906c7c35de57d7cfcbf1b56cbbc30158b5bbf73b55d9729d7b745f7",
+        "iterations": 12000,
+        "converged": false
+      }
+    },
+    "A549": {
+      "libraries": {
+        "s1": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_A549_Illumina_replicate1_run1/SGNex_A549_Illumina_replicate1_run1_R1.fastq.gz",
+          "prefix_records": 2000000,
+          "fastq_sha256": "8a1a158e288c80b899557e794239247efad8a84f20bb9999e54c0201343ce6fb"
+        },
+        "s2": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_illumina/fastq/SGNex_A549_Illumina_replicate1_run1/SGNex_A549_Illumina_replicate1_run1_R2.fastq.gz",
+          "prefix_records": 2000000,
+          "fastq_sha256": "e480eba0ee82433c610ac3f0f92e7a95adacbc72d4551072f0feced1fb32c81d"
+        },
+        "cdna": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_A549_cDNA_replicate1_run2/SGNex_A549_cDNA_replicate1_run2.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "a3804dfc835d3e588d3c13818ee41fa17867af66d68cc824f73d95d1d0a08c96",
+          "bases": 100874685,
+          "median_length": 712.0,
+          "p10_length": 420,
+          "p90_length": 1425
+        },
+        "pb": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_pacbio/fastq/SGNex_A549_PacBio-SMRTcell_replicate7_run1/SGNex_A549_PacBio-SMRTcell_replicate7_run1.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "a22c9fe7872ef6bef80c5e6b3ed801a33e97bacaa53ce765b0525d201f3bea65",
+          "bases": 468124226,
+          "median_length": 3752.0,
+          "p10_length": 2056,
+          "p90_length": 6077
+        },
+        "rna": {
+          "url": "https://sg-nex-data.s3.ap-southeast-1.amazonaws.com/data/sequencing_data_ont/fastq/SGNex_A549_directRNA_replicate1_run1/SGNex_A549_directRNA_replicate1_run1.fastq.gz",
+          "prefix_records": 120000,
+          "fastq_sha256": "d18364b1b1e67df78757974d096925f0bdf9fc5400935a25bb2150399bbe0f80",
+          "bases": 116546915,
+          "median_length": 792.0,
+          "p10_length": 339,
+          "p90_length": 1810
+        }
+      },
+      "salmon": {
+        "mapped_percent": 69.8358,
+        "quant_sha256": "a70be6a9b21f4d0bfb17e6d01aab33b471bb3572140996a995b87ba4408f740e"
+      },
+      "trimmed_cdna": {
+        "records": 52798,
+        "sha256": "f87c70c2af25146f8a021323a522d7c126118c9f915f545b52eb87710b5d54ce"
+      },
+      "pb_catalog_union_no_filter": {
+        "bi90": 4344,
+        "bi95": 3385
+      },
+      "pb_combined": {
+        "both-pb": {
+          "input_records": "4000000",
+          "input_bases": "604000000",
+          "assembly_peak_rss_bytes": "1776222208",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "468124226",
+          "long_unique_seeds": "9220686",
+          "long_anchored": "100397",
+          "long_spanning": "14405",
+          "long_internal": "6855",
+          "long_paths_added": "160",
+          "long_supplement_records": "6824",
+          "long_combined_records": "45045",
+          "long_resolved_records": "38191"
+        },
+        "eq-pb": {
+          "input_records": "899838",
+          "input_bases": "135875538",
+          "assembly_peak_rss_bytes": "1123778560",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "468124226",
+          "long_unique_seeds": "4281121",
+          "long_anchored": "99466",
+          "long_spanning": "6754",
+          "long_internal": "3672",
+          "long_paths_added": "41",
+          "long_supplement_records": "6813",
+          "long_combined_records": "23632",
+          "long_resolved_records": "16811"
+        }
+      },
+      "replay_t4_5G": [
+        {
+          "run": "short",
+          "pairs": 2000000,
+          "records": "38061",
+          "bases": "38730182",
+          "peak_rss_bytes": 1052442624,
+          "fasta_sha256": "34c44f7fe42a9d1d455909514d0053d36613a60efd7f06af70f8b7579b73eb56"
+        },
+        {
+          "run": "hybrid-pb",
+          "pairs": 2000000,
+          "records": "38221",
+          "bases": "39312245",
+          "peak_rss_bytes": 1121206272,
+          "fasta_sha256": "8346f4c8582ac03447bebdf290aece09fd9c9faa5588017f0b3e7948af0a2ec5",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "468124226",
+          "long_unique_seeds": "9220686",
+          "long_anchored": "100397",
+          "long_spanning": "14405",
+          "long_internal": "6855",
+          "long_paths_added": "160"
+        },
+        {
+          "run": "only-pb",
+          "pairs": 0,
+          "records": "7360",
+          "bases": "26772563",
+          "peak_rss_bytes": 684982272,
+          "fasta_sha256": "7dddb8005922c715999d971bdc8f36500981d57eae1b2c4ba0bd56bdc587ad88",
+          "long_platform": "pacbio",
+          "long_seed_k": "21",
+          "long_records": "120000",
+          "long_bases": "468124226",
+          "long_supported_reads": "30777"
+        },
+        {
+          "run": "hybrid-cdna",
+          "pairs": 2000000,
+          "records": "38072",
+          "bases": "38736766",
+          "peak_rss_bytes": 1085292544,
+          "fasta_sha256": "ef55e3fa543e9747c7c925bacfc50edd22dfdeef91d30f805658747fed82ebc4",
+          "long_platform": "ont-cdna",
+          "long_seed_k": "17",
+          "long_records": "120000",
+          "long_bases": "100874685",
+          "long_unique_seeds": "8861733",
+          "long_anchored": "97412",
+          "long_spanning": "500",
+          "long_internal": "1511",
+          "long_paths_added": "11"
+        },
+        {
+          "run": "only-cdna",
+          "pairs": 0,
+          "records": "2581",
+          "bases": "1814497",
+          "peak_rss_bytes": 527040512,
+          "fasta_sha256": "46ce64938780bef3541f55492b00af335a11ed6eba776e24c3e6bd3c9224452c",
+          "long_platform": "ont-cdna",
+          "long_seed_k": "13",
+          "long_records": "120000",
+          "long_bases": "100874685",
+          "long_supported_reads": "6108"
+        },
+        {
+          "run": "hybrid-rna",
+          "pairs": 2000000,
+          "records": "38061",
+          "bases": "38730182",
+          "peak_rss_bytes": 1184677888,
+          "fasta_sha256": "34c44f7fe42a9d1d455909514d0053d36613a60efd7f06af70f8b7579b73eb56",
+          "long_platform": "ont-drna",
+          "long_seed_k": "15",
+          "long_records": "120000",
+          "long_bases": "116546915",
+          "long_unique_seeds": "7216320",
+          "long_anchored": "86672",
+          "long_spanning": "25",
+          "long_internal": "103",
+          "long_paths_added": "0"
+        },
+        {
+          "run": "only-rna",
+          "pairs": 0,
+          "records": "3362",
+          "bases": "2422677",
+          "peak_rss_bytes": 286769152,
+          "fasta_sha256": "ad8209152fe989cf9e1cddf8a12f1a91e4d040b39f6fa0bf2997be1ab22a7d39",
+          "long_platform": "ont-drna",
+          "long_seed_k": "11",
+          "long_records": "120000",
+          "long_bases": "116546915",
+          "long_supported_reads": "10567"
+        }
+      ],
+      "combined_quant": {
+        "sha256": "705b495bb23b512fea7e3653f0b857636c3703059b4df6a746fd8ea15c844ba4",
+        "iterations": 10607,
+        "converged": true
+      }
+    }
+  }
+}

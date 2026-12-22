@@ -1,9 +1,17 @@
 # Long RNA reads (experimental)
 
 Use long cDNA or direct RNA reads from the same sample as a separate input.
-The graph is built from short reads only. For a standalone assembly, see [long reads alone](#long-reads-alone). Supply basecalled, adapter-trimmed
+The graph is built from short reads only. For a standalone assembly, see
+[long reads alone](#long-reads-alone). Supply basecalled, adapter-trimmed
 FASTA or FASTQ, optionally gzipped, with one record per insert. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
+
+In [tests on two human cell lines](long_reads_2026-12-23.md),
+the [combined catalog](#optional-combined-catalog) with PacBio recovered
+the most reference transcripts among the Mintx modes tested. The standalone
+PacBio catalog gave a higher F1 with fewer records. Recovery from the supplied
+ONT reads alone was weak. For those libraries start with `--long-map-only`
+and inspect the support counts.
 
 ```sh
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \

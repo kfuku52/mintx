@@ -1,0 +1,10 @@
+sample	method	library	records	bi90_ident95	bi90_ident90	bi90_ident85
+MCF7	mintx-consensus	cdna	697	0	0	0
+MCF7	mintx-consensus	rna	856	4	61	102
+MCF7	mintx-consensus	pb	7443	2245	2363	2397
+MCF7	RNA-Bloom2-long	cdna	2273	3	6	7
+MCF7	RNA-Bloom2-long	rna	4531	87	200	321
+MCF7	RNA-Bloom2-long	pb	18524	3349	3581	3677
+A549	mintx-consensus	cdna	2581	74	83	85
+A549	mintx-consensus	rna	3362	82	404	523
+A549	mintx-consensus	pb	7360	2666	2752	2769
