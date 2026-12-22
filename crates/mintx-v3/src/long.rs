@@ -10,7 +10,7 @@ use mintx_kmer::{for_each_closed_syncmer, ClosedSyncmerConfig};
 
 use crate::compact::Compact;
 use crate::graph::Handle;
-use crate::paths::Assembly;
+use crate::paths::{Assembly, Transcript};
 use crate::MemoryLimit;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -70,6 +70,13 @@ pub struct LongReads {
     pub path: PathBuf,
     pub platform: Platform,
     pub evidence: Option<PathBuf>,
+    pub map_only: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Votes {
+    spanning: usize,
+    internal: usize,
 }
 
 #[derive(Default)]
@@ -80,8 +87,9 @@ pub(crate) struct Stats {
     unique_seeds: usize,
     anchored: usize,
     spanning: usize,
-    pub added: usize,
-    pub counts: Vec<usize>,
+    internal: usize,
+    added: usize,
+    counts: Vec<Votes>,
 }
 
 impl Stats {
@@ -93,6 +101,7 @@ impl Stats {
         writeln!(out, "long_unique_seeds\t{}", self.unique_seeds)?;
         writeln!(out, "long_anchored\t{}", self.anchored)?;
         writeln!(out, "long_spanning\t{}", self.spanning)?;
+        writeln!(out, "long_internal\t{}", self.internal)?;
         writeln!(out, "long_paths_added\t{}", self.added)?;
         Ok(())
     }
@@ -100,13 +109,14 @@ impl Stats {
     pub fn publish(&self, input: &LongReads) -> Result<()> {
         if let Some(file) = &input.evidence {
             crate::output::atomic(file, |out| {
-                writeln!(out, "transcript\tspanning_reads\tadded")?;
+                writeln!(out, "transcript\tspanning_reads\tinternal_reads\tadded")?;
                 for (i, count) in self.counts.iter().enumerate() {
                     writeln!(
                         out,
-                        "tx{}\t{}\t{}",
+                        "tx{}\t{}\t{}\t{}",
                         i + 1,
-                        count,
+                        count.spanning,
+                        count.internal,
                         i >= self.counts.len() - self.added
                     )?;
                 }
@@ -218,7 +228,9 @@ impl<'a> Index<'a> {
                 let prev = block.last;
                 if prev.id == id && offset > prev.offset {
                     let step = query - prev.query;
-                    if step.abs_diff(offset - prev.offset) <= self.platform.slack(step) {
+                    if step <= 400
+                        && step.abs_diff(offset - prev.offset) <= self.platform.slack(step)
+                    {
                         block.last = hit;
                         return;
                     }
@@ -244,12 +256,12 @@ impl<'a> Index<'a> {
         // Require both ends to be represented in both directions. A truncated
         // read can anchor without providing a vote for a whole isoform.
         let end_slack = (read.len() / 12).clamp(24, 100);
-        if first.query > end_slack
-            || first.offset > end_slack
-            || read.len() - last.query - k > end_slack
-            || g.segment(last.id).len() - last.offset - k > end_slack
-            || (last.query - first.query + k) * 4 < read.len() * 3
-        {
+        let spanning = first.query <= end_slack
+            && first.offset <= end_slack
+            && read.len() - last.query - k <= end_slack
+            && g.segment(last.id).len() - last.offset - k <= end_slack
+            && (last.query - first.query + k) * 4 >= read.len() * 3;
+        if !spanning && (blocks.len() < 2 || (last.query - first.query + k) * 2 < read.len()) {
             return Projection::Partial;
         }
         let mut path = vec![first.id];
@@ -284,7 +296,15 @@ impl<'a> Index<'a> {
         if indices.windows(2).any(|w| w[0] == w[1]) {
             return Projection::Partial;
         }
-        Projection::Spanning(canonical(path))
+        if spanning {
+            Projection::Spanning(canonical(path))
+        } else if phases_forks(g, &path) {
+            // An internal read can phase distant alternatives even when
+            // it does not establish the exact start or end of the molecule.
+            Projection::Internal(canonical(path))
+        } else {
+            Projection::Partial
+        }
     }
 }
 
@@ -333,12 +353,14 @@ enum Projection {
     Unanchored,
     Partial,
     Spanning(Vec<Handle>),
+    Internal(Vec<Handle>),
 }
 
 pub(crate) fn map(
     input: &LongReads,
     graph: &Compact,
-    assembly: &Assembly,
+    assembly: &mut Assembly,
+    min_len: usize,
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<Stats> {
@@ -347,7 +369,7 @@ pub(crate) fn map(
         platform: input.platform,
         ..Stats::default()
     };
-    let mut votes = BTreeMap::<Vec<Handle>, usize>::new();
+    let mut votes = BTreeMap::<Vec<Handle>, Votes>::new();
     let index = Index::build(graph, input.platform, memory)?;
     stats.unique_seeds = index.locations.len();
     loop {
@@ -383,7 +405,12 @@ pub(crate) fn map(
             stats.anchored += 1;
             if let Projection::Spanning(path) = result {
                 stats.spanning += 1;
-                *votes.entry(path).or_default() += 1;
+                votes.entry(path).or_default().spanning += 1;
+            } else if let Projection::Internal(path) = result {
+                stats.internal += 1;
+                if let Some(path) = complete(graph, path) {
+                    votes.entry(path).or_default().internal += 1;
+                }
             }
         }
         memory.check("long-read projection")?;
@@ -393,10 +420,94 @@ pub(crate) fn map(
     for tx in &assembly.transcripts {
         stats.counts.push(
             votes
-                .get(&canonical(tx.path.clone()))
-                .copied()
+                .remove(&canonical(tx.path.clone()))
                 .unwrap_or_default(),
         );
     }
+    if !input.map_only {
+        for (path, counts) in votes {
+            if counts.spanning < 2 && counts.internal < 3 {
+                continue;
+            }
+            if let Some(tx) = recover(graph, assembly, path, min_len) {
+                stats.counts.push(counts);
+                assembly.transcripts.push(tx);
+                stats.added += 1;
+            }
+        }
+    }
+    memory.check("long-read recovery")?;
     Ok(stats)
+}
+
+// A merge followed by a fork makes the association between arms
+// informative. A lone fork can already be resolved from local evidence.
+fn phases_forks(g: &Compact, path: &[Handle]) -> bool {
+    let mut merged = false;
+    for edge in path.windows(2) {
+        let end = g.end(edge[0]);
+        if merged && g.outgoing(end).len() > 1 {
+            return true;
+        }
+        merged |= g.outgoing(end.rev()).len() > 1;
+    }
+    false
+}
+
+// Extend internal evidence only through forced, acyclic flanks. Do not
+// interpolate another choice that the molecule did not cross.
+fn complete(g: &Compact, mut path: Vec<Handle>) -> Option<Vec<Handle>> {
+    let mut budget = 400;
+    for _ in 0..2 {
+        loop {
+            let next = g.outgoing(g.end(*path.last()?));
+            if next.is_empty() {
+                break;
+            }
+            let [id] = next else { return None };
+            if path.iter().any(|x| x.index() == id.index()) {
+                return None;
+            }
+            budget = usize::checked_sub(budget, g.span(*id))?;
+            path.push(*id);
+        }
+        path.reverse();
+        for id in &mut path {
+            *id = id.rev();
+        }
+    }
+    Some(canonical(path))
+}
+
+fn recover(
+    g: &Compact,
+    assembly: &Assembly,
+    path: Vec<Handle>,
+    min_len: usize,
+) -> Option<Transcript> {
+    if !phases_forks(g, &path) {
+        return None;
+    }
+    for end in [path[0].rev(), *path.last()?] {
+        if !g.outgoing(g.end(end)).is_empty() || assembly.bridges.next(end).is_some() {
+            return None;
+        }
+    }
+    // Use only short-read graph bases. No joins across disconnected
+    // components, no unobserved sequence and no speculative bridge.
+    let mut sequence = Vec::new();
+    let mut mass = 0;
+    for (i, &id) in path.iter().enumerate() {
+        g.append(id, if i == 0 { 0 } else { g.k }, &mut sequence);
+        mass += g.segment(id).mass;
+    }
+    if sequence.len() < min_len || 2 * mass < 3 * (sequence.len() - g.k) as u64 {
+        return None;
+    }
+    Some(Transcript {
+        sequence,
+        path,
+        mass,
+        bridges: 0,
+    })
 }

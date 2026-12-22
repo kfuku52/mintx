@@ -523,7 +523,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
     let stage = Instant::now();
     let paired_read_len = (config.right.is_some() && !config.keep_short_fragments)
         .then(|| ((input.bases - input.quality_clipped_bases) / input.records) as usize);
-    let assembly = paths::infer(
+    let mut assembly = paths::infer(
         &mut graph,
         translation,
         fragments,
@@ -534,7 +534,7 @@ fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> 
     )?;
     memory.check("path inference")?;
     let long_stats = long
-        .map(|r| long::map(r, &graph, &assembly, threads, memory))
+        .map(|r| long::map(r, &graph, &mut assembly, config.min_len, threads, memory))
         .transpose()?;
     let inference_ms = stage.elapsed().as_millis();
     let selection = config.representatives.as_ref().map(|_| {

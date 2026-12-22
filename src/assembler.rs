@@ -24,6 +24,10 @@ pub struct AssembleArgs {
     )]
     long_platform: Option<mintx_v3::long::Platform>,
 
+    /// Report long-read evidence without adding new paths.
+    #[arg(long, requires = "long", help_heading = "Long reads")]
+    long_map_only: bool,
+
     /// Per-transcript counts of spanning long reads. Separate from quantification.
     #[arg(
         long,
@@ -197,6 +201,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
                 path,
                 platform: args.long_platform.unwrap_or_default(),
                 evidence: args.long_evidence,
+                map_only: args.long_map_only,
             },
         )?
     } else {

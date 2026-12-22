@@ -31,3 +31,26 @@ reads spanning a graph path near both ends. Some supported walks may be
 absent from the final assembly. The evidence TSV refers to output FASTA IDs.
 Hybrid `--quant-out` and representative TPM still use the short library only.
 The index uses additional memory and follows the process RSS budget.
+
+## Recovering isoforms
+
+Hybrid assembly appends supported paths after short-read assembly and
+before representative selection. Existing transcript IDs are preserved.
+Use `--long-map-only` to observe the evidence without changing the catalog.
+
+- New walks must link an incoming alternative across a merge to a later
+  fork. They must be acyclic, use observed graph edges, have no open graph
+  ends or outstanding bridge extensions, meet `--min-len` and have mean
+  short-read depth of at least 1.5.
+- A new path requires at least two reads spanning the path near its ends,
+  or three internal reads resolving its alternatives. Internal reads must
+  cover at least half of the read between anchors. Only forced unbranched
+  flanks totalling at most 400 graph bases can complete their paths.
+  The two thresholds are applied separately.
+- The evidence TSV lists `transcript`, `spanning_reads`, `internal_reads`
+  and `added`. Counts refer to exact ordered walks after orientation
+  normalization and any allowed flank completion. The `long_internal`
+  report value also includes phasing reads with unresolved flanks.
+- A missing segment in the short-read graph cannot be reconstructed by
+  this pass. Reads crossing such gaps, or with long unanchored intervals,
+  may be uninformative. A zero count is not evidence against an isoform.
