@@ -1366,7 +1366,64 @@
         "097c1ba25eb78199d33f5f190ce3fb53868093b3f0c035c5fbc29322c1f6b9a2",
         "201749be7a712e157f9385a1e5e63c67660e70a6641f01d3cb213242ed051c8b"
       ],
-      "quant_assigned": 627217
+      "quant_assigned": 627217,
+      "busco": {
+        "base": {
+          "counts": {
+            "C": 366,
+            "S": 314,
+            "D": 52,
+            "F": 220,
+            "M": 1072
+          },
+          "percent": {
+            "C": 22.075,
+            "S": 18.938,
+            "D": 3.136,
+            "F": 13.269,
+            "M": 64.656
+          },
+          "table_sha256": "2ef1445263d764514a2db3039a4d13e4b7932370a963de7914831d46d165f664",
+          "fasta_sha256": "b9e2db68e2a8d9ec33780846671396a7c37f4a729c1aed24f289627713ad7942"
+        },
+        "refine": {
+          "counts": {
+            "C": 366,
+            "S": 314,
+            "D": 52,
+            "F": 220,
+            "M": 1072
+          },
+          "percent": {
+            "C": 22.075,
+            "S": 18.938,
+            "D": 3.136,
+            "F": 13.269,
+            "M": 64.656
+          },
+          "table_sha256": "8bc37f12046d848d0a8d02bfd5351269f1e71e8584c4c4db2875e1004ff49cf5",
+          "fasta_sha256": "3f7d2da7779d88a3b5058efe2892c125592de703bcfcb013daeff425a2bac65e"
+        },
+        "status_changes": {},
+        "hit_changes_original_ids": {
+          "174762at3193": [
+            [
+              [
+                "tx10050:417-2093",
+                "1279.3",
+                "559"
+              ]
+            ],
+            [
+              [
+                "tx39:416-2092",
+                "1279.3",
+                "559"
+              ]
+            ]
+          ]
+        }
+      }
     },
     "5000000": {
       "scores": {
@@ -1484,7 +1541,47 @@
         "42b3482da43dd8a9cb20f007b82e99b7a2c9f31e1473c48a5102df5028bda1db",
         "d3bf69669546575eb025b55f18d8a380fc750dfe958a4c401f6a1e4c2da05608"
       ],
-      "quant_assigned": 3576513
+      "quant_assigned": 3576513,
+      "busco": {
+        "base": {
+          "counts": {
+            "C": 964,
+            "S": 553,
+            "D": 411,
+            "F": 264,
+            "M": 430
+          },
+          "percent": {
+            "C": 58.142,
+            "S": 33.353,
+            "D": 24.789,
+            "F": 15.923,
+            "M": 25.935
+          },
+          "table_sha256": "3e499d5497aadf27bace10ce6f6120f2bf0d6559324fe9d6366819810448008e",
+          "fasta_sha256": "48213f545a2efef221b95586352ee5c088c0a850da7f42edbcb80e69112850d6"
+        },
+        "refine": {
+          "counts": {
+            "C": 964,
+            "S": 553,
+            "D": 411,
+            "F": 264,
+            "M": 430
+          },
+          "percent": {
+            "C": 58.142,
+            "S": 33.353,
+            "D": 24.789,
+            "F": 15.923,
+            "M": 25.935
+          },
+          "table_sha256": "e641dfc994a3fa8396a467ca21002afa3cc13700a0997d1490f13eeaa72790ed",
+          "fasta_sha256": "0650b5e43352456e5c77b0441fb8d60a80033798f07d1c0cb6b98ca39c441f1d"
+        },
+        "status_changes": {},
+        "hit_changes_original_ids": {}
+      }
     }
   },
   "timings": [
@@ -1794,5 +1891,25 @@
       "cpu_seconds": 36.6407,
       "hash": "b7165f7d285af396956d9074557a89aa866109da92668775c3dfb3ab5bc32121"
     }
-  ]
+  ],
+  "busco_protocol": {
+    "lineage": "embryophyta_odb12.2",
+    "date": "2026-05-13",
+    "archive_sha256": "70df5fe281282ef767de855c68a98fe422dc23313b27e73422d30ef798371607",
+    "markers": 1658,
+    "mode": "transcriptome",
+    "threads": 6,
+    "versions": {
+      "python": [
+        3,
+        12,
+        15,
+        "final",
+        0
+      ],
+      "busco": "6.1.0",
+      "hmmsearch": 3.4,
+      "metaeuk": "7.bba0d80"
+    }
+  }
 }
