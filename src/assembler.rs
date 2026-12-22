@@ -11,6 +11,28 @@ pub struct AssembleArgs {
     #[arg(short = '1', long, help_heading = "Reads and assembly")]
     left: PathBuf,
 
+    /// Long RNA reads in FASTA/FASTQ, optionally gzipped.
+    #[arg(long, value_name = "FILE", help_heading = "Long reads")]
+    long: Option<PathBuf>,
+
+    /// Long-read seed and indel tolerance preset (default auto).
+    #[arg(
+        long,
+        requires = "long",
+        value_name = "auto|pacbio|ont-cdna|ont-drna",
+        help_heading = "Long reads"
+    )]
+    long_platform: Option<mintx_v3::long::Platform>,
+
+    /// Per-transcript counts of spanning long reads. Separate from quantification.
+    #[arg(
+        long,
+        requires = "long",
+        value_name = "TSV",
+        help_heading = "Long reads"
+    )]
+    long_evidence: Option<PathBuf>,
+
     /// Right paired-end input. Mate IDs are always checked.
     #[arg(short = '2', long, help_heading = "Reads and assembly")]
     right: Option<PathBuf>,
@@ -142,33 +164,44 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         map: args.representative_map,
     });
     let defaults = Config::new(args.left, args.output);
-    let stats = mintx_v3::assemble_with_limit(
-        &Config {
-            right: args.right,
-            report: args.report,
-            confidence: args.component_confidence,
-            quant_out: args.quant_out,
-            representative_quant: args.representative_quant,
-            gfa: args.gfa,
-            k: args.k,
-            min_len: args.min_len,
-            threads: args.threads.unwrap_or(defaults.threads),
-            trim_quality: args.trim_quality,
-            correction: args.correction.unwrap_or(defaults.correction),
-            keep_short_fragments: args.keep_short_fragments,
-            prune_shallow_fragments: args.prune_shallow_fragments,
-            representatives,
-            filtered: args.filtered,
-            fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
-            scratch_dir: args.scratch_dir,
-            organism: args.organism.unwrap_or(defaults.organism),
-            genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
-            high_depth: args.high_depth.unwrap_or(defaults.high_depth),
-            orf_starts: args.orf_starts,
-            ..defaults
-        },
-        args.max_memory.unwrap_or_default(),
-    )?;
+    let config = Config {
+        right: args.right,
+        report: args.report,
+        confidence: args.component_confidence,
+        quant_out: args.quant_out,
+        representative_quant: args.representative_quant,
+        gfa: args.gfa,
+        k: args.k,
+        min_len: args.min_len,
+        threads: args.threads.unwrap_or(defaults.threads),
+        trim_quality: args.trim_quality,
+        correction: args.correction.unwrap_or(defaults.correction),
+        keep_short_fragments: args.keep_short_fragments,
+        prune_shallow_fragments: args.prune_shallow_fragments,
+        representatives,
+        filtered: args.filtered,
+        fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
+        scratch_dir: args.scratch_dir,
+        organism: args.organism.unwrap_or(defaults.organism),
+        genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
+        high_depth: args.high_depth.unwrap_or(defaults.high_depth),
+        orf_starts: args.orf_starts,
+        ..defaults
+    };
+    let memory = args.max_memory.unwrap_or_default();
+    let stats = if let Some(path) = args.long {
+        mintx_v3::assemble_hybrid(
+            &config,
+            memory,
+            &mintx_v3::long::LongReads {
+                path,
+                platform: args.long_platform.unwrap_or_default(),
+                evidence: args.long_evidence,
+            },
+        )?
+    } else {
+        mintx_v3::assemble_with_limit(&config, memory)?
+    };
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
         stats.k, stats.output_records, stats.output_bases

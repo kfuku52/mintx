@@ -1,0 +1,33 @@
+# Long RNA reads (experimental)
+
+Use long cDNA or direct RNA reads from the same sample as a separate input.
+The graph is built from short reads only. Supply basecalled, adapter-trimmed
+FASTA or FASTQ, optionally gzipped, with one record per insert. Split
+concatenated reads upstream. Do not combine the libraries into one FASTQ.
+
+```sh
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \
+  --long-platform pacbio --long-evidence evidence.tsv \
+  --report stats.tsv -o assembled.fa -t 8
+```
+
+The long-read pass indexes closed syncmers that occur once in the compacted
+graph. Their order, orientation and distance anchor each read to segments.
+The preset controls seed size and tolerance for changes in distance.
+`pacbio` uses 21 bases, `ont-cdna` uses 17, and `ont-drna` uses 15. The
+default `auto` uses a conservative 17-base preset for unknown technology.
+It does not identify sequencing chemistry. Short-read k is independent.
+
+Multiple consistent seeds must support an anchor. Between anchors, Mintx
+accepts only a unique walk of compatible length within a bounded search.
+It rejects ambiguous routes, cycles and strand reversals through a repeated
+segment. An ordered walk receives at most one vote per read in either
+orientation. The votes count records, without deduplication by molecule ID.
+They are evidence for a graph path, not base-level alignments or proof
+that both transcript ends were sequenced.
+
+The report records long library size, indexed seeds, anchored reads and
+reads spanning a graph path near both ends. Some supported walks may be
+absent from the final assembly. The evidence TSV refers to output FASTA IDs.
+Hybrid `--quant-out` and representative TPM still use the short library only.
+The index uses additional memory and follows the process RSS budget.

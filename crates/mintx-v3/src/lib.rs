@@ -7,6 +7,7 @@ mod filters;
 pub mod genetic_code;
 mod graph;
 mod input;
+pub mod long;
 mod memory;
 pub use memory::MemoryLimit;
 mod output;
@@ -191,7 +192,7 @@ impl Config {
         }
     }
 
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, long: Option<&long::LongReads>) -> Result<()> {
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
         if self.prune_shallow_fragments {
@@ -231,9 +232,14 @@ impl Config {
             );
         }
         validate_paths(
-            &[("left", Some(&self.left)), ("right", self.right.as_deref())],
+            &[
+                ("left", Some(&self.left)),
+                ("right", self.right.as_deref()),
+                ("long", long.map(|r| r.path.as_path())),
+            ],
             &[
                 ("output", Some(&self.output)),
+                ("long-evidence", long.and_then(|r| r.evidence.as_deref())),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
                 ("representative-quant", self.representative_quant.as_deref()),
@@ -255,6 +261,7 @@ impl Config {
 }
 
 pub struct Stats {
+    long: Option<long::Stats>,
     pub k: usize,
     pub threads: usize,
     pub vertices: usize,
@@ -434,6 +441,9 @@ impl Stats {
         }
         writeln!(out, "fragment_scratch_bytes\t{}", self.scratch_bytes)?;
         writeln!(out, "retry_paths\t{}", self.retry_paths)?;
+        if let Some(stats) = &self.long {
+            stats.report(out)?;
+        }
         self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
@@ -471,7 +481,20 @@ pub fn assemble(config: &Config) -> Result<Stats> {
 
 /// Assemble under a process RSS budget, including the optional quantification pass.
 pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats> {
-    config.validate()?;
+    run(config, memory, None)
+}
+
+/// Project a second, long-read library onto the short-read graph.
+pub fn assemble_hybrid(
+    config: &Config,
+    memory: MemoryLimit,
+    reads: &long::LongReads,
+) -> Result<Stats> {
+    run(config, memory, Some(reads))
+}
+
+fn run(config: &Config, memory: MemoryLimit, long: Option<&long::LongReads>) -> Result<Stats> {
+    config.validate(long)?;
     memory.check("startup")?;
     let orf_starts = config
         .orf_starts
@@ -510,6 +533,9 @@ pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats
         memory,
     )?;
     memory.check("path inference")?;
+    let long_stats = long
+        .map(|r| long::map(r, &graph, &assembly, threads, memory))
+        .transpose()?;
     let inference_ms = stage.elapsed().as_millis();
     let selection = config.representatives.as_ref().map(|_| {
         representatives::select(
@@ -522,6 +548,7 @@ pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats
     memory.check("representative selection")?;
     let filtered = audit.finish(config.filtered.as_deref())?;
     let mut stats = Stats {
+        long: long_stats,
         memory,
         quantification: None,
         organism: config.organism,
@@ -578,6 +605,9 @@ pub fn assemble_with_limit(config: &Config, memory: MemoryLimit) -> Result<Stats
         compact_ms,
         inference_ms,
     };
+    if let Some((evidence, reads)) = stats.long.as_ref().zip(long) {
+        evidence.publish(reads)?;
+    }
     output::publish(config, &stats, &graph, &assembly, selection.as_deref())?;
     let groups = config
         .representative_quant
