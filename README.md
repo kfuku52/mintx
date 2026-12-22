@@ -73,6 +73,7 @@ Run `mintx assemble --help` for the complete option list.
 | `--filtered` | Rejected candidate sequences with filter reasons. |
 | `--representatives` | One full transcript per inferred group. |
 | `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
+| `--refine-report` | Experimental graph support and proposed decisions for every candidate. |
 | `--quant-out` | Experimental fragment counts and TPM against the final assembly. |
 
 ## Experimental quantification
@@ -84,6 +85,12 @@ mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o ot
 
 Omit `-2` for single-end data. Use one fixed catalog across samples. The optional
 second pass reads the original library again after publishing the FASTA.
+
+For paired eukaryotic reads, preview short candidates with weak graph support
+by adding `--refine-report decisions.tsv` to `assemble`. Add `--refine` to remove
+them before publishing the FASTA. This can lose splice junctions. The filter
+is off by default and needs no extra read pass. Graph counts and final FASTA
+quantification can be requested independently.
 See [method and limitations](docs/quantification.md).
 
 ## Benchmark policy and entry points

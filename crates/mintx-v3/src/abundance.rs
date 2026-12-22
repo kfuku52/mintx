@@ -1,20 +1,33 @@
 //! Fractional fragment counts shared by graph evidence and read quantification.
 //! A class contributes its multiplicity once, regardless of the number of hits.
+mod subsets;
 use std::collections::BTreeMap;
 
 const MAX_STEPS: usize = 12_000;
+
+type WeightedClass = (Vec<(usize, f64)>, u64);
+
+fn root(parent: &mut [usize], mut i: usize) -> usize {
+    while parent[i] != i {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+    }
+    i
+}
 
 #[derive(Default)]
 pub(crate) struct Classes {
     unique: Vec<u64>,
     shared: BTreeMap<Vec<usize>, u64>,
-    weighted: Vec<(Vec<(usize, f64)>, u64)>,
+    weighted: Vec<WeightedClass>,
 }
 
 pub(crate) struct Estimate {
     pub unique: Vec<u64>,
     pub ambiguous: Vec<u64>,
     pub counts: Vec<f64>,
+    /// Shared group without unique evidence, or an unconverged group.
+    pub unresolved: Vec<bool>,
     pub iterations: usize,
     pub converged: bool,
 }
@@ -45,6 +58,7 @@ impl Classes {
 
     /// For paired placements which imply different insert lengths.
     pub fn add_weighted(&mut self, weights: Vec<(usize, f64)>, count: u64) {
+        debug_assert!(weights.windows(2).all(|w| w[0].0 < w[1].0));
         debug_assert!(weights.len() >= 2 && weights.iter().all(|&(_, w)| w > 0.0 && w.is_finite()));
         self.weighted.push((weights, count));
     }
@@ -52,110 +66,152 @@ impl Classes {
     pub fn fit(self, effective: &[f64]) -> Estimate {
         debug_assert_eq!(effective.len(), self.unique.len());
         debug_assert!(effective.iter().all(|&n| n >= 1.0 && n.is_finite()));
-        let mut ambiguous = vec![0; self.unique.len()];
-        let fixed: Vec<_> = self.unique.iter().map(|&n| n as f64).collect();
-        let mut counts = fixed.clone();
+        let mut result = Estimate {
+            counts: self.unique.iter().map(|&n| n as f64).collect(),
+            ambiguous: vec![0; self.unique.len()],
+            unresolved: vec![false; self.unique.len()],
+            unique: self.unique,
+            iterations: 0,
+            converged: true,
+        };
+        // A fragment never links two different components. Solving them
+        // separately keeps difficult repeats from slowing unrelated loci.
+        let mut parent: Vec<_> = (0..effective.len()).collect();
         let mut shared = self.weighted;
         shared.extend(
             self.shared
                 .into_iter()
                 .map(|(ids, count)| (ids.into_iter().map(|i| (i, 1.0)).collect(), count)),
         );
-        for (ids, n) in &shared {
-            for &(i, _) in ids {
-                ambiguous[i] += n;
-                counts[i] += *n as f64 / ids.len() as f64;
-            }
-        }
-        let active: Vec<_> = (0..counts.len()).filter(|&i| ambiguous[i] > 0).collect();
-        // Bound the change in total fragment mass, including rare targets.
-        let tolerance = 1e-7 * counts.iter().sum::<f64>();
-        let mut iterations = 0;
-        let mut converged = active.is_empty();
-        // Precompute the length-corrected weights. Ordered classes make
-        // floating-point reductions independent of scheduling and hash order.
-        for (members, _) in &mut shared {
+        for (members, n) in &mut shared {
+            let head = root(&mut parent, members[0].0);
             for (i, w) in members {
+                let other = root(&mut parent, *i);
+                parent[other] = head;
+                result.ambiguous[*i] += *n;
                 *w /= effective[*i];
             }
         }
-        let step = |from: &[f64], to: &mut [f64]| {
-            for &i in &active {
-                to[i] = fixed[i];
-            }
-            for (members, n) in &shared {
-                let total: f64 = members.iter().map(|&(i, w)| w * from[i]).sum();
-                for &(i, w) in members {
-                    to[i] += *n as f64 * (w * from[i]) / total;
-                }
-            }
-        };
-        let likelihood = |x: &[f64]| {
-            let mut ll = 0.0;
-            for &i in &active {
-                if fixed[i] > 0.0 {
-                    ll += fixed[i] * x[i].ln();
-                }
-            }
-            for (members, n) in &shared {
-                ll += *n as f64 * members.iter().map(|&(i, w)| w * x[i]).sum::<f64>().ln();
-            }
-            ll
-        };
-        let mut first = fixed.clone();
-        let mut second = fixed.clone();
-        let mut proposal = fixed.clone();
-        let mass: f64 = active.iter().map(|&i| counts[i]).sum();
-        while !converged && iterations < MAX_STEPS {
-            step(&counts, &mut first);
-            step(&first, &mut second);
-            iterations += 2;
-            // Always measure the ordinary EM residual, never the extrapolation.
-            converged = active
-                .iter()
-                .map(|&i| (second[i] - first[i]).abs())
-                .sum::<f64>()
-                < tolerance;
-            if !converged && iterations < MAX_STEPS {
-                // Squared extrapolation for nearly indistinguishable isoforms.
-                // Reject steps that lower the likelihood. A positive floor
-                // keeps a class alive even when all of its targets lack unique reads.
-                let mut rr = 0.0;
-                let mut vv = 0.0;
-                for &i in &active {
-                    let r = first[i] - counts[i];
-                    rr += r * r;
-                    vv += (second[i] - first[i] - r).powi(2);
-                }
-                let alpha = (rr / vv).sqrt().clamp(1.0, 1000.0);
-                let mut sum = 0.0;
-                for &i in &active {
-                    let r = first[i] - counts[i];
-                    let v = second[i] - first[i] - r;
-                    proposal[i] = (counts[i] + alpha * (2.0 * r + alpha * v))
-                        .max(fixed[i])
-                        .max(1e-12);
-                    sum += proposal[i];
-                }
-                for &i in &active {
-                    proposal[i] *= mass / sum;
-                }
-                step(&proposal, &mut first);
-                iterations += 1;
-                if likelihood(&first) >= likelihood(&second) {
-                    std::mem::swap(&mut first, &mut second);
-                }
-            }
-            std::mem::swap(&mut counts, &mut second);
+        let mut groups = BTreeMap::<usize, Vec<WeightedClass>>::new();
+        for (ids, n) in shared {
+            groups
+                .entry(root(&mut parent, ids[0].0))
+                .or_default()
+                .push((ids, n));
         }
-        Estimate {
-            unique: self.unique,
-            ambiguous,
-            counts,
-            iterations,
-            converged,
+        let mut local = vec![usize::MAX; effective.len()];
+        for (_, mut group) in groups {
+            let mut active = Vec::new();
+            for (ids, _) in &mut group {
+                for (i, _) in ids {
+                    if local[*i] == usize::MAX {
+                        local[*i] = active.len();
+                        active.push(*i);
+                    }
+                    *i = local[*i];
+                }
+            }
+            let fixed: Vec<_> = active.iter().map(|&i| result.unique[i] as f64).collect();
+            let shared_only = fixed.iter().all(|&n| n == 0.0);
+            let (counts, steps, ok) = solve(&group, &fixed);
+            for (i, n) in active.into_iter().zip(counts) {
+                result.counts[i] = n;
+                result.unresolved[i] = shared_only || !ok;
+            }
+            result.iterations = result.iterations.max(steps);
+            result.converged &= ok;
+        }
+        result
+    }
+}
+
+fn solve(shared: &[WeightedClass], fixed: &[f64]) -> (Vec<f64>, usize, bool) {
+    let mut counts = fixed.to_vec();
+    for (ids, n) in shared {
+        for &(i, _) in ids {
+            counts[i] += *n as f64 / ids.len() as f64;
         }
     }
+    // Bound the change in total fragment mass, including rare targets.
+    let mass: f64 = counts.iter().sum();
+    let tolerance = 1e-7 * mass;
+    let mut iterations = 0;
+    let mut converged = false;
+    let mut matrix = subsets::Subsets::new(shared, fixed.len());
+    let step = |from: &[f64], to: &mut [f64], matrix: &mut Option<subsets::Subsets>| {
+        to.copy_from_slice(fixed);
+        if let Some(m) = matrix {
+            return m.step(from, to);
+        }
+        for (members, n) in shared {
+            let total: f64 = members.iter().map(|&(i, w)| w * from[i]).sum();
+            for &(i, w) in members {
+                to[i] += *n as f64 * (w * from[i]) / total;
+            }
+        }
+    };
+    let likelihood = |x: &[f64], matrix: &mut Option<subsets::Subsets>| {
+        let mut ll = 0.0;
+        for i in 0..fixed.len() {
+            if fixed[i] > 0.0 {
+                ll += fixed[i] * x[i].ln();
+            }
+        }
+        if let Some(m) = matrix {
+            return ll + m.likelihood(x);
+        }
+        for (members, n) in shared {
+            ll += *n as f64 * members.iter().map(|&(i, w)| w * x[i]).sum::<f64>().ln();
+        }
+        ll
+    };
+    let mut first = fixed.to_vec();
+    let mut second = fixed.to_vec();
+    let mut proposal = fixed.to_vec();
+    while !converged && iterations < MAX_STEPS {
+        step(&counts, &mut first, &mut matrix);
+        step(&first, &mut second, &mut matrix);
+        iterations += 2;
+        // Always measure the ordinary EM residual, never the extrapolation.
+        converged = second
+            .iter()
+            .zip(&first)
+            .map(|(a, b)| (a - b).abs())
+            .sum::<f64>()
+            < tolerance;
+        if !converged && iterations < MAX_STEPS {
+            // Squared extrapolation for nearly indistinguishable isoforms.
+            // Reject steps that lower the likelihood. A positive floor
+            // keeps a class alive even when all of its targets lack unique reads.
+            let mut rr = 0.0;
+            let mut vv = 0.0;
+            for i in 0..fixed.len() {
+                let r = first[i] - counts[i];
+                rr += r * r;
+                vv += (second[i] - first[i] - r).powi(2);
+            }
+            let alpha = (rr / vv).sqrt().clamp(1.0, 1000.0);
+            let mut sum = 0.0;
+            for i in 0..fixed.len() {
+                let r = first[i] - counts[i];
+                let v = second[i] - first[i] - r;
+                proposal[i] = (counts[i] + alpha * (2.0 * r + alpha * v))
+                    .max(fixed[i])
+                    .max(1e-12);
+                sum += proposal[i];
+            }
+            for value in &mut proposal {
+                *value *= mass / sum;
+            }
+            step(&proposal, &mut first, &mut matrix);
+            iterations += 1;
+            if likelihood(&first, &mut matrix) >= likelihood(&second, &mut matrix) {
+                std::mem::swap(&mut first, &mut second);
+            }
+        }
+        std::mem::swap(&mut counts, &mut second);
+    }
+    (counts, iterations, converged)
 }
 
 #[cfg(test)]
@@ -188,6 +244,7 @@ mod tests {
         classes.add(&[3], 10);
         let est = classes.fit(&[300., 300., 300., 600.]);
         assert_eq!(est.counts[..2], [25., 25.]);
+        assert_eq!(est.unresolved, [true, true, false, false]);
         assert!(est.counts[2] > est.counts[3]);
         assert!(est.iterations > 1 && est.converged);
     }

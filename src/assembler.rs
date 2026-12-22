@@ -98,6 +98,14 @@ pub struct AssembleArgs {
     )]
     orf_starts: Option<OrfStarts>,
 
+    /// Filter weak short paired eukaryotic candidates using graph fragments (experimental).
+    #[arg(long)]
+    refine: bool,
+
+    /// Graph fragment estimates and decisions. Without --refine, keep all candidates.
+    #[arg(long, value_name = "TSV")]
+    refine_report: Option<PathBuf>,
+
     /// Re-read the library and quantify the final FASTA (experimental).
     #[arg(long, value_name = "TSV")]
     quant_out: Option<PathBuf>,
@@ -130,6 +138,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         report: args.report,
         confidence: args.component_confidence,
         quant_out: args.quant_out,
+        refine: args.refine,
+        refine_report: args.refine_report,
         gfa: args.gfa,
         k: args.k,
         min_len: args.min_len,
