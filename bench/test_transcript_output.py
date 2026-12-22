@@ -29,12 +29,14 @@ class TranscriptOutputTests(TestCase):
                 "h\t100\t0\t100\t+\torg\t100\t0\t100\t100\t100\t60\n"
                 "h\t100\t0\t100\t+\tt4\t300\t0\t100\t100\t100\t0\n"
             )
-            lens = dict(u=300, x=200, y=200, f=100, g=100, h=100)
+            lens = {"u": 300, "x": 200, "y": 200, "f": 100, "g": 100, "h": 100}
             ts = {"t1", "t2", "t3"}
             info = output.analyze(lens, paf, ts | {"t4"}, ts, 2, 700)
             self.assertEqual(info["partial"], 1)
             self.assertEqual(info["union_recovered"], 3)
-            self.assertEqual(output.covered_bases([(170, 270), (0, 200), (0, 100)]), 270)
+            self.assertEqual(
+                output.covered_bases([(170, 270), (0, 200), (0, 100)]), 270
+            )
             sets = info["subsets"]
             self.assertEqual(sets["all"]["one_to_one"], 2)
             self.assertEqual(sets["by_records"]["one_to_one"], 1)
@@ -43,6 +45,27 @@ class TranscriptOutputTests(TestCase):
             self.assertEqual(sets["without_non_nuclear"]["f1"], 50)
             with self.assertRaises(ValueError):
                 output.analyze({}, paf, ts, ts, 2, 700)
+
+    def test_rerank_under_new_limits_and_validate_full_catalog(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rank.tsv"
+            header = "rank\ttranscript\tlength\tNumReads\tselected\n"
+            rows = "1\tz\t90\t5\ttrue\n2\tb\t100\t3\tfalse\n3\tc\t120\t1\tfalse\n"
+            lengths = {"c": 120, "b": 100, "z": 90}
+            for metric in ("NumReads", "mean_depth"):
+                path.write_text(header.replace("NumReads", metric) + rows)
+                subsets = output.limits(lengths, 1, 190, ranking=path)
+                self.assertEqual(subsets["by_bases"], {"z", "b"})
+                self.assertEqual(subsets["by_records"], {"z"})
+            for bad in (
+                rows.replace("90", "91"),
+                rows.replace("2\tb", "1\tb"),
+                rows.replace("b\t100", "z\t90"),
+                rows.splitlines()[0],
+            ):
+                path.write_text(header + bad)
+                with self.assertRaises(ValueError):
+                    output.limits(lengths, 1, 190, ranking=path)
 
     def test_no_eligible_reference_and_duplicate_ids(self):
         with TemporaryDirectory() as tmp:

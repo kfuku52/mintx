@@ -9,6 +9,7 @@ records, including unaligned records, before computing new matchings.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from collections import defaultdict
 from dataclasses import dataclass
@@ -31,11 +32,35 @@ def lengths_of(assembly: Path) -> dict[str, int]:
     return lengths
 
 
-def limits(lengths: dict[str, int], records: int, bases: int) -> dict[str, set[str]]:
-    """Longest first, stable ties. Stop before the first record exceeding the cap."""
+def read_ranking(path: Path, lengths: dict[str, int]) -> list[str]:
+    """Use all rows of a mintx select table, irrespective of its original cap."""
+    with path.open(newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        columns = ["rank", "transcript", "length", "NumReads", "selected"]
+        if reader.fieldnames not in (columns, [*columns[:3], "mean_depth", "selected"]):
+            raise ValueError("expected a mintx select ranking")
+        order = []
+        for rank, row in enumerate(reader, 1):
+            name = row["transcript"]
+            if int(row["rank"]) != rank or lengths.get(name) != int(row["length"]):
+                raise ValueError(f"bad rank or transcript length at rank {rank}")
+            order.append(name)
+    if len(order) != len(lengths) or set(order) != lengths.keys():
+        raise ValueError("ranking must contain every FASTA ID exactly once")
+    return order
+
+
+def limits(
+    lengths: dict[str, int], records: int, bases: int, *, ranking: Path | None = None
+) -> dict[str, set[str]]:
+    """Ranked or longest first. Stop before the first record exceeding the cap."""
     if records < 0 or bases < 0:
         raise ValueError("output limits must be nonnegative")
-    order = sorted(lengths, key=lengths.get, reverse=True)
+    order = (
+        read_ranking(ranking, lengths)
+        if ranking is not None
+        else sorted(lengths, key=lengths.get, reverse=True)
+    )
     by_bases = set()
     for q in order:
         if lengths[q] > bases:
@@ -138,9 +163,11 @@ def analyze(
     eligible: set[str],
     records: int,
     bases: int,
+    *,
+    ranking: Path | None = None,
 ) -> dict:
     hits = collect_hits(lengths, paf, nuclear, eligible)
-    subsets = limits(lengths, records, bases)
+    subsets = limits(lengths, records, bases, ranking=ranking)
     subsets["without_non_nuclear"] = subsets["all"] - hits.non_nuclear
     output = {}
     for name, keep in subsets.items():
@@ -163,6 +190,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("assembly", "paf", "nuclear", "quant"):
         parser.add_argument("--" + field, type=Path, required=True)
+    parser.add_argument(
+        "--ranking",
+        type=Path,
+        help="Full mintx select ranking TSV (default: longest first)",
+    )
     parser.add_argument("--records", type=int, required=True)
     parser.add_argument("--bases", type=int, required=True)
     args = parser.parse_args()
@@ -174,5 +206,6 @@ if __name__ == "__main__":
         ev.read_expressed_transcripts(args.quant) & ids,
         args.records,
         args.bases,
+        ranking=args.ranking,
     )
     print(json.dumps(result, indent=2))
