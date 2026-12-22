@@ -73,6 +73,15 @@ impl Reader {
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
         if !std::mem::take(&mut self.pending_header) {
+            let buf = self.input.fill_buf()?;
+            if buf.is_empty() {
+                return Ok(None);
+            }
+            if let Some((record, used)) = fastq_record(buf) {
+                self.input.consume(used);
+                self.line_no += 4;
+                return Ok(Some(record));
+            }
             loop {
                 if !self.read_line()? {
                     return Ok(None);
@@ -199,6 +208,42 @@ pub fn normalized_pair_id(id: &str) -> &str {
         .unwrap_or(id)
 }
 
+// Parse a complete four-line record directly from the reader buffer.
+// Leave wrapped, split, unterminated and malformed records untouched for
+// the general parser, including its UTF-8 and line-number diagnostics.
+fn fastq_record(buf: &[u8]) -> Option<(Record, usize)> {
+    if buf.first() != Some(&b'@') {
+        return None;
+    }
+    // Bound UTF-8 validation even when the reader has a large buffer.
+    // A split code point anywhere in this prefix selects the normal path.
+    let text = std::str::from_utf8(&buf[..buf.len().min(512)]).ok()?;
+    let (header, rest) = text.split_once('\n')?;
+    let (seq, rest) = rest.split_once('\n')?;
+    let (plus, rest) = rest.split_once('\n')?;
+    let (qual, rest) = rest.split_once('\n')?;
+    if !plus.starts_with('+') || seq.starts_with('+') {
+        return None;
+    }
+    let used = text.len() - rest.len();
+    let id = header[1..].trim_end_matches('\r');
+    let bases = seq.trim().as_bytes();
+    let quality = qual.trim_end_matches('\r').as_bytes();
+    if bases.is_empty() || bases.len() != quality.len() {
+        return None;
+    }
+    let mut seq = bases.to_vec();
+    normalize_sequence(&mut seq);
+    Some((
+        Record {
+            id: first_token(id),
+            seq,
+            qual: Some(quality.to_vec()),
+        },
+        used,
+    ))
+}
+
 fn first_token(header: &str) -> String {
     header
         .split_whitespace()
@@ -270,6 +315,42 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             let result = for_each_record(std::slice::from_ref(&path), |_| Ok(()));
             assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn buffered_fastq_matches_split_records_and_preserves_the_next_header() {
+        let input =
+            "@α comment\r\n aCguN \r\n+ desc\r\n I!@ \r\n@two\nacg\nt\n+\n!!\n!!\n>last\ngg";
+        let (fast, used) = fastq_record(input.as_bytes()).unwrap();
+        assert_eq!(fast.id, "α");
+        assert_eq!(fast.seq, b"ACGTN");
+        assert_eq!(fast.qual.as_deref(), Some(b" I!@ ".as_slice()));
+        assert!(input[used..].starts_with("@two"));
+        for size in 1..=input.len() {
+            let stream = BufReader::with_capacity(size, Cursor::new(input.as_bytes()));
+            let mut reader = Reader::from_bufread(Box::new(stream));
+            assert_eq!(reader.next_record().unwrap().unwrap(), fast);
+            assert_eq!(reader.next_record().unwrap().unwrap().seq, b"ACGT");
+            assert_eq!(reader.next_record().unwrap().unwrap().id, "last");
+            assert!(reader.next_record().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn buffered_fastq_leaves_long_and_invalid_records_for_diagnostics() {
+        let seq = "au".repeat(300);
+        let text = format!("@long\n{seq}\n+\n{}\n", "I".repeat(seq.len()));
+        assert!(fastq_record(text.as_bytes()).is_none());
+        let mut reader = Reader::from_bufread(Box::new(Cursor::new(text)));
+        assert_eq!(
+            reader.next_record().unwrap().unwrap().seq,
+            b"AT".repeat(300)
+        );
+        for bad in [b"@id\n+AA\n+\n!!!\n".as_slice(), b"@r\nAC\n+\n!\xff\n"] {
+            assert!(fastq_record(bad).is_none());
+            let mut reader = Reader::from_bufread(Box::new(Cursor::new(bad)));
+            assert!(reader.next_record().is_err());
         }
     }
 

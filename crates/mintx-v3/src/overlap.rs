@@ -127,11 +127,21 @@ impl Overlap {
             let left = offset.max(0) as usize;
             let right = (-offset).max(0) as usize;
             let n = (a.len() - left).min(b.len() - right);
-            let mut errors = 0;
+            // Past offset zero the overlap length can only decrease. Even
+            // a perfect match must be within ten points to affect the call.
+            if offset >= 0 && n + 10 < high {
+                break;
+            }
             // Negative offsets imply read-through. Keep the conservative
             // threshold there even if ordinary overlaps are often noisy.
             let max_errors = if noisy && right == 0 { n / 14 } else { n / 20 };
-            for j in (0..n).step_by(WORD_BASES) {
+            // Most offsets already fail in their first word.
+            let common = self.left[left] & self.right[right];
+            let mut errors = n.min(WORD_BASES) - common.count_ones() as usize;
+            if errors > max_errors {
+                continue;
+            }
+            for j in (WORD_BASES..n).step_by(WORD_BASES) {
                 let common = self.left[left + j] & self.right[right + j];
                 errors += (n - j).min(WORD_BASES) - common.count_ones() as usize;
                 if errors > max_errors {
@@ -322,6 +332,21 @@ mod tests {
             let before = left.clone();
             assert!(!Overlap::default().merge(&mut left, &read(&b, 30), Mode::Standard));
             assert_eq!(left, before);
+        }
+    }
+
+    #[test]
+    fn a_runner_up_exactly_ten_points_behind_still_blocks_merging() {
+        // A perfect match at offset zero and a shorter, periodic match.
+        // The shorter one need only be scored down to the ambiguity limit.
+        for repeat in [b"GATCGGCATA".as_slice(), b"GATCGGCATAT"] {
+            let read = repeat.repeat(5);
+            let mate = [read.as_slice(), b"CCCCCCCCCCCC"].concat();
+            let hit = Overlap::default().alignment(&read, &mate, false);
+            assert_eq!(
+                hit.map(|h| h.len),
+                (repeat.len() > 10).then_some(read.len())
+            );
         }
     }
 

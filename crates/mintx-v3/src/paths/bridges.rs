@@ -108,20 +108,32 @@ impl Bridges {
         let mut extended = Choices::new();
         let mut flanks = Flanks::default();
         let (mut left, mut right) = (Vec::new(), Vec::new());
+        // A segment can have thousands of partners. Remember orientations
+        // that have outgoing arms but no eligible tip among them. Dead ends
+        // must stay eligible for direct overlap, even at low support.
+        let mut blocked = vec![[false; 2]; graph.segments.len()];
         for (a, b, fragments) in support.links.iter() {
-            if a.index() == b.index() {
+            if a.index() == b.index()
+                || blocked[a.index()][a.strand()]
+                || blocked[b.index()][b.rev().strand()]
+            {
                 continue;
             }
-            if !graph.outgoing(graph.end(a)).is_empty()
-                || !graph.outgoing(graph.end(b.rev())).is_empty()
-            {
+            let left_internal = !graph.outgoing(graph.end(a)).is_empty();
+            if left_internal || !graph.outgoing(graph.end(b.rev())).is_empty() {
                 // A mate can land one segment before the break. Only use
                 // exact, independently covered tips within one graph step.
                 tips(graph, support, a, &mut left);
                 if left.is_empty() {
+                    blocked[a.index()][a.strand()] = left_internal;
                     continue;
                 }
                 tips(graph, support, b.rev(), &mut right);
+                if right.is_empty() {
+                    blocked[b.index()][b.rev().strand()] =
+                        !graph.outgoing(graph.end(b.rev())).is_empty();
+                    continue;
+                }
                 for &x in &left {
                     for &y in &right {
                         if x.index() == y.index()
