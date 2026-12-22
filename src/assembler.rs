@@ -8,10 +8,15 @@ use mintx_v3::{Config, Correction, FragmentStorage, HighDepth, Organism, Represe
 #[derive(Args, Debug)]
 pub struct AssembleArgs {
     /// Left/single-end FASTA or FASTQ input. Gzip is supported with the .gz suffix.
-    #[arg(short = '1', long, help_heading = "Reads and assembly")]
-    left: PathBuf,
+    #[arg(
+        short = '1',
+        long,
+        required_unless_present = "long",
+        help_heading = "Reads and assembly"
+    )]
+    left: Option<PathBuf>,
 
-    /// Long RNA reads in FASTA/FASTQ, optionally gzipped.
+    /// Long RNA reads (experimental). With -1, resolve graph paths. Alone, build consensus inserts.
     #[arg(long, value_name = "FILE", help_heading = "Long reads")]
     long: Option<PathBuf>,
 
@@ -25,10 +30,10 @@ pub struct AssembleArgs {
     long_platform: Option<mintx_v3::long::Platform>,
 
     /// Report long-read evidence without adding new paths.
-    #[arg(long, requires = "long", help_heading = "Long reads")]
+    #[arg(long, requires_all = ["long","left"], help_heading = "Long reads")]
     long_map_only: bool,
 
-    /// Per-transcript counts of spanning long reads. Separate from quantification.
+    /// Long-read support per transcript, or cluster sizes in long-only mode.
     #[arg(
         long,
         requires = "long",
@@ -38,7 +43,12 @@ pub struct AssembleArgs {
     long_evidence: Option<PathBuf>,
 
     /// Right paired-end input. Mate IDs are always checked.
-    #[arg(short = '2', long, help_heading = "Reads and assembly")]
+    #[arg(
+        short = '2',
+        long,
+        help_heading = "Reads and assembly",
+        requires = "left"
+    )]
     right: Option<PathBuf>,
 
     /// Output transcript FASTA.
@@ -46,7 +56,7 @@ pub struct AssembleArgs {
     output: PathBuf,
 
     /// K-mer length. Use 0 for automatic selection or an odd k from 15 to 31.
-    #[arg(short, long, default_value_t = 0)]
+    #[arg(short, long, default_value_t = 0, requires = "left")]
     k: usize,
 
     /// Minimum output sequence length in bases.
@@ -62,27 +72,27 @@ pub struct AssembleArgs {
     max_memory: Option<mintx_v3::MemoryLimit>,
 
     /// Trim 3-prime FASTQ ends below mean Q20 over four bases, keeping at least 15 bases (experimental).
-    #[arg(long)]
+    #[arg(long, requires = "left")]
     trim_quality: bool,
 
     /// Correct substitutions before graph construction (default auto).
-    #[arg(long, value_name = "auto|on|off")]
+    #[arg(long, value_name = "auto|on|off", requires = "left")]
     correction: Option<Correction>,
 
     /// Retain short paired-read fragments that pass the other filters.
-    #[arg(long)]
+    #[arg(long, requires = "left")]
     keep_short_fragments: bool,
 
     /// Filter short single-end walks or apply extra paired checks below depth two. Eukaryotes only. May lose short transcripts.
-    #[arg(long)]
+    #[arg(long, requires = "left")]
     prune_shallow_fragments: bool,
 
     /// Assembly model (default eukaryote).
-    #[arg(long, value_name = "eukaryote|prokaryote")]
+    #[arg(long, value_name = "eukaryote|prokaryote", requires = "left")]
     organism: Option<Organism>,
 
     /// High-depth filtering (default auto, requires strong local support).
-    #[arg(long, value_name = "auto|on|off")]
+    #[arg(long, value_name = "auto|on|off", requires = "left")]
     high_depth: Option<HighDepth>,
 
     /// Fragment storage (default auto, spill to disk at 32 MiB of encoded runs).
@@ -91,10 +101,16 @@ pub struct AssembleArgs {
         value_name = "auto|memory|disk",
         help_heading = "Temporary storage"
     )]
+    #[arg(requires = "left")]
     fragment_storage: Option<FragmentStorage>,
 
     /// Existing temporary directory. Does not change the storage policy.
-    #[arg(long, value_name = "DIR", help_heading = "Temporary storage")]
+    #[arg(
+        long,
+        value_name = "DIR",
+        help_heading = "Temporary storage",
+        requires = "left"
+    )]
     scratch_dir: Option<PathBuf>,
 
     /// Also write one full transcript per inferred isoform group.
@@ -103,6 +119,7 @@ pub struct AssembleArgs {
         value_name = "FASTA",
         help_heading = "Representative transcripts"
     )]
+    #[arg(requires = "left")]
     representatives: Option<PathBuf>,
 
     /// Write group membership and ORF lengths for all transcripts.
@@ -142,7 +159,7 @@ pub struct AssembleArgs {
     orf_starts: Option<OrfStarts>,
 
     /// Re-read the library and quantify the final FASTA (experimental).
-    #[arg(long, value_name = "TSV")]
+    #[arg(long, value_name = "TSV", requires = "left")]
     quant_out: Option<PathBuf>,
 
     /// Key/value report.
@@ -150,24 +167,63 @@ pub struct AssembleArgs {
     report: Option<PathBuf>,
 
     /// Assembly graph in GFA1 format.
-    #[arg(long, help_heading = "Diagnostics")]
+    #[arg(long, help_heading = "Diagnostics", requires = "left")]
     gfa: Option<PathBuf>,
 
     /// Per-transcript confidence metrics (TSV).
-    #[arg(long, help_heading = "Diagnostics")]
+    #[arg(long, help_heading = "Diagnostics", requires = "left")]
     component_confidence: Option<PathBuf>,
 
     /// Stream rejected candidate sequences with filter reasons.
-    #[arg(long, value_name = "FASTA", help_heading = "Diagnostics")]
+    #[arg(
+        long,
+        value_name = "FASTA",
+        help_heading = "Diagnostics",
+        requires = "left"
+    )]
     filtered: Option<PathBuf>,
 }
 
 pub fn run(args: AssembleArgs) -> Result<()> {
+    let memory = args.max_memory.unwrap_or_default();
+    let reads = args.long.map(|path| mintx_v3::long::LongReads {
+        path,
+        platform: args.long_platform.unwrap_or_default(),
+        evidence: args.long_evidence,
+        map_only: args.long_map_only,
+    });
+    if reads
+        .as_ref()
+        .is_some_and(|r| r.platform == mintx_v3::long::Platform::Auto)
+    {
+        eprintln!("mintx long: auto uses a conservative preset. Specify --long-platform for known chemistry.");
+    }
+    let Some(left) = args.left else {
+        let reads = reads
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("provide -1 or --long"))?;
+        eprintln!(
+            "mintx long: experimental consensus of coextensive inserts. Singletons are excluded."
+        );
+        let stats = mintx_v3::long::assemble(
+            reads,
+            &args.output,
+            args.report.as_deref(),
+            args.min_len,
+            args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
+            memory,
+        )?;
+        eprintln!(
+            "mintx long: {} consensus transcripts ({} bases) supported by {} of {} reads",
+            stats.output_records, stats.output_bases, stats.supported_reads, stats.input_records
+        );
+        return Ok(());
+    };
     let representatives = args.representatives.map(|fasta| RepresentativeOutput {
         fasta,
         map: args.representative_map,
     });
-    let defaults = Config::new(args.left, args.output);
+    let defaults = Config::new(left, args.output);
     let config = Config {
         right: args.right,
         report: args.report,
@@ -192,18 +248,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         orf_starts: args.orf_starts,
         ..defaults
     };
-    let memory = args.max_memory.unwrap_or_default();
-    let stats = if let Some(path) = args.long {
-        mintx_v3::assemble_hybrid(
-            &config,
-            memory,
-            &mintx_v3::long::LongReads {
-                path,
-                platform: args.long_platform.unwrap_or_default(),
-                evidence: args.long_evidence,
-                map_only: args.long_map_only,
-            },
-        )?
+    let stats = if let Some(reads) = &reads {
+        mintx_v3::assemble_hybrid(&config, memory, reads)?
     } else {
         mintx_v3::assemble_with_limit(&config, memory)?
     };

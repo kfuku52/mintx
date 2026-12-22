@@ -1,5 +1,9 @@
 //! Evidence from a separate library of long RNA reads. Keep each molecule
 //! intact. Pairwise votes cannot distinguish distant combinations of forks.
+mod align;
+mod denovo;
+pub use denovo::{assemble, ConsensusStats};
+
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::PathBuf;
@@ -356,6 +360,41 @@ enum Projection {
     Internal(Vec<Handle>),
 }
 
+// Use base and record limits together. One unusually long insert can
+// exceed the batch target and is still processed as a single molecule.
+fn batches(
+    reader: &mut Reader,
+    memory: MemoryLimit,
+    mut visit: impl FnMut(Vec<Vec<u8>>) -> Result<()>,
+) -> Result<(usize, usize)> {
+    let (mut records, mut total) = (0, 0);
+    loop {
+        let mut batch = Vec::new();
+        let mut bases = 0;
+        while bases < 4 * 1024 * 1024 && batch.len() < 4096 {
+            let Some(record) = reader.next_record()? else {
+                break;
+            };
+            ensure!(
+                !record.seq.is_empty(),
+                "empty sequence in long-read input: {}",
+                record.id
+            );
+            bases += record.seq.len();
+            batch.push(record.seq);
+        }
+        if batch.is_empty() {
+            break;
+        }
+        records += batch.len();
+        total += bases;
+        memory.check("long-read batch")?;
+        visit(batch)?;
+    }
+    ensure!(records > 0, "empty long-read input");
+    Ok((records, total))
+}
+
 pub(crate) fn map(
     input: &LongReads,
     graph: &Compact,
@@ -372,22 +411,7 @@ pub(crate) fn map(
     let mut votes = BTreeMap::<Vec<Handle>, Votes>::new();
     let index = Index::build(graph, input.platform, memory)?;
     stats.unique_seeds = index.locations.len();
-    loop {
-        let mut batch = Vec::new();
-        let mut bases = 0;
-        while bases < 4 * 1024 * 1024 && batch.len() < 4096 {
-            let Some(record) = reader.next_record()? else {
-                break;
-            };
-            bases += record.seq.len();
-            batch.push(record.seq);
-        }
-        if batch.is_empty() {
-            break;
-        }
-        stats.records += batch.len();
-        stats.bases += bases;
-        memory.check("long-read batch")?;
+    (stats.records, stats.bases) = batches(&mut reader, memory, |batch| {
         let workers = threads.min(batch.len());
         let results = crate::parallel::ordered(workers, |worker| {
             let mut blocks = Vec::new();
@@ -413,9 +437,8 @@ pub(crate) fn map(
                 }
             }
         }
-        memory.check("long-read projection")?;
-    }
-    ensure!(stats.records > 0, "empty long-read input");
+        memory.check("long-read projection")
+    })?;
     drop(index);
     for tx in &assembly.transcripts {
         stats.counts.push(

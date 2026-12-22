@@ -54,3 +54,46 @@ Use `--long-map-only` to observe the evidence without changing the catalog.
 - A missing segment in the short-read graph cannot be reconstructed by
   this pass. Reads crossing such gaps, or with long unanchored intervals,
   may be uninformative. A zero count is not evidence against an isoform.
+
+## Long reads alone
+
+```sh
+mintx assemble --long inserts.fq.gz --long-platform pacbio \
+  --long-evidence clusters.tsv --report stats.tsv -o consensus.fa \
+  --max-memory 8G -t 4
+```
+
+This experimental mode targets **multiple nearly full-length reads per
+isoform**. It cannot extend one partial insert using overlapping pieces of
+another. Provide oriented reads for `ont-drna`. Other presets accept either
+strand. Input order matters because the first member sets the template for
+each cluster. Keep input order fixed to compare different thread counts.
+
+1. Select a strand-invariant subset of closed syncmers. Omit seeds repeated
+   within a read or indexed in more than 24 clusters. Seed lengths for
+   `pacbio`, `auto`, `ont-cdna` and `ont-drna` are 21, 17, 13 and 11.
+2. Shortlist up to four templates using seed matches at compatible offsets.
+   Require two nonoverlapping anchors and globally align intervals between
+   them, including both ends. Long unanchored regions, large gaps and
+   divergent sequence are rejected. The maximum total edit fractions are
+   3%, 12%, 18% and 22% respectively. These are algorithm parameters, not
+   estimates of sequencer accuracy.
+3. Use the closest accepted template or start a new cluster. Call changes
+   against the template by strict majority of the first 31 members,
+   including the template. Ties retain the template. Discard singletons
+   and consensuses below `--min-len`.
+4. Report `cluster_reads` and `consensus_reads` per FASTA record in
+   `--long-evidence`. The first counts all cluster members and the second
+   counts those used for base calls. Neither is a TPM or a UMI count.
+
+The cluster index and templates reside in RAM. The same cooperative
+`--max-memory` checks apply. Sketches are computed in parallel, assignment
+is ordered. Short-read graph options, including `--scratch-dir`, `--gfa`,
+`--representatives` and `--quant-out`, require `-1`. The separate
+`mintx quant` command still requires short reads for quantification.
+
+Closely related isoforms can collapse if their differences resemble
+sequencing errors. Truncated copies can form separate clusters. High error
+rates can split a cluster or leave no supported consensus. In particular,
+test ONT recovery on controls from the same protocol before relying on this
+mode. Singleton removal may bias the result toward highly expressed genes.

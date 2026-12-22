@@ -274,3 +274,93 @@ fn a_molecule_can_resolve_more_than_64_segments() {
             > 64
     );
 }
+
+fn only(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args([
+            "assemble", "--long", "long.fa", "-o", "out.fa", "--report", "report",
+        ])
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn consensus_corrects_errors_and_keeps_distant_alternatives_separate() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let seqs = library(dir);
+    let mut data = String::new();
+    for (i, seq) in seqs.iter().enumerate() {
+        let mut noisy = seq.clone();
+        noisy.remove(703);
+        noisy.insert(1200, 'G');
+        noisy.replace_range(210..211, "N");
+        data.push_str(&format!(
+            ">a{i}\n{noisy}\n>b{i}\n{}\n>c{i}\n{seq}\n",
+            rc(seq)
+        ));
+    }
+    data.push_str(&format!(">singleton\n{}\n", dna(&mut 15, 802)));
+    fs::write(dir.join("long.fa"), data).unwrap();
+    let mut expected: Vec<_> = seqs.iter().map(|s| rc(s).min(s.clone())).collect();
+    expected.sort();
+    let mut previous = None;
+    for n in ["1", "4"] {
+        let result = only(
+            dir,
+            &[
+                "--long-platform",
+                "pacbio",
+                "--long-evidence",
+                "support",
+                "-t",
+                n,
+                "--max-memory",
+                "1G",
+            ],
+        );
+        assert!(result.status.success(), "{result:?}");
+        let mut actual = records(dir);
+        actual.sort();
+        assert_eq!(actual, expected);
+        let support = fs::read_to_string(dir.join("support")).unwrap();
+        assert_eq!(support.matches("\t3\t3\n").count(), 4);
+        let now = (fs::read(dir.join("out.fa")).unwrap(), support);
+        if let Some(old) = previous {
+            assert_eq!(now, old);
+        }
+        previous = Some(now);
+    }
+}
+
+#[test]
+fn long_only_skips_singletons_and_rejects_inapplicable_graph_flags() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let seq = dna(&mut 2, 502);
+    fs::write(
+        dir.join("long.fa"),
+        format!(">x\n{seq}\n>y\n{}\n", rc(&seq)),
+    )
+    .unwrap();
+    let result = only(dir, &["--long-platform", "ont-drna"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(records(dir).is_empty());
+    let result = only(dir, &["--long-platform", "ont-cdna"]);
+    assert!(result.status.success());
+    assert_eq!(records(dir).len(), 1);
+    for args in [
+        vec!["-2", "long.fa"],
+        vec!["--long-map-only"],
+        vec!["--gfa", "out.gfa"],
+        vec!["--quant-out", "quant"],
+        vec!["--max-memory", "1"],
+        vec!["--long-evidence", "long.fa"],
+        vec!["-k", "21"],
+    ] {
+        assert!(!only(dir, &args).status.success(), "{args:?}");
+        assert_eq!(records(dir).len(), 1);
+    }
+}

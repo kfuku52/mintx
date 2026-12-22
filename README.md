@@ -9,7 +9,7 @@
 
 **MinTx** (pronounced **min-tex**) is a de novo transcriptome assembler for short-read RNA-seq. The [assembler](docs/v3.md) builds a sparse graph in memory and uses fragments spanning alternative paths to reconstruct transcripts.
 
-This development build ships one assembler, v3. Run `mintx assemble` directly. See the [migration notes](docs/v3.md#migrating-development-commands) for changes to earlier commands.
+Run `mintx assemble` directly. [Experimental long RNA reads](docs/long_reads.md) can resolve paths in a short-read assembly or form standalone consensus sequences from nearly full-length inserts. See the [migration notes](docs/v3.md#migrating-development-commands) for changes to earlier commands.
 
 ## Highlights
 
@@ -55,6 +55,8 @@ mintx assemble -t 4 \
 ```
 
 Use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
+
+For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the command above. For [long reads alone](docs/long_reads.md#long-reads-alone), omit both short-read files and `--gfa`. This experimental mode omits singletons and has limited recovery on noisy or incomplete reads.
 
 On Linux or macOS, `--max-memory 8G` sets a [process RSS budget](docs/v3.md) for `assemble` or `quant`. Mintx checks memory between batches and stages, so temporary overshoot is possible. For assembly, use `--scratch-dir DIR` to place temporary data on a local disk.
 
