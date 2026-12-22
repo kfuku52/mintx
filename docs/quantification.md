@@ -56,6 +56,7 @@ One row per representative in full FASTA order, including groups with zero suppo
 Group and transcript tables have the same total fragment count and total
 TPM up to rounding. These groups are inferred from graph overlap. Similar
 genes can share a group, and transcripts from one gene can form several groups.
+See the [eight-library group totals and representative selection experiment](representative_expression_2026-12-22.md).
 
 ## Transcript table
 

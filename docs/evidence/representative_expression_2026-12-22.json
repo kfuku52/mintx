@@ -1,0 +1,569 @@
+{
+  "binary_sha256": "74d8240f4e5edbf4387b22bb8f6ef72cdeaaa3cdba793985dacda51f89fee168",
+  "program_commit": "aa4e4cc2",
+  "scorer_commit": "cee3b8ae",
+  "panel": {
+    "SRR12023559": {
+      "code": 1,
+      "tx": 28392,
+      "rep": 23728,
+      "assigned": 888928,
+      "tpm": 1000000.000133,
+      "hashes": {
+        "full.fa": "ee2c41bf7b663755812a629830958c37a96f472d2b952d16bdf689cb02a1aff9",
+        "rep.fa": "6fa780072378326cceeab51d37b8b1eb0fe8dc0b6f89b70fa7454ec7ea5b587f",
+        "tx.tsv": "bb003a919f802e056412db45c931b5538c1165e80c26bffaf5c2d58601657a9f",
+        "map.tsv": "779dd9720f49515106e29ee9b71771c48f03e839bc47977f6023e52de09dc386",
+        "group.tsv": "4c5d79170c7f770121ebd7a6e22939a93ef066bef3302eaf0103915f5705e88d",
+        "rna.paf": "48d147662e29de251f02e3ab7de0e182ad566b99e3749c309566eba0a554850d"
+      },
+      "targets": 22803,
+      "gene_ids": 20591,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 23728,
+          "coding": 10165,
+          "orf_aa": 3263052,
+          "selected_tpm": 902373.852049,
+          "recovered": 3513,
+          "recovered95": 1946,
+          "genes": 3513,
+          "f1": 15.099611012013497,
+          "bases": 20988981
+        },
+        "highest_expression": {
+          "changed": 1204,
+          "records": 23728,
+          "coding": 9982,
+          "orf_aa": 3203217,
+          "selected_tpm": 936737.981904,
+          "recovered": 3505,
+          "recovered95": 1944,
+          "genes": 3505,
+          "f1": 15.065225333648536,
+          "bases": 20878013
+        },
+        "balanced": {
+          "changed": 562,
+          "records": 23728,
+          "coding": 10165,
+          "orf_aa": 3261237,
+          "selected_tpm": 919514.051795,
+          "recovered": 3536,
+          "recovered95": 1960,
+          "genes": 3536,
+          "f1": 15.198469837312759,
+          "bases": 20998020
+        }
+      },
+      "multi_member_groups": 3530
+    },
+    "SRR8306012": {
+      "code": 1,
+      "tx": 9376,
+      "rep": 8039,
+      "assigned": 824585,
+      "tpm": 1000000.000003,
+      "hashes": {
+        "full.fa": "6699f4be1f6e50f8a77a53cf81d63a0d00181d90615a345491213f436ba62e22",
+        "rep.fa": "30b6162362f1b45c9e400b174a750b91d94009488b67d09a641a7e5ed66ceba9",
+        "tx.tsv": "1facdb0c1d7926e640ce8e2c496d4575f41aec498dbe9aece121b0486fc8b044",
+        "map.tsv": "ed6bae067e28e296f657aea3283593267f7d83c86bbfc099f14d16e0367809ae",
+        "group.tsv": "bd2b47d390ccfd897b06169921fa408fec0535460d6a9af3869d12f68b75ea9b",
+        "rna.paf": "7a7dcf2afe7da3bf13226fd2d99e852e081636bb9876a3cce2fb55e59e7bc61b"
+      },
+      "targets": 8197,
+      "gene_ids": 8066,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 8039,
+          "coding": 2971,
+          "orf_aa": 625126,
+          "selected_tpm": 653056.455156,
+          "recovered": 522,
+          "recovered95": 332,
+          "genes": 522,
+          "f1": 6.430155210643015,
+          "bases": 5821019
+        },
+        "highest_expression": {
+          "changed": 294,
+          "records": 8039,
+          "coding": 2927,
+          "orf_aa": 612808,
+          "selected_tpm": 807605.227928,
+          "recovered": 526,
+          "recovered95": 337,
+          "genes": 526,
+          "f1": 6.479428430647943,
+          "bases": 5790685
+        },
+        "balanced": {
+          "changed": 160,
+          "records": 8039,
+          "coding": 2971,
+          "orf_aa": 624744,
+          "selected_tpm": 734361.267378,
+          "recovered": 528,
+          "recovered95": 338,
+          "genes": 528,
+          "f1": 6.504065040650406,
+          "bases": 5825453
+        }
+      },
+      "multi_member_groups": 812
+    },
+    "SRR9945457": {
+      "code": 1,
+      "tx": 14526,
+      "rep": 12707,
+      "assigned": 833664,
+      "tpm": 1000000.000049,
+      "hashes": {
+        "full.fa": "179e530805b6969289d1cc87a09af844029832d05af40507c7da11920844ec84",
+        "rep.fa": "1bcdf0cdb4332bb7f9201968ef106c0b55d69b45ead8647d4ec0e1358bcae58e",
+        "tx.tsv": "db2a2ffea338fcf28cd2c55db6d5d4cd890b3f8f4b64b00904d114e3d35430c8",
+        "map.tsv": "1ceb36f04b0b7d9a4f86ee31a57b6d796b0cb0ef2ec62f34ff5f51d13665af02",
+        "group.tsv": "e2b86156c927c4d6c340e5938e7a5493e15d53e78356cafc500be4d5adcd26cd",
+        "rna.paf": "b52e7a2f8d15a1c3d7088a174639ebd8342b13329383781fcd7e4d034e07bbe9"
+      },
+      "targets": 10105,
+      "gene_ids": 10073,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 12707,
+          "coding": 5453,
+          "orf_aa": 1414640,
+          "selected_tpm": 882672.270038,
+          "recovered": 743,
+          "recovered95": 381,
+          "genes": 743,
+          "f1": 6.5141153778712955,
+          "bases": 8913008
+        },
+        "highest_expression": {
+          "changed": 447,
+          "records": 12707,
+          "coding": 5383,
+          "orf_aa": 1385436,
+          "selected_tpm": 927999.227724,
+          "recovered": 743,
+          "recovered95": 378,
+          "genes": 743,
+          "f1": 6.5141153778712955,
+          "bases": 8831168
+        },
+        "balanced": {
+          "changed": 204,
+          "records": 12707,
+          "coding": 5453,
+          "orf_aa": 1413622,
+          "selected_tpm": 900182.256855,
+          "recovered": 748,
+          "recovered95": 381,
+          "genes": 748,
+          "f1": 6.557951955111345,
+          "bases": 8915061
+        }
+      },
+      "multi_member_groups": 1135
+    },
+    "SRR26924267": {
+      "code": 6,
+      "tx": 23037,
+      "rep": 19820,
+      "assigned": 885321,
+      "tpm": 1000000.000082,
+      "hashes": {
+        "full.fa": "9c2d56ef1970ab8ad69500d218c84d36768cfd8685e82906b9818ee96ef28857",
+        "rep.fa": "3cd3f3b5d58eba445b99aea70063ea4ebbd9c1ffd3b34e5e219d02834c855df7",
+        "tx.tsv": "2125c61f74abc511566b09c9bd8085869b0fdb6d783de9cb4ddd7caf4221ea70",
+        "map.tsv": "562775a3ba915f179f72a815230269655be335c39f6e345dbdf10ceab4b99110",
+        "group.tsv": "602b3f66e9c300ac6a0d2f142c0ca83414d86c70dcbd75b08c32af1c88471d3f",
+        "rna.paf": "53ab373fa84405a2c96504e6fd42bc43f095c25654ce21bcb565cb5589caf1cb"
+      },
+      "targets": 14187,
+      "gene_ids": 14187,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 19820,
+          "coding": 9877,
+          "orf_aa": 2537910,
+          "selected_tpm": 769100.839994,
+          "recovered": 1193,
+          "recovered95": 378,
+          "genes": 1193,
+          "f1": 7.016202546534537,
+          "bases": 14825420
+        },
+        "highest_expression": {
+          "changed": 811,
+          "records": 19820,
+          "coding": 9763,
+          "orf_aa": 2498749,
+          "selected_tpm": 891874.121149,
+          "recovered": 1211,
+          "recovered95": 382,
+          "genes": 1211,
+          "f1": 7.122063104654924,
+          "bases": 14758786
+        },
+        "balanced": {
+          "changed": 407,
+          "records": 19820,
+          "coding": 9877,
+          "orf_aa": 2535932,
+          "selected_tpm": 830770.29574,
+          "recovered": 1200,
+          "recovered95": 381,
+          "genes": 1200,
+          "f1": 7.057370541359132,
+          "bases": 14823565
+        }
+      },
+      "multi_member_groups": 2337
+    },
+    "SRR31059543": {
+      "code": 1,
+      "tx": 13459,
+      "rep": 12116,
+      "assigned": 861893,
+      "tpm": 1000000.000001,
+      "hashes": {
+        "full.fa": "c0a0e6b6c7fca544d9593e4954cf2f95c443e579c83bfcbb4016206adcc00dfd",
+        "rep.fa": "ee5d7df8da4e5a148dfde9f90db5fe4a2003ba8a89c91a3386c92a60b9f779d1",
+        "tx.tsv": "2f3cf2b6c3a67d84041f9f434f40bfdaa04632e49f287a1717fb455487dd9694",
+        "map.tsv": "d8fa493fa2b9735eb9a5133c723c1540f70c35306b4ec9743bc408bf6143d6bf",
+        "group.tsv": "e8ea4d37f28156a45ded8b858abc9b3af676fb876881ba7bd747496d03fbfd1a",
+        "rna.paf": "b2eba1c85d137930b14c4bb23968020bcae150aebbe9330326b6c68ae7b80843"
+      },
+      "targets": 9196,
+      "gene_ids": 9186,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 12116,
+          "coding": 1940,
+          "orf_aa": 562870,
+          "selected_tpm": 769197.394161,
+          "recovered": 1084,
+          "recovered95": 518,
+          "genes": 1084,
+          "f1": 10.172672672672673,
+          "bases": 7739568
+        },
+        "highest_expression": {
+          "changed": 341,
+          "records": 12116,
+          "coding": 1881,
+          "orf_aa": 545072,
+          "selected_tpm": 893460.180447,
+          "recovered": 1091,
+          "recovered95": 525,
+          "genes": 1091,
+          "f1": 10.238363363363364,
+          "bases": 7721465
+        },
+        "balanced": {
+          "changed": 163,
+          "records": 12116,
+          "coding": 1940,
+          "orf_aa": 562789,
+          "selected_tpm": 793595.357388,
+          "recovered": 1085,
+          "recovered95": 520,
+          "genes": 1085,
+          "f1": 10.182057057057056,
+          "bases": 7743184
+        }
+      },
+      "multi_member_groups": 942
+    },
+    "SRR10584696": {
+      "code": 1,
+      "tx": 19591,
+      "rep": 14589,
+      "assigned": 828302,
+      "tpm": 999999.999922,
+      "hashes": {
+        "full.fa": "dedc7a10139447e1308df2a2b9a47d69f67fed50a946774116e38dbaa3a27360",
+        "rep.fa": "f7b0d4edf9df4cc05ff694cfdc4e71a60c6b62d7756796a9e3dc98cee92050f9",
+        "tx.tsv": "ae0e7fd55631b4cef5ea4f27bd38f7c6ea0953d8e7e0718310202cb78af2a59a",
+        "map.tsv": "63f3ad6b638e74da60054c62876fdcfa44f85f5f78c7638bbf027ac954353515",
+        "group.tsv": "e47687eb21f438fdc83b37a77e09e3b48323f71da237b5910ac08e0dba54c02c",
+        "rna.paf": "f59a74abd89bd48057979d9e6e6a7b27628799f56669d1646869bf2f274efea3"
+      },
+      "targets": 20169,
+      "gene_ids": 20168,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 14589,
+          "coding": 4662,
+          "orf_aa": 1115393,
+          "selected_tpm": 678939.325517,
+          "recovered": 664,
+          "recovered95": 347,
+          "genes": 664,
+          "f1": 3.82070314747684,
+          "bases": 8463870
+        },
+        "highest_expression": {
+          "changed": 1417,
+          "records": 14589,
+          "coding": 4525,
+          "orf_aa": 1069027,
+          "selected_tpm": 743542.743355,
+          "recovered": 637,
+          "recovered95": 338,
+          "genes": 637,
+          "f1": 3.6653432303354623,
+          "bases": 8365715
+        },
+        "balanced": {
+          "changed": 1025,
+          "records": 14589,
+          "coding": 4662,
+          "orf_aa": 1114665,
+          "selected_tpm": 719638.198391,
+          "recovered": 655,
+          "recovered95": 347,
+          "genes": 655,
+          "f1": 3.768916508429714,
+          "bases": 8471683
+        }
+      },
+      "multi_member_groups": 3266
+    },
+    "SRR6475615": {
+      "code": 1,
+      "tx": 16642,
+      "rep": 12950,
+      "assigned": 805306,
+      "tpm": 1000000.000002,
+      "hashes": {
+        "full.fa": "208384a35cae7fe2716f32460ebf271c133cf137716d485356e0b1100f1a1191",
+        "rep.fa": "69af583116f330a67414cb1398414ae461499f35ef322ed92b64a45e8235e3e4",
+        "tx.tsv": "0d9137afe802cbbff2965e57696fd82318e17b6ecbec1e9f51203fdb02146336",
+        "map.tsv": "7684c4e6ed0f47ee431fac3db6b320d727cbbbcc6c164cdfa1b912d0ea5e4041",
+        "group.tsv": "b9ab85b55eb628c5ae8ece4b9030c0ad82bde89497aa3b10ae9b7be7c00f1289",
+        "rna.paf": "fb9d534eb0d4104389d5c0b14736ab8ffb028b2699b71888ed327c33aa00f03b"
+      },
+      "targets": 16049,
+      "gene_ids": 16040,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 12950,
+          "coding": 5827,
+          "orf_aa": 1733335,
+          "selected_tpm": 708040.610777,
+          "recovered": 1299,
+          "recovered95": 883,
+          "genes": 1299,
+          "f1": 8.9589296182627,
+          "bases": 11164961
+        },
+        "highest_expression": {
+          "changed": 928,
+          "records": 12950,
+          "coding": 5671,
+          "orf_aa": 1660466,
+          "selected_tpm": 858078.454782,
+          "recovered": 1332,
+          "recovered95": 903,
+          "genes": 1332,
+          "f1": 9.186523673230111,
+          "bases": 11057223
+        },
+        "balanced": {
+          "changed": 441,
+          "records": 12950,
+          "coding": 5827,
+          "orf_aa": 1731038,
+          "selected_tpm": 754066.337654,
+          "recovered": 1320,
+          "recovered95": 902,
+          "genes": 1320,
+          "f1": 9.103762198696506,
+          "bases": 11168240
+        }
+      },
+      "multi_member_groups": 2229
+    },
+    "SRR32097004": {
+      "code": 1,
+      "tx": 20506,
+      "rep": 14330,
+      "assigned": 933335,
+      "tpm": 999999.999993,
+      "hashes": {
+        "full.fa": "b29d15460508c15d0a20ed56ddf48e053d1fea4d9ed6b08b9aa0d0ccec7eaa0e",
+        "rep.fa": "7f876699b13eee11d67fd1982d1fb8fe00be14b3b12215db9ddffef9b756f4ad",
+        "tx.tsv": "b7995ba2a00fa12a7df84c6d38996b6656323b1998fab2871d6eafb9f3ffde7b",
+        "map.tsv": "035b912f131e443e5ba5580d458f5a768ac9ce2493e6bdedfb7b995e2b6e4be0",
+        "group.tsv": "de749fe579eb17b0fc82faf027dcf82b9f482fe7c56ec86983d30f902182dde7",
+        "rna.paf": "ee6ab312df4c35441d2b835f8fcdd95f343d11117ff5fd300b0374d8649a9454"
+      },
+      "targets": 10876,
+      "gene_ids": 10876,
+      "without_gene_id": 0,
+      "scores": {
+        "longest_orf": {
+          "changed": 0,
+          "records": 14330,
+          "coding": 4968,
+          "orf_aa": 1750424,
+          "selected_tpm": 729841.16807,
+          "recovered": 2307,
+          "recovered95": 1642,
+          "genes": 2307,
+          "f1": 18.305165436800763,
+          "bases": 12342538
+        },
+        "highest_expression": {
+          "changed": 1444,
+          "records": 14330,
+          "coding": 4806,
+          "orf_aa": 1678467,
+          "selected_tpm": 802497.660765,
+          "recovered": 2284,
+          "recovered95": 1623,
+          "genes": 2284,
+          "f1": 18.122669205744664,
+          "bases": 12216632
+        },
+        "balanced": {
+          "changed": 1037,
+          "records": 14330,
+          "coding": 4968,
+          "orf_aa": 1749644,
+          "selected_tpm": 775762.648654,
+          "recovered": 2314,
+          "recovered95": 1644,
+          "genes": 2314,
+          "f1": 18.360707767991748,
+          "bases": 12344718
+        }
+      },
+      "multi_member_groups": 3746
+    }
+  },
+  "reuse": {
+    "A": {
+      "run": "ERR16803549",
+      "md5": [
+        "ae76caeef0cc888374b89b3d3711b46e",
+        "c1fddb9ddde85bdf6c59c9beb7c24d17"
+      ],
+      "total": 583682,
+      "assigned": 378459,
+      "tx": 12727,
+      "groups": 9142,
+      "selected_tpm": {
+        "longest_orf": 779178.18898,
+        "highest_expression": 874417.88829,
+        "balanced": 809173.51004
+      },
+      "hashes": {
+        "all.fa": "75e4f9a8afeb3621c7d56a29e53e483ab61abfa51199f807ae38615ff22c30dc",
+        "map.tsv": "9ddd62930691182660442a7807fc9166460c2b7f9766d474cc23ed11163752b5",
+        "rep.fa": "cf3144a4bf622600408229beff6cc3a241862234e436f9bad13d95ee8655b884",
+        "A.groups": "399f0ab24bdd6c61fafdbe9c878a7777d4ab409ac16447e084ce899ef0929813",
+        "A.tsv": "bb4c4fd9d19dfa03fb4082a6b55e94dad97a72d42a5befdab04d2d816d86d51b"
+      }
+    },
+    "B": {
+      "run": "ERR16804251",
+      "md5": [
+        "49f85463de2cb3cf716f4b91eecba1f8",
+        "768c22c8053d20c0b039a4000b2445b3"
+      ],
+      "total": 569621,
+      "assigned": 220278,
+      "tx": 12727,
+      "groups": 9142,
+      "selected_tpm": {
+        "longest_orf": 623974.54259,
+        "highest_expression": 657911.75183,
+        "balanced": 642480.46417
+      },
+      "hashes": {
+        "all.fa": "75e4f9a8afeb3621c7d56a29e53e483ab61abfa51199f807ae38615ff22c30dc",
+        "map.tsv": "9ddd62930691182660442a7807fc9166460c2b7f9766d474cc23ed11163752b5",
+        "rep.fa": "cf3144a4bf622600408229beff6cc3a241862234e436f9bad13d95ee8655b884",
+        "B.groups": "9b46afb8b613637607967a31ff4d25b12179fb8fe17399ba9bf03844a5f74114",
+        "B.tsv": "7d5a6d8267787aa0611ac0c75990f98a9b14e6ecd1f3e812e8f9dd488af62919"
+      }
+    }
+  },
+  "rice_timings": [
+    {
+      "rep": 0,
+      "group": false,
+      "seconds": 6.8004,
+      "rss": 475217920,
+      "cpu": 15.7643
+    },
+    {
+      "rep": 0,
+      "group": true,
+      "seconds": 7.0373,
+      "rss": 590610432,
+      "cpu": 16.1367
+    },
+    {
+      "rep": 1,
+      "group": true,
+      "seconds": 6.962,
+      "rss": 592052224,
+      "cpu": 15.9858
+    },
+    {
+      "rep": 1,
+      "group": false,
+      "seconds": 7.0418,
+      "rss": 587972608,
+      "cpu": 16.2064
+    },
+    {
+      "rep": 2,
+      "group": false,
+      "seconds": 6.775,
+      "rss": 481460224,
+      "cpu": 15.6002
+    },
+    {
+      "rep": 2,
+      "group": true,
+      "seconds": 6.8454,
+      "rss": 595132416,
+      "cpu": 15.7741
+    },
+    {
+      "rep": 3,
+      "group": true,
+      "seconds": 6.7855,
+      "rss": 592543744,
+      "cpu": 15.6557
+    },
+    {
+      "rep": 3,
+      "group": false,
+      "seconds": 6.8452,
+      "rss": 589135872,
+      "cpu": 15.813
+    }
+  ]
+}
