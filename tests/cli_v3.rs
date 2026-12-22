@@ -387,10 +387,11 @@ fn v3_suppresses_an_isolated_fragment_but_preserves_its_graph_segment() {
 }
 
 #[test]
-fn shallow_fragment_pruning_requires_paired_eukaryotic_filtering() {
+fn shallow_fragment_pruning_requires_eukaryotic_filtering_for_both_layouts() {
     let temp = tempfile::tempdir().unwrap();
     for flags in [
-        vec![],
+        vec!["--organism", "prokaryote"],
+        vec!["--keep-short-fragments"],
         vec!["-2", "mates.fa", "--organism", "prokaryote"],
         vec!["-2", "mates.fa", "--keep-short-fragments"],
     ] {
@@ -401,6 +402,47 @@ fn shallow_fragment_pruning_requires_paired_eukaryotic_filtering() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("--prune-shallow-fragments"));
         assert!(!temp.path().join("out.fa").exists());
     }
+}
+
+#[test]
+fn single_end_fragment_pruning_is_opt_in_and_preserves_the_long_control() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut state = 9059_u64;
+    let control: String = (0..600)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect();
+    let mut input = String::new();
+    for (i, read) in (0..=450)
+        .step_by(50)
+        .map(|start| &control[start..start + 150])
+        .chain([&FRAGMENT[..150], &FRAGMENT[40..]])
+        .enumerate()
+    {
+        input.push_str(&format!(">r{i}\n{read}\n"));
+    }
+    fs::write(dir.join("reads.fa"), input).unwrap();
+    assert!(assemble(dir, &[]).status.success());
+    let original = fs::read_to_string(dir.join("out.fa")).unwrap();
+    assert!(original.contains(">tx2 len=190\n"));
+    assert!(assemble(
+        dir,
+        &["--prune-shallow-fragments", "--filtered", "discard.fa"]
+    )
+    .status
+    .success());
+    let filtered = fs::read_to_string(dir.join("out.fa")).unwrap();
+    assert_eq!(filtered, original.split(">tx2").next().unwrap());
+    assert!(filtered.contains(">tx1 len=600\n"));
+    assert!(fs::read_to_string(dir.join("discard.fa"))
+        .unwrap()
+        .contains("reason=singleton"));
+    let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(report.contains("mate_overlap\tsingle\n"));
+    assert!(report.contains("prune_shallow_fragments\ttrue\n"));
 }
 
 #[test]

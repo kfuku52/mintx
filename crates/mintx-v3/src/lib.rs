@@ -70,7 +70,7 @@ pub struct Config {
     pub threads: usize,
     pub correction: Correction,
     pub keep_short_fragments: bool,
-    /// Apply additional short-path filters below depth two in paired eukaryotic reads.
+    /// Enable short-path filtering for single-end eukaryotes or extra paired checks below depth two.
     pub prune_shallow_fragments: bool,
     pub organism: Organism,
     pub high_depth: HighDepth,
@@ -188,8 +188,8 @@ impl Config {
         ensure!(self.threads > 0, "v3 thread count must be positive");
         if self.prune_shallow_fragments {
             ensure!(
-                self.right.is_some() && self.organism == Organism::Eukaryote,
-                "--prune-shallow-fragments requires paired-end reads and --organism eukaryote"
+                self.organism == Organism::Eukaryote,
+                "--prune-shallow-fragments requires --organism eukaryote"
             );
             ensure!(
                 !self.keep_short_fragments,

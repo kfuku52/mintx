@@ -39,7 +39,7 @@ pub struct AssembleArgs {
     #[arg(long)]
     keep_short_fragments: bool,
 
-    /// Discard more fragments below depth two in paired eukaryotic reads. May lose short transcripts.
+    /// Filter short single-end walks or apply extra paired checks below depth two. Eukaryotes only. May lose short transcripts.
     #[arg(long)]
     prune_shallow_fragments: bool,
 

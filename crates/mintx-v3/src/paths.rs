@@ -731,9 +731,19 @@ impl Extender<'_> {
         }
     }
 
-    fn assemble(mut self, fragment_limit: usize, config: &crate::Config) -> Assembly {
+    fn assemble(mut self, paired_read_len: Option<usize>, config: &crate::Config) -> Assembly {
         let min_len = config.min_len;
         let eukaryote = config.organism == crate::Organism::Eukaryote;
+        let prune = config.prune_shallow_fragments && eukaryote;
+        // Single reads provide no estimate of insert length. On opt-in use
+        // the same absolute cap as for pairs, retaining the graph-size cap
+        // below. The extra depth-two tests rely on mate evidence.
+        const MAX_SHORT: usize = 300;
+        let fragment_limit = match paired_read_len {
+            Some(len) => len.saturating_mul(3).min(MAX_SHORT),
+            None if prune => MAX_SHORT,
+            None => 0,
+        };
         let g = self.graph;
         let mut order = (0..g.segments.len()).map(Handle::new).collect::<Vec<_>>();
         order.sort_by_key(|&id| Reverse((g.span(id), g.segment(id).mass)));
@@ -818,7 +828,7 @@ impl Extender<'_> {
                     self.audit.record(Reason::Tail, &tx.sequence);
                     return false;
                 }
-                if check && config.prune_shallow_fragments && eukaryote {
+                if check && prune && paired_read_len.is_some() {
                     if let Some(reason) = self.partial_walk(tx, fragment_limit) {
                         self.audit.record(reason, &tx.sequence);
                         return false;
@@ -874,8 +884,5 @@ pub(crate) fn infer(
         on_path: vec![false; graph.segments.len()],
         path: Vec::new(),
     }
-    .assemble(
-        paired_read_len.unwrap_or(0).saturating_mul(3).min(300),
-        config,
-    ))
+    .assemble(paired_read_len, config))
 }
