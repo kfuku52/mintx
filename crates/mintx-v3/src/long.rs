@@ -3,7 +3,10 @@
 mod align;
 mod denovo;
 pub mod quant;
-pub use denovo::{assemble, assemble_with_ends, ConsensusStats, EndOptions};
+pub use denovo::{
+    assemble, assemble_with_ends, assemble_with_options, ConsensusOptions, ConsensusStats,
+    EndOptions,
+};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
@@ -409,6 +412,10 @@ enum Projection {
     Internal(Vec<Handle>),
 }
 
+fn batch_full(bases: usize, records: usize) -> bool {
+    bases >= 4 * 1024 * 1024 || records >= 4096
+}
+
 // Use base and record limits together. One unusually long insert can
 // exceed the batch target and is still processed as a single molecule.
 fn batches(
@@ -420,7 +427,7 @@ fn batches(
     loop {
         let mut batch = Vec::new();
         let mut bases = 0;
-        while bases < 4 * 1024 * 1024 && batch.len() < 4096 {
+        while !batch_full(bases, batch.len()) {
             let Some(record) = reader.next_record()? else {
                 break;
             };

@@ -831,3 +831,33 @@ fn coding_rescue_uses_complete_orfs_and_keeps_read_supported_noncoding_rna() {
         1
     );
 }
+
+#[test]
+fn sorted_templates_keep_observed_ends_and_break_ties_by_input_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let truth = dna(&mut 708, 1800);
+    let short = &truth[300..];
+    let mut other = truth.clone();
+    other.replace_range(130..131, "N");
+    fs::write(
+        d.join("long.fa"),
+        format!(">s\n{short}\n>a\n{truth}\n>b\n{other}\n"),
+    )
+    .unwrap();
+    let opts = ["--long-platform", "pacbio", "--long-overlap"];
+    assert!(only(d, &opts).status.success());
+    assert_eq!(records(d), vec![rc(short).min(short.to_owned())]);
+    for threads in ["1", "4"] {
+        let args = [opts.as_slice(), &["--long-sort", "-t", threads]].concat();
+        let run = only(d, &args);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(records(d), vec![rc(&truth).min(truth.clone())]);
+        let report = fs::read_to_string(d.join("report")).unwrap();
+        assert!(report.contains("long_sort\tlength\n"));
+        assert!(report.contains("long_supported_reads\t3\n"));
+    }
+    assert!(!assemble(d, &["--long", "long.fa", "--long-sort"])
+        .status
+        .success());
+}

@@ -158,6 +158,14 @@ quantification pass above to estimate abundance for the combined catalog.
 
 ## Standalone inserts with variable ends
 
+With `--long-sort`, the longest observed reads get first choice as cluster
+templates. Each window closes at 131,072 records or 512 Mi bases, whichever
+comes first. A final insert can exceed the base limit. Sorting is stable by
+raw length before trimming, so equal lengths keep their input order. This
+uses additional RAM and can favor a long artifact. It is optional, applies
+only to standalone assembly, and is recorded as `long_sort` in the report.
+Keep the input order fixed even when sorting across multiple windows.
+
 Use `--long-overlap` to allow partial matches when the original full insert
 alignment fails. This is optional and applies only to standalone assembly.
 It allows up to one quarter of each insert to be clipped and requires at

@@ -47,6 +47,15 @@ pub struct AssembleArgs {
     )]
     long_trim_polya: bool,
 
+    /// Prefer longer templates in standalone assembly by sorting bounded batches.
+    #[arg(
+        long,
+        requires = "long",
+        conflicts_with = "left",
+        help_heading = "Long reads"
+    )]
+    long_sort: bool,
+
     /// Report long-read evidence without adding new paths.
     #[arg(long, requires_all = ["long","left"], help_heading = "Long reads")]
     long_map_only: bool,
@@ -233,16 +242,19 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         eprintln!(
             "mintx long: experimental consensus of coextensive inserts. Singletons are excluded."
         );
-        let stats = mintx_v3::long::assemble_with_ends(
+        let stats = mintx_v3::long::assemble_with_options(
             reads,
             &args.output,
             args.report.as_deref(),
             args.min_len,
             args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             memory,
-            mintx_v3::long::EndOptions {
-                overlap: args.long_overlap,
-                trim_polya: args.long_trim_polya,
+            mintx_v3::long::ConsensusOptions {
+                sort: args.long_sort,
+                ends: mintx_v3::long::EndOptions {
+                    overlap: args.long_overlap,
+                    trim_polya: args.long_trim_polya,
+                },
             },
         )?;
         eprintln!(

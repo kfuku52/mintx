@@ -25,6 +25,12 @@ pub struct EndOptions {
     pub overlap: bool,
 }
 
+#[derive(Default, Clone, Copy)]
+pub struct ConsensusOptions {
+    pub ends: EndOptions,
+    pub sort: bool,
+}
+
 // A run of twelve at the very end, allowing one error per ten bases.
 // Stop at the last matching base. Never trim internal runs or the opposite end.
 fn trim_tail(seq: &mut Vec<u8>) {
@@ -294,6 +300,30 @@ pub fn assemble_with_ends(
     memory: MemoryLimit,
     ends: EndOptions,
 ) -> Result<ConsensusStats> {
+    assemble_with_options(
+        input,
+        output,
+        report,
+        min_len,
+        threads,
+        memory,
+        ConsensusOptions {
+            ends,
+            ..ConsensusOptions::default()
+        },
+    )
+}
+
+pub fn assemble_with_options(
+    input: &LongReads,
+    output: &Path,
+    report: Option<&Path>,
+    min_len: usize,
+    threads: usize,
+    memory: MemoryLimit,
+    options: ConsensusOptions,
+) -> Result<ConsensusStats> {
+    let ends = options.ends;
     ensure!(
         input.resolved.is_none(),
         "--long-resolved requires short reads"
@@ -318,7 +348,7 @@ pub fn assemble_with_ends(
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
-    let (stats, catalog) = build(input, min_len, threads, memory, ends)?;
+    let (stats, catalog) = build(input, min_len, threads, memory, options)?;
     let k = seed_length(input.platform);
     if let Some(file) = &input.evidence {
         atomic(file, |out| {
@@ -340,6 +370,9 @@ pub fn assemble_with_ends(
             writeln!(out, "long_supported_reads\t{}", stats.supported_reads)?;
             writeln!(out, "output_records\t{}", stats.output_records)?;
             writeln!(out, "output_bases\t{}", stats.output_bases)?;
+            if options.sort {
+                writeln!(out, "long_sort\tlength")?;
+            }
             if ends.overlap {
                 writeln!(out, "long_partial_voters\t{}", stats.partial_voters)?;
             }
@@ -376,13 +409,59 @@ pub(super) fn seed_length(platform: Platform) -> usize {
     }
 }
 
+// A fixed window keeps ordering independent of thread count and RAM budget.
+// Retain only raw bases until each small sketch batch is about to run.
+fn template_batches(
+    reader: &mut Reader,
+    memory: MemoryLimit,
+    sort: bool,
+    mut visit: impl FnMut(Vec<Vec<u8>>) -> Result<()>,
+) -> Result<(usize, usize)> {
+    if !sort {
+        return super::batches(reader, memory, visit);
+    }
+    let mut window = Vec::new();
+    let mut size = 0;
+    let mut flush = |window: &mut Vec<Vec<u8>>| -> Result<()> {
+        window.sort_by_key(|seq| Reverse(seq.len()));
+        let mut batch = Vec::new();
+        let mut bases = 0;
+        for seq in window.drain(..) {
+            bases += seq.len();
+            batch.push(seq);
+            if super::batch_full(bases, batch.len()) {
+                visit(std::mem::take(&mut batch))?;
+                bases = 0;
+            }
+        }
+        if !batch.is_empty() {
+            visit(batch)?;
+        }
+        Ok(())
+    };
+    let totals = super::batches(reader, memory, |batch| {
+        for seq in batch {
+            size += seq.len();
+            window.push(seq);
+            if size >= 512 * 1024 * 1024 || window.len() == 131_072 {
+                flush(&mut window)?;
+                size = 0;
+            }
+        }
+        Ok(())
+    })?;
+    flush(&mut window)?;
+    Ok(totals)
+}
+
 fn build(
     input: &LongReads,
     min_len: usize,
     threads: usize,
     memory: MemoryLimit,
-    ends: EndOptions,
+    options: ConsensusOptions,
 ) -> Result<(ConsensusStats, Catalog)> {
+    let ends = options.ends;
     let k = seed_length(input.platform);
     let mut stats = ConsensusStats::default();
     let mut reader = Reader::from_path(&input.path)?;
@@ -390,36 +469,37 @@ fn build(
         overlap: ends.overlap,
         ..Groups::default()
     };
-    (stats.input_records, stats.input_bases) = super::batches(&mut reader, memory, |mut batch| {
-        if ends.trim_polya {
-            for seq in &mut batch {
-                let before = seq.len();
-                trim_tail(seq);
-                stats.trimmed_bases += before - seq.len();
+    (stats.input_records, stats.input_bases) =
+        template_batches(&mut reader, memory, options.sort, |mut batch| {
+            if ends.trim_polya {
+                for seq in &mut batch {
+                    let before = seq.len();
+                    trim_tail(seq);
+                    stats.trimmed_bases += before - seq.len();
+                }
             }
-        }
-        let workers = threads.min(batch.len());
-        let width = batch.len().div_ceil(workers);
-        let sketches = crate::parallel::ordered(workers, |i| {
-            batch
-                .iter()
-                .skip(i * width)
-                .take(width)
-                .map(|seq| sketch(seq, k))
-                .collect::<Vec<_>>()
+            let workers = threads.min(batch.len());
+            let width = batch.len().div_ceil(workers);
+            let sketches = crate::parallel::ordered(workers, |i| {
+                batch
+                    .iter()
+                    .skip(i * width)
+                    .take(width)
+                    .map(|seq| sketch(seq, k))
+                    .collect::<Vec<_>>()
+            })?;
+            for (i, (seq, seeds)) in batch
+                .into_iter()
+                .zip(sketches.into_iter().flatten())
+                .enumerate()
+            {
+                if i % 128 == 0 {
+                    memory.check("long-read clustering")?;
+                }
+                groups.push(seq, seeds, k, input.platform)?;
+            }
+            memory.check("long-read clustering")
         })?;
-        for (i, (seq, seeds)) in batch
-            .into_iter()
-            .zip(sketches.into_iter().flatten())
-            .enumerate()
-        {
-            if i % 128 == 0 {
-                memory.check("long-read clustering")?;
-            }
-            groups.push(seq, seeds, k, input.platform)?;
-        }
-        memory.check("long-read clustering")
-    })?;
     drop(groups.index);
     let mut catalog = Vec::new();
     for c in groups.clusters.into_iter().filter(|c| c.count >= 2) {
@@ -451,7 +531,7 @@ pub(super) fn supplement(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<Catalog> {
-    let (_, mut consensus) = build(input, min_len, threads, memory, EndOptions::default())?;
+    let (_, mut consensus) = build(input, min_len, threads, memory, ConsensusOptions::default())?;
     consensus.sort_by_key(|(_, count)| Reverse(*count));
     let mut groups = Groups::default();
     let k = seed_length(Platform::PacBio);
