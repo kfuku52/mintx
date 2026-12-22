@@ -11,6 +11,11 @@ samples. Each invocation quantifies one library. Both commands accept single
 reads or inward-facing pairs and use either strand. `-t` defaults to 4.
 Input FASTA identifiers are the first whitespace-delimited tokens and must be unique.
 
+With more than one thread, the reader also collects assignments in input
+order. The other threads place reads. At the default budget this gives three
+mapping workers when four CPUs are available. One thread runs serially.
+See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
+
 The integrated command rereads regular files after publishing the primary
 assembly and dropping its graph. The report's assembly times exclude this pass.
 If quantification fails, the published assembly remains usable. Each
