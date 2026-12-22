@@ -1,0 +1,3019 @@
+{
+  "versions": {
+    "mintx_previous": "03379fe0",
+    "mintx_default": "0707a5d2",
+    "stream_sampler": "c9baebe6",
+    "salmon": "2.13.0",
+    "minimap2": "2.31-r1302",
+    "rnaSPAdes": "4.3.0",
+    "sra_toolkit": "3.4.1",
+    "python": "3.12.16",
+    "rustc": "1.94.0"
+  },
+  "executable_sha256": {
+    "previous": "05c7762348d7c37b8f318fca9fd4d0fabfc9f351c409e18fbd717bcceecca1e3",
+    "default": "f7df859e37840eed620e70f78823ad0fcf5b201de918e93b7ea659ac2608d5db"
+  },
+  "reference_sha256": {
+    "at": {
+      "rna_fasta_gz": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "genome_fasta_gz": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+    },
+    "rice": {
+      "rna_fasta_gz": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "genome_fasta_gz": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4",
+      "nuclear_ids": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2"
+    },
+    "human": {
+      "rna_fasta_gz": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0"
+    }
+  },
+  "inputs": {
+    "SRR1162222": {
+      "run_accession": "SRR1162222",
+      "experiment_accession": "SRX465494",
+      "study_accession": "PRJNA237342",
+      "sample_accession": "SAMN02618081",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "Illumina Genome Analyzer IIx",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 10003789,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR1162222/SRR1162222"
+      ],
+      "salmon": {
+        "seconds": 7.7369,
+        "rss_mib": 184.8,
+        "cpu": 25.1806,
+        "quant_sha256": "c28de3f8f7dbaff46deb6ca0dd37d43f90631a5b54af8b31e07645d507665f44",
+        "mapped": 70.61769,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "barcode": "GTAT",
+      "manual_trim_quant": {
+        "stats": "mintx quant: 7081815 of 10000000 fragments assigned, 1484 EM iterations",
+        "sha256": "d071dd1b7fc16007b3716134c90b743ed4875ef864fd5ddc8c8f8b879009480c",
+        "cut_sha256": "e5693f27d72877ee5f0e5ec47b14e5548cf7355bff319fec40ed88fe227bae76",
+        "manual_matches": true,
+        "assembly_sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730"
+      },
+      "trimmed_target_check": {
+        "quant_sha256": "150134935385975142bfed2b9d707e1606877d03e332929ef664c25cdc4a2312",
+        "mapped": 71.45345,
+        "previous": {
+          "targets": 19628,
+          "recovered": 0,
+          "recovered95": 0,
+          "f1": 0.0,
+          "partial": 8929,
+          "union90": 0,
+          "recovered200": 0
+        },
+        "default": {
+          "targets": 19628,
+          "recovered": 99,
+          "recovered95": 27,
+          "f1": 0.5057212913771966,
+          "partial": 10309,
+          "union90": 172,
+          "recovered200": 99
+        },
+        "pruned": {
+          "targets": 19628,
+          "recovered": 99,
+          "recovered95": 27,
+          "f1": 0.5337358816076772,
+          "partial": 9653,
+          "union90": 168,
+          "recovered200": 99
+        },
+        "rnaSPAdes": {
+          "targets": 19628,
+          "recovered": 0,
+          "recovered95": 0,
+          "f1": 0.0,
+          "partial": 1134,
+          "union90": 6,
+          "recovered200": 0
+        },
+        "rnaSPAdes_cut": {
+          "targets": 19628,
+          "recovered": 25,
+          "recovered95": 3,
+          "f1": 0.186894927671663,
+          "partial": 2137,
+          "union90": 37,
+          "recovered200": 25
+        }
+      },
+      "raw_sha256": [
+        "bfc6e992669f2794894c5ca28ac254431f323ed425360efb222900f253514cc3"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "40": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "19b2f795959f6fe8094034b549aa042fad2f8a78556248fa329a11ce2c2a14ec",
+        "10.1.fq": "b4003beb25ee9894963f979e670634a44464799fbc0f74e0e73c38f580efc06e"
+      }
+    },
+    "SRR1162166": {
+      "run_accession": "SRR1162166",
+      "experiment_accession": "SRX465453",
+      "study_accession": "PRJNA237342",
+      "sample_accession": "SAMN02618172",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "Illumina Genome Analyzer IIx",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 10302803,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR1162166/SRR1162166"
+      ],
+      "salmon": {
+        "seconds": 10.0991,
+        "rss_mib": 205.9,
+        "cpu": 25.9035,
+        "quant_sha256": "e2aa64b0c85965dbd7071e9914cb5cf7139e35a4af66a1afa71194fc29ff4bfb",
+        "mapped": 82.64043,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "barcode": "TGCT",
+      "manual_trim_quant": {
+        "stats": "mintx quant: 7216208 of 10000000 fragments assigned, 530 EM iterations",
+        "sha256": "05aa566bcbeaa46455d0c9d88d619a9c8e59d5ceef4e1dc32c2630944336b507",
+        "cut_sha256": "e516cd07f14886cd2cf12f700f0d55590075a86062ea6a7b6628aca52c1f6ae4",
+        "manual_matches": true,
+        "assembly_sha256": "e9c28783afcd06b9349d357061b09b762e35083d4fe86fff0b01b9fdd0321db1"
+      },
+      "trimmed_target_check": {
+        "quant_sha256": "d585429953f7065cf3e6131068dfea1f358df13a296d32c7de96f28b1598ef73",
+        "mapped": 83.17436,
+        "previous": {
+          "targets": 19596,
+          "recovered": 0,
+          "recovered95": 0,
+          "f1": 0.0,
+          "partial": 7239,
+          "union90": 2,
+          "recovered200": 0
+        },
+        "default": {
+          "targets": 19596,
+          "recovered": 129,
+          "recovered95": 40,
+          "f1": 0.6396271320904403,
+          "partial": 11132,
+          "union90": 190,
+          "recovered200": 129
+        },
+        "pruned": {
+          "targets": 19596,
+          "recovered": 129,
+          "recovered95": 40,
+          "f1": 0.6727334358947615,
+          "partial": 10485,
+          "union90": 188,
+          "recovered200": 129
+        },
+        "rnaSPAdes": {
+          "targets": 19596,
+          "recovered": 2,
+          "recovered95": 1,
+          "f1": 0.014604403227573113,
+          "partial": 926,
+          "union90": 2,
+          "recovered200": 2
+        },
+        "rnaSPAdes_cut": {
+          "targets": 19596,
+          "recovered": 22,
+          "recovered95": 9,
+          "f1": 0.1615449572273011,
+          "partial": 2263,
+          "union90": 32,
+          "recovered200": 22
+        }
+      },
+      "raw_sha256": [
+        "b7ed8fd56153117f42af38ba1043a6948de6f0a2328fbfc83cc90af62aaf2701"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "40": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "6917fe8fdb0ede40f6c9315bc92454c6b67d9c63b6a5b23ab371dee3c685ed30",
+        "10.1.fq": "c92921b7a90a90325672fe9da86e8d9046ad93be707867d98d8591cc53b53868"
+      }
+    },
+    "SRR1161813": {
+      "run_accession": "SRR1161813",
+      "experiment_accession": "SRX465243",
+      "study_accession": "PRJNA237342",
+      "sample_accession": "SAMN02617880",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "Illumina Genome Analyzer IIx",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 10495542,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR1161813/SRR1161813"
+      ],
+      "salmon": {
+        "seconds": 8.9215,
+        "rss_mib": 175.6,
+        "cpu": 21.3047,
+        "quant_sha256": "0e18ca80b9bf4e7619d3fa6e650c014cbb80313a24602a4960b52fae8d5efd82",
+        "mapped": 46.13514,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "barcode": "TGCT",
+      "manual_trim_quant": {
+        "stats": "mintx quant: 5569091 of 10000000 fragments assigned, 200 EM iterations",
+        "sha256": "9cb51e502f8764764b5f0890463a81dbfabfa8888b27c540ebd1a5044af2b6c9",
+        "cut_sha256": "8a5585cf1b9a275c9b1affc9af2c72ab19523154a4867bdd51ed60bec185ba68",
+        "manual_matches": true,
+        "assembly_sha256": "0e5b2385ac3f9a3a9fa4b4583645dba1d8330dee41169a22e4efc7ecc1bb4567"
+      },
+      "trimmed_target_check": {
+        "quant_sha256": "afe74b61a5bc7d931bba73c4ea39935b6e2bc09e93ddd9ad0c62ca26c2a5db0d",
+        "mapped": 46.65773,
+        "previous": {
+          "targets": 15138,
+          "recovered": 0,
+          "recovered95": 0,
+          "f1": 0.0,
+          "partial": 4550,
+          "union90": 2,
+          "recovered200": 0
+        },
+        "default": {
+          "targets": 15138,
+          "recovered": 59,
+          "recovered95": 22,
+          "f1": 0.4407096171802054,
+          "partial": 5588,
+          "union90": 89,
+          "recovered200": 59
+        },
+        "pruned": {
+          "targets": 15138,
+          "recovered": 59,
+          "recovered95": 22,
+          "f1": 0.4542130182070134,
+          "partial": 5361,
+          "union90": 87,
+          "recovered200": 59
+        },
+        "rnaSPAdes": {
+          "targets": 15138,
+          "recovered": 1,
+          "recovered95": 1,
+          "f1": 0.010228609420549276,
+          "partial": 700,
+          "union90": 3,
+          "recovered200": 1
+        },
+        "rnaSPAdes_cut": {
+          "targets": 15138,
+          "recovered": 9,
+          "recovered95": 4,
+          "f1": 0.09423590387937804,
+          "partial": 1105,
+          "union90": 16,
+          "recovered200": 9
+        }
+      },
+      "raw_sha256": [
+        "b27fd1bedd70fdd05fbb9f812b7c2ed041b81c61c3323a1b5ac8d6f6b0122af5"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "40": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "fd56743a63451e1d621827f77660cbb9aee754e4295789a225612aca9ad07a1e",
+        "10.1.fq": "7351b11567fba991f580dafb5d46be647a46b5e970f0ca6b39c1d347767362e6"
+      }
+    },
+    "SRR17882806": {
+      "run_accession": "SRR17882806",
+      "experiment_accession": "SRX14042136",
+      "study_accession": "PRJNA803361",
+      "sample_accession": "SAMN25648989",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "BGISEQ-500",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 16762342,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR17882806/SRR17882806"
+      ],
+      "salmon": {
+        "seconds": 7.4181,
+        "rss_mib": 207.8,
+        "cpu": 20.7695,
+        "quant_sha256": "7b3b2b620d0b1c04e3517b89f563f67b1401c6bfbd1876d976254436a88e16f1",
+        "mapped": 96.86282,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "edb85b0297f616b6a5de9066b5a30b6681d1a5edf46b8a99256f00f47e3c46f7"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "50": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "4c1790f29a55fd053ef5f08422f923facb1475b745c953a6dfeb95926e993ecd",
+        "10.1.fq": "77d39c3ef1a269522c31b463a3039f31ac262ae7cdbd130e9983fad381fae537"
+      }
+    },
+    "SRR13257556": {
+      "run_accession": "SRR13257556",
+      "experiment_accession": "SRX9688380",
+      "study_accession": "PRJNA685591",
+      "sample_accession": "SAMN17086123",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "BGISEQ-500",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 18975131,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR13257556/SRR13257556"
+      ],
+      "salmon": {
+        "seconds": 8.6271,
+        "rss_mib": 201.7,
+        "cpu": 21.9306,
+        "quant_sha256": "816c56cba7b85c79506c4d09cc4d6770948f39bde0b4c3fc4cf9f6fbff8b1f45",
+        "mapped": 97.48798,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "c404c9b42b708210c4f44107f39725964535da42ef076498c7a8825afdbbd4d7"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "50": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "0a73187a015321cdd93d58710d94f963c28a52cfe9957c61df65b3758c4327ea",
+        "10.1.fq": "23f114cc6f559044b6b623b31cb0e56501f01a5243859033bf10acf3f107bfe5"
+      }
+    },
+    "SRR11551041": {
+      "run_accession": "SRR11551041",
+      "experiment_accession": "SRX8120799",
+      "study_accession": "PRJNA625566",
+      "sample_accession": "SAMN14603587",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "Illumina HiSeq 4000",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 10001804,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR11551041/SRR11551041"
+      ],
+      "salmon": {
+        "seconds": 8.6308,
+        "rss_mib": 209.9,
+        "cpu": 22.518,
+        "quant_sha256": "8e59c3e2249988d396826171656eb6c3003b931adc1121ec2c4a61456335d2fa",
+        "mapped": 88.76018,
+        "lib": [
+          "SR"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "4f881cfa562ddeda0ccd5565108d382d4c879bbbd602ed94c2e4c49680189e7f"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "51": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "ab866d1f2cf6d8928aa1bb335f9b9ea2a158f3341620c9f631c22922a4b59caf",
+        "10.1.fq": "53fb46c654668381bbf5f43f3704d4518bfbcacd817b186ac441dac6c0aa59a3"
+      }
+    },
+    "SRR18808256": {
+      "run_accession": "SRR18808256",
+      "experiment_accession": "SRX14906700",
+      "study_accession": "PRJNA828011",
+      "sample_accession": "SAMN27628343",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "NextSeq 500",
+      "library_layout": "SINGLE",
+      "library_selection": "cDNA",
+      "source_spots": 10003826,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR18808256/SRR18808256"
+      ],
+      "salmon": {
+        "seconds": 7.5985,
+        "rss_mib": 208.4,
+        "cpu": 23.5949,
+        "quant_sha256": "5f1a1db3747599885bcbfddbeabda99731087c86ba4648e7f62493aae6b64a4c",
+        "mapped": 96.53982,
+        "lib": [
+          "SR"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "806c49a34172a08365e1ece654e5d83fd2a16f04472ba5e59a5fdafc4b956825"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "76": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "cf52ad9736f1a4f6cadf4b0b0323b48a3fa24ae9af40a3b47e8903429cb30b22",
+        "10.1.fq": "b9b47e609b8a459bc85c904430f926f34bc529473404a03dc59c80226e3c1151"
+      }
+    },
+    "DRR290978": {
+      "run_accession": "DRR290978",
+      "experiment_accession": "DRX280434",
+      "study_accession": "PRJDB11645",
+      "sample_accession": "SAMD00322286",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "NextSeq 550",
+      "library_layout": "SINGLE",
+      "library_selection": "RANDOM",
+      "source_spots": 10007869,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/DRR290978/DRR290978"
+      ],
+      "salmon": {
+        "seconds": 8.9606,
+        "rss_mib": 213.6,
+        "cpu": 32.4787,
+        "quant_sha256": "e65d9c39afa459d81125bc3d874ffe6ce73564db0c40f1205f94eb47440a1088",
+        "mapped": 84.5923,
+        "lib": [
+          "U"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "ab760fa35c70b6eb5e7397c58f88a5d524e3499b9758cb5aa68164be2dcfb214"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "81": 6623201,
+          "80": 2410504,
+          "79": 669462,
+          "77": 53774,
+          "71": 1347,
+          "78": 219153,
+          "35": 1985,
+          "76": 13086,
+          "75": 3109,
+          "74": 699,
+          "70": 895,
+          "73": 366,
+          "65": 65,
+          "69": 201,
+          "72": 759,
+          "57": 53,
+          "68": 89,
+          "66": 67,
+          "55": 40,
+          "67": 82,
+          "59": 59,
+          "36": 36,
+          "62": 44,
+          "51": 38,
+          "39": 28,
+          "63": 52,
+          "50": 38,
+          "61": 65,
+          "56": 44,
+          "47": 30,
+          "58": 48,
+          "60": 50,
+          "44": 31,
+          "52": 31,
+          "45": 35,
+          "41": 24,
+          "54": 32,
+          "64": 77,
+          "53": 43,
+          "49": 39,
+          "38": 34,
+          "43": 24,
+          "46": 32,
+          "40": 31,
+          "37": 44,
+          "48": 30,
+          "42": 24
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "a416beca9c5145de0ced462b294b57e4f2b6e660a9344fc40d37c402e9d87476",
+        "10.1.fq": "3307e302a2d210aa190ef490da9c20070eaea412b433d6a8edec0c4e093e031c"
+      }
+    },
+    "SRR27588189": {
+      "run_accession": "SRR27588189",
+      "experiment_accession": "SRX23257205",
+      "study_accession": "PRJNA1065785",
+      "sample_accession": "SAMN39466732",
+      "scientific_name": "Arabidopsis thaliana",
+      "instrument_model": "BGISEQ-500",
+      "library_layout": "PAIRED",
+      "library_selection": "Oligo-dT",
+      "source_spots": 13624108,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR27588189/SRR27588189"
+      ],
+      "salmon": {
+        "seconds": 25.8408,
+        "rss_mib": 184.4,
+        "cpu": 56.4172,
+        "quant_sha256": "79cc6d248412bd621c50d2519d0e790a855a238a2a66628fc2404b006bcb86db",
+        "mapped": 97.83379,
+        "lib": [
+          "ISR"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "e52eb0d7e0a5e37310070e464a66f0463b09ef9692d93ee08810099477225745"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "100": 10000000
+        },
+        {
+          "100": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "efbb8255dd897b4b9ed1a5a74725f9fd43586f837786a334826ffb4af2132a07",
+        "1.2.fq": "a22a32b9f28cfac91f7c9754e2537d5e00fbfdbda9f05bf8183b5c3beeb7c968",
+        "10.1.fq": "c295533af1a86e93acc62cd6203d85a0ec14ad0f559c21cb378e3ca636ef80b6",
+        "10.2.fq": "69c9ee8aa435ba2bcefbba2fd80a707655bc4901f23310aa329742a48831e85b"
+      }
+    },
+    "DRR706993": {
+      "run_accession": "DRR706993",
+      "experiment_accession": "DRX687017",
+      "study_accession": "PRJDB35721",
+      "sample_accession": "SAMD01599787",
+      "scientific_name": "Oryza sativa Japonica Group",
+      "instrument_model": "DNBSEQ-G400",
+      "library_layout": "PAIRED",
+      "library_selection": "Oligo-dT",
+      "source_spots": 15286525,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/DRR706993/DRR706993"
+      ],
+      "salmon": {
+        "seconds": 84.1552,
+        "rss_mib": 254.4,
+        "cpu": 114.1748,
+        "quant_sha256": "d263373b9df4b44bad5b660869e50a356fe62cb2b56a53ad533d5a0593c21520",
+        "mapped": 91.14244,
+        "lib": [
+          "ISR"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "8b80868d206b5deccf16b3b5a260d1a6f26d36a3cbb73de00e5c670c88f4ccb3"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "100": 9984844,
+          "49": 141,
+          "73": 209,
+          "94": 370,
+          "53": 153,
+          "77": 189,
+          "76": 174,
+          "95": 277,
+          "82": 301,
+          "55": 158,
+          "47": 166,
+          "56": 171,
+          "93": 367,
+          "46": 259,
+          "83": 425,
+          "90": 295,
+          "88": 290,
+          "41": 98,
+          "54": 132,
+          "87": 260,
+          "44": 142,
+          "91": 404,
+          "97": 298,
+          "67": 234,
+          "62": 390,
+          "57": 170,
+          "92": 407,
+          "71": 207,
+          "45": 154,
+          "50": 125,
+          "61": 195,
+          "74": 211,
+          "36": 125,
+          "96": 336,
+          "34": 108,
+          "79": 242,
+          "78": 278,
+          "86": 250,
+          "40": 120,
+          "66": 263,
+          "72": 240,
+          "59": 214,
+          "70": 215,
+          "89": 294,
+          "31": 122,
+          "99": 371,
+          "37": 100,
+          "81": 249,
+          "58": 176,
+          "32": 152,
+          "98": 388,
+          "52": 142,
+          "51": 137,
+          "84": 229,
+          "85": 231,
+          "75": 213,
+          "64": 273,
+          "38": 105,
+          "68": 284,
+          "69": 325,
+          "63": 200,
+          "60": 207,
+          "39": 111,
+          "42": 93,
+          "33": 120,
+          "43": 135,
+          "35": 120,
+          "80": 277,
+          "65": 213,
+          "48": 126
+        },
+        {
+          "100": 9984844,
+          "49": 141,
+          "73": 209,
+          "94": 370,
+          "53": 153,
+          "77": 189,
+          "76": 174,
+          "95": 277,
+          "82": 301,
+          "55": 158,
+          "47": 166,
+          "56": 171,
+          "93": 367,
+          "46": 259,
+          "83": 425,
+          "90": 295,
+          "88": 290,
+          "41": 98,
+          "54": 132,
+          "87": 260,
+          "44": 142,
+          "91": 404,
+          "97": 298,
+          "67": 234,
+          "62": 390,
+          "57": 170,
+          "92": 407,
+          "71": 207,
+          "45": 154,
+          "50": 125,
+          "61": 195,
+          "74": 211,
+          "36": 125,
+          "96": 336,
+          "34": 108,
+          "79": 242,
+          "78": 278,
+          "86": 250,
+          "40": 120,
+          "66": 263,
+          "72": 240,
+          "59": 214,
+          "70": 215,
+          "89": 294,
+          "31": 122,
+          "99": 371,
+          "37": 100,
+          "81": 249,
+          "58": 176,
+          "32": 152,
+          "98": 388,
+          "52": 142,
+          "51": 137,
+          "84": 229,
+          "85": 231,
+          "75": 213,
+          "64": 273,
+          "38": 105,
+          "68": 284,
+          "69": 325,
+          "63": 200,
+          "60": 207,
+          "39": 111,
+          "42": 93,
+          "33": 120,
+          "43": 135,
+          "35": 120,
+          "80": 277,
+          "65": 213,
+          "48": 126
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "f7059bb2fd9ba1322c4d3358391ece539f77836fde3afe8e047e9ad6b907b8e4",
+        "1.2.fq": "e2a486d97a60424194d173e0f0b41503e4ede0a978ac8a4bcb633c4b018be277",
+        "10.1.fq": "1df65650b89d8d2ed1639ba38d4e7afae1619ce34dd682d2c2fb4a2ace3856c2",
+        "10.2.fq": "79c1561d8f476889ba3f2d753110ef344ad1b396797c17fb2d8c99622fd0465f"
+      }
+    },
+    "SRR12023559": {
+      "run_accession": "SRR12023559",
+      "experiment_accession": "SRX8555370",
+      "study_accession": "PRJNA639684",
+      "sample_accession": "SAMN15246263",
+      "scientific_name": "Oryza sativa Japonica Group",
+      "instrument_model": "Illumina NovaSeq 6000",
+      "library_layout": "PAIRED",
+      "library_selection": "Oligo-dT",
+      "source_spots": 18930413,
+      "source_format": "ENA paired FASTQ.gz",
+      "source_url": [
+        "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR120/059/SRR12023559/SRR12023559_1.fastq.gz",
+        "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR120/059/SRR12023559/SRR12023559_2.fastq.gz"
+      ],
+      "salmon": {
+        "seconds": 58.8964,
+        "rss_mib": 250.0,
+        "cpu": 120.4507,
+        "quant_sha256": "ebf1718befd3784fcca07f11b6b9a3300fecded1b6e361329f02c062fd96e24e",
+        "mapped": 92.18928,
+        "lib": [
+          "IU"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "d695c70d41295518bd750c4bf8eb7527c1047d008466a3e76abb904aefc6e1e7",
+        "3c3d43bfcf522a4c9358ef220a13589d4a4158550bd506d133a8c5c9466815ae"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "150": 10000000
+        },
+        {
+          "150": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "525898d65fa75b388ec759da8e47d7f6b7d1e05a7f6152c38b52f76165d5c165",
+        "1.2.fq": "30a3594fff1eeb7c26ed422a4ea61ea8f1c1104d91dd288309d71f570bdbcb8c",
+        "10.1.fq": "e18ebc906d43b204d3258b3194d97e7e1fb46ebb7a18084c7175f88777af20a7",
+        "10.2.fq": "58f64c0e1eaef55c78a06d7f885b1486d7bcd40db95264d384b8bd56720f767f"
+      }
+    },
+    "SRR3380743": {
+      "run_accession": "SRR3380743",
+      "experiment_accession": "SRX1703844",
+      "study_accession": "PRJNA318407",
+      "sample_accession": "SAMN04851140",
+      "scientific_name": "Homo sapiens",
+      "instrument_model": "Illumina HiSeq 2500",
+      "library_layout": "PAIRED",
+      "library_selection": "cDNA",
+      "source_spots": 28598296,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR3380743/SRR3380743"
+      ],
+      "salmon": {
+        "seconds": 164.9103,
+        "rss_mib": 619.4,
+        "cpu": 256.6085,
+        "quant_sha256": "93903c6af5b62f583bbd8f781bc057f11ef10e75258c2219710d5c7fef8aa860",
+        "mapped": 86.92592,
+        "lib": [
+          "IU"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "800a3f516051f705c76bea8f23f74703186a6c9ed94478084a64ae0563511c9b"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "101": 10000000
+        },
+        {
+          "101": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "86d83c7618ce62f48871f3c988937b18a1fd7fef238f618407ca437b3fe94ac1",
+        "1.2.fq": "7e01445a8a30d52641bb0abe27b286ae6c3c467c8705de52a9ac0c75916b0c52",
+        "10.1.fq": "f913779e7fb641b32c11c55cf1173bc2e8893f1b3c886041b360e2c82a9b1461",
+        "10.2.fq": "eb89630976637e1106f90d10092157084c1ebc5a6fbda0d99c096af31187ecf0"
+      }
+    },
+    "SRR3380735": {
+      "run_accession": "SRR3380735",
+      "experiment_accession": "SRX1703840",
+      "study_accession": "PRJNA318407",
+      "sample_accession": "SAMN04851136",
+      "scientific_name": "Homo sapiens",
+      "instrument_model": "Illumina HiSeq 2500",
+      "library_layout": "PAIRED",
+      "library_selection": "cDNA",
+      "source_spots": 21892250,
+      "source_format": "SRA",
+      "source_url": [
+        "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR3380735/SRR3380735"
+      ],
+      "salmon": {
+        "seconds": 175.8418,
+        "rss_mib": 602.2,
+        "cpu": 242.8278,
+        "quant_sha256": "5d233d74b74ac9fda7e0139e1a3a907abf1918a4336b12ba852e667a77b06b7b",
+        "mapped": 86.06238,
+        "lib": [
+          "IU"
+        ],
+        "num": 10000000
+      },
+      "raw_sha256": [
+        "ee1aca50bbe4a7c2d7ba572ac3ae724daed5487813154486885be1b034eb0afa"
+      ],
+      "seed": 20261222,
+      "lengths": [
+        {
+          "101": 10000000
+        },
+        {
+          "101": 10000000
+        }
+      ],
+      "sha256": {
+        "1.1.fq": "f9d36745c0fe9cb65577e321f4c6004e1a1710a8fb5945e9241832fcec698e74",
+        "1.2.fq": "2b2be17d31c72debf504cab71dd77cc4cff145d948b9d8bd0eb0fc55455c75e7",
+        "10.1.fq": "3ae140948b003cee8d69fcf80540ab04df9da660b315cbd3de7d181979342b24",
+        "10.2.fq": "401123895d691484d7225f612be8846ab65d6e9ebaf1220a12489f0b66af630f"
+      }
+    }
+  },
+  "shared_RIN_length_bins": {
+    "SRR3380743": {
+      "default": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 717,
+          "recall_pct": 25.847152126892574
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1893,
+          "recall_pct": 32.33134073441503
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 2032,
+          "recall_pct": 27.311827956989248
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 472,
+          "recall_pct": 10.353147620092125
+        }
+      ],
+      "pruned": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 717,
+          "recall_pct": 25.847152126892574
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1893,
+          "recall_pct": 32.33134073441503
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 2033,
+          "recall_pct": 27.3252688172043
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 471,
+          "recall_pct": 10.331212985303795
+        }
+      ],
+      "rnaSPAdes": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 470,
+          "recall_pct": 16.94304253785148
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1379,
+          "recall_pct": 23.552519214346713
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 1756,
+          "recall_pct": 23.602150537634408
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 463,
+          "recall_pct": 10.15573590699715
+        }
+      ]
+    },
+    "SRR3380735": {
+      "default": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 747,
+          "recall_pct": 26.928622927180967
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1850,
+          "recall_pct": 31.596925704526047
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 1238,
+          "recall_pct": 16.63978494623656
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 68,
+          "recall_pct": 1.4915551656064927
+        }
+      ],
+      "pruned": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 747,
+          "recall_pct": 26.928622927180967
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1850,
+          "recall_pct": 31.596925704526047
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 1239,
+          "recall_pct": 16.653225806451612
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 68,
+          "recall_pct": 1.4915551656064927
+        }
+      ],
+      "rnaSPAdes": [
+        {
+          "lower_bp": 0,
+          "targets": 2774,
+          "recovered": 520,
+          "recall_pct": 18.745493871665467
+        },
+        {
+          "lower_bp": 1000,
+          "targets": 5855,
+          "recovered": 1376,
+          "recall_pct": 23.50128095644748
+        },
+        {
+          "lower_bp": 2000,
+          "targets": 7440,
+          "recovered": 1004,
+          "recall_pct": 13.494623655913978
+        },
+        {
+          "lower_bp": 4000,
+          "targets": 4559,
+          "recovered": 53,
+          "recall_pct": 1.162535643781531
+        }
+      ]
+    }
+  },
+  "R1_position_deciles": {
+    "SRR3380743": {
+      "n_targets": 1608,
+      "reads": 140594,
+      "mean": [
+        0.077718,
+        0.095763,
+        0.09654,
+        0.096456,
+        0.095931,
+        0.103032,
+        0.102341,
+        0.111554,
+        0.124904,
+        0.095762
+      ]
+    },
+    "SRR3380735": {
+      "n_targets": 1608,
+      "reads": 136464,
+      "mean": [
+        0.057387,
+        0.074685,
+        0.074524,
+        0.075541,
+        0.080471,
+        0.088467,
+        0.096494,
+        0.122231,
+        0.16235,
+        0.167849
+      ]
+    }
+  },
+  "additional_SE_experiments": {
+    "SRR1162222": {
+      "k23": {
+        "k": "23",
+        "cpu": 17.5156,
+        "wall": 10.3684,
+        "peak": 637.2,
+        "hash": "815ae8275fa63e2d33509251057fcee0bbb53488dce9a0526cafc382b5cba8b9",
+        "targets": 19998,
+        "recovered": 0,
+        "recovered95": 0,
+        "f1": 0.0,
+        "partial": 715,
+        "union90": 0,
+        "recovered200": 0,
+        "records": 5209,
+        "bases": 943831,
+        "records200": 1072,
+        "f1_200": 0.0
+      },
+      "k27": {
+        "k": "27",
+        "cpu": 16.0616,
+        "wall": 12.3885,
+        "peak": 669.6,
+        "hash": "1e4d21f704c90bacafa484303f6d26b94d9d4bfabc54619f660e7dd8ab066a3b",
+        "targets": 19998,
+        "recovered": 0,
+        "recovered95": 0,
+        "f1": 0.0,
+        "partial": 0,
+        "union90": 0,
+        "recovered200": 0,
+        "records": 23,
+        "bases": 3717,
+        "records200": 0,
+        "f1_200": 0.0
+      },
+      "trim": {
+        "k": null,
+        "cpu": 14.5463,
+        "wall": 7.92,
+        "peak": 435.2,
+        "hash": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730",
+        "targets": 19998,
+        "recovered": 103,
+        "recovered95": 28,
+        "f1": 0.5212286827589697,
+        "partial": 10304,
+        "union90": 181,
+        "recovered200": 103,
+        "records": 19524,
+        "bases": 6670308,
+        "records200": 12831,
+        "f1_200": 0.6274939839775808
+      },
+      "trim19": {
+        "k": null,
+        "cpu": 13.9832,
+        "wall": 8.8666,
+        "peak": 522.8,
+        "hash": "fa09a6bb008e43d5f82a479005db65bde6867e4a63dcb725e70fb54fac4ed53f",
+        "targets": 19998,
+        "recovered": 99,
+        "recovered95": 31,
+        "f1": 0.5257707320959133,
+        "partial": 9463,
+        "union90": 165,
+        "recovered200": 99,
+        "records": 17661,
+        "bases": 6087013,
+        "records200": 11682,
+        "f1_200": 0.625,
+        "genome_aligned_sequences": "17456",
+        "chimera_candidate_sequences": "18",
+        "chimera_candidate_rate": "0.00101919"
+      },
+      "trimcorrect": {
+        "k": null,
+        "cpu": 28.0428,
+        "wall": 17.4823,
+        "peak": 788.6,
+        "hash": "1dcfc743a39a43ff317456f64951acca5b4a6b09106498bae833d3b3ff1f7c25",
+        "targets": 19998,
+        "recovered": 110,
+        "recovered95": 32,
+        "f1": 0.5546591367486889,
+        "partial": 10425,
+        "union90": 187,
+        "recovered200": 110,
+        "records": 19666,
+        "bases": 6779450,
+        "records200": 12991,
+        "f1_200": 0.6668889629876625,
+        "genome_aligned_sequences": "19423",
+        "chimera_candidate_sequences": "56",
+        "chimera_candidate_rate": "0.00284755"
+      },
+      "q19": {
+        "k": "19",
+        "cpu": 29.6092,
+        "wall": 22.092,
+        "peak": 643.9,
+        "hash": "f62068d3ea3a452776c102b7fdddcfa22e45eb7a71991d4aff96b1f4225d6698",
+        "targets": 19998,
+        "recovered": 106,
+        "recovered95": 34,
+        "f1": 0.5591897024688753,
+        "partial": 9699,
+        "union90": 173,
+        "recovered200": 106,
+        "records": 17914,
+        "bases": 6259823,
+        "records200": 11936,
+        "f1_200": 0.6638692302874679,
+        "genome_aligned_sequences": "17703",
+        "chimera_candidate_sequences": "21",
+        "chimera_candidate_rate": "0.00117227"
+      },
+      "weak": {
+        "k": "17",
+        "cpu": 16.3302,
+        "wall": 16.5588,
+        "peak": 436.9,
+        "hash": "993915454af58fae44a3fa95620bacc8a2c1e7ccabb094db8018520b20049c5f",
+        "targets": 19998,
+        "recovered": 103,
+        "recovered95": 28,
+        "f1": 0.5214265826309261,
+        "partial": 10321,
+        "union90": 182,
+        "recovered200": 103,
+        "records": 19509,
+        "bases": 6622940,
+        "records200": 12808,
+        "f1_200": 0.6279339145278303,
+        "genome_aligned_sequences": "19278",
+        "chimera_candidate_sequences": "49",
+        "chimera_candidate_rate": "0.00251166"
+      },
+      "chimera_overlap_bp_counts": {
+        "-12": 1,
+        "-9": 1,
+        "0": 1,
+        "2": 1,
+        "4": 1,
+        "7": 2,
+        "10": 1,
+        "13": 2,
+        "14": 1,
+        "17": 11,
+        "18": 13,
+        "19": 6,
+        "20": 4,
+        "21": 3,
+        "24": 1,
+        "29": 1,
+        "35": 1,
+        "37": 1
+      }
+    },
+    "SRR1162166": {
+      "p19": {
+        "k": "19",
+        "cpu": 13.776,
+        "wall": 15.6439,
+        "peak": 474.2,
+        "hash": "dbf4adb7520b06aaf0be61ce29ee2bfacc9e1e5cd07823ae5942e84c4dab2e6e",
+        "targets": 19936,
+        "recovered": 123,
+        "recovered95": 38,
+        "f1": 0.631514093546234,
+        "partial": 10522,
+        "union90": 191,
+        "recovered200": 123,
+        "records": 19018,
+        "bases": 6350029,
+        "records200": 12783,
+        "f1_200": 0.7518567193373881,
+        "genome_aligned_sequences": "18884",
+        "chimera_candidate_sequences": "15",
+        "chimera_candidate_rate": "0.00078873"
+      },
+      "q19": {
+        "k": "19",
+        "cpu": 28.3879,
+        "wall": 33.5196,
+        "peak": 693.3,
+        "hash": "6a84d4d52d29ab85dea91630e32fd27785849f0fa994aea04c47ea0236b00988",
+        "targets": 19936,
+        "recovered": 129,
+        "recovered95": 39,
+        "f1": 0.6601842374616171,
+        "partial": 10657,
+        "union90": 208,
+        "recovered200": 129,
+        "records": 19144,
+        "bases": 6434118,
+        "records200": 12953,
+        "f1_200": 0.7844568092675362,
+        "genome_aligned_sequences": "19014",
+        "chimera_candidate_sequences": "14",
+        "chimera_candidate_rate": "0.00073130"
+      },
+      "weak": {
+        "k": "17",
+        "cpu": 15.1077,
+        "wall": 22.5419,
+        "peak": 465.2,
+        "hash": "b005fb7c6100a84f6a217e061284d84fbb7a6ef3d881f3b0925195846062a110",
+        "targets": 19936,
+        "recovered": 134,
+        "recovered95": 45,
+        "f1": 0.6590920269539128,
+        "partial": 11136,
+        "union90": 202,
+        "recovered200": 134,
+        "records": 20726,
+        "bases": 6936317,
+        "records200": 13766,
+        "f1_200": 0.7952050323422942,
+        "genome_aligned_sequences": "20590",
+        "chimera_candidate_sequences": "64",
+        "chimera_candidate_rate": "0.00308791"
+      },
+      "chimera_overlap_bp_counts": {
+        "-39": 1,
+        "-5": 1,
+        "3": 2,
+        "4": 1,
+        "5": 1,
+        "6": 1,
+        "9": 2,
+        "14": 1,
+        "15": 2,
+        "16": 1,
+        "17": 19,
+        "18": 11,
+        "19": 8,
+        "20": 5,
+        "21": 4,
+        "22": 1,
+        "23": 1,
+        "29": 1,
+        "31": 1,
+        "43": 1,
+        "52": 1
+      }
+    },
+    "SRR1161813": {
+      "p19": {
+        "k": "19",
+        "cpu": 30.6905,
+        "wall": 28.3309,
+        "peak": 698.3,
+        "hash": "0ce16da229a97df23eaad967bb5146cffecd2df3dfffee48072d41006742143b",
+        "targets": 15349,
+        "recovered": 44,
+        "recovered95": 16,
+        "f1": 0.3410588326486319,
+        "partial": 5118,
+        "union90": 74,
+        "recovered200": 44,
+        "records": 10453,
+        "bases": 3353613,
+        "records200": 6909,
+        "f1_200": 0.39536346482163714,
+        "genome_aligned_sequences": "9872",
+        "chimera_candidate_sequences": "18",
+        "chimera_candidate_rate": "0.00172199"
+      },
+      "q19": {
+        "k": "19",
+        "cpu": 31.6944,
+        "wall": 28.0602,
+        "peak": 803.1,
+        "hash": "0ce16da229a97df23eaad967bb5146cffecd2df3dfffee48072d41006742143b",
+        "targets": 15349,
+        "recovered": 44,
+        "recovered95": 16,
+        "f1": 0.3410588326486319,
+        "partial": 5118,
+        "union90": 74,
+        "recovered200": 44,
+        "records": 10453,
+        "bases": 3353613,
+        "records200": 6909,
+        "f1_200": 0.39536346482163714,
+        "genome_aligned_sequences": "9872",
+        "chimera_candidate_sequences": "18",
+        "chimera_candidate_rate": "0.00172199"
+      },
+      "weak": {
+        "k": "17",
+        "cpu": 33.9665,
+        "wall": 28.8773,
+        "peak": 693.5,
+        "hash": "98bcd804a8616cb727beeebf568f9e7e7b0511f4f85a0301b14793f9e3dffb3d",
+        "targets": 15349,
+        "recovered": 62,
+        "recovered95": 25,
+        "f1": 0.45982126302517895,
+        "partial": 5593,
+        "union90": 92,
+        "recovered200": 62,
+        "records": 11618,
+        "bases": 3724881,
+        "records200": 7563,
+        "f1_200": 0.5412011173184358,
+        "genome_aligned_sequences": "10967",
+        "chimera_candidate_sequences": "22",
+        "chimera_candidate_rate": "0.00189361"
+      },
+      "chimera_overlap_bp_counts": {
+        "4": 1,
+        "9": 1,
+        "17": 7,
+        "18": 6,
+        "19": 1,
+        "20": 3,
+        "22": 1,
+        "25": 1,
+        "28": 1,
+        "32": 1,
+        "66": 1
+      }
+    },
+    "SRR17882806": {
+      "k25": {
+        "k": "25",
+        "cpu": 15.8369,
+        "wall": 9.4283,
+        "peak": 414.5,
+        "hash": "e6f42edcdf763de1e4d42f3178ace41fa1bb228fe06085d1a28ea3a27a029dc2",
+        "targets": 20825,
+        "recovered": 731,
+        "recovered95": 276,
+        "f1": 2.802054584483287,
+        "partial": 20905,
+        "union90": 1111,
+        "recovered200": 731,
+        "records": 31351,
+        "bases": 14619275,
+        "records200": 23199,
+        "f1_200": 3.3209158640741414
+      },
+      "k29": {
+        "k": "29",
+        "cpu": 14.755,
+        "wall": 9.4332,
+        "peak": 402.0,
+        "hash": "c2299ddb86cfa1039e7b8c6ad3fa67ba9128aaf781e0ed6ce260523adc899ac4",
+        "targets": 20825,
+        "recovered": 497,
+        "recovered95": 194,
+        "f1": 1.9734360420099664,
+        "partial": 19676,
+        "union90": 794,
+        "recovered200": 497,
+        "records": 29544,
+        "bases": 12620468,
+        "records200": 21376,
+        "f1_200": 2.3553944219331298
+      },
+      "on": {
+        "k": "19",
+        "cpu": 34.1113,
+        "wall": 20.541,
+        "peak": 797.5,
+        "hash": "b70ab3c975dd461f74e4f347d81731bffbff95c9e6b3bfd8b85c5ff2f3f9629f",
+        "targets": 20825,
+        "recovered": 918,
+        "recovered95": 351,
+        "f1": 3.25948018747337,
+        "partial": 22580,
+        "union90": 1429,
+        "recovered200": 918,
+        "records": 35503,
+        "bases": 16500058,
+        "records200": 25895,
+        "f1_200": 3.9297945205479454
+      },
+      "weak": {
+        "k": "19",
+        "cpu": 18.6098,
+        "wall": 19.8601,
+        "peak": 529.8,
+        "hash": "128f3babf4d1e2a7ae7d9493ef31842fb90eb45b7c7abe7e14b385096bf47c15",
+        "targets": 20825,
+        "recovered": 903,
+        "recovered95": 340,
+        "f1": 3.217473410414922,
+        "partial": 22484,
+        "union90": 1403,
+        "recovered200": 903,
+        "records": 35306,
+        "bases": 16272483,
+        "records200": 25676,
+        "f1_200": 3.883787445431281,
+        "genome_aligned_sequences": "35285",
+        "chimera_candidate_sequences": "49",
+        "chimera_candidate_rate": "0.00138787"
+      },
+      "chimera_overlap_bp_counts": {
+        "-38": 1,
+        "2": 2,
+        "3": 1,
+        "4": 1,
+        "5": 1,
+        "8": 1,
+        "15": 1,
+        "18": 2,
+        "19": 2,
+        "20": 15,
+        "21": 7,
+        "22": 6,
+        "24": 2,
+        "25": 5,
+        "26": 1,
+        "29": 1,
+        "41": 1,
+        "44": 1,
+        "48": 1,
+        "62": 1
+      }
+    },
+    "DRR290978": {
+      "k29": {
+        "k": "29",
+        "cpu": 55.5838,
+        "wall": 29.0372,
+        "peak": 1413.2,
+        "hash": "f1c9b9adcecb89c37b91ebea0e3d05d2531bf20e604bdcd8a4d972ada83d5e76",
+        "targets": 19651,
+        "recovered": 2422,
+        "recovered95": 984,
+        "f1": 7.4011826001925165,
+        "partial": 26363,
+        "union90": 3557,
+        "recovered200": 2422,
+        "records": 45798,
+        "bases": 29159624,
+        "records200": 34620,
+        "f1_200": 8.92557719592416
+      },
+      "k31": {
+        "k": "31",
+        "cpu": 40.5486,
+        "wall": 20.0849,
+        "peak": 1460.0,
+        "hash": "2f4239f8047f0aaadc466f276312e34898d03441b7c86679b995fe124c1f1700",
+        "targets": 19651,
+        "recovered": 2298,
+        "recovered95": 929,
+        "f1": 7.02720058712903,
+        "partial": 26621,
+        "union90": 3440,
+        "recovered200": 2298,
+        "records": 45752,
+        "bases": 28398001,
+        "records200": 34600,
+        "f1_200": 8.471733239940278
+      },
+      "off": {
+        "k": "23",
+        "cpu": 27.6863,
+        "wall": 17.1183,
+        "peak": 989.5,
+        "hash": "975ba71b73e2eca003134114f1ead3bf87eacd60d883ca47286c22ac57ddc1ef",
+        "targets": 19651,
+        "recovered": 2413,
+        "recovered95": 970,
+        "f1": 7.237118349229201,
+        "partial": 27766,
+        "union90": 3684,
+        "recovered200": 2413,
+        "records": 47033,
+        "bases": 29645903,
+        "records200": 36248,
+        "f1_200": 8.633428147194046
+      },
+      "weak": {
+        "k": "25",
+        "cpu": 74.0122,
+        "wall": 48.1632,
+        "peak": 1465.5,
+        "hash": "b9c67648a2829eb881e8d24ec6e889d8d1c1f49e234096571a04106bfcb61519",
+        "targets": 19651,
+        "recovered": 2564,
+        "recovered95": 1029,
+        "f1": 7.744351818291651,
+        "partial": 26664,
+        "union90": 3747,
+        "recovered200": 2564,
+        "records": 46565,
+        "bases": 30406234,
+        "records200": 35756,
+        "f1_200": 9.255148266464525,
+        "genome_aligned_sequences": "46547",
+        "chimera_candidate_sequences": "12",
+        "chimera_candidate_rate": "0.00025770"
+      },
+      "chimera_overlap_bp_counts": {
+        "-2": 1,
+        "0": 1,
+        "8": 1,
+        "22": 1,
+        "25": 2,
+        "26": 2,
+        "28": 1,
+        "33": 1,
+        "54": 1,
+        "55": 1,
+        "69": 1
+      }
+    },
+    "SRR13257556": {
+      "weak": {
+        "k": "19",
+        "cpu": 39.3063,
+        "wall": 23.5656,
+        "peak": 836.3,
+        "hash": "f01b7f487084c1151d4060c5396819117bb898c24bd55f6bb54c1da9fc622e1b",
+        "targets": 22232,
+        "recovered": 847,
+        "recovered95": 340,
+        "f1": 2.5876422515848163,
+        "partial": 28391,
+        "union90": 1618,
+        "recovered200": 847,
+        "records": 43233,
+        "bases": 19566886,
+        "records200": 32262,
+        "f1_200": 3.108599111828825,
+        "genome_aligned_sequences": "43212",
+        "chimera_candidate_sequences": "73",
+        "chimera_candidate_rate": "0.00168852"
+      },
+      "chimera_overlap_bp_counts": {
+        "-5": 1,
+        "2": 1,
+        "3": 1,
+        "5": 1,
+        "6": 1,
+        "8": 3,
+        "9": 1,
+        "14": 1,
+        "18": 1,
+        "19": 19,
+        "20": 15,
+        "21": 8,
+        "22": 9,
+        "23": 1,
+        "24": 1,
+        "26": 2,
+        "27": 2,
+        "28": 1,
+        "45": 1,
+        "48": 1,
+        "59": 1,
+        "81": 1
+      }
+    },
+    "SRR11551041": {
+      "weak": {
+        "k": "19",
+        "cpu": 19.804,
+        "wall": 13.9696,
+        "peak": 514.8,
+        "hash": "47dc9d417126f1a83f044d8c90adedcd9d9c795be4910f3ac1a6ae1be74fb6c3",
+        "targets": 20269,
+        "recovered": 221,
+        "recovered95": 68,
+        "f1": 0.7692441567030405,
+        "partial": 21037,
+        "union90": 421,
+        "recovered200": 221,
+        "records": 37190,
+        "bases": 12223992,
+        "records200": 23526,
+        "f1_200": 1.009247631008106,
+        "genome_aligned_sequences": "37178",
+        "chimera_candidate_sequences": "31",
+        "chimera_candidate_rate": "0.00083356"
+      },
+      "chimera_overlap_bp_counts": {
+        "-4": 1,
+        "15": 2,
+        "16": 2,
+        "19": 6,
+        "20": 9,
+        "21": 2,
+        "22": 3,
+        "24": 2,
+        "25": 2,
+        "26": 1,
+        "30": 1,
+        "32": 2,
+        "41": 1
+      }
+    },
+    "SRR18808256": {
+      "weak": {
+        "k": "23",
+        "cpu": 23.3186,
+        "wall": 15.3021,
+        "peak": 620.2,
+        "hash": "340509e80f41eddb5341c8c20106634d67c6a95e64fdbe2478d592a337fa0dfe",
+        "targets": 20649,
+        "recovered": 1364,
+        "recovered95": 362,
+        "f1": 4.278812974465148,
+        "partial": 28789,
+        "union90": 2257,
+        "recovered200": 1364,
+        "records": 43107,
+        "bases": 24474560,
+        "records200": 33952,
+        "f1_200": 4.996245490009341,
+        "genome_aligned_sequences": "43094",
+        "chimera_candidate_sequences": "13",
+        "chimera_candidate_rate": "0.00030158"
+      },
+      "chimera_overlap_bp_counts": {
+        "-70": 1,
+        "23": 2,
+        "24": 2,
+        "25": 2,
+        "26": 1,
+        "27": 2,
+        "53": 1,
+        "78": 1,
+        "90": 1
+      }
+    }
+  },
+  "assembly_reports": {
+    "SRR1162222_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "90122570",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "149520",
+      "filtered_depth_records": "4",
+      "filtered_prefix_records": "54",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR1162222_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "90122570",
+      "retry_paths": "2",
+      "filtered_singleton_records": "30164",
+      "filtered_length_records": "119402",
+      "filtered_depth_records": "4",
+      "filtered_prefix_records": "54",
+      "filtered_incomplete_records": "2057",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR1162166_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "88830975",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "162311",
+      "filtered_depth_records": "1",
+      "filtered_prefix_records": "56",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR1162166_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "88830975",
+      "retry_paths": "2",
+      "filtered_singleton_records": "34573",
+      "filtered_length_records": "127797",
+      "filtered_depth_records": "1",
+      "filtered_prefix_records": "56",
+      "filtered_incomplete_records": "1987",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR1161813_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "94073985",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "177030",
+      "filtered_depth_records": "0",
+      "filtered_prefix_records": "24",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR1161813_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "400000000",
+      "inline_clipped_bases": "40000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "94073985",
+      "retry_paths": "1",
+      "filtered_singleton_records": "46842",
+      "filtered_length_records": "130210",
+      "filtered_depth_records": "0",
+      "filtered_prefix_records": "24",
+      "filtered_incomplete_records": "797",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR17882806_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "500000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "109883475",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "109967",
+      "filtered_depth_records": "41",
+      "filtered_prefix_records": "169",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR17882806_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "500000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "109883475",
+      "retry_paths": "17",
+      "filtered_singleton_records": "37444",
+      "filtered_length_records": "72580",
+      "filtered_depth_records": "41",
+      "filtered_prefix_records": "169",
+      "filtered_incomplete_records": "2484",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR13257556_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "500000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "109903780",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "103373",
+      "filtered_depth_records": "41",
+      "filtered_prefix_records": "243",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR13257556_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "500000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "109903780",
+      "retry_paths": "12",
+      "filtered_singleton_records": "32093",
+      "filtered_length_records": "71364",
+      "filtered_depth_records": "41",
+      "filtered_prefix_records": "243",
+      "filtered_incomplete_records": "3155",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR11551041_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "510000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "107210370",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "164768",
+      "filtered_depth_records": "27",
+      "filtered_prefix_records": "120",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR11551041_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "510000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "107210370",
+      "retry_paths": "3",
+      "filtered_singleton_records": "49517",
+      "filtered_length_records": "115383",
+      "filtered_depth_records": "27",
+      "filtered_prefix_records": "120",
+      "filtered_incomplete_records": "2354",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR18808256_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "760000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "128384920",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "70580",
+      "filtered_depth_records": "535",
+      "filtered_prefix_records": "252",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR18808256_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "760000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "128384920",
+      "retry_paths": "25",
+      "filtered_singleton_records": "34586",
+      "filtered_length_records": "37178",
+      "filtered_depth_records": "211",
+      "filtered_prefix_records": "252",
+      "filtered_incomplete_records": "2401",
+      "filtered_weak_tail_records": "0"
+    },
+    "DRR290978_10M_default": {
+      "input_records": "10000000",
+      "input_bases": "805124306",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "140320240",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "126833",
+      "filtered_depth_records": "790",
+      "filtered_prefix_records": "214",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "DRR290978_10M_pruned": {
+      "input_records": "10000000",
+      "input_bases": "805124306",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "140320240",
+      "retry_paths": "9",
+      "filtered_singleton_records": "40586",
+      "filtered_length_records": "88154",
+      "filtered_depth_records": "348",
+      "filtered_prefix_records": "214",
+      "filtered_incomplete_records": "3676",
+      "filtered_weak_tail_records": "1"
+    },
+    "SRR27588189_10M_default": {
+      "input_records": "20000000",
+      "input_bases": "2000000000",
+      "merged_pairs": "5738146",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "229300070",
+      "retry_paths": "264",
+      "filtered_singleton_records": "119868",
+      "filtered_length_records": "156862",
+      "filtered_depth_records": "2428",
+      "filtered_prefix_records": "255",
+      "filtered_incomplete_records": "8631",
+      "filtered_weak_tail_records": "189"
+    },
+    "DRR706993_10M_default": {
+      "input_records": "20000000",
+      "input_bases": "1999141848",
+      "merged_pairs": "834857",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "265455445",
+      "retry_paths": "931",
+      "filtered_singleton_records": "180568",
+      "filtered_length_records": "141375",
+      "filtered_depth_records": "9112",
+      "filtered_prefix_records": "604",
+      "filtered_incomplete_records": "24102",
+      "filtered_weak_tail_records": "1033"
+    },
+    "SRR12023559_10M_default": {
+      "input_records": "20000000",
+      "input_bases": "3000000000",
+      "merged_pairs": "7288838",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "205410160",
+      "retry_paths": "316",
+      "filtered_singleton_records": "187812",
+      "filtered_length_records": "102334",
+      "filtered_depth_records": "23844",
+      "filtered_prefix_records": "487",
+      "filtered_incomplete_records": "16166",
+      "filtered_weak_tail_records": "757"
+    },
+    "SRR3380743_10M_default": {
+      "input_records": "20000000",
+      "input_bases": "2020000000",
+      "merged_pairs": "7304694",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "192073705",
+      "retry_paths": "367",
+      "filtered_singleton_records": "397734",
+      "filtered_length_records": "148796",
+      "filtered_depth_records": "30758",
+      "filtered_prefix_records": "520",
+      "filtered_incomplete_records": "28896",
+      "filtered_weak_tail_records": "796"
+    },
+    "SRR3380743_10M_pruned": {
+      "input_records": "20000000",
+      "input_bases": "2020000000",
+      "merged_pairs": "7304694",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "192073705",
+      "retry_paths": "367",
+      "filtered_singleton_records": "398308",
+      "filtered_length_records": "148796",
+      "filtered_depth_records": "30758",
+      "filtered_prefix_records": "520",
+      "filtered_incomplete_records": "29433",
+      "filtered_weak_tail_records": "1118"
+    },
+    "SRR3380735_10M_default": {
+      "input_records": "20000000",
+      "input_bases": "2020000000",
+      "merged_pairs": "7765040",
+      "adapter_clipped_pairs": "1142",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "188130330",
+      "retry_paths": "194",
+      "filtered_singleton_records": "319538",
+      "filtered_length_records": "139269",
+      "filtered_depth_records": "22186",
+      "filtered_prefix_records": "416",
+      "filtered_incomplete_records": "21816",
+      "filtered_weak_tail_records": "414"
+    },
+    "SRR3380735_10M_pruned": {
+      "input_records": "20000000",
+      "input_bases": "2020000000",
+      "merged_pairs": "7765040",
+      "adapter_clipped_pairs": "1142",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "188130330",
+      "retry_paths": "194",
+      "filtered_singleton_records": "320299",
+      "filtered_length_records": "139269",
+      "filtered_depth_records": "22186",
+      "filtered_prefix_records": "416",
+      "filtered_incomplete_records": "22125",
+      "filtered_weak_tail_records": "626"
+    },
+    "SRR1162222_small_default": {
+      "input_records": "1000000",
+      "input_bases": "40000000",
+      "inline_clipped_bases": "4000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "31780",
+      "filtered_depth_records": "0",
+      "filtered_prefix_records": "2",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR17882806_small_default": {
+      "input_records": "1000000",
+      "input_bases": "50000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "41160",
+      "filtered_depth_records": "23",
+      "filtered_prefix_records": "35",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR17882806_small_pruned": {
+      "input_records": "1000000",
+      "input_bases": "50000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "0",
+      "filtered_singleton_records": "18105",
+      "filtered_length_records": "23059",
+      "filtered_depth_records": "23",
+      "filtered_prefix_records": "35",
+      "filtered_incomplete_records": "506",
+      "filtered_weak_tail_records": "0"
+    },
+    "DRR290978_small_default": {
+      "input_records": "1000000",
+      "input_bases": "80512901",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "41501",
+      "filtered_depth_records": "1087",
+      "filtered_prefix_records": "22",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "DRR290978_small_pruned": {
+      "input_records": "1000000",
+      "input_bases": "80512901",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "0",
+      "filtered_singleton_records": "30278",
+      "filtered_length_records": "13950",
+      "filtered_depth_records": "362",
+      "filtered_prefix_records": "22",
+      "filtered_incomplete_records": "635",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR27588189_small_default": {
+      "input_records": "2000000",
+      "input_bases": "200000000",
+      "merged_pairs": "573191",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "33",
+      "filtered_singleton_records": "52677",
+      "filtered_length_records": "12464",
+      "filtered_depth_records": "4593",
+      "filtered_prefix_records": "68",
+      "filtered_incomplete_records": "5486",
+      "filtered_weak_tail_records": "446"
+    },
+    "DRR706993_small_default": {
+      "input_records": "2000000",
+      "input_bases": "199913422",
+      "merged_pairs": "83431",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "163",
+      "filtered_singleton_records": "96033",
+      "filtered_length_records": "13378",
+      "filtered_depth_records": "7751",
+      "filtered_prefix_records": "100",
+      "filtered_incomplete_records": "11395",
+      "filtered_weak_tail_records": "1047"
+    },
+    "SRR12023559_small_default": {
+      "input_records": "2000000",
+      "input_bases": "300000000",
+      "merged_pairs": "729156",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "42",
+      "filtered_singleton_records": "41741",
+      "filtered_length_records": "7687",
+      "filtered_depth_records": "9694",
+      "filtered_prefix_records": "92",
+      "filtered_incomplete_records": "3264",
+      "filtered_weak_tail_records": "736"
+    },
+    "SRR3380743_small_default": {
+      "input_records": "2000000",
+      "input_bases": "202000000",
+      "merged_pairs": "730318",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "44",
+      "filtered_singleton_records": "130317",
+      "filtered_length_records": "18951",
+      "filtered_depth_records": "11699",
+      "filtered_prefix_records": "47",
+      "filtered_incomplete_records": "6166",
+      "filtered_weak_tail_records": "370"
+    },
+    "SRR3380743_small_pruned": {
+      "input_records": "2000000",
+      "input_bases": "202000000",
+      "merged_pairs": "730318",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "44",
+      "filtered_singleton_records": "130566",
+      "filtered_length_records": "18951",
+      "filtered_depth_records": "11699",
+      "filtered_prefix_records": "47",
+      "filtered_incomplete_records": "6299",
+      "filtered_weak_tail_records": "571"
+    },
+    "SRR3380735_small_default": {
+      "input_records": "2000000",
+      "input_bases": "202000000",
+      "merged_pairs": "776277",
+      "adapter_clipped_pairs": "120",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "28",
+      "filtered_singleton_records": "95308",
+      "filtered_length_records": "16371",
+      "filtered_depth_records": "7641",
+      "filtered_prefix_records": "42",
+      "filtered_incomplete_records": "4300",
+      "filtered_weak_tail_records": "188"
+    },
+    "SRR3380735_small_pruned": {
+      "input_records": "2000000",
+      "input_bases": "202000000",
+      "merged_pairs": "776277",
+      "adapter_clipped_pairs": "120",
+      "correction": "false",
+      "deep_support": "true",
+      "fragment_storage": "memory",
+      "prune_shallow_fragments": "true",
+      "fragment_scratch_bytes": "0",
+      "retry_paths": "28",
+      "filtered_singleton_records": "95558",
+      "filtered_length_records": "16371",
+      "filtered_depth_records": "7641",
+      "filtered_prefix_records": "42",
+      "filtered_incomplete_records": "4391",
+      "filtered_weak_tail_records": "279"
+    },
+    "SRR12023559_r1_default": {
+      "input_records": "10000000",
+      "input_bases": "1500000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "false",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "150903455",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "115385",
+      "filtered_depth_records": "67997",
+      "filtered_prefix_records": "615",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    },
+    "SRR27588189_r1_default": {
+      "input_records": "10000000",
+      "input_bases": "1000000000",
+      "merged_pairs": "0",
+      "adapter_clipped_pairs": "0",
+      "correction": "true",
+      "deep_support": "false",
+      "fragment_storage": "disk",
+      "prune_shallow_fragments": "false",
+      "fragment_scratch_bytes": "144374885",
+      "retry_paths": "0",
+      "filtered_singleton_records": "0",
+      "filtered_length_records": "233332",
+      "filtered_depth_records": "1610",
+      "filtered_prefix_records": "260",
+      "filtered_incomplete_records": "0",
+      "filtered_weak_tail_records": "0"
+    }
+  },
+  "equal_output_limits": {
+    "SRR1162222": {
+      "limits": {
+        "records": 8138,
+        "bases": 1443264
+      },
+      "default": {
+        "by_bases": {
+          "records": 1149,
+          "bases": 1443236,
+          "one_to_one": 85,
+          "f1": 0.8038965337872984
+        },
+        "by_records": {
+          "records": 8138,
+          "bases": 4441700,
+          "one_to_one": 103,
+          "f1": 0.7321580892806369
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 8138,
+          "bases": 1443264,
+          "one_to_one": 0,
+          "f1": 0.0
+        },
+        "by_records": {
+          "records": 8138,
+          "bases": 1443264,
+          "one_to_one": 0,
+          "f1": 0.0
+        }
+      }
+    },
+    "SRR1162166": {
+      "limits": {
+        "records": 7793,
+        "bases": 1300387
+      },
+      "default": {
+        "by_bases": {
+          "records": 1120,
+          "bases": 1300111,
+          "one_to_one": 105,
+          "f1": 0.9973404255319149
+        },
+        "by_records": {
+          "records": 7793,
+          "bases": 4322624,
+          "one_to_one": 134,
+          "f1": 0.9664971690288146
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 7793,
+          "bases": 1300387,
+          "one_to_one": 2,
+          "f1": 0.014425330881027083
+        },
+        "by_records": {
+          "records": 7793,
+          "bases": 1300387,
+          "one_to_one": 2,
+          "f1": 0.014425330881027083
+        }
+      }
+    },
+    "SRR1161813": {
+      "limits": {
+        "records": 4415,
+        "bases": 833072
+      },
+      "default": {
+        "by_bases": {
+          "records": 906,
+          "bases": 832600,
+          "one_to_one": 48,
+          "f1": 0.5905875115349123
+        },
+        "by_records": {
+          "records": 4415,
+          "bases": 2299778,
+          "one_to_one": 63,
+          "f1": 0.6375227686703097
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 4415,
+          "bases": 833072,
+          "one_to_one": 1,
+          "f1": 0.010119409026512852
+        },
+        "by_records": {
+          "records": 4415,
+          "bases": 833072,
+          "one_to_one": 1,
+          "f1": 0.010119409026512852
+        }
+      }
+    },
+    "SRR17882806": {
+      "limits": {
+        "records": 31530,
+        "bases": 10868995
+      },
+      "default": {
+        "by_bases": {
+          "records": 12342,
+          "bases": 10868638,
+          "one_to_one": 902,
+          "f1": 5.4391413151626615
+        },
+        "by_records": {
+          "records": 31530,
+          "bases": 15679294,
+          "one_to_one": 903,
+          "f1": 3.4495272657816827
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 31530,
+          "bases": 10868995,
+          "one_to_one": 545,
+          "f1": 2.081940597841658
+        },
+        "by_records": {
+          "records": 31530,
+          "bases": 10868995,
+          "one_to_one": 545,
+          "f1": 2.081940597841658
+        }
+      }
+    },
+    "SRR13257556": {
+      "limits": {
+        "records": 40043,
+        "bases": 13587449
+      },
+      "default": {
+        "by_bases": {
+          "records": 16876,
+          "bases": 13587325,
+          "one_to_one": 847,
+          "f1": 4.331594558658075
+        },
+        "by_records": {
+          "records": 40043,
+          "bases": 19074808,
+          "one_to_one": 847,
+          "f1": 2.72019269369731
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 40043,
+          "bases": 13587449,
+          "one_to_one": 469,
+          "f1": 1.5062224006423124
+        },
+        "by_records": {
+          "records": 40043,
+          "bases": 13587449,
+          "one_to_one": 469,
+          "f1": 1.5062224006423124
+        }
+      }
+    },
+    "SRR11551041": {
+      "limits": {
+        "records": 35296,
+        "bases": 8508939
+      },
+      "default": {
+        "by_bases": {
+          "records": 17237,
+          "bases": 8508833,
+          "one_to_one": 221,
+          "f1": 1.1784781101690396
+        },
+        "by_records": {
+          "records": 35296,
+          "bases": 11940281,
+          "one_to_one": 221,
+          "f1": 0.7954647709889319
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 35296,
+          "bases": 8508939,
+          "one_to_one": 117,
+          "f1": 0.421128408170611
+        },
+        "by_records": {
+          "records": 35296,
+          "bases": 8508939,
+          "one_to_one": 117,
+          "f1": 0.421128408170611
+        }
+      }
+    },
+    "SRR18808256": {
+      "limits": {
+        "records": 43105,
+        "bases": 22092456
+      },
+      "default": {
+        "by_bases": {
+          "records": 30193,
+          "bases": 22092294,
+          "one_to_one": 1364,
+          "f1": 5.365642578970143
+        },
+        "by_records": {
+          "records": 43105,
+          "bases": 24475290,
+          "one_to_one": 1364,
+          "f1": 4.278947203312733
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 44977,
+          "bases": 22092456,
+          "one_to_one": 1154,
+          "f1": 3.5168987901136743
+        },
+        "by_records": {
+          "records": 43105,
+          "bases": 21846141,
+          "one_to_one": 1154,
+          "f1": 3.6201650092543214
+        }
+      }
+    },
+    "DRR290978": {
+      "limits": {
+        "records": 40984,
+        "bases": 23213100
+      },
+      "default": {
+        "by_bases": {
+          "records": 18510,
+          "bases": 23213062,
+          "one_to_one": 2549,
+          "f1": 13.359188700505753
+        },
+        "by_records": {
+          "records": 40984,
+          "bases": 29519041,
+          "one_to_one": 2564,
+          "f1": 8.457161705285726
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 40984,
+          "bases": 23213100,
+          "one_to_one": 2186,
+          "f1": 7.210357054506473
+        },
+        "by_records": {
+          "records": 40984,
+          "bases": 23213100,
+          "one_to_one": 2186,
+          "f1": 7.210357054506473
+        }
+      }
+    },
+    "SRR27588189": {
+      "limits": {
+        "records": 39061,
+        "bases": 31154389
+      },
+      "default": {
+        "by_bases": {
+          "records": 15619,
+          "bases": 31153399,
+          "one_to_one": 4208,
+          "f1": 21.847823265231952
+        },
+        "by_records": {
+          "records": 39061,
+          "bases": 46809618,
+          "one_to_one": 5170,
+          "f1": 16.68737795135807
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 39061,
+          "bases": 31154389,
+          "one_to_one": 4100,
+          "f1": 13.233703984635993
+        },
+        "by_records": {
+          "records": 39061,
+          "bases": 31154389,
+          "one_to_one": 4100,
+          "f1": 13.233703984635993
+        }
+      }
+    },
+    "DRR706993": {
+      "limits": {
+        "records": 57532,
+        "bases": 54116786
+      },
+      "default": {
+        "by_bases": {
+          "records": 23433,
+          "bases": 54116077,
+          "one_to_one": 6074,
+          "f1": 24.203542467773108
+        },
+        "by_records": {
+          "records": 57532,
+          "bases": 79356347,
+          "one_to_one": 8515,
+          "f1": 20.20405742080911
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 58969,
+          "bases": 54116786,
+          "one_to_one": 7325,
+          "f1": 17.089131778786147
+        },
+        "by_records": {
+          "records": 57532,
+          "bases": 53888826,
+          "one_to_one": 7325,
+          "f1": 17.38047217938071
+        }
+      }
+    },
+    "SRR12023559": {
+      "limits": {
+        "records": 54666,
+        "bases": 53937315
+      },
+      "default": {
+        "by_bases": {
+          "records": 19190,
+          "bases": 53936446,
+          "one_to_one": 6333,
+          "f1": 29.099179819422428
+        },
+        "by_records": {
+          "records": 54666,
+          "bases": 88194607,
+          "one_to_one": 10727,
+          "f1": 27.15593078743845
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 54666,
+          "bases": 53937315,
+          "one_to_one": 8406,
+          "f1": 21.280204549194334
+        },
+        "by_records": {
+          "records": 54666,
+          "bases": 53937315,
+          "one_to_one": 8406,
+          "f1": 21.280204549194334
+        }
+      }
+    },
+    "SRR3380743": {
+      "limits": {
+        "records": 84246,
+        "bases": 69471925
+      },
+      "default": {
+        "by_bases": {
+          "records": 20196,
+          "bases": 69470798,
+          "one_to_one": 3965,
+          "f1": 14.872747050769894
+        },
+        "by_records": {
+          "records": 84246,
+          "bases": 116159527,
+          "one_to_one": 6594,
+          "f1": 11.236357130076938
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 121421,
+          "bases": 69471925,
+          "one_to_one": 4578,
+          "f1": 5.92452634848328
+        },
+        "by_records": {
+          "records": 84246,
+          "bases": 63062460,
+          "one_to_one": 4578,
+          "f1": 7.801037752728574
+        }
+      }
+    },
+    "SRR3380735": {
+      "limits": {
+        "records": 70263,
+        "bases": 49499116
+      },
+      "default": {
+        "by_bases": {
+          "records": 22391,
+          "bases": 49498544,
+          "one_to_one": 3111,
+          "f1": 12.59463179628355
+        },
+        "by_records": {
+          "records": 70263,
+          "bases": 75527014,
+          "one_to_one": 4246,
+          "f1": 8.729979233916566
+        }
+      },
+      "rnaSPAdes": {
+        "by_bases": {
+          "records": 96479,
+          "bases": 49499116,
+          "one_to_one": 3037,
+          "f1": 4.918616892056037
+        },
+        "by_records": {
+          "records": 70263,
+          "bases": 45032002,
+          "one_to_one": 3037,
+          "f1": 6.244217365380266
+        }
+      }
+    }
+  },
+  "timing_repeats": [
+    {
+      "run": "SRR1162222",
+      "method": "previous",
+      "warmup": true,
+      "cpu": 20.7997,
+      "seconds": 18.1801,
+      "rss_mib": 680.0,
+      "sha256": "ab33e4045f4df3954d47015dbe84fb449919b3dc54479b22fdc999f22dc9bf96"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "default",
+      "warmup": true,
+      "cpu": 15.013,
+      "seconds": 10.4471,
+      "rss_mib": 438.7,
+      "sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "default",
+      "warmup": false,
+      "cpu": 16.4058,
+      "seconds": 10.9276,
+      "rss_mib": 437.4,
+      "sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "previous",
+      "warmup": false,
+      "cpu": 22.012,
+      "seconds": 18.0202,
+      "rss_mib": 676.6,
+      "sha256": "ab33e4045f4df3954d47015dbe84fb449919b3dc54479b22fdc999f22dc9bf96"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "previous",
+      "warmup": false,
+      "cpu": 22.6946,
+      "seconds": 20.4909,
+      "rss_mib": 675.7,
+      "sha256": "ab33e4045f4df3954d47015dbe84fb449919b3dc54479b22fdc999f22dc9bf96"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "default",
+      "warmup": false,
+      "cpu": 16.5516,
+      "seconds": 12.2371,
+      "rss_mib": 434.2,
+      "sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "default",
+      "warmup": false,
+      "cpu": 16.9315,
+      "seconds": 13.4199,
+      "rss_mib": 435.3,
+      "sha256": "528a14472cb8c7dedd2036f28108cd03fac8e528a76ed6e1da69357161b53730"
+    },
+    {
+      "run": "SRR1162222",
+      "method": "previous",
+      "warmup": false,
+      "cpu": 22.9493,
+      "seconds": 20.9742,
+      "rss_mib": 675.8,
+      "sha256": "ab33e4045f4df3954d47015dbe84fb449919b3dc54479b22fdc999f22dc9bf96"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "default",
+      "warmup": true,
+      "cpu": 18.6215,
+      "seconds": 13.7339,
+      "rss_mib": 528.2,
+      "sha256": "6420572bc695a43846855153a15c627d16b05f263bdc50dc8cc3d8c964551942"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "pruned",
+      "warmup": true,
+      "cpu": 18.5504,
+      "seconds": 13.7008,
+      "rss_mib": 528.8,
+      "sha256": "d78c18bf54e6b0bc1d1c42eda7dfc3d4b359ea2f2f1c9d28b72f2fe7a60af111"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "pruned",
+      "warmup": false,
+      "cpu": 19.6376,
+      "seconds": 13.6785,
+      "rss_mib": 530.5,
+      "sha256": "d78c18bf54e6b0bc1d1c42eda7dfc3d4b359ea2f2f1c9d28b72f2fe7a60af111"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "default",
+      "warmup": false,
+      "cpu": 18.6542,
+      "seconds": 13.8173,
+      "rss_mib": 527.9,
+      "sha256": "6420572bc695a43846855153a15c627d16b05f263bdc50dc8cc3d8c964551942"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "default",
+      "warmup": false,
+      "cpu": 17.8162,
+      "seconds": 11.9979,
+      "rss_mib": 529.5,
+      "sha256": "6420572bc695a43846855153a15c627d16b05f263bdc50dc8cc3d8c964551942"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "pruned",
+      "warmup": false,
+      "cpu": 18.3244,
+      "seconds": 10.0945,
+      "rss_mib": 527.8,
+      "sha256": "d78c18bf54e6b0bc1d1c42eda7dfc3d4b359ea2f2f1c9d28b72f2fe7a60af111"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "pruned",
+      "warmup": false,
+      "cpu": 15.1239,
+      "seconds": 7.9232,
+      "rss_mib": 529.0,
+      "sha256": "d78c18bf54e6b0bc1d1c42eda7dfc3d4b359ea2f2f1c9d28b72f2fe7a60af111"
+    },
+    {
+      "run": "SRR17882806",
+      "method": "default",
+      "warmup": false,
+      "cpu": 16.5515,
+      "seconds": 9.2879,
+      "rss_mib": 531.6,
+      "sha256": "6420572bc695a43846855153a15c627d16b05f263bdc50dc8cc3d8c964551942"
+    }
+  ]
+}

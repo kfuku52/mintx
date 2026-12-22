@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1090" height="450" viewBox="0 0 1090 450" role="img" aria-labelledby="title desc">
+<title id="title">Human reference RNA at two levels of degradation</title>
+<desc id="desc">At 10 million pairs, recovery of transcripts at least four kilobases long falls from 10.4 to 1.5 percent as RNA integrity decreases. Long transcripts with consistently mapped reads also show a shift toward the 3-prime end.</desc>
+<rect width="1090" height="450" fill="#ffffff"/>
+<g font-family="Helvetica, Arial, sans-serif" fill="#172c40">
+<text x="28" y="40" font-size="24" text-anchor="start" font-weight="bold" fill="#172c40">Effect of RNA integrity on recovery and coverage</text>
+<rect x="812" y="26.00" width="17" height="17.00" fill="#006f78" rx="2"/>
+<text x="836" y="40" font-size="17" text-anchor="start" font-weight="bold" fill="#006f78">RIN 8.4</text>
+<rect x="942" y="26.00" width="17" height="17.00" fill="#bf4a1c" rx="2"/>
+<text x="966" y="40" font-size="17" text-anchor="start" font-weight="bold" fill="#bf4a1c">RIN 3.9</text>
+<path d="M28 62 L1062 62" stroke="#d9e2ea" stroke-width="1"/>
+<text x="30" y="100" font-size="20" text-anchor="start" font-weight="bold" fill="#172c40">Mintx recall by reference length</text>
+<text x="30" y="125" font-size="16" text-anchor="start" font-weight="normal" fill="#455c71">10 million pairs per run, 20,628 common targets</text>
+<text x="575" y="100" font-size="20" text-anchor="start" font-weight="bold" fill="#172c40">Where R1 aligns along a transcript</text>
+<text x="575" y="125" font-size="16" text-anchor="start" font-weight="normal" fill="#455c71">1 million R1 reads per run, 1,608 transcripts selected</text>
+<path d="M76 365 L501 365" stroke="#9eb2c3" stroke-width="1"/>
+<text x="66" y="370" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">0%</text>
+<path d="M622 365 L1047 365" stroke="#9eb2c3" stroke-width="1"/>
+<text x="612" y="370" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">0%</text>
+<path d="M76 314 L501 314" stroke="#dae3e9" stroke-width="1"/>
+<text x="66" y="319" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">10%</text>
+<path d="M622 314 L1047 314" stroke="#dae3e9" stroke-width="1"/>
+<text x="612" y="319" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">5%</text>
+<path d="M76 263 L501 263" stroke="#dae3e9" stroke-width="1"/>
+<text x="66" y="268" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">20%</text>
+<path d="M622 263 L1047 263" stroke="#dae3e9" stroke-width="1"/>
+<text x="612" y="268" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">10%</text>
+<path d="M76 212 L501 212" stroke="#dae3e9" stroke-width="1"/>
+<text x="66" y="217" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">30%</text>
+<path d="M622 212 L1047 212" stroke="#dae3e9" stroke-width="1"/>
+<text x="612" y="217" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">15%</text>
+<path d="M76 161 L501 161" stroke="#dae3e9" stroke-width="1"/>
+<text x="66" y="166" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">40%</text>
+<path d="M622 161 L1047 161" stroke="#dae3e9" stroke-width="1"/>
+<text x="612" y="166" font-size="14" text-anchor="end" font-weight="normal" fill="#465c6e">20%</text>
+<text x="129" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">&lt;1</text>
+<rect x="93" y="233.18" width="32" height="131.82" fill="#006f78" rx="2"/>
+<text x="109" y="224.18" font-size="14" text-anchor="middle" font-weight="bold" fill="#006f78">25.8</text>
+<rect x="133" y="227.66" width="32" height="137.34" fill="#bf4a1c" rx="2"/>
+<text x="149" y="218.664" font-size="14" text-anchor="middle" font-weight="bold" fill="#bf4a1c">26.9</text>
+<text x="235" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">1 to &lt;2</text>
+<rect x="199" y="200.11" width="32" height="164.89" fill="#006f78" rx="2"/>
+<text x="215" y="191.11" font-size="14" text-anchor="middle" font-weight="bold" fill="#006f78">32.3</text>
+<rect x="239" y="203.86" width="32" height="161.14" fill="#bf4a1c" rx="2"/>
+<text x="255" y="194.856" font-size="14" text-anchor="middle" font-weight="bold" fill="#bf4a1c">31.6</text>
+<text x="341" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">2 to &lt;4</text>
+<rect x="305" y="225.71" width="32" height="139.29" fill="#006f78" rx="2"/>
+<text x="321" y="216.71" font-size="14" text-anchor="middle" font-weight="bold" fill="#006f78">27.3</text>
+<rect x="345" y="280.14" width="32" height="84.86" fill="#bf4a1c" rx="2"/>
+<text x="361" y="271.137" font-size="14" text-anchor="middle" font-weight="bold" fill="#bf4a1c">16.6</text>
+<text x="447" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">≥4</text>
+<rect x="411" y="312.20" width="32" height="52.80" fill="#006f78" rx="2"/>
+<text x="427" y="303.199" font-size="14" text-anchor="middle" font-weight="bold" fill="#006f78">10.4</text>
+<rect x="451" y="357.39" width="32" height="7.61" fill="#bf4a1c" rx="2"/>
+<text x="467" y="348.393" font-size="14" text-anchor="middle" font-weight="bold" fill="#bf4a1c">1.5</text>
+<text x="287" y="426" font-size="16" text-anchor="middle" font-weight="normal" fill="#455c71">Reference length (kb)</text>
+<path d="M643 285.728 L685.5 267.322" stroke="#006f78" stroke-width="3.2"/>
+<path d="M685.5 267.322 L728 266.529" stroke="#006f78" stroke-width="3.2"/>
+<path d="M728 266.529 L770.5 266.615" stroke="#006f78" stroke-width="3.2"/>
+<path d="M770.5 266.615 L813 267.15" stroke="#006f78" stroke-width="3.2"/>
+<path d="M813 267.15 L855.5 259.907" stroke="#006f78" stroke-width="3.2"/>
+<path d="M855.5 259.907 L898 260.612" stroke="#006f78" stroke-width="3.2"/>
+<path d="M898 260.612 L940.5 251.215" stroke="#006f78" stroke-width="3.2"/>
+<path d="M940.5 251.215 L983 237.598" stroke="#006f78" stroke-width="3.2"/>
+<path d="M983 237.598 L1025.5 267.323" stroke="#006f78" stroke-width="3.2"/>
+<circle cx="643" cy="285.73" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="685.5" cy="267.32" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="728" cy="266.53" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="770.5" cy="266.61" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="813" cy="267.15" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="855.5" cy="259.91" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="898" cy="260.61" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="940.5" cy="251.21" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="983" cy="237.60" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<circle cx="1025.5" cy="267.32" r="4.6" fill="#006f78" stroke="#fff" stroke-width="1"/>
+<text x="643" y="272.728" font-size="15" text-anchor="middle" font-weight="bold" fill="#006f78">7.8%</text>
+<text x="1025.5" y="291.323" font-size="15" text-anchor="middle" font-weight="bold" fill="#006f78">9.6%</text>
+<path d="M643 306.465 L685.5 288.821" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M685.5 288.821 L728 288.986" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M728 288.986 L770.5 287.948" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M770.5 287.948 L813 282.92" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M813 282.92 L855.5 274.764" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M855.5 274.764 L898 266.576" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M898 266.576 L940.5 240.324" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M940.5 240.324 L983 199.403" stroke="#bf4a1c" stroke-width="3.2"/>
+<path d="M983 199.403 L1025.5 193.794" stroke="#bf4a1c" stroke-width="3.2"/>
+<circle cx="643" cy="306.47" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="685.5" cy="288.82" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="728" cy="288.99" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="770.5" cy="287.95" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="813" cy="282.92" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="855.5" cy="274.76" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="898" cy="266.58" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="940.5" cy="240.32" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="983" cy="199.40" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<circle cx="1025.5" cy="193.79" r="4.6" fill="#bf4a1c" stroke="#fff" stroke-width="1"/>
+<text x="643" y="330.465" font-size="15" text-anchor="middle" font-weight="bold" fill="#bf4a1c">5.7%</text>
+<text x="1025.5" y="180.794" font-size="15" text-anchor="middle" font-weight="bold" fill="#bf4a1c">16.8%</text>
+<text x="643" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">5′</text>
+<text x="685.5" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">2</text>
+<text x="728" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">3</text>
+<text x="770.5" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">4</text>
+<text x="813" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">5</text>
+<text x="855.5" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">6</text>
+<text x="898" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">7</text>
+<text x="940.5" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">8</text>
+<text x="983" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">9</text>
+<text x="1025.5" y="389" font-size="15" text-anchor="middle" font-weight="normal" fill="#172c40">3′</text>
+<text x="833" y="426" font-size="16" text-anchor="middle" font-weight="normal" fill="#455c71">Transcript decile (mean fraction of alignments)</text>
+</g>
+</svg>
