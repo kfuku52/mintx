@@ -150,6 +150,9 @@ impl Aligner {
             Platform::OntDrna => 22,
         };
         let budget = template.len().max(query.len()) * limit / 100;
+        if template.len().abs_diff(query.len()) > budget {
+            return None;
+        }
         self.edits.clear();
         let (mut left, mut right, mut score, mut matches) = (0, 0, 0, 0);
         for &(a, b) in anchors {
@@ -183,6 +186,14 @@ impl Aligner {
         if size > 384 || a.len().abs_diff(b.len()) > 4 + (size / 12).min(12) {
             return None;
         }
+        // An alignment within the edit budget can never leave this
+        // diagonal band. Reset both guards on each row because the matrix
+        // is reused across unrelated gaps and across different strides.
+        let band = 4 + size * (limit + 4) / 100;
+        if a.len().abs_diff(b.len()) > band {
+            return None;
+        }
+        let reject = (band + 1) as u16;
         let stride = b.len() + 1;
         let dp = &mut self.costs;
         dp.resize((a.len() + 1) * stride, 0);
@@ -191,15 +202,26 @@ impl Aligner {
         }
         for i in 1..=a.len() {
             let row = i * stride;
-            dp[row] = i as u16;
-            for j in 1..stride {
+            let begin = i.saturating_sub(band).max(1);
+            let end = (i + band).min(b.len());
+            dp[row + begin - 1] = if begin == 1 { i as u16 } else { reject };
+            if end < b.len() {
+                dp[row + end + 1] = reject;
+            }
+            let mut best = dp[row + begin - 1];
+            for j in begin..=end {
                 let cell = row + j;
                 let sub = dp[cell - stride - 1] + u16::from(a[i - 1] != b[j - 1]);
-                dp[cell] = sub.min(1 + dp[cell - 1].min(dp[cell - stride]));
+                let cost = sub.min(1 + dp[cell - 1].min(dp[cell - stride]));
+                dp[cell] = cost;
+                best = best.min(cost);
+            }
+            if best >= reject {
+                return None;
             }
         }
         let score = *dp.last()? as usize;
-        if score > 4 + size * (limit + 4) / 100 {
+        if score > band {
             return None;
         }
         let (mut i, mut j) = (a.len(), b.len());
@@ -240,6 +262,64 @@ impl Aligner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn banded_costs_and_traceback_match_complete_edit_distance() {
+        fn distance(a: &[u8], b: &[u8]) -> usize {
+            let mut row: Vec<_> = (0..=b.len()).collect();
+            for (i, x) in a.iter().enumerate() {
+                let mut prev = row[0];
+                row[0] = i + 1;
+                for (j, y) in b.iter().enumerate() {
+                    let cost = (prev + usize::from(x != y)).min(1 + row[j].min(row[j + 1]));
+                    prev = row[j + 1];
+                    row[j + 1] = cost;
+                }
+            }
+            row[b.len()]
+        }
+        // Reuse the same workspace for alternating small/large widths.
+        let mut aligner = Aligner::default();
+        let mut state = 1234u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 32) as usize
+        };
+        for n in [0, 120, 3, 384, 23, 80, 7, 292, 26] {
+            let a: Vec<_> = (0..n).map(|_| b"ACGT"[next() % 4]).collect();
+            for step in [0, 3, 19, 34, 8] {
+                let mut b = a.clone();
+                if step > 0 {
+                    for i in (0..n).step_by(step) {
+                        b[i] = b"TGCA"[next() % 4];
+                    }
+                }
+                for delta in 0..=3 {
+                    let mut seq = b.clone();
+                    seq.splice(n / 2..n / 2, vec![b'T'; delta]);
+                    let exact = distance(&a, &seq);
+                    for limit in [3, 22] {
+                        aligner.edits.clear();
+                        let cost = aligner.gap(&a, &seq, 0, limit);
+                        if seq.len() > 384 {
+                            assert_eq!(cost, None, "long unanchored gap");
+                        } else if let Some(d) = cost {
+                            assert_eq!(d, exact);
+                            // Two identical observations outvote the template.
+                            let votes = [aligner.edits.clone(), aligner.edits.clone()].concat();
+                            assert_eq!(consensus(&a, votes, 3), seq);
+                        } else {
+                            // A separate rule rejects long runs of consecutive edits.
+                            assert!(
+                                exact > 4 + seq.len() * (limit + 4) / 100 || exact > 6,
+                                "length {n}, delta {delta}, exact {exact}, limit {limit}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn missing_coverage_abstains_from_substitution_and_indel_votes() {
         let mut changes = Vec::new();
