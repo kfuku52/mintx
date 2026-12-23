@@ -2,9 +2,11 @@
 //! exons may be reused by distinct isoforms. Block cycles except for a
 //! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
+mod coding;
 mod links;
 mod phase;
 mod prefix;
+mod rephase;
 mod splice;
 
 use std::cmp::Reverse;
@@ -204,6 +206,8 @@ pub(crate) struct Assembly {
     pub saturated_segments: usize,
     pub dense_fragments: usize,
     pub retry_paths: usize,
+    pub orf_extensions: usize,
+    pub orf_branch_paths: usize,
     pub links: usize,
     pub link_scratch_bytes: u64,
     pub bridges: Bridges,
@@ -469,7 +473,7 @@ impl Extender<'_> {
         // A short complete molecule can generate the same end positions
         // at very high depth. More precise counts do not disambiguate it.
         let anchored = a != b && a.max(b) == votes;
-        let pileup = (2..255).contains(&votes) && (segment.repeated_starts_only || anchored);
+        let pileup = (2..255).contains(&votes) && (segment.repeated_starts_only() || anchored);
         (shallow || pileup) && self.isolated(id)
     }
 
@@ -614,10 +618,7 @@ impl Extender<'_> {
             self.on_path[id.index()] = true;
         }
         self.extend(seed[0].rev());
-        self.path.reverse();
-        for segment in &mut self.path {
-            *segment = segment.rev();
-        }
+        self.reverse_path();
         let end = self.path.len() - 1;
         self.extend(self.path[end]);
         for id in &self.path {
@@ -626,7 +627,14 @@ impl Extender<'_> {
         end
     }
 
-    fn transcript(&mut self, min_len: usize) -> Option<Transcript> {
+    fn reverse_path(&mut self) {
+        self.path.reverse();
+        for segment in &mut self.path {
+            *segment = segment.rev();
+        }
+    }
+
+    fn spell(&self) -> (Vec<u8>, u64, usize) {
         let g = self.graph;
         let mut sequence = Vec::new();
         let mut mass = 0;
@@ -647,6 +655,12 @@ impl Extender<'_> {
                 mass += g.segment(x).mass;
             }
         }
+        (sequence, mass, bridges)
+    }
+
+    fn transcript(&mut self, min_len: usize) -> Option<Transcript> {
+        let g = self.graph;
+        let (sequence, mass, bridges) = self.spell();
         if sequence.len() < min_len {
             self.audit.record(Reason::Length, &sequence);
             return None;
@@ -674,7 +688,7 @@ impl Extender<'_> {
     /// distinct starts on at least one competing arm.
     fn repeated_cross(&self, id: Handle) -> bool {
         let g = self.graph;
-        if !g.segment(id).repeated_starts_only || g.span(id) < g.k {
+        if !g.segment(id).repeated_starts_only() || g.span(id) < g.k {
             return false;
         }
         let mut alternative = false;
@@ -724,7 +738,10 @@ impl Extender<'_> {
         let g = self.graph;
         for (i, &visited) in covered.iter().enumerate() {
             let id = Handle::new(i);
-            if !visited || emitted[i] || g.span(id) < 2 * g.k || g.segment(id).repeated_starts_only
+            if !visited
+                || emitted[i]
+                || g.span(id) < 2 * g.k
+                || g.segment(id).repeated_starts_only()
             {
                 continue;
             }
@@ -765,6 +782,7 @@ impl Extender<'_> {
         mut self,
         paired_read_len: Option<usize>,
         config: &crate::Config,
+        options: &crate::AssemblyOptions,
     ) -> anyhow::Result<Assembly> {
         let min_len = config.min_len;
         let eukaryote = config.organism == crate::Organism::Eukaryote;
@@ -879,6 +897,16 @@ impl Extender<'_> {
             );
             retry_paths = transcripts.len() - before_retry;
         }
+        let orf_extensions = if options.extend_orfs {
+            self.extend_orfs(&mut transcripts, config)
+        } else {
+            0
+        };
+        let before_branches = transcripts.len();
+        if options.orf_branches {
+            self.add_orf_branches(&mut transcripts, config);
+            self.rephase_orfs(&mut transcripts, config);
+        }
         let mut high_depth_segments = 0;
         let mut saturated_segments = 0;
         for votes in &self.support.segments {
@@ -892,6 +920,8 @@ impl Extender<'_> {
             saturated_segments,
             dense_fragments: self.support.dense_fragments,
             retry_paths,
+            orf_extensions,
+            orf_branch_paths: transcripts.len() - before_branches,
             phased_paths: phased - initial,
             splice_paths,
             transcripts,
@@ -909,8 +939,9 @@ pub(crate) fn infer(
     paired_read_len: Option<usize>,
     audit: &mut Audit,
     config: &crate::Config,
-    memory: crate::MemoryLimit,
+    options: &crate::AssemblyOptions,
 ) -> anyhow::Result<Assembly> {
+    let memory = options.memory;
     let threads = config
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from))
@@ -937,5 +968,5 @@ pub(crate) fn infer(
         on_path: vec![false; graph.segments.len()],
         path: Vec::new(),
     }
-    .assemble(paired_read_len, config)
+    .assemble(paired_read_len, config, options)
 }

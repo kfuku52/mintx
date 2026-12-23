@@ -1,0 +1,1049 @@
+{
+  "baseline_commit": "bfbcd38e3aac97b770eb82de44ae62954158ea49",
+  "source_sha256": {
+    "crates/mintx-v3/src/lib.rs": "793dfbf1f69ba5b9cc462470d71b65230086672d8d5b7f50f4a3262ca9237abd",
+    "crates/mintx-v3/src/paths.rs": "1010fee18861e9a04ddde57db14d99ac3211eda5527d09c8e39001e18206aa26",
+    "crates/mintx-v3/src/paths/coding.rs": "e68fa681fea6dd485cca426a8caf8f483cb3b2d048fe02f9f3a1daf97c9ca729",
+    "src/assembler.rs": "2a1c073bd240ba61787883872fac9709150307bdc8cc4838b87274c0a58a1a47"
+  },
+  "build": "cargo build --release --locked --offline",
+  "platform": "macOS 27.0.1 arm64, Apple M2 Max, rustc 1.94.0",
+  "executable_sha256": {
+    "baseline": "7d91bbcb8ce11a386347ff3628208a7964d0fcc27920e7807fb09e5939e9ee2e",
+    "candidate": "2043b8e05f5ecbccdfb49a864c2f479bb367c2d9342a083bd8863939232d4547",
+    "without_orf_gate": "9fd55967c84fad30a72c6aca52356c39167b9fdfead6297d7f45c55479434e99",
+    "minimap2_2.30": "c37b80e3aeb47770d3e83896f8bc5be090610291da337d946f9564f7e4145335"
+  },
+  "command": "mintx assemble -1 R1 -2 R2 -o tx.fa --report report -t 4 --component-confidence conf.tsv --gfa graph.gfa --filtered removed.fa",
+  "extension_flag": "--extend-orfs",
+  "minimap2": {
+    "reference": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "genome": [
+      "-x",
+      "splice:hq",
+      "-u",
+      "b",
+      "-C5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "threads": 4
+  },
+  "timing": {
+    "sample": "SRR27930027",
+    "command": "mintx assemble -1 R1 -2 R2 -o tx.fa --report report -t 4",
+    "warmup_pair_index": 0,
+    "measurements": {
+      "timed-0-default": {
+        "wall_s": 5.0018,
+        "rss_MiB": 603.23,
+        "cpu_s": 13.6302,
+        "inference_ms": 340,
+        "scratch_bytes": 0
+      },
+      "timed-0-on": {
+        "wall_s": 5.0593,
+        "rss_MiB": 606.62,
+        "cpu_s": 13.6084,
+        "inference_ms": 403,
+        "scratch_bytes": 0
+      },
+      "timed-1-on": {
+        "wall_s": 5.0351,
+        "rss_MiB": 605.34,
+        "cpu_s": 13.6,
+        "inference_ms": 351,
+        "scratch_bytes": 0
+      },
+      "timed-1-default": {
+        "wall_s": 4.9042,
+        "rss_MiB": 608.81,
+        "cpu_s": 13.2909,
+        "inference_ms": 332,
+        "scratch_bytes": 0
+      },
+      "timed-2-default": {
+        "wall_s": 4.9323,
+        "rss_MiB": 604.86,
+        "cpu_s": 13.3386,
+        "inference_ms": 344,
+        "scratch_bytes": 0
+      },
+      "timed-2-on": {
+        "wall_s": 5.0218,
+        "rss_MiB": 605.16,
+        "cpu_s": 13.4546,
+        "inference_ms": 345,
+        "scratch_bytes": 0
+      },
+      "timed-3-default": {
+        "wall_s": 5.1384,
+        "rss_MiB": 608.83,
+        "cpu_s": 13.6657,
+        "inference_ms": 361,
+        "scratch_bytes": 0
+      },
+      "timed-3-on": {
+        "wall_s": 5.1554,
+        "rss_MiB": 614.16,
+        "cpu_s": 13.7769,
+        "inference_ms": 363,
+        "scratch_bytes": 0
+      },
+      "timed-4-on": {
+        "wall_s": 5.0198,
+        "rss_MiB": 607.38,
+        "cpu_s": 13.5204,
+        "inference_ms": 357,
+        "scratch_bytes": 0
+      },
+      "timed-4-default": {
+        "wall_s": 5.042,
+        "rss_MiB": 609.27,
+        "cpu_s": 13.6693,
+        "inference_ms": 361,
+        "scratch_bytes": 0
+      }
+    }
+  },
+  "samples": {
+    "SRR11214545": {
+      "species": "A. thaliana",
+      "pairs": 1237322,
+      "input_bases": 249939044,
+      "k": 25,
+      "input_sha256": {
+        "reads": [
+          "3498acc6c40ede8b85d191719c853f79744cb4e3badc9030bd291c1a77e8d5ff",
+          "dd58187e6c77c191c0ffb8079b53526aade7c647916306a17c24bfa01d2d7afd"
+        ],
+        "quant": "e4a7c06da05300f47f5a65b8084fb07068002cfe1350bc5a01c7143081954bb3",
+        "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "9d06655694b38fe77afea6ff6e6beeaba5f8c9b7ff61b569547e094544242233",
+          "conf.tsv": "0d36f59af10835d458f062738597740994d2b75c71fd11100523cdc647a1c79c",
+          "graph.gfa": "5e7311f52b15accaf5fe7dff818f1c75fd9defcb24eff732d461a3c393dbac70",
+          "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+        },
+        "on": {
+          "tx.fa": "7afae0f75b212b9f4ecc9e616ff042d6a43e091bb667aa874f10f2667f8c9b00",
+          "conf.tsv": "32cbf75f76739821649a3604393e742a5ae40fa7b709a010ec6358f5911aa39b",
+          "graph.gfa": "a9767faff3cf138df03b54b3be7cd1f855f80891e26b745ea8eea153d5eaec8e",
+          "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+        },
+        "graph": {
+          "tx.fa": "712bf395d52d4dfcfc15aca61163725ef5139ca0b3d16be70fa444ed5e49f797"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 24951,
+        "new_left": 9,
+        "new_right": 7,
+        "checked_complete_orfs": 16
+      },
+      "reference_protein": {
+        "reference": 20145,
+        "base": 4511,
+        "on": 4514,
+        "new": 3,
+        "biopython": "1.88",
+        "reference_sha256": "13b00fdef202387bf0cf652676acde5c12e45706132a14b24c4319adb9668616",
+        "without_orf_gate": 4514
+      },
+      "base": {
+        "eligible_targets": 22619,
+        "bi90": {
+          "queries": 1475,
+          "targets": 1371,
+          "one_to_one": 1271
+        },
+        "bi95": {
+          "queries": 479,
+          "targets": 413,
+          "one_to_one": 394
+        },
+        "genome_aligned_sequences": 24921,
+        "chimera_candidate_sequences": 24,
+        "chimera_candidate_rate": 0.00096189,
+        "assembly_splice_junctions": 56393,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 55177,
+        "splice_junction_precision": 0.97843704,
+        "splice_junction_recall": 0.41635477,
+        "expressed_annotated_splice_junctions": 97839,
+        "expressed_junctions_recovered": 55056,
+        "expressed_splice_junction_recall": 0.56272039,
+        "output_records": 24951,
+        "output_bases": 19605520,
+        "cumulative90": 1972,
+        "query90": 21346,
+        "query90_among_changed": 16,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 22619,
+        "bi90": {
+          "queries": 1476,
+          "targets": 1372,
+          "one_to_one": 1272
+        },
+        "bi95": {
+          "queries": 480,
+          "targets": 414,
+          "one_to_one": 395
+        },
+        "genome_aligned_sequences": 24921,
+        "chimera_candidate_sequences": 24,
+        "chimera_candidate_rate": 0.00096189,
+        "assembly_splice_junctions": 56393,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 55177,
+        "splice_junction_precision": 0.97843704,
+        "splice_junction_recall": 0.41635477,
+        "expressed_annotated_splice_junctions": 97839,
+        "expressed_junctions_recovered": 55056,
+        "expressed_splice_junction_recall": 0.56272039,
+        "output_records": 24951,
+        "output_bases": 19615615,
+        "cumulative90": 1972,
+        "query90": 21343,
+        "query90_among_changed": 13,
+        "reciprocal90_among_changed": 1,
+        "changed": 16,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 0,
+        "aligned_records_lost": 3,
+        "reciprocal90_records_gained": 1,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 1,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 1371,
+        "target_types_gained": [
+          "protein_coding"
+        ],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 1,
+        "cumulative90_targets_lost": 1
+      },
+      "without_orf_gate": {
+        "eligible_targets": 22619,
+        "bi90": {
+          "queries": 1479,
+          "targets": 1374,
+          "one_to_one": 1274
+        },
+        "bi95": {
+          "queries": 480,
+          "targets": 414,
+          "one_to_one": 395
+        },
+        "changed": 59,
+        "shared_with_orf": 16,
+        "query90": 21341,
+        "chimeras": 24,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 3,
+        "query90_lost": 8
+      }
+    },
+    "SRR27930027": {
+      "species": "D. melanogaster",
+      "pairs": 1000000,
+      "input_bases": 300000000,
+      "k": 31,
+      "input_sha256": {
+        "reads": [
+          "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+          "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+        ],
+        "quant": "f13da1588f9d06d5eab8c1ef54838506739a4203f8fc81c216c990e1785efe01",
+        "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+        "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "bef6409b7e48d91a762cffb4eaf7f8d99683c149bad082178e5dce1fc1fc766f",
+          "conf.tsv": "a4b7027631616b25cc6eec605ce385272f8b574e9bdf7cacc804b0451bfc8b59",
+          "graph.gfa": "a12cf03cbe55631c579d51c89203d74a997c642c24c6a2ce888c3722778c38e1",
+          "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+        },
+        "on": {
+          "tx.fa": "69341b22b36d4dfa502e8e88677e7a1d46db8331b190c35418ec366497f4ea43",
+          "conf.tsv": "d8f43e69a6d199b37156942613df4749a6090f78f0266027cf1118c966eaebf2",
+          "graph.gfa": "959498f5dde2eee61cd93e0ae81609dd770595d8d5aee62a802bab54cf376ecb",
+          "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+        },
+        "graph": {
+          "tx.fa": "6ac4fb34f2d898df765027e837bfc6ecb63eefcd154f78ae01be197f15b8f066"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 16564,
+        "new_left": 30,
+        "new_right": 12,
+        "checked_complete_orfs": 42
+      },
+      "reference_protein": {
+        "reference": 9335,
+        "base": 2297,
+        "on": 2305,
+        "new": 8,
+        "biopython": "1.88",
+        "reference_sha256": "3f2d5d9879cb8db138bd2989c35b83b86522b294a595471bd96a393d9d81c7a4",
+        "without_orf_gate": 2305
+      },
+      "base": {
+        "eligible_targets": 11309,
+        "bi90": {
+          "queries": 3534,
+          "targets": 2864,
+          "one_to_one": 2669
+        },
+        "bi95": {
+          "queries": 2162,
+          "targets": 1730,
+          "one_to_one": 1648
+        },
+        "genome_aligned_sequences": 16552,
+        "chimera_candidate_sequences": 17,
+        "chimera_candidate_rate": 0.00102632,
+        "assembly_splice_junctions": 23188,
+        "annotated_splice_junctions": 60508,
+        "annotated_junctions_recovered": 22644,
+        "splice_junction_precision": 0.97653959,
+        "splice_junction_recall": 0.37423151,
+        "expressed_annotated_splice_junctions": 33447,
+        "expressed_junctions_recovered": 22547,
+        "expressed_splice_junction_recall": 0.67411128,
+        "output_records": 16564,
+        "output_bases": 24010597,
+        "cumulative90": 3856,
+        "query90": 14098,
+        "query90_among_changed": 36,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 11309,
+        "bi90": {
+          "queries": 3550,
+          "targets": 2873,
+          "one_to_one": 2677
+        },
+        "bi95": {
+          "queries": 2168,
+          "targets": 1732,
+          "one_to_one": 1650
+        },
+        "genome_aligned_sequences": 16552,
+        "chimera_candidate_sequences": 17,
+        "chimera_candidate_rate": 0.00102632,
+        "assembly_splice_junctions": 23189,
+        "annotated_splice_junctions": 60508,
+        "annotated_junctions_recovered": 22645,
+        "splice_junction_precision": 0.9765406,
+        "splice_junction_recall": 0.37424803,
+        "expressed_annotated_splice_junctions": 33447,
+        "expressed_junctions_recovered": 22548,
+        "expressed_splice_junction_recall": 0.67414118,
+        "output_records": 16564,
+        "output_bases": 24087018,
+        "cumulative90": 3853,
+        "query90": 14098,
+        "query90_among_changed": 36,
+        "reciprocal90_among_changed": 16,
+        "changed": 42,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 2,
+        "aligned_records_lost": 2,
+        "reciprocal90_records_gained": 16,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 9,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 2864,
+        "target_types_gained": [
+          "protein_coding"
+        ],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 2,
+        "cumulative90_targets_lost": 5
+      },
+      "without_orf_gate": {
+        "eligible_targets": 11309,
+        "bi90": {
+          "queries": 3551,
+          "targets": 2873,
+          "one_to_one": 2678
+        },
+        "bi95": {
+          "queries": 2167,
+          "targets": 1733,
+          "one_to_one": 1651
+        },
+        "changed": 93,
+        "shared_with_orf": 42,
+        "query90": 14093,
+        "chimeras": 17,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 4,
+        "query90_lost": 9
+      }
+    },
+    "SRR5285482": {
+      "species": "A. thaliana",
+      "pairs": 1335786,
+      "input_bases": 198275630,
+      "k": 25,
+      "input_sha256": {
+        "reads": [
+          "d1425f8591dbe95a3eda866a4b8419364839e8809e201a12e5aea5ab92632368",
+          "2b3eb18525b762d84ec2667cd072e808b3c300dfef6b8c0eb2462b0271b2ccb2"
+        ],
+        "quant": "4d8229773d4685676e9e2c495086e95e17d2bdb2f6cad60a501c6d7a9db128e0",
+        "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "14919bb60d1fdb240755e16bd4e6d61bf430789750dec95c0c9bd7da5c86042d",
+          "conf.tsv": "b2d70e8ad0ed7df1e31eccb0a7afdebb71619b79e77d820544d79d7ca2346956",
+          "graph.gfa": "f4dfeb0e15846947fdcf92932ba2cdfd4bdf444a299fc8352c06876b925a5f3c",
+          "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+        },
+        "on": {
+          "tx.fa": "186a4bddc38e5e4d2ed8a0d1cffe15210f7d7a1c939674acef30c3c73e5114a7",
+          "conf.tsv": "448e91e7b4d6fa596e601e637294be8cc07de100ce618e153e5805337c5604c1",
+          "graph.gfa": "c88b4f76bf2aef82418375f410c226ddb0e10939f05d69e96c26934450a2d29d",
+          "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+        },
+        "graph": {
+          "tx.fa": "7cf67b9ecb38fcb31566db53b3003b93cce871dd0b5d1d460e89c4cae0173663"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 15130,
+        "new_left": 4,
+        "new_right": 2,
+        "checked_complete_orfs": 6
+      },
+      "reference_protein": {
+        "reference": 18556,
+        "base": 2835,
+        "on": 2837,
+        "new": 2,
+        "biopython": "1.88",
+        "reference_sha256": "4792701e26edfb2940f1147df5d94cbd921e56fd3097ddefa1ab8cf93e2ecc7a",
+        "without_orf_gate": 2837
+      },
+      "base": {
+        "eligible_targets": 20555,
+        "bi90": {
+          "queries": 1355,
+          "targets": 925,
+          "one_to_one": 895
+        },
+        "bi95": {
+          "queries": 398,
+          "targets": 286,
+          "one_to_one": 280
+        },
+        "genome_aligned_sequences": 15106,
+        "chimera_candidate_sequences": 8,
+        "chimera_candidate_rate": 0.00052875,
+        "assembly_splice_junctions": 24223,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 23948,
+        "splice_junction_precision": 0.98864715,
+        "splice_junction_recall": 0.18070689,
+        "expressed_annotated_splice_junctions": 92819,
+        "expressed_junctions_recovered": 23916,
+        "expressed_splice_junction_recall": 0.25766276,
+        "output_records": 15130,
+        "output_bases": 10532769,
+        "cumulative90": 1226,
+        "query90": 12936,
+        "query90_among_changed": 5,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 20555,
+        "bi90": {
+          "queries": 1356,
+          "targets": 926,
+          "one_to_one": 896
+        },
+        "bi95": {
+          "queries": 398,
+          "targets": 286,
+          "one_to_one": 280
+        },
+        "genome_aligned_sequences": 15106,
+        "chimera_candidate_sequences": 8,
+        "chimera_candidate_rate": 0.00052875,
+        "assembly_splice_junctions": 24225,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 23950,
+        "splice_junction_precision": 0.98864809,
+        "splice_junction_recall": 0.18072198,
+        "expressed_annotated_splice_junctions": 92819,
+        "expressed_junctions_recovered": 23918,
+        "expressed_splice_junction_recall": 0.25768431,
+        "output_records": 15130,
+        "output_bases": 10535559,
+        "cumulative90": 1227,
+        "query90": 12934,
+        "query90_among_changed": 3,
+        "reciprocal90_among_changed": 1,
+        "changed": 6,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 0,
+        "aligned_records_lost": 2,
+        "reciprocal90_records_gained": 1,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 1,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 925,
+        "target_types_gained": [
+          "protein_coding"
+        ],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 1,
+        "cumulative90_targets_lost": 0
+      },
+      "without_orf_gate": {
+        "eligible_targets": 20555,
+        "bi90": {
+          "queries": 1356,
+          "targets": 926,
+          "one_to_one": 896
+        },
+        "bi95": {
+          "queries": 399,
+          "targets": 286,
+          "one_to_one": 280
+        },
+        "changed": 93,
+        "shared_with_orf": 6,
+        "query90": 12930,
+        "chimeras": 8,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 0,
+        "query90_lost": 6
+      }
+    },
+    "SRR15294172": {
+      "species": "A. thaliana",
+      "pairs": 1570385,
+      "input_bases": 226135440,
+      "k": 23,
+      "input_sha256": {
+        "reads": [
+          "19371989f4b456070f40228ecefe3987fba2651445bab72ff518ea634edbad42",
+          "a4aba0ea5c677b0a28586e286258739cb4dae2ac25ef82e195277aa7a9220dbd"
+        ],
+        "quant": "743222acf595108158552733698a6e09859c6b709dab076ec9750ca256f96b04",
+        "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "b3e85b88275717ef8982a16e321b0cf143e30f78be77313e741d32072cafbc7a",
+          "conf.tsv": "ef2a20e157a9eb13ca5d1ceba1fc10f25a1a7c7ad7d14127e03f9f9f32558649",
+          "graph.gfa": "0aac00e4321a5188b7c7df5f3715c99e0dd450c64b010f74bff6544f8eb9411b",
+          "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+        },
+        "on": {
+          "tx.fa": "6ad392c9f00631c9130aa359a5a9f368f87516ff4b3e8fa7f1d035a519796940",
+          "conf.tsv": "c48a88741c90c9c81da8d687901cdee13c60b7a79c6a4753e28b2077dd68f09d",
+          "graph.gfa": "c18dbc1f61dff5db6fb987a6d5b27886124f3f9f952dba53bbd52d68f00f83cb",
+          "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+        },
+        "graph": {
+          "tx.fa": "dfb58fd22ea0943a4103a447e93c13af0acd263f20be0b95c39cc78a54633c39"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 21266,
+        "new_left": 7,
+        "new_right": 4,
+        "checked_complete_orfs": 11
+      },
+      "reference_protein": {
+        "reference": 19608,
+        "base": 3837,
+        "on": 3841,
+        "new": 4,
+        "biopython": "1.88",
+        "reference_sha256": "b4112b32f6651756b19b172c7649af7760679770cac9e93d95e05b645955dbc1",
+        "without_orf_gate": 3841
+      },
+      "base": {
+        "eligible_targets": 21853,
+        "bi90": {
+          "queries": 1290,
+          "targets": 1228,
+          "one_to_one": 1139
+        },
+        "bi95": {
+          "queries": 428,
+          "targets": 391,
+          "one_to_one": 371
+        },
+        "genome_aligned_sequences": 21254,
+        "chimera_candidate_sequences": 34,
+        "chimera_candidate_rate": 0.0015988,
+        "assembly_splice_junctions": 48353,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 47786,
+        "splice_junction_precision": 0.98827374,
+        "splice_junction_recall": 0.36058374,
+        "expressed_annotated_splice_junctions": 98356,
+        "expressed_junctions_recovered": 47750,
+        "expressed_splice_junction_recall": 0.48548131,
+        "output_records": 21266,
+        "output_bases": 15536178,
+        "cumulative90": 1671,
+        "query90": 18980,
+        "query90_among_changed": 11,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 21853,
+        "bi90": {
+          "queries": 1290,
+          "targets": 1228,
+          "one_to_one": 1139
+        },
+        "bi95": {
+          "queries": 428,
+          "targets": 391,
+          "one_to_one": 371
+        },
+        "genome_aligned_sequences": 21254,
+        "chimera_candidate_sequences": 34,
+        "chimera_candidate_rate": 0.0015988,
+        "assembly_splice_junctions": 48357,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 47789,
+        "splice_junction_precision": 0.98825403,
+        "splice_junction_recall": 0.36060638,
+        "expressed_annotated_splice_junctions": 98356,
+        "expressed_junctions_recovered": 47753,
+        "expressed_splice_junction_recall": 0.48551181,
+        "output_records": 21266,
+        "output_bases": 15542790,
+        "cumulative90": 1671,
+        "query90": 18976,
+        "query90_among_changed": 7,
+        "reciprocal90_among_changed": 0,
+        "changed": 11,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 0,
+        "aligned_records_lost": 4,
+        "reciprocal90_records_gained": 0,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 0,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 1228,
+        "target_types_gained": [],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 0,
+        "cumulative90_targets_lost": 0
+      },
+      "without_orf_gate": {
+        "eligible_targets": 21853,
+        "bi90": {
+          "queries": 1290,
+          "targets": 1228,
+          "one_to_one": 1139
+        },
+        "bi95": {
+          "queries": 428,
+          "targets": 391,
+          "one_to_one": 371
+        },
+        "changed": 40,
+        "shared_with_orf": 11,
+        "query90": 18978,
+        "chimeras": 34,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 2,
+        "query90_lost": 4
+      }
+    },
+    "SRR11541883": {
+      "species": "D. melanogaster",
+      "pairs": 1298333,
+      "input_bases": 194749950,
+      "k": 23,
+      "input_sha256": {
+        "reads": [
+          "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+          "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+        ],
+        "quant": "bea136017318b349a6c0f589115aad054a7764758542008088aa9d916fb92699",
+        "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+        "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "279f974d4883f1b0db0e89a537dba26cf349502a11de3b05b4e1c1920bf4d758",
+          "conf.tsv": "ca3d4124f5e742eb24e31fa2a54e24bb93dd55f3f0438bf90caf8af842d1d1dd",
+          "graph.gfa": "e3dadc974de6e731823ade6d56e400ea894e3d165f35757448a31d967e3ca531",
+          "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+        },
+        "on": {
+          "tx.fa": "ddb478e8446926cab2c7011dffa01bbe48d39941a29bd92b0cad8c806133e5ec",
+          "conf.tsv": "87edf74e101e9ff889ce7934b7565f5f4a77559c9e6d87c3faa361048ce750ed",
+          "graph.gfa": "d1cf6b5601dfcea18f2fba9b55c7e1b0de19cc9937468e9ea91bee98c2a7dfa2",
+          "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+        },
+        "graph": {
+          "tx.fa": "7b29aa9a97dac04410474b437a76fded6922ff3a72b9c0d730956f703b5208f5"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 14792,
+        "new_left": 6,
+        "new_right": 3,
+        "checked_complete_orfs": 9
+      },
+      "reference_protein": {
+        "reference": 6439,
+        "base": 1113,
+        "on": 1114,
+        "new": 1,
+        "biopython": "1.88",
+        "reference_sha256": "a02b66978c76b33c18670508e0fc629e324360b4dd97a7037efc2378a6be7955",
+        "without_orf_gate": 1114
+      },
+      "base": {
+        "eligible_targets": 7915,
+        "bi90": {
+          "queries": 1911,
+          "targets": 1230,
+          "one_to_one": 1170
+        },
+        "bi95": {
+          "queries": 1200,
+          "targets": 760,
+          "one_to_one": 739
+        },
+        "genome_aligned_sequences": 14751,
+        "chimera_candidate_sequences": 10,
+        "chimera_candidate_rate": 0.00067604,
+        "assembly_splice_junctions": 11272,
+        "annotated_splice_junctions": 60508,
+        "annotated_junctions_recovered": 10779,
+        "splice_junction_precision": 0.95626331,
+        "splice_junction_recall": 0.17814173,
+        "expressed_annotated_splice_junctions": 25893,
+        "expressed_junctions_recovered": 10738,
+        "expressed_splice_junction_recall": 0.41470668,
+        "output_records": 14792,
+        "output_bases": 11105869,
+        "cumulative90": 1876,
+        "query90": 10664,
+        "query90_among_changed": 6,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 7915,
+        "bi90": {
+          "queries": 1914,
+          "targets": 1232,
+          "one_to_one": 1172
+        },
+        "bi95": {
+          "queries": 1200,
+          "targets": 760,
+          "one_to_one": 739
+        },
+        "genome_aligned_sequences": 14751,
+        "chimera_candidate_sequences": 10,
+        "chimera_candidate_rate": 0.00067604,
+        "assembly_splice_junctions": 11272,
+        "annotated_splice_junctions": 60508,
+        "annotated_junctions_recovered": 10779,
+        "splice_junction_precision": 0.95626331,
+        "splice_junction_recall": 0.17814173,
+        "expressed_annotated_splice_junctions": 25893,
+        "expressed_junctions_recovered": 10738,
+        "expressed_splice_junction_recall": 0.41470668,
+        "output_records": 14792,
+        "output_bases": 11117078,
+        "cumulative90": 1876,
+        "query90": 10665,
+        "query90_among_changed": 7,
+        "reciprocal90_among_changed": 3,
+        "changed": 9,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 2,
+        "aligned_records_lost": 1,
+        "reciprocal90_records_gained": 3,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 2,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 1230,
+        "target_types_gained": [
+          "protein_coding"
+        ],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 1,
+        "cumulative90_targets_lost": 1
+      },
+      "without_orf_gate": {
+        "eligible_targets": 7915,
+        "bi90": {
+          "queries": 1916,
+          "targets": 1234,
+          "one_to_one": 1175
+        },
+        "bi95": {
+          "queries": 1202,
+          "targets": 762,
+          "one_to_one": 741
+        },
+        "changed": 93,
+        "shared_with_orf": 9,
+        "query90": 10669,
+        "chimeras": 10,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 8,
+        "query90_lost": 3
+      }
+    },
+    "SRR5285888": {
+      "species": "A. thaliana",
+      "pairs": 992011,
+      "input_bases": 145854311,
+      "k": 25,
+      "input_sha256": {
+        "reads": [
+          "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+          "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+        ],
+        "quant": "574b8ea975da12e7a5498b396006662a2ec1accbe556434c98f52dac7678abed",
+        "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+        "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903"
+      },
+      "output_sha256": {
+        "base": {
+          "tx.fa": "6ed8a438266f070be6da7141486ab75b4a8780bbe42a4be3d386ab8dbba3ce41",
+          "conf.tsv": "52d5edbfd75e41c07e0f0559761fc856bc17955be256e6287215601eecfec680",
+          "graph.gfa": "d5f72639ae3af1f9d243a6f882e8ae2eaade169687a2b5c310683015d5c949f1",
+          "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+        },
+        "on": {
+          "tx.fa": "443f9fa9c8da7deebf74e655c9f86631b8c8df609e2900455589e179bfb74a53",
+          "conf.tsv": "23db166bf7ae2a83ca9ffcabd668944234ccadeecebef0414a3b836d3e3d5afc",
+          "graph.gfa": "5d9e8ed7c32d8f66d3c299151eb4f47994d8b5b7379f13faf22ed11726894112",
+          "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+        },
+        "graph": {
+          "tx.fa": "5fb61d1082a136fdef2af1a9248e9847acffe2035d98bcfa78b24e6159d5ec71"
+        }
+      },
+      "default_matches_baseline": true,
+      "audit": {
+        "gfa_sequences": 12035,
+        "new_left": 5,
+        "new_right": 4,
+        "checked_complete_orfs": 9
+      },
+      "reference_protein": {
+        "reference": 18491,
+        "base": 1542,
+        "on": 1545,
+        "new": 3,
+        "biopython": "1.88",
+        "reference_sha256": "552f525f130d0f87dff3ffe31006317731598eb7a190f3a177a982fae78b59d7",
+        "without_orf_gate": 1545
+      },
+      "base": {
+        "eligible_targets": 20270,
+        "bi90": {
+          "queries": 652,
+          "targets": 439,
+          "one_to_one": 430
+        },
+        "bi95": {
+          "queries": 184,
+          "targets": 130,
+          "one_to_one": 127
+        },
+        "genome_aligned_sequences": 12025,
+        "chimera_candidate_sequences": 6,
+        "chimera_candidate_rate": 0.00049855,
+        "assembly_splice_junctions": 14530,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 14307,
+        "splice_junction_precision": 0.98465244,
+        "splice_junction_recall": 0.1079578,
+        "expressed_annotated_splice_junctions": 93470,
+        "expressed_junctions_recovered": 14271,
+        "expressed_splice_junction_recall": 0.15268,
+        "output_records": 12035,
+        "output_bases": 6960011,
+        "cumulative90": 640,
+        "query90": 9624,
+        "query90_among_changed": 9,
+        "reciprocal90_among_changed": 0
+      },
+      "on": {
+        "eligible_targets": 20270,
+        "bi90": {
+          "queries": 654,
+          "targets": 441,
+          "one_to_one": 432
+        },
+        "bi95": {
+          "queries": 184,
+          "targets": 130,
+          "one_to_one": 127
+        },
+        "genome_aligned_sequences": 12025,
+        "chimera_candidate_sequences": 6,
+        "chimera_candidate_rate": 0.00049855,
+        "assembly_splice_junctions": 14527,
+        "annotated_splice_junctions": 132524,
+        "annotated_junctions_recovered": 14304,
+        "splice_junction_precision": 0.98464927,
+        "splice_junction_recall": 0.10793517,
+        "expressed_annotated_splice_junctions": 93470,
+        "expressed_junctions_recovered": 14268,
+        "expressed_splice_junction_recall": 0.15264791,
+        "output_records": 12035,
+        "output_bases": 6964048,
+        "cumulative90": 641,
+        "query90": 9622,
+        "query90_among_changed": 7,
+        "reciprocal90_among_changed": 2,
+        "changed": 9,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "aligned_records_gained": 0,
+        "aligned_records_lost": 2,
+        "reciprocal90_records_gained": 2,
+        "reciprocal90_records_lost": 0,
+        "reciprocal90_targets_gained": 2,
+        "reciprocal90_targets_lost": 0,
+        "biotype_before": 439,
+        "target_types_gained": [
+          "protein_coding"
+        ],
+        "target_types_lost": [],
+        "cumulative90_targets_gained": 1,
+        "cumulative90_targets_lost": 0
+      },
+      "without_orf_gate": {
+        "eligible_targets": 20270,
+        "bi90": {
+          "queries": 654,
+          "targets": 441,
+          "one_to_one": 432
+        },
+        "bi95": {
+          "queries": 184,
+          "targets": 130,
+          "one_to_one": 127
+        },
+        "changed": 72,
+        "shared_with_orf": 9,
+        "query90": 9620,
+        "chimeras": 6,
+        "chimeras_gained": 0,
+        "chimeras_lost": 0,
+        "query90_gained": 1,
+        "query90_lost": 5
+      }
+    }
+  },
+  "totals": {
+    "base": {
+      "m90": 7574,
+      "m95": 3559,
+      "aa": 16135,
+      "split": 99,
+      "changed": 0,
+      "query90": 87648
+    },
+    "on": {
+      "m90": 7588,
+      "m95": 3562,
+      "aa": 16156,
+      "split": 99,
+      "changed": 93,
+      "query90": 87638
+    },
+    "graph": {
+      "aa": 16156,
+      "m90": 7594,
+      "m95": 3565,
+      "split": 99,
+      "changed": 450,
+      "query90": 87631,
+      "shared": 93
+    }
+  },
+  "matched_random_extensions": {
+    "metric": "one-to-one 90% gain",
+    "python": "3.14.7",
+    "seed": 20261223,
+    "draws": 1000,
+    "mean": 6.848,
+    "median": 7.0,
+    "histogram": {
+      "0": 2,
+      "1": 7,
+      "2": 17,
+      "3": 40,
+      "4": 93,
+      "5": 127,
+      "6": 161,
+      "7": 166,
+      "8": 153,
+      "9": 106,
+      "10": 64,
+      "11": 44,
+      "12": 15,
+      "13": 3,
+      "15": 1,
+      "16": 1
+    }
+  },
+  "without_orf_gate_source_sha256": "ae223c4e63030b846e72abda4ea843450d7e1aaa54315f28203f99592b675c79",
+  "without_orf_gate_command": "mintx assemble -1 R1 -2 R2 -o tx.fa --report report -t 4 --extend-orfs"
+}

@@ -1,0 +1,3601 @@
+{
+  "baseline_evidence": "v3_orf_ends_2026-12-23.json",
+  "baseline_sha256": "8e5700d60a08c0683906157909dbb03a42d9944c3ffa3cc21efeaeef9e4dc853",
+  "overall": {
+    "baseline": {
+      "eligible": 346089,
+      "low": 99429,
+      "one90": 23251,
+      "low_direct": 349,
+      "low_one": 340,
+      "low_min": 135,
+      "missed_union90": 251,
+      "output": 379036,
+      "split": 809
+    },
+    "filtered": {
+      "delta_low_one": 1,
+      "delta_one90": 51,
+      "new_low_ids": 1,
+      "combined_missed_union90": 386,
+      "records": 2177147
+    },
+    "anchors": {
+      "valid": 98987,
+      "raw_below_50": 80165,
+      "graph_below_50": 81103,
+      "raw90": 693,
+      "graph90": 526,
+      "both90": 524,
+      "raw_only90": 169,
+      "raw_none": 107,
+      "unscored": 93
+    },
+    "walks": {
+      "all": {
+        "added": 487777,
+        "query90": 151700,
+        "reciprocal90": 15192,
+        "delta_one90": 1107,
+        "delta_low_one": 22,
+        "new_low_ids": 17,
+        "split": 5636,
+        "new_low_both90": 7,
+        "combined_missed_union90": 355
+      },
+      "seed": {
+        "added": 192280,
+        "query90": 56821,
+        "reciprocal90": 4240,
+        "delta_one90": 362,
+        "delta_low_one": 8,
+        "new_low_ids": 5,
+        "split": 535,
+        "new_low_both90": 1
+      },
+      "link": {
+        "added": 434529,
+        "query90": 126158,
+        "reciprocal90": 9766,
+        "delta_one90": 878,
+        "delta_low_one": 18,
+        "new_low_ids": 14,
+        "split": 5160,
+        "new_low_both90": 6
+      },
+      "triple": {
+        "added": 52779,
+        "query90": 25420,
+        "reciprocal90": 5429,
+        "delta_one90": 264,
+        "delta_low_one": 7,
+        "new_low_ids": 4,
+        "split": 475,
+        "new_low_both90": 2
+      },
+      "support1": {
+        "added": 322042,
+        "query90": 101281,
+        "reciprocal90": 8921,
+        "delta_one90": 760,
+        "delta_low_one": 15,
+        "new_low_ids": 12,
+        "split": 2547,
+        "new_low_both90": 5
+      },
+      "support2": {
+        "added": 84878,
+        "query90": 31805,
+        "reciprocal90": 2430,
+        "delta_one90": 195,
+        "delta_low_one": 0,
+        "new_low_ids": 0,
+        "split": 239,
+        "new_low_both90": 0
+      },
+      "in_frame": {
+        "added": 43,
+        "query90": 24,
+        "reciprocal90": 10,
+        "delta_one90": 4,
+        "delta_low_one": 2,
+        "new_low_ids": 2,
+        "split": 0,
+        "new_low_both90": 0
+      },
+      "in_frame_two_pairs": {
+        "added": 2,
+        "query90": 2,
+        "reciprocal90": 1,
+        "delta_one90": 0,
+        "delta_low_one": 0,
+        "new_low_ids": 0,
+        "split": 0,
+        "new_low_both90": 0
+      }
+    },
+    "continuous": {
+      "exact": 33,
+      "in_output": 17,
+      "absent": 16,
+      "both": 32,
+      "both_absent": 15,
+      "walk_new": 5
+    }
+  },
+  "development": {
+    "totals": {
+      "baseline": {
+        "eligible": 143805,
+        "low": 38079,
+        "one90": 8929,
+        "low_direct": 225,
+        "low_one": 222,
+        "low_min": 92,
+        "missed_union90": 98,
+        "output": 142482,
+        "split": 254
+      },
+      "filtered": {
+        "delta_low_one": 0,
+        "delta_one90": 8,
+        "new_low_ids": 0,
+        "combined_missed_union90": 120,
+        "records": 505034
+      },
+      "anchors": {
+        "valid": 37844,
+        "raw_below_50": 30441,
+        "graph_below_50": 30708,
+        "raw90": 307,
+        "graph90": 238,
+        "both90": 237,
+        "raw_only90": 70,
+        "raw_none": 37,
+        "unscored": 10
+      },
+      "walks": {
+        "all": {
+          "added": 127520,
+          "query90": 59076,
+          "reciprocal90": 4614,
+          "delta_one90": 418,
+          "delta_low_one": 11,
+          "new_low_ids": 10,
+          "split": 1873,
+          "new_low_both90": 2,
+          "combined_missed_union90": 142
+        },
+        "seed": {
+          "added": 46523,
+          "query90": 21241,
+          "reciprocal90": 1577,
+          "delta_one90": 139,
+          "delta_low_one": 5,
+          "new_low_ids": 4,
+          "split": 144,
+          "new_low_both90": 0
+        },
+        "link": {
+          "added": 109282,
+          "query90": 49808,
+          "reciprocal90": 3689,
+          "delta_one90": 340,
+          "delta_low_one": 11,
+          "new_low_ids": 10,
+          "split": 1727,
+          "new_low_both90": 2
+        },
+        "triple": {
+          "added": 18155,
+          "query90": 9237,
+          "reciprocal90": 926,
+          "delta_one90": 97,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 145,
+          "new_low_both90": 0
+        },
+        "support1": {
+          "added": 81478,
+          "query90": 39272,
+          "reciprocal90": 3236,
+          "delta_one90": 307,
+          "delta_low_one": 9,
+          "new_low_ids": 8,
+          "split": 920,
+          "new_low_both90": 1
+        },
+        "support2": {
+          "added": 18716,
+          "query90": 9633,
+          "reciprocal90": 742,
+          "delta_one90": 90,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 141,
+          "new_low_both90": 0
+        },
+        "in_frame": {
+          "added": 26,
+          "query90": 16,
+          "reciprocal90": 8,
+          "delta_one90": 3,
+          "delta_low_one": 2,
+          "new_low_ids": 2,
+          "split": 0,
+          "new_low_both90": 0
+        },
+        "in_frame_two_pairs": {
+          "added": 2,
+          "query90": 2,
+          "reciprocal90": 1,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 0,
+          "new_low_both90": 0
+        }
+      },
+      "continuous": {
+        "exact": 10,
+        "in_output": 3,
+        "absent": 7,
+        "both": 9,
+        "both_absent": 6,
+        "walk_new": 2
+      }
+    },
+    "samples": {
+      "SRR11214545": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 1237322,
+        "baseline": {
+          "eligible": 22619,
+          "low": 5858,
+          "one90": 1276,
+          "low_direct": 46,
+          "low_one": 46,
+          "low_min": 19,
+          "missed_union90": 25,
+          "output": 24976,
+          "split": 24
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 29,
+          "records": 82656
+        },
+        "anchors": {
+          "valid": 5809,
+          "raw_below_50": 3900,
+          "graph_below_50": 3995,
+          "raw90": 114,
+          "graph90": 86,
+          "both90": 86,
+          "raw_only90": 28,
+          "raw_none": 0,
+          "unscored": 3
+        },
+        "walks": {
+          "all": {
+            "added": 24585,
+            "query90": 10688,
+            "reciprocal90": 354,
+            "delta_one90": 59,
+            "delta_low_one": 2,
+            "new_low_ids": 2,
+            "split": 330,
+            "new_low_both90": 1,
+            "combined_missed_union90": 36
+          },
+          "seed": {
+            "added": 9120,
+            "query90": 4302,
+            "reciprocal90": 167,
+            "delta_one90": 17,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 14,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 20399,
+            "query90": 8751,
+            "reciprocal90": 270,
+            "delta_one90": 45,
+            "delta_low_one": 2,
+            "new_low_ids": 2,
+            "split": 291,
+            "new_low_both90": 1
+          },
+          "triple": {
+            "added": 4161,
+            "query90": 1928,
+            "reciprocal90": 84,
+            "delta_one90": 15,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 39,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 14394,
+            "query90": 6529,
+            "reciprocal90": 231,
+            "delta_one90": 38,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 81,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 3016,
+            "query90": 1614,
+            "reciprocal90": 35,
+            "delta_one90": 10,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 3,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 12,
+            "query90": 8,
+            "reciprocal90": 3,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "AT1G23950.5",
+          "AT4G19110.3"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 4,
+          "in_output": 2,
+          "absent": 2,
+          "both": 4,
+          "both_absent": 2,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "AT1G52000.2",
+          "AT4G22475.2"
+        ],
+        "walk_fasta_sha256": "9c6d102099ab50211a992d0eec77500e12b968a4024c00b4817a4acb18728d6e"
+      },
+      "SRR27930027": {
+        "species": "Drosophila melanogaster",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 11309,
+          "low": 2662,
+          "one90": 2684,
+          "low_direct": 124,
+          "low_one": 122,
+          "low_min": 51,
+          "missed_union90": 56,
+          "output": 16588,
+          "split": 17
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 3,
+          "new_low_ids": 0,
+          "combined_missed_union90": 70,
+          "records": 42697
+        },
+        "anchors": {
+          "valid": 2538,
+          "raw_below_50": 1323,
+          "graph_below_50": 1335,
+          "raw90": 70,
+          "graph90": 64,
+          "both90": 64,
+          "raw_only90": 6,
+          "raw_none": 0,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 12041,
+            "query90": 5794,
+            "reciprocal90": 1022,
+            "delta_one90": 127,
+            "delta_low_one": 6,
+            "new_low_ids": 5,
+            "split": 174,
+            "new_low_both90": 0,
+            "combined_missed_union90": 77
+          },
+          "seed": {
+            "added": 4435,
+            "query90": 1932,
+            "reciprocal90": 380,
+            "delta_one90": 46,
+            "delta_low_one": 2,
+            "new_low_ids": 1,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 10688,
+            "query90": 4902,
+            "reciprocal90": 701,
+            "delta_one90": 103,
+            "delta_low_one": 6,
+            "new_low_ids": 5,
+            "split": 151,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1345,
+            "query90": 890,
+            "reciprocal90": 322,
+            "delta_one90": 35,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 23,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 8963,
+            "query90": 4470,
+            "reciprocal90": 728,
+            "delta_one90": 110,
+            "delta_low_one": 6,
+            "new_low_ids": 5,
+            "split": 55,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2082,
+            "query90": 1176,
+            "reciprocal90": 204,
+            "delta_one90": 38,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 10,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 2,
+            "query90": 1,
+            "reciprocal90": 1,
+            "delta_one90": 1,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "FBtr0071711",
+          "FBtr0082615",
+          "FBtr0085584",
+          "FBtr0112994",
+          "FBtr0333797"
+        ],
+        "in_frame_examples": [
+          {
+            "candidate": "a17574",
+            "source": "tx2459",
+            "gap": 279,
+            "raw_hits": 1,
+            "low": [
+              "FBtr0112994"
+            ],
+            "orf": 687,
+            "direct": 1,
+            "local": 1
+          }
+        ],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "17dadb45b5389256ff239b801362ede92fe8da73c2fa6572e607fd0c66678a9e"
+      },
+      "SRR5285482": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 1335786,
+        "baseline": {
+          "eligible": 20555,
+          "low": 6768,
+          "one90": 896,
+          "low_direct": 12,
+          "low_one": 12,
+          "low_min": 6,
+          "missed_union90": 2,
+          "output": 15131,
+          "split": 8
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 2,
+          "new_low_ids": 0,
+          "combined_missed_union90": 3,
+          "records": 76034
+        },
+        "anchors": {
+          "valid": 6752,
+          "raw_below_50": 5900,
+          "graph_below_50": 5947,
+          "raw90": 20,
+          "graph90": 12,
+          "both90": 12,
+          "raw_only90": 8,
+          "raw_none": 7,
+          "unscored": 4
+        },
+        "walks": {
+          "all": {
+            "added": 17216,
+            "query90": 9198,
+            "reciprocal90": 851,
+            "delta_one90": 47,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 93,
+            "new_low_both90": 0,
+            "combined_missed_union90": 4
+          },
+          "seed": {
+            "added": 5571,
+            "query90": 2719,
+            "reciprocal90": 280,
+            "delta_one90": 20,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 4,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 15081,
+            "query90": 8130,
+            "reciprocal90": 769,
+            "delta_one90": 45,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 78,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 2124,
+            "query90": 1059,
+            "reciprocal90": 81,
+            "delta_one90": 2,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 15,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 11340,
+            "query90": 6470,
+            "reciprocal90": 612,
+            "delta_one90": 33,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 19,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2631,
+            "query90": 1422,
+            "reciprocal90": 134,
+            "delta_one90": 10,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 2,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 3,
+            "query90": 1,
+            "reciprocal90": 1,
+            "delta_one90": 1,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "AT5G62480.3"
+        ],
+        "in_frame_examples": [
+          {
+            "candidate": "a28101",
+            "source": "tx1827",
+            "gap": 81,
+            "raw_hits": 1,
+            "low": [
+              "AT5G62480.3"
+            ],
+            "orf": 213,
+            "direct": 1,
+            "local": 1
+          }
+        ],
+        "continuous": {
+          "exact": 1,
+          "in_output": 0,
+          "absent": 1,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 1
+        },
+        "absent_ids": [
+          "AT5G62480.3"
+        ],
+        "walk_fasta_sha256": "232871dc34346b4806cd5625eed75467b98b8dfdade1cfe4ec3d04f967a6e5c7"
+      },
+      "SRR15294172": {
+        "species": "Arabidopsis thaliana",
+        "k": 23,
+        "pairs": 1570385,
+        "baseline": {
+          "eligible": 21853,
+          "low": 5690,
+          "one90": 1141,
+          "low_direct": 20,
+          "low_one": 20,
+          "low_min": 5,
+          "missed_union90": 7,
+          "output": 21270,
+          "split": 34
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 7,
+          "records": 57448
+        },
+        "anchors": {
+          "valid": 5669,
+          "raw_below_50": 4202,
+          "graph_below_50": 4262,
+          "raw90": 54,
+          "graph90": 39,
+          "both90": 39,
+          "raw_only90": 15,
+          "raw_none": 2,
+          "unscored": 1
+        },
+        "walks": {
+          "all": {
+            "added": 14738,
+            "query90": 6617,
+            "reciprocal90": 215,
+            "delta_one90": 31,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 253,
+            "new_low_both90": 1,
+            "combined_missed_union90": 11
+          },
+          "seed": {
+            "added": 4285,
+            "query90": 1912,
+            "reciprocal90": 69,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 13,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 11068,
+            "query90": 4834,
+            "reciprocal90": 157,
+            "delta_one90": 21,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 234,
+            "new_low_both90": 1
+          },
+          "triple": {
+            "added": 3664,
+            "query90": 1779,
+            "reciprocal90": 59,
+            "delta_one90": 11,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 19,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 6770,
+            "query90": 3226,
+            "reciprocal90": 117,
+            "delta_one90": 16,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 61,
+            "new_low_both90": 1
+          },
+          "support2": {
+            "added": 2084,
+            "query90": 1030,
+            "reciprocal90": 21,
+            "delta_one90": 2,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 1,
+            "reciprocal90": 1,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "AT1G25150.2"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 2,
+          "in_output": 0,
+          "absent": 2,
+          "both": 2,
+          "both_absent": 2,
+          "walk_new": 1
+        },
+        "absent_ids": [
+          "AT1G25150.2",
+          "AT4G22495.1"
+        ],
+        "walk_fasta_sha256": "1461ecbd28455546156be963280992feac66f23ffddc0980645228a392afc637"
+      },
+      "SRR11541883": {
+        "species": "Drosophila melanogaster",
+        "k": 23,
+        "pairs": 1298333,
+        "baseline": {
+          "eligible": 7915,
+          "low": 754,
+          "one90": 1172,
+          "low_direct": 3,
+          "low_one": 3,
+          "low_min": 2,
+          "missed_union90": 3,
+          "output": 14793,
+          "split": 10
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 4,
+          "records": 39688
+        },
+        "anchors": {
+          "valid": 751,
+          "raw_below_50": 511,
+          "graph_below_50": 513,
+          "raw90": 10,
+          "graph90": 8,
+          "both90": 8,
+          "raw_only90": 2,
+          "raw_none": 1,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 7939,
+            "query90": 4511,
+            "reciprocal90": 1289,
+            "delta_one90": 55,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 100,
+            "new_low_both90": 0,
+            "combined_missed_union90": 5
+          },
+          "seed": {
+            "added": 2789,
+            "query90": 1357,
+            "reciprocal90": 323,
+            "delta_one90": 17,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 2,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 6945,
+            "query90": 3800,
+            "reciprocal90": 1059,
+            "delta_one90": 46,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 92,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 987,
+            "query90": 707,
+            "reciprocal90": 230,
+            "delta_one90": 13,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 8,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 5500,
+            "query90": 3140,
+            "reciprocal90": 955,
+            "delta_one90": 45,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1590,
+            "query90": 862,
+            "reciprocal90": 248,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "afeacf8442427a148fabb1baf4fa5ecb88406c8869bae3396b1b961a2e7495fc"
+      },
+      "SRR5285888": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 992011,
+        "baseline": {
+          "eligible": 20270,
+          "low": 6157,
+          "one90": 432,
+          "low_direct": 1,
+          "low_one": 1,
+          "low_min": 0,
+          "missed_union90": 0,
+          "output": 12038,
+          "split": 6
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 0,
+          "records": 77904
+        },
+        "anchors": {
+          "valid": 6154,
+          "raw_below_50": 5818,
+          "graph_below_50": 5831,
+          "raw90": 3,
+          "graph90": 3,
+          "both90": 3,
+          "raw_only90": 0,
+          "raw_none": 21,
+          "unscored": 2
+        },
+        "walks": {
+          "all": {
+            "added": 19127,
+            "query90": 8220,
+            "reciprocal90": 449,
+            "delta_one90": 33,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 50,
+            "new_low_both90": 0,
+            "combined_missed_union90": 0
+          },
+          "seed": {
+            "added": 7523,
+            "query90": 2883,
+            "reciprocal90": 159,
+            "delta_one90": 11,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 1,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 17543,
+            "query90": 7421,
+            "reciprocal90": 399,
+            "delta_one90": 27,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 42,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1575,
+            "query90": 796,
+            "reciprocal90": 49,
+            "delta_one90": 6,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 8,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 13272,
+            "query90": 5771,
+            "reciprocal90": 304,
+            "delta_one90": 22,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 11,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2853,
+            "query90": 1175,
+            "reciprocal90": 54,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 1,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 1,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "bc88e6e8a2a34271c349598c2c9330e1cd0808e84ea71e49326eb6ea885f4ad4"
+      },
+      "DRR016127": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 19691,
+          "low": 6410,
+          "one90": 663,
+          "low_direct": 15,
+          "low_one": 14,
+          "low_min": 8,
+          "missed_union90": 5,
+          "output": 16013,
+          "split": 4
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 7,
+          "records": 81058
+        },
+        "anchors": {
+          "valid": 6395,
+          "raw_below_50": 5422,
+          "graph_below_50": 5450,
+          "raw90": 30,
+          "graph90": 21,
+          "both90": 21,
+          "raw_only90": 9,
+          "raw_none": 2,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 12403,
+            "query90": 5538,
+            "reciprocal90": 162,
+            "delta_one90": 26,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 116,
+            "new_low_both90": 0,
+            "combined_missed_union90": 8
+          },
+          "seed": {
+            "added": 4899,
+            "query90": 2543,
+            "reciprocal90": 82,
+            "delta_one90": 8,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 1,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 10185,
+            "query90": 4563,
+            "reciprocal90": 124,
+            "delta_one90": 18,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 101,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 2211,
+            "query90": 975,
+            "reciprocal90": 38,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 15,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 6908,
+            "query90": 3387,
+            "reciprocal90": 100,
+            "delta_one90": 16,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 12,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1795,
+            "query90": 984,
+            "reciprocal90": 20,
+            "delta_one90": 5,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 2,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 5,
+            "query90": 3,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 2,
+            "query90": 2,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "AT1G04830.3"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 2,
+          "in_output": 1,
+          "absent": 1,
+          "both": 2,
+          "both_absent": 1,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "AT5G04250.1"
+        ],
+        "walk_fasta_sha256": "6a04db5f328f6c9069ab9aa6a00994fb5e366e21cfc0a3a3131e79868a9b5a66"
+      },
+      "SRR22878494": {
+        "species": "Arabidopsis thaliana",
+        "k": 31,
+        "pairs": 500000,
+        "baseline": {
+          "eligible": 19593,
+          "low": 3780,
+          "one90": 665,
+          "low_direct": 4,
+          "low_one": 4,
+          "low_min": 1,
+          "missed_union90": 0,
+          "output": 21673,
+          "split": 151
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 0,
+          "records": 47549
+        },
+        "anchors": {
+          "valid": 3776,
+          "raw_below_50": 3365,
+          "graph_below_50": 3375,
+          "raw90": 6,
+          "graph90": 5,
+          "both90": 4,
+          "raw_only90": 2,
+          "raw_none": 4,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 19471,
+            "query90": 8510,
+            "reciprocal90": 272,
+            "delta_one90": 40,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 757,
+            "new_low_both90": 0,
+            "combined_missed_union90": 1
+          },
+          "seed": {
+            "added": 7901,
+            "query90": 3593,
+            "reciprocal90": 117,
+            "delta_one90": 11,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 104,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 17373,
+            "query90": 7407,
+            "reciprocal90": 210,
+            "delta_one90": 35,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 738,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 2088,
+            "query90": 1103,
+            "reciprocal90": 63,
+            "delta_one90": 6,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 18,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 14331,
+            "query90": 6279,
+            "reciprocal90": 189,
+            "delta_one90": 27,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 676,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2665,
+            "query90": 1370,
+            "reciprocal90": 26,
+            "delta_one90": 5,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 123,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 2,
+            "query90": 1,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 1,
+          "in_output": 0,
+          "absent": 1,
+          "both": 1,
+          "both_absent": 1,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "AT4G22495.1"
+        ],
+        "walk_fasta_sha256": "671eaf47e891089517f97f2350d3aee97548b46aa55cccbdfa8420a06722377e"
+      }
+    }
+  },
+  "cross_species": {
+    "totals": {
+      "baseline": {
+        "eligible": 111582,
+        "low": 36975,
+        "one90": 12134,
+        "low_direct": 113,
+        "low_one": 107,
+        "low_min": 37,
+        "missed_union90": 146,
+        "output": 145609,
+        "split": 466
+      },
+      "filtered": {
+        "delta_low_one": 1,
+        "delta_one90": 41,
+        "new_low_ids": 1,
+        "combined_missed_union90": 257,
+        "records": 576294
+      },
+      "anchors": {
+        "valid": 36785,
+        "raw_below_50": 27855,
+        "graph_below_50": 28396,
+        "raw90": 312,
+        "graph90": 237,
+        "both90": 236,
+        "raw_only90": 76,
+        "raw_none": 24,
+        "unscored": 77
+      },
+      "walks": {
+        "all": {
+          "added": 162049,
+          "query90": 49580,
+          "reciprocal90": 8599,
+          "delta_one90": 566,
+          "delta_low_one": 11,
+          "new_low_ids": 7,
+          "split": 3165,
+          "new_low_both90": 5,
+          "combined_missed_union90": 196
+        },
+        "seed": {
+          "added": 60393,
+          "query90": 17790,
+          "reciprocal90": 1984,
+          "delta_one90": 176,
+          "delta_low_one": 3,
+          "new_low_ids": 1,
+          "split": 323,
+          "new_low_both90": 1
+        },
+        "link": {
+          "added": 136130,
+          "query90": 38165,
+          "reciprocal90": 4306,
+          "delta_one90": 429,
+          "delta_low_one": 7,
+          "new_low_ids": 4,
+          "split": 2900,
+          "new_low_both90": 4
+        },
+        "triple": {
+          "added": 25630,
+          "query90": 11342,
+          "reciprocal90": 4296,
+          "delta_one90": 150,
+          "delta_low_one": 7,
+          "new_low_ids": 4,
+          "split": 265,
+          "new_low_both90": 2
+        },
+        "support1": {
+          "added": 97934,
+          "query90": 29661,
+          "reciprocal90": 4308,
+          "delta_one90": 362,
+          "delta_low_one": 6,
+          "new_low_ids": 4,
+          "split": 1413,
+          "new_low_both90": 4
+        },
+        "support2": {
+          "added": 19674,
+          "query90": 6767,
+          "reciprocal90": 1266,
+          "delta_one90": 81,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 73,
+          "new_low_both90": 0
+        },
+        "in_frame": {
+          "added": 17,
+          "query90": 8,
+          "reciprocal90": 2,
+          "delta_one90": 1,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 0,
+          "new_low_both90": 0
+        },
+        "in_frame_two_pairs": {
+          "added": 0,
+          "query90": 0,
+          "reciprocal90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 0,
+          "new_low_both90": 0
+        }
+      },
+      "continuous": {
+        "exact": 17,
+        "in_output": 10,
+        "absent": 7,
+        "both": 17,
+        "both_absent": 7,
+        "walk_new": 3
+      }
+    },
+    "samples": {
+      "SRR12023559": {
+        "species": "Oryza sativa Japonica Group",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 22803,
+          "low": 6482,
+          "one90": 3852,
+          "low_direct": 85,
+          "low_one": 82,
+          "low_min": 20,
+          "missed_union90": 73,
+          "output": 28410,
+          "split": 97
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 115,
+          "records": 63643
+        },
+        "anchors": {
+          "valid": 6380,
+          "raw_below_50": 4926,
+          "graph_below_50": 4971,
+          "raw90": 168,
+          "graph90": 144,
+          "both90": 144,
+          "raw_only90": 24,
+          "raw_none": 12,
+          "unscored": 17
+        },
+        "walks": {
+          "all": {
+            "added": 34506,
+            "query90": 14592,
+            "reciprocal90": 2048,
+            "delta_one90": 233,
+            "delta_low_one": 7,
+            "new_low_ids": 5,
+            "split": 972,
+            "new_low_both90": 5,
+            "combined_missed_union90": 105
+          },
+          "seed": {
+            "added": 12081,
+            "query90": 5127,
+            "reciprocal90": 736,
+            "delta_one90": 91,
+            "delta_low_one": 3,
+            "new_low_ids": 1,
+            "split": 154,
+            "new_low_both90": 1
+          },
+          "link": {
+            "added": 28755,
+            "query90": 11518,
+            "reciprocal90": 1483,
+            "delta_one90": 178,
+            "delta_low_one": 6,
+            "new_low_ids": 4,
+            "split": 924,
+            "new_low_both90": 4
+          },
+          "triple": {
+            "added": 5689,
+            "query90": 3039,
+            "reciprocal90": 563,
+            "delta_one90": 60,
+            "delta_low_one": 3,
+            "new_low_ids": 2,
+            "split": 48,
+            "new_low_both90": 2
+          },
+          "support1": {
+            "added": 22921,
+            "query90": 9568,
+            "reciprocal90": 1290,
+            "delta_one90": 168,
+            "delta_low_one": 6,
+            "new_low_ids": 4,
+            "split": 758,
+            "new_low_both90": 4
+          },
+          "support2": {
+            "added": 2263,
+            "query90": 1129,
+            "reciprocal90": 119,
+            "delta_one90": 30,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 20,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 7,
+            "query90": 5,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "NM_001416507.1",
+          "XM_015756252.3",
+          "XM_015761804.2",
+          "XM_066311119.1",
+          "XR_010735056.1"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 8,
+          "in_output": 3,
+          "absent": 5,
+          "both": 8,
+          "both_absent": 5,
+          "walk_new": 3
+        },
+        "absent_ids": [
+          "NM_001416507.1",
+          "XM_015756252.3",
+          "XM_026023182.2",
+          "XR_001548231.3",
+          "XR_010735056.1"
+        ],
+        "walk_fasta_sha256": "b80e505957952690b7f19c61f967fffa34d781fa5510e0d3fbd5060f0331c20a"
+      },
+      "SRR8306012": {
+        "species": "Chlamydomonas reinhardtii",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 8197,
+          "low": 5137,
+          "one90": 549,
+          "low_direct": 2,
+          "low_one": 2,
+          "low_min": 1,
+          "missed_union90": 3,
+          "output": 9376,
+          "split": 36
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 4,
+          "records": 98661
+        },
+        "anchors": {
+          "valid": 5118,
+          "raw_below_50": 4213,
+          "graph_below_50": 4318,
+          "raw90": 8,
+          "graph90": 6,
+          "both90": 6,
+          "raw_only90": 2,
+          "raw_none": 3,
+          "unscored": 17
+        },
+        "walks": {
+          "all": {
+            "added": 12807,
+            "query90": 3823,
+            "reciprocal90": 213,
+            "delta_one90": 13,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 218,
+            "new_low_both90": 0,
+            "combined_missed_union90": 4
+          },
+          "seed": {
+            "added": 6699,
+            "query90": 1981,
+            "reciprocal90": 70,
+            "delta_one90": 3,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 45,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 11971,
+            "query90": 3399,
+            "reciprocal90": 145,
+            "delta_one90": 11,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 209,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 821,
+            "query90": 417,
+            "reciprocal90": 69,
+            "delta_one90": 3,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 9,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 9668,
+            "query90": 2936,
+            "reciprocal90": 140,
+            "delta_one90": 10,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 129,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1514,
+            "query90": 673,
+            "reciprocal90": 27,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 6,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 1,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "ad553e56887aecfe837ed809c7d02ae67d0a89539678fd3fa1b4479cb9a9f488"
+      },
+      "SRR9945457": {
+        "species": "Salpingoeca rosetta",
+        "k": 25,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 10105,
+          "low": 1562,
+          "one90": 786,
+          "low_direct": 1,
+          "low_one": 1,
+          "low_min": 1,
+          "missed_union90": 2,
+          "output": 14535,
+          "split": 42
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 2,
+          "new_low_ids": 0,
+          "combined_missed_union90": 2,
+          "records": 57387
+        },
+        "anchors": {
+          "valid": 1561,
+          "raw_below_50": 1503,
+          "graph_below_50": 1510,
+          "raw90": 1,
+          "graph90": 1,
+          "both90": 1,
+          "raw_only90": 0,
+          "raw_none": 0,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 20304,
+            "query90": 6444,
+            "reciprocal90": 401,
+            "delta_one90": 41,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 844,
+            "new_low_both90": 0,
+            "combined_missed_union90": 2
+          },
+          "seed": {
+            "added": 5663,
+            "query90": 1631,
+            "reciprocal90": 69,
+            "delta_one90": 7,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 12,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 18269,
+            "query90": 5639,
+            "reciprocal90": 332,
+            "delta_one90": 37,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 762,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1956,
+            "query90": 792,
+            "reciprocal90": 71,
+            "delta_one90": 5,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 82,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 9257,
+            "query90": 2964,
+            "reciprocal90": 173,
+            "delta_one90": 20,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 46,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 3553,
+            "query90": 1177,
+            "reciprocal90": 70,
+            "delta_one90": 12,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 1,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [
+          "XM_004994981.1"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "16874e6230225ba1bfc3791fd26b04aa216b6f7b413da079d0483d09a4190050"
+      },
+      "SRR26924267": {
+        "species": "Tetrahymena thermophila",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 14187,
+          "low": 6166,
+          "one90": 1235,
+          "low_direct": 5,
+          "low_one": 5,
+          "low_min": 4,
+          "missed_union90": 32,
+          "output": 23049,
+          "split": 66
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 6,
+          "new_low_ids": 0,
+          "combined_missed_union90": 79,
+          "records": 64088
+        },
+        "anchors": {
+          "valid": 6134,
+          "raw_below_50": 3022,
+          "graph_below_50": 3207,
+          "raw90": 74,
+          "graph90": 50,
+          "both90": 50,
+          "raw_only90": 24,
+          "raw_none": 4,
+          "unscored": 27
+        },
+        "walks": {
+          "all": {
+            "added": 13889,
+            "query90": 3189,
+            "reciprocal90": 370,
+            "delta_one90": 45,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 228,
+            "new_low_both90": 0,
+            "combined_missed_union90": 39
+          },
+          "seed": {
+            "added": 6753,
+            "query90": 2084,
+            "reciprocal90": 195,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 43,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 12790,
+            "query90": 2941,
+            "reciprocal90": 304,
+            "delta_one90": 37,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 216,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1073,
+            "query90": 238,
+            "reciprocal90": 66,
+            "delta_one90": 8,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 12,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 10689,
+            "query90": 2613,
+            "reciprocal90": 273,
+            "delta_one90": 34,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 176,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1245,
+            "query90": 357,
+            "reciprocal90": 28,
+            "delta_one90": 7,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 6,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 4,
+            "query90": 1,
+            "reciprocal90": 1,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 5,
+          "in_output": 4,
+          "absent": 1,
+          "both": 5,
+          "both_absent": 1,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "XM_012798275.1"
+        ],
+        "walk_fasta_sha256": "af0ae1372eeebea55427a8438411420b86f55aca9b97fb54735ddb209c83231b"
+      },
+      "SRR31059543": {
+        "species": "Dictyostelium discoideum",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 9196,
+          "low": 2341,
+          "one90": 1113,
+          "low_direct": 1,
+          "low_one": 1,
+          "low_min": 0,
+          "missed_union90": 1,
+          "output": 13464,
+          "split": 39
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 7,
+          "new_low_ids": 0,
+          "combined_missed_union90": 1,
+          "records": 51951
+        },
+        "anchors": {
+          "valid": 2337,
+          "raw_below_50": 2032,
+          "graph_below_50": 2073,
+          "raw90": 0,
+          "graph90": 0,
+          "both90": 0,
+          "raw_only90": 0,
+          "raw_none": 1,
+          "unscored": 3
+        },
+        "walks": {
+          "all": {
+            "added": 24381,
+            "query90": 7711,
+            "reciprocal90": 919,
+            "delta_one90": 77,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 478,
+            "new_low_both90": 0,
+            "combined_missed_union90": 1
+          },
+          "seed": {
+            "added": 7529,
+            "query90": 2511,
+            "reciprocal90": 249,
+            "delta_one90": 23,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 30,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 23152,
+            "query90": 7192,
+            "reciprocal90": 856,
+            "delta_one90": 62,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 460,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1203,
+            "query90": 513,
+            "reciprocal90": 63,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 18,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 14264,
+            "query90": 4567,
+            "reciprocal90": 538,
+            "delta_one90": 49,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 192,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2415,
+            "query90": 1081,
+            "reciprocal90": 42,
+            "delta_one90": 8,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 8,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "64146c3c252d9b05e571d05fc519d95e4caa6185b518b75e996b10dd8ab70c8d"
+      },
+      "SRR10584696": {
+        "species": "Emiliania huxleyi",
+        "k": 25,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 20169,
+          "low": 6897,
+          "one90": 816,
+          "low_direct": 7,
+          "low_one": 7,
+          "low_min": 4,
+          "missed_union90": 7,
+          "output": 19601,
+          "split": 105
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 3,
+          "new_low_ids": 0,
+          "combined_missed_union90": 11,
+          "records": 92162
+        },
+        "anchors": {
+          "valid": 6887,
+          "raw_below_50": 5906,
+          "graph_below_50": 5961,
+          "raw90": 7,
+          "graph90": 4,
+          "both90": 4,
+          "raw_only90": 3,
+          "raw_none": 4,
+          "unscored": 3
+        },
+        "walks": {
+          "all": {
+            "added": 23501,
+            "query90": 3466,
+            "reciprocal90": 901,
+            "delta_one90": 45,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 235,
+            "new_low_both90": 0,
+            "combined_missed_union90": 10
+          },
+          "seed": {
+            "added": 8984,
+            "query90": 979,
+            "reciprocal90": 75,
+            "delta_one90": 11,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 20,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 17937,
+            "query90": 1832,
+            "reciprocal90": 172,
+            "delta_one90": 22,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 169,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 5513,
+            "query90": 1631,
+            "reciprocal90": 731,
+            "delta_one90": 27,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 66,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 11719,
+            "query90": 1498,
+            "reciprocal90": 306,
+            "delta_one90": 19,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 50,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 3753,
+            "query90": 675,
+            "reciprocal90": 188,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 18,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 2,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "f2a821146e923a61c417c38f37f6e181b9a02e8f262276198616718f51504df1"
+      },
+      "SRR6475615": {
+        "species": "Guillardia theta",
+        "k": 25,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 16049,
+          "low": 4904,
+          "one90": 1388,
+          "low_direct": 8,
+          "low_one": 5,
+          "low_min": 4,
+          "missed_union90": 11,
+          "output": 16660,
+          "split": 20
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 19,
+          "new_low_ids": 0,
+          "combined_missed_union90": 15,
+          "records": 105243
+        },
+        "anchors": {
+          "valid": 4895,
+          "raw_below_50": 4142,
+          "graph_below_50": 4213,
+          "raw90": 33,
+          "graph90": 17,
+          "both90": 16,
+          "raw_only90": 17,
+          "raw_none": 0,
+          "unscored": 1
+        },
+        "walks": {
+          "all": {
+            "added": 13986,
+            "query90": 2056,
+            "reciprocal90": 416,
+            "delta_one90": 49,
+            "delta_low_one": 2,
+            "new_low_ids": 0,
+            "split": 112,
+            "new_low_both90": 0,
+            "combined_missed_union90": 14
+          },
+          "seed": {
+            "added": 6049,
+            "query90": 921,
+            "reciprocal90": 103,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 13,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 11475,
+            "query90": 1624,
+            "reciprocal90": 243,
+            "delta_one90": 39,
+            "delta_low_one": 1,
+            "new_low_ids": 0,
+            "split": 107,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 2484,
+            "query90": 433,
+            "reciprocal90": 173,
+            "delta_one90": 11,
+            "delta_low_one": 2,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 8872,
+            "query90": 1341,
+            "reciprocal90": 235,
+            "delta_one90": 28,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 24,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2953,
+            "query90": 541,
+            "reciprocal90": 84,
+            "delta_one90": 7,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 6,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 2,
+          "in_output": 2,
+          "absent": 0,
+          "both": 2,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "bcdda2d29f0f6ff388631d9e06cd595b9852d8e77ac3a5bfcd439ce0a4a1b19d"
+      },
+      "SRR32097004": {
+        "species": "Naegleria gruberi",
+        "k": 31,
+        "pairs": 1000000,
+        "baseline": {
+          "eligible": 10876,
+          "low": 3486,
+          "one90": 2395,
+          "low_direct": 4,
+          "low_one": 4,
+          "low_min": 3,
+          "missed_union90": 17,
+          "output": 20514,
+          "split": 61
+        },
+        "filtered": {
+          "delta_low_one": 1,
+          "delta_one90": 3,
+          "new_low_ids": 1,
+          "combined_missed_union90": 30,
+          "records": 43159
+        },
+        "anchors": {
+          "valid": 3473,
+          "raw_below_50": 2111,
+          "graph_below_50": 2143,
+          "raw90": 21,
+          "graph90": 15,
+          "both90": 15,
+          "raw_only90": 6,
+          "raw_none": 0,
+          "unscored": 9
+        },
+        "walks": {
+          "all": {
+            "added": 18675,
+            "query90": 8299,
+            "reciprocal90": 3331,
+            "delta_one90": 63,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 78,
+            "new_low_both90": 0,
+            "combined_missed_union90": 21
+          },
+          "seed": {
+            "added": 6635,
+            "query90": 2556,
+            "reciprocal90": 487,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 6,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 11781,
+            "query90": 4020,
+            "reciprocal90": 771,
+            "delta_one90": 43,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 53,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 6891,
+            "query90": 4279,
+            "reciprocal90": 2560,
+            "delta_one90": 20,
+            "delta_low_one": 1,
+            "new_low_ids": 1,
+            "split": 25,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 10544,
+            "query90": 4174,
+            "reciprocal90": 1353,
+            "delta_one90": 34,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 38,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1978,
+            "query90": 1134,
+            "reciprocal90": 708,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 4,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 1,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [
+          "XM_002672500.1"
+        ],
+        "walk_ids": [
+          "XM_002673989.1"
+        ],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 2,
+          "in_output": 1,
+          "absent": 1,
+          "both": 2,
+          "both_absent": 1,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "XM_002672500.1"
+        ],
+        "walk_fasta_sha256": "a6977803c53498ad8e753dc2035ead1784cf70d4743a2f4f6048bf7c100bff31"
+      }
+    }
+  },
+  "additional_bulk": {
+    "totals": {
+      "baseline": {
+        "eligible": 90702,
+        "low": 24375,
+        "one90": 2188,
+        "low_direct": 11,
+        "low_one": 11,
+        "low_min": 6,
+        "missed_union90": 7,
+        "output": 90945,
+        "split": 89
+      },
+      "filtered": {
+        "delta_low_one": 0,
+        "delta_one90": 2,
+        "new_low_ids": 0,
+        "combined_missed_union90": 9,
+        "records": 1095819
+      },
+      "anchors": {
+        "valid": 24358,
+        "raw_below_50": 21869,
+        "graph_below_50": 21999,
+        "raw90": 74,
+        "graph90": 51,
+        "both90": 51,
+        "raw_only90": 23,
+        "raw_none": 46,
+        "unscored": 6
+      },
+      "walks": {
+        "all": {
+          "added": 198208,
+          "query90": 43044,
+          "reciprocal90": 1979,
+          "delta_one90": 123,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 598,
+          "new_low_both90": 0,
+          "combined_missed_union90": 17
+        },
+        "seed": {
+          "added": 85364,
+          "query90": 17790,
+          "reciprocal90": 679,
+          "delta_one90": 47,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 68,
+          "new_low_both90": 0
+        },
+        "link": {
+          "added": 189117,
+          "query90": 38185,
+          "reciprocal90": 1771,
+          "delta_one90": 109,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 533,
+          "new_low_both90": 0
+        },
+        "triple": {
+          "added": 8994,
+          "query90": 4841,
+          "reciprocal90": 207,
+          "delta_one90": 17,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 65,
+          "new_low_both90": 0
+        },
+        "support1": {
+          "added": 142630,
+          "query90": 32348,
+          "reciprocal90": 1377,
+          "delta_one90": 91,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 214,
+          "new_low_both90": 0
+        },
+        "support2": {
+          "added": 46488,
+          "query90": 15405,
+          "reciprocal90": 422,
+          "delta_one90": 24,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 25,
+          "new_low_both90": 0
+        },
+        "in_frame": {
+          "added": 0,
+          "query90": 0,
+          "reciprocal90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 0,
+          "new_low_both90": 0
+        },
+        "in_frame_two_pairs": {
+          "added": 0,
+          "query90": 0,
+          "reciprocal90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "new_low_ids": 0,
+          "split": 0,
+          "new_low_both90": 0
+        }
+      },
+      "continuous": {
+        "exact": 6,
+        "in_output": 4,
+        "absent": 2,
+        "both": 6,
+        "both_absent": 2,
+        "walk_new": 0
+      }
+    },
+    "samples": {
+      "ERR16803549": {
+        "species": "Arabidopsis thaliana",
+        "k": 31,
+        "pairs": 583682,
+        "baseline": {
+          "eligible": 11111,
+          "low": 1138,
+          "one90": 36,
+          "low_direct": 0,
+          "low_one": 0,
+          "low_min": 0,
+          "missed_union90": 0,
+          "output": 12730,
+          "split": 43
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 0,
+          "records": 39186
+        },
+        "anchors": {
+          "valid": 1138,
+          "raw_below_50": 1131,
+          "graph_below_50": 1131,
+          "raw90": 0,
+          "graph90": 0,
+          "both90": 0,
+          "raw_only90": 0,
+          "raw_none": 4,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 9094,
+            "query90": 3096,
+            "reciprocal90": 26,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 42,
+            "new_low_both90": 0,
+            "combined_missed_union90": 0
+          },
+          "seed": {
+            "added": 4499,
+            "query90": 1339,
+            "reciprocal90": 6,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 13,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 7413,
+            "query90": 2083,
+            "reciprocal90": 16,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 22,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1679,
+            "query90": 1015,
+            "reciprocal90": 10,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 20,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 6626,
+            "query90": 2066,
+            "reciprocal90": 14,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 23,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 3899,
+            "query90": 1556,
+            "reciprocal90": 7,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 18,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "dc110c0494c5a11c9acb2a5a3e6816b18b3603cf279113ffeeea91418b96f379"
+      },
+      "ERR16804251": {
+        "species": "Arabidopsis thaliana",
+        "k": 31,
+        "pairs": 569621,
+        "baseline": {
+          "eligible": 8693,
+          "low": 1019,
+          "one90": 21,
+          "low_direct": 0,
+          "low_one": 0,
+          "low_min": 0,
+          "missed_union90": 0,
+          "output": 10023,
+          "split": 13
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 0,
+          "records": 60965
+        },
+        "anchors": {
+          "valid": 1019,
+          "raw_below_50": 1015,
+          "graph_below_50": 1016,
+          "raw90": 0,
+          "graph90": 0,
+          "both90": 0,
+          "raw_only90": 0,
+          "raw_none": 6,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 13192,
+            "query90": 2932,
+            "reciprocal90": 19,
+            "delta_one90": 2,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 13,
+            "new_low_both90": 0,
+            "combined_missed_union90": 0
+          },
+          "seed": {
+            "added": 7659,
+            "query90": 1363,
+            "reciprocal90": 8,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 12110,
+            "query90": 2242,
+            "reciprocal90": 16,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 8,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1088,
+            "query90": 696,
+            "reciprocal90": 3,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 11053,
+            "query90": 2189,
+            "reciprocal90": 14,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 8,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 6199,
+            "query90": 1498,
+            "reciprocal90": 11,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 6,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "0db3ea838acea818deb40a7cfaf9c80052d0c2330510acf91511c4f891db5534"
+      },
+      "SRR4733601": {
+        "species": "Drosophila melanogaster",
+        "k": 25,
+        "pairs": 1212572,
+        "baseline": {
+          "eligible": 8407,
+          "low": 4371,
+          "one90": 139,
+          "low_direct": 3,
+          "low_one": 3,
+          "low_min": 3,
+          "missed_union90": 2,
+          "output": 16546,
+          "split": 1
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 4,
+          "records": 201311
+        },
+        "anchors": {
+          "valid": 4368,
+          "raw_below_50": 3951,
+          "graph_below_50": 3980,
+          "raw90": 31,
+          "graph90": 24,
+          "both90": 24,
+          "raw_only90": 7,
+          "raw_none": 1,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 26889,
+            "query90": 10075,
+            "reciprocal90": 289,
+            "delta_one90": 7,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 16,
+            "new_low_both90": 0,
+            "combined_missed_union90": 5
+          },
+          "seed": {
+            "added": 16104,
+            "query90": 4741,
+            "reciprocal90": 99,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 25748,
+            "query90": 9345,
+            "reciprocal90": 273,
+            "delta_one90": 6,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 16,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1118,
+            "query90": 718,
+            "reciprocal90": 16,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 23707,
+            "query90": 8716,
+            "reciprocal90": 203,
+            "delta_one90": 5,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 2,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 19684,
+            "query90": 7570,
+            "reciprocal90": 171,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 3,
+          "in_output": 1,
+          "absent": 2,
+          "both": 3,
+          "both_absent": 2,
+          "walk_new": 0
+        },
+        "absent_ids": [
+          "FBtr0073851",
+          "FBtr0333076"
+        ],
+        "walk_fasta_sha256": "ec9a0f619cc8797f94d3bcc863a659a598cf0dfd1c2348c11ad36626c3deb3a0"
+      },
+      "SRR12141748": {
+        "species": "Arabidopsis thaliana",
+        "k": 31,
+        "pairs": 951813,
+        "baseline": {
+          "eligible": 8215,
+          "low": 3206,
+          "one90": 1,
+          "low_direct": 0,
+          "low_one": 0,
+          "low_min": 0,
+          "missed_union90": 0,
+          "output": 3785,
+          "split": 0
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 0,
+          "records": 562887
+        },
+        "anchors": {
+          "valid": 3205,
+          "raw_below_50": 3188,
+          "graph_below_50": 3189,
+          "raw90": 0,
+          "graph90": 0,
+          "both90": 0,
+          "raw_only90": 0,
+          "raw_none": 11,
+          "unscored": 1
+        },
+        "walks": {
+          "all": {
+            "added": 97577,
+            "query90": 2497,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 3,
+            "new_low_both90": 0,
+            "combined_missed_union90": 0
+          },
+          "seed": {
+            "added": 37322,
+            "query90": 1605,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 97262,
+            "query90": 2357,
+            "reciprocal90": 1,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 3,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 284,
+            "query90": 138,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 65846,
+            "query90": 1724,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 1,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 9530,
+            "query90": 1291,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 0,
+          "in_output": 0,
+          "absent": 0,
+          "both": 0,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "f6f4fca2961ef6416ad40045fe29c072d902f6b26432d6869862999edb408cb2"
+      },
+      "SRR8270463": {
+        "species": "Drosophila melanogaster",
+        "k": 25,
+        "pairs": 822361,
+        "baseline": {
+          "eligible": 13434,
+          "low": 2275,
+          "one90": 486,
+          "low_direct": 2,
+          "low_one": 2,
+          "low_min": 0,
+          "missed_union90": 3,
+          "output": 19412,
+          "split": 20
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 3,
+          "records": 66599
+        },
+        "anchors": {
+          "valid": 2273,
+          "raw_below_50": 1788,
+          "graph_below_50": 1797,
+          "raw90": 10,
+          "graph90": 7,
+          "both90": 7,
+          "raw_only90": 3,
+          "raw_none": 2,
+          "unscored": 0
+        },
+        "walks": {
+          "all": {
+            "added": 16907,
+            "query90": 7155,
+            "reciprocal90": 279,
+            "delta_one90": 38,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 392,
+            "new_low_both90": 0,
+            "combined_missed_union90": 6
+          },
+          "seed": {
+            "added": 7736,
+            "query90": 3328,
+            "reciprocal90": 109,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 43,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 15836,
+            "query90": 6669,
+            "reciprocal90": 233,
+            "delta_one90": 31,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 381,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1030,
+            "query90": 472,
+            "reciprocal90": 45,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 11,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 11964,
+            "query90": 5233,
+            "reciprocal90": 184,
+            "delta_one90": 28,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 160,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 1808,
+            "query90": 773,
+            "reciprocal90": 26,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 1,
+          "in_output": 1,
+          "absent": 0,
+          "both": 1,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "a7475833096d9fc463ceb80bb10e6b146734ec645c855facfdfbc15e5e70a700"
+      },
+      "SRR5304369": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 1172365,
+        "baseline": {
+          "eligible": 20283,
+          "low": 6364,
+          "one90": 728,
+          "low_direct": 2,
+          "low_one": 2,
+          "low_min": 2,
+          "missed_union90": 1,
+          "output": 13624,
+          "split": 5
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 1,
+          "new_low_ids": 0,
+          "combined_missed_union90": 1,
+          "records": 83296
+        },
+        "anchors": {
+          "valid": 6360,
+          "raw_below_50": 5737,
+          "graph_below_50": 5781,
+          "raw90": 12,
+          "graph90": 7,
+          "both90": 7,
+          "raw_only90": 5,
+          "raw_none": 9,
+          "unscored": 2
+        },
+        "walks": {
+          "all": {
+            "added": 17032,
+            "query90": 8742,
+            "reciprocal90": 725,
+            "delta_one90": 32,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 56,
+            "new_low_both90": 0,
+            "combined_missed_union90": 3
+          },
+          "seed": {
+            "added": 6001,
+            "query90": 2746,
+            "reciprocal90": 244,
+            "delta_one90": 14,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 2,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 15097,
+            "query90": 7768,
+            "reciprocal90": 644,
+            "delta_one90": 31,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 45,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1934,
+            "query90": 975,
+            "reciprocal90": 81,
+            "delta_one90": 2,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 11,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 11400,
+            "query90": 6158,
+            "reciprocal90": 495,
+            "delta_one90": 24,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 11,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2613,
+            "query90": 1346,
+            "reciprocal90": 109,
+            "delta_one90": 6,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 1,
+          "in_output": 1,
+          "absent": 0,
+          "both": 1,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "6fe4c778fbcd6e7c36142e002b0c9974c9a44f0c3d1002fa62d0fe7c4be12df4"
+      },
+      "SRR5262995": {
+        "species": "Arabidopsis thaliana",
+        "k": 25,
+        "pairs": 1515538,
+        "baseline": {
+          "eligible": 20559,
+          "low": 6002,
+          "one90": 777,
+          "low_direct": 4,
+          "low_one": 4,
+          "low_min": 1,
+          "missed_union90": 1,
+          "output": 14825,
+          "split": 7
+        },
+        "filtered": {
+          "delta_low_one": 0,
+          "delta_one90": 0,
+          "new_low_ids": 0,
+          "combined_missed_union90": 1,
+          "records": 81575
+        },
+        "anchors": {
+          "valid": 5995,
+          "raw_below_50": 5059,
+          "graph_below_50": 5105,
+          "raw90": 21,
+          "graph90": 13,
+          "both90": 13,
+          "raw_only90": 8,
+          "raw_none": 13,
+          "unscored": 3
+        },
+        "walks": {
+          "all": {
+            "added": 17517,
+            "query90": 8547,
+            "reciprocal90": 640,
+            "delta_one90": 43,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 76,
+            "new_low_both90": 0,
+            "combined_missed_union90": 3
+          },
+          "seed": {
+            "added": 6043,
+            "query90": 2668,
+            "reciprocal90": 213,
+            "delta_one90": 16,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 5,
+            "new_low_both90": 0
+          },
+          "link": {
+            "added": 15651,
+            "query90": 7721,
+            "reciprocal90": 588,
+            "delta_one90": 39,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 58,
+            "new_low_both90": 0
+          },
+          "triple": {
+            "added": 1861,
+            "query90": 827,
+            "reciprocal90": 52,
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 18,
+            "new_low_both90": 0
+          },
+          "support1": {
+            "added": 12034,
+            "query90": 6262,
+            "reciprocal90": 467,
+            "delta_one90": 32,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 9,
+            "new_low_both90": 0
+          },
+          "support2": {
+            "added": 2755,
+            "query90": 1371,
+            "reciprocal90": 98,
+            "delta_one90": 9,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 1,
+            "new_low_both90": 0
+          },
+          "in_frame": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          },
+          "in_frame_two_pairs": {
+            "added": 0,
+            "query90": 0,
+            "reciprocal90": 0,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_low_ids": 0,
+            "split": 0,
+            "new_low_both90": 0
+          }
+        },
+        "filtered_ids": [],
+        "walk_ids": [],
+        "in_frame_examples": [],
+        "continuous": {
+          "exact": 1,
+          "in_output": 1,
+          "absent": 0,
+          "both": 1,
+          "both_absent": 0,
+          "walk_new": 0
+        },
+        "absent_ids": [],
+        "walk_fasta_sha256": "b84f9e0a8d3a371007599fb01fabb2447306860f0c478f01d0693548acf7fedd"
+      }
+    }
+  },
+  "baseline_binary_sha256": "35cc4d13f36a291a451465e9251bcd85120f069bc633a4cec0aeeee62ab06518",
+  "probe_binary_sha256": "b5ceba30a1908202d2632ffca1899ac89609e1575448725f1c1488a5eb132a3b",
+  "parameters": {
+    "min_tpm": 1,
+    "upper_low_tpm_exclusive": 5,
+    "identity": 0.95,
+    "min_block_bp": 100,
+    "coverage": 0.9,
+    "minimap2": "2.30",
+    "rna": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "genome": [
+      "-x",
+      "splice:hq",
+      "-u",
+      "b",
+      "-C5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ]
+  }
+}

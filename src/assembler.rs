@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use clap::Args;
 use mintx_v3::representatives::{GeneticCode, OrfStarts};
 use mintx_v3::{Config, Correction, FragmentStorage, HighDepth, Organism, RepresentativeOutput};
@@ -174,6 +174,18 @@ pub struct AssembleArgs {
     #[arg(long, requires = "left")]
     prune_shallow_fragments: bool,
 
+    /// Extend stalled eukaryotic paths before branch selection (experimental, off by default).
+    #[arg(long, requires = "left")]
+    extend_orfs: bool,
+
+    /// Append fragment-supported ORF alternatives (default for eukaryotic short reads without --long).
+    #[arg(long, requires = "left")]
+    orf_branches: bool,
+
+    /// Disable ORF branch selection without changing --extend-orfs.
+    #[arg(long, requires = "left", conflicts_with = "orf_branches")]
+    no_orf_branches: bool,
+
     /// Assembly model (default eukaryote).
     #[arg(long, value_name = "eukaryote|prokaryote", requires = "left")]
     organism: Option<Organism>,
@@ -227,21 +239,21 @@ pub struct AssembleArgs {
     )]
     representative_quant: Option<PathBuf>,
 
-    /// NCBI genetic code for representative ORFs (1-6, 9-16, 21-33, default 1).
+    /// NCBI genetic code for ORF extension, branch selection or representatives (1-6, 9-16, 21-33, default 1).
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "ID",
-        help_heading = "Representative transcripts"
+        help_heading = "ORF settings"
     )]
     genetic_code: Option<GeneticCode>,
 
     /// ORF starts (default atg for code 1, table for other codes).
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "atg|table",
-        help_heading = "Representative transcripts"
+        help_heading = "ORF settings"
     )]
     orf_starts: Option<OrfStarts>,
 
@@ -272,6 +284,16 @@ pub struct AssembleArgs {
 }
 
 pub fn run(args: AssembleArgs) -> Result<()> {
+    let organism = args.organism.unwrap_or_default();
+    let orf_branches = args.orf_branches
+        || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
+    // An implicit branch pass also consumes translation settings.
+    if !orf_branches && !args.extend_orfs && args.representatives.is_none() {
+        ensure!(
+            args.genetic_code.is_none() && args.orf_starts.is_none(),
+            "--genetic-code and --orf-starts require --representatives, --extend-orfs or --orf-branches"
+        );
+    }
     let memory = args.max_memory.unwrap_or_default();
     let reads = args
         .long
@@ -355,13 +377,22 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         filtered: args.filtered,
         fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
         scratch_dir: args.scratch_dir,
-        organism: args.organism.unwrap_or(defaults.organism),
+        organism,
         genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
         high_depth: args.high_depth.unwrap_or(defaults.high_depth),
         orf_starts: args.orf_starts,
         ..defaults
     };
-    let stats = mintx_v3::assemble_with_layout(&config, memory, reads.as_ref(), args.interleaved)?;
+    let stats = mintx_v3::assemble_with_options(
+        &config,
+        mintx_v3::AssemblyOptions {
+            memory,
+            long: reads.as_ref(),
+            interleaved: args.interleaved,
+            extend_orfs: args.extend_orfs,
+            orf_branches,
+        },
+    )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
         stats.k, stats.output_records, stats.output_bases

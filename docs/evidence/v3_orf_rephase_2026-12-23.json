@@ -1,0 +1,1630 @@
+{
+  "baseline": "v3_low_depth_series_2026-12-23.json",
+  "panel_baseline": "v3_low_paths_2026-12-23.json",
+  "flags": [
+    "--extend-orfs",
+    "--orf-branches"
+  ],
+  "development": "SRR12023559",
+  "minimap2": "2.30-r1287",
+  "reference_options": [
+    "-x",
+    "asm5",
+    "-c",
+    "--secondary=yes",
+    "-N",
+    "20"
+  ],
+  "genome_options": [
+    "-x",
+    "splice:hq",
+    "-u",
+    "b",
+    "-C5",
+    "-c",
+    "--secondary=yes",
+    "-N",
+    "20"
+  ],
+  "human_extra_options": [
+    "-I",
+    "600M",
+    "--split-prefix",
+    "PREFIX"
+  ],
+  "identity": 0.95,
+  "block": 100,
+  "coverage": [
+    0.9,
+    0.95
+  ],
+  "series": {
+    "SRR12023559": {
+      "shortlist": {
+        "count": 77,
+        "windows": {
+          "1": 50,
+          "2": 26,
+          "3": 1
+        },
+        "weakest_votes": {
+          "0": 66,
+          "1": 3,
+          "2": 1,
+          "3": 1,
+          "4": 3,
+          "6": 1,
+          "8": 1,
+          "10": 1
+        },
+        "two_or_more": [
+          "XM_015759230.3",
+          "XM_015762092.3",
+          "XM_015763590.3",
+          "XM_015779583.3",
+          "XM_066308895.1",
+          "XR_001539787.3",
+          "XR_010738555.1",
+          "XR_010738556.1"
+        ],
+        "exact": [],
+        "alignment": [
+          {
+            "target": "XM_026025651.2",
+            "query": "tx98623",
+            "qstart": 139,
+            "qend": 2136,
+            "qlen": 2188,
+            "tstart": 0,
+            "tend": 2077,
+            "tlen": 2077,
+            "identity": 0.9614829080404429,
+            "mapq": 0,
+            "cigar": "142M20D417M60D1438M",
+            "alternate_target": "XM_015785035.3",
+            "longest_exact_bp": 1438,
+            "flank_links": 34
+          }
+        ]
+      },
+      "additional_mapq5": {
+        "delta_one90": 14,
+        "delta_low_one": 3
+      },
+      "depths": {
+        "full": {
+          "before": {
+            "pairs": 18930413,
+            "k": 31,
+            "output_records": 98585,
+            "eligible": 24337,
+            "low": 9112,
+            "one90": 11562,
+            "low_one": 2499,
+            "one95": 7044,
+            "low_one95": 1421,
+            "sha256": {
+              "tx.fa": "34d35bdc17824e40e22f1b8ccbfb1bc66c148e21ab395febf7b55cfa74010097",
+              "graph.gfa": "7cc7e15374b75764a9b349b1c9de3ff3914f002f7ef3542c85232510e6a5546f",
+              "removed.fa": "eb417b4c881c4eeec641cdf1e5c0786a313cdd0046b6256d82010a76d26a5b05"
+            },
+            "fastq_sha256": [
+              "a76a24f025458b9f4e357a3af3950da6197b2ea03551021bb55a2250322b7a14",
+              "c11f877fbe8afb3a0acb96584c516be90c47b89e2462f183279d7f95ee3e7c9c"
+            ],
+            "paf_gz_sha256": "275078fd54ffaf253f0f88f343f76142d54b768907dc9a53408c59f5fb3d07a6"
+          },
+          "change": {
+            "added": 55,
+            "added_bases": 106504,
+            "sha256": {
+              "removed.fa": "eb417b4c881c4eeec641cdf1e5c0786a313cdd0046b6256d82010a76d26a5b05",
+              "tx.fa": "e23c6a84133c8114c7a27c9e474e4f2a1137f5c3e3d5c9e3a7e9549cab691cde",
+              "graph.gfa": "4340c63db80e78a0d9e9cf9f6ceef9df4fa72a27fb1fb221a4ec7c5cbd563b06"
+            },
+            "orf_branch_paths_before": 120,
+            "query90": 35,
+            "bi90": 23,
+            "new_direct": 15,
+            "new_low_direct": [
+              "XM_015764146.3",
+              "XM_015782305.3",
+              "XM_015792129.3",
+              "XM_026025651.2"
+            ],
+            "added_paf_sha256": "bc74e9fc72db69885563fb37119f023f0d165ead4e65774545dfb6e0ffdc3ac2",
+            "delta_one90": 14,
+            "delta_low_one": 4,
+            "delta_one95": 9,
+            "delta_low_one95": 2,
+            "shortlist_hits": [
+              "XM_026025651.2"
+            ],
+            "splits": [],
+            "genome_paf_sha256": "253bbe4de2c4a9b7e409933c8b64b58fd0ca6c9b6a383a89cd50189b8f96ac1a",
+            "crossing": {
+              "query90": 33,
+              "bi90": 23,
+              "delta_one90": 14,
+              "delta_low_one": 4
+            },
+            "genome_aligned": 55,
+            "added_sha256": "c8cb8c71bb85473cc3cae664bc27f99113b246560d10e2f96a3a1ee3636d66bf",
+            "min_flank_links": 2,
+            "min_local_links": 2,
+            "min_aa": 151
+          }
+        },
+        "large": {
+          "before": {
+            "pairs": 10000000,
+            "k": 31,
+            "output_records": 71268,
+            "eligible": 24337,
+            "low": 9112,
+            "one90": 10748,
+            "low_one": 1800,
+            "one95": 6606,
+            "low_one95": 1016,
+            "sha256": {
+              "tx.fa": "a66505a43130441b0bcf6d76a27cac15c924282d33e799a4dc6d880e7a2b79ec",
+              "graph.gfa": "db0c9a45d6b48daa12167c873bf8cb9807710697b31fa5200f64a40ad1b53a2a",
+              "removed.fa": "2ae3b285626a10c6c0eaf5919b879b79883944bfccd97dafc327502f19b3fe1f"
+            },
+            "fastq_sha256": [
+              "e18ebc906d43b204d3258b3194d97e7e1fb46ebb7a18084c7175f88777af20a7",
+              "58f64c0e1eaef55c78a06d7f885b1486d7bcd40db95264d384b8bd56720f767f"
+            ],
+            "paf_gz_sha256": "21505c004f3fe15e9215f49dfbaf4c313ae1f089117fcab9e3ddfe21b3f72987"
+          },
+          "change": {
+            "added": 32,
+            "added_bases": 58115,
+            "sha256": {
+              "removed.fa": "2ae3b285626a10c6c0eaf5919b879b79883944bfccd97dafc327502f19b3fe1f",
+              "tx.fa": "fbd1a40a633cfaee65806acabef223120f910fe4e0cd7edd5f6383b1d0c056e8",
+              "graph.gfa": "73d02e04650d1caa1aa967c1ee135fc33039f127c53439cf3694b7201f129a99"
+            },
+            "orf_branch_paths_before": 110,
+            "query90": 22,
+            "bi90": 14,
+            "new_direct": 9,
+            "new_low_direct": [],
+            "added_paf_sha256": "e36011bfb05afcc652e70c3167fb3df32995ab2b6b815b64646a92998c74b6d4",
+            "delta_one90": 10,
+            "delta_low_one": 0,
+            "delta_one95": 7,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "e89f91ea891af17db5b9f3cdf721d42d7f6562a38aff5c3ca1beec5e10761589",
+            "crossing": {
+              "query90": 22,
+              "bi90": 14,
+              "delta_one90": 10,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 32,
+            "added_sha256": "95955816fb881234afc0352af77cb1e5ef78c4776fa9d5bcb5f383712da5c06b",
+            "min_flank_links": 2,
+            "min_local_links": 3,
+            "min_aa": 120
+          }
+        },
+        "small": {
+          "before": {
+            "pairs": 1000000,
+            "k": 31,
+            "output_records": 28380,
+            "eligible": 24337,
+            "low": 9112,
+            "one90": 3800,
+            "low_one": 254,
+            "one95": 2115,
+            "low_one95": 135,
+            "sha256": {
+              "tx.fa": "1544d58366846fd69162659de0eacbcf390c2d7320bf5769af7a58c58d9afb34",
+              "graph.gfa": "d3622fe84ee1d39ca86b081a1a9e8c4744c56acc380d4c4003225c1af6ae6a30",
+              "removed.fa": "b37d303a7a0c0f6df87940c6cc89517a051664c893722fc13f64ab879a0a9c7a"
+            },
+            "fastq_sha256": [
+              "525898d65fa75b388ec759da8e47d7f6b7d1e05a7f6152c38b52f76165d5c165",
+              "30a3594fff1eeb7c26ed422a4ea61ea8f1c1104d91dd288309d71f570bdbcb8c"
+            ],
+            "paf_gz_sha256": "3760e23f83062b01ac6424aa8bbbd02893a5f2b27625f64555369a81283e83df"
+          },
+          "change": {
+            "added": 10,
+            "added_bases": 13797,
+            "sha256": {
+              "removed.fa": "b37d303a7a0c0f6df87940c6cc89517a051664c893722fc13f64ab879a0a9c7a",
+              "tx.fa": "8b2271916877b66a59139e3a6b542da353ca55e7f8a1d7b9dca18cc3cd77fe14",
+              "graph.gfa": "10253a8826f99864ca20881519872247b95b34669425605f2080f883371c0647"
+            },
+            "orf_branch_paths_before": 16,
+            "query90": 7,
+            "bi90": 5,
+            "new_direct": 5,
+            "new_low_direct": [],
+            "added_paf_sha256": "d584ba3076a00fd6abe6383d9b63e547ad61a7c3287138bf6011a1403ef62a06",
+            "delta_one90": 5,
+            "delta_low_one": 0,
+            "delta_one95": 4,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "031ca72c9650aa5ccf753fb0f138b22504ba324e980787d72fc912e1db4a667c",
+            "crossing": {
+              "query90": 7,
+              "bi90": 5,
+              "delta_one90": 5,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 10,
+            "added_sha256": "62c466974dd067c3e9f2ba78834d3ba75237a24d6095005f40e387df9d498a2a",
+            "min_flank_links": 2,
+            "min_local_links": 6,
+            "min_aa": 184
+          }
+        }
+      },
+      "species": "Oryza sativa Japonica Group",
+      "reference_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "quant_sha256": "ebf1718befd3784fcca07f11b6b9a3300fecded1b6e361329f02c062fd96e24e"
+    },
+    "SRR27588189": {
+      "shortlist": {
+        "count": 15,
+        "windows": {
+          "1": 14,
+          "2": 1
+        },
+        "weakest_votes": {
+          "0": 14,
+          "2": 1
+        },
+        "two_or_more": [
+          "AT5G57120.2"
+        ],
+        "exact": [],
+        "alignment": []
+      },
+      "additional_mapq5": {
+        "delta_one90": 5,
+        "delta_low_one": 0
+      },
+      "depths": {
+        "full": {
+          "before": {
+            "pairs": 13624108,
+            "k": 25,
+            "output_records": 49752,
+            "eligible": 22902,
+            "low": 8348,
+            "one90": 6170,
+            "low_one": 926,
+            "one95": 2532,
+            "low_one95": 393,
+            "sha256": {
+              "tx.fa": "68c5cbb29f8c807ffc45d6daa774b5cd7e75520109bd1ba4641108eaef53b20b",
+              "graph.gfa": "f65b7879cc2d073b5496f15c330cf7ba1ce393f0c61c74dae566ee2fcfb572ad",
+              "removed.fa": "dd8c13b47ab61f913dd742972d743bdf0f7e25310cbb15d31c62fb972b49f1fe"
+            },
+            "fastq_sha256": [
+              "f4b93cc36faadfcfeaf1cb2058249219714da62b91898ecb329c2b16adad13f9",
+              "abab7ca9c2ec0b1fd00b5318c456f8b44bb12ba2072f8fd2f222de792400f5fd"
+            ],
+            "paf_gz_sha256": "90e1deccd63f743053324974c7d347ed5ef314d663c8910a8cae65fe920c211f"
+          },
+          "change": {
+            "added": 24,
+            "added_bases": 44913,
+            "sha256": {
+              "removed.fa": "dd8c13b47ab61f913dd742972d743bdf0f7e25310cbb15d31c62fb972b49f1fe",
+              "tx.fa": "7ac60f4e84653c24de0456c8b6bf61d8cc72650c074505db6cf87f3e2e05c9e8",
+              "graph.gfa": "3fbae22b644deff80d8947d18834c1a1388eb4dafdf2466df44c3ea168fb470d"
+            },
+            "orf_branch_paths_before": 54,
+            "query90": 19,
+            "bi90": 9,
+            "new_direct": 6,
+            "new_low_direct": [],
+            "added_paf_sha256": "090cd489356e7b9576fa87e0ff9942efa70ca15352d480ee478c373b0f8f68fe",
+            "delta_one90": 7,
+            "delta_low_one": 0,
+            "delta_one95": 3,
+            "delta_low_one95": 0,
+            "shortlist_hits": [],
+            "splits": [],
+            "genome_paf_sha256": "38dbf0e428e59dbd379e6c87c0ce9f05657c1d157f52c6df67afa16afd1ed31b",
+            "crossing": {
+              "query90": 19,
+              "bi90": 9,
+              "delta_one90": 7,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 24,
+            "added_sha256": "ee24f1d03b434c2dbb1abdcb334ee6fd709982e94628b4b4d5d06a5d0a778aad",
+            "min_flank_links": 2,
+            "min_local_links": 2,
+            "min_aa": 132
+          }
+        },
+        "large": {
+          "before": {
+            "pairs": 10000000,
+            "k": 25,
+            "output_records": 43932,
+            "eligible": 22902,
+            "low": 8348,
+            "one90": 5180,
+            "low_one": 677,
+            "one95": 2045,
+            "low_one95": 271,
+            "sha256": {
+              "tx.fa": "416d92b9214a898e258c24bc8301879b834f2f80304175be78dbd966256c1a7f",
+              "graph.gfa": "d3b1eca56c1b05cdbc0b7471e0d8e1ef49c58f14c91da04b9033bdce1feb876c",
+              "removed.fa": "7296cb8ad4b5c6d66861dffaed9ec5bdf9b0518ed9551553ec5272e91a265f0e"
+            },
+            "fastq_sha256": [
+              "c295533af1a86e93acc62cd6203d85a0ec14ad0f559c21cb378e3ca636ef80b6",
+              "69c9ee8aa435ba2bcefbba2fd80a707655bc4901f23310aa329742a48831e85b"
+            ],
+            "paf_gz_sha256": "8612c454c6eac46ee42d1545bb5aa280b50ad9ca2408f1eadc16931d7cb54a5f"
+          },
+          "change": {
+            "added": 17,
+            "added_bases": 25323,
+            "sha256": {
+              "removed.fa": "7296cb8ad4b5c6d66861dffaed9ec5bdf9b0518ed9551553ec5272e91a265f0e",
+              "tx.fa": "efe7004fc734db2eef6e3cfbe67ee1502596cfb385cdde8b00f8166e414f4d4d",
+              "graph.gfa": "27ea8a4c9a613fa6e2fe2a2fae733b5606f594e002a51aab7749fae754ccb3d8"
+            },
+            "orf_branch_paths_before": 43,
+            "query90": 14,
+            "bi90": 4,
+            "new_direct": 4,
+            "new_low_direct": [],
+            "added_paf_sha256": "319f93eb6cf7acaedb2061d88e8014b56ba7c6afc07f9c8eea7d614d1e30bfa8",
+            "delta_one90": 4,
+            "delta_low_one": 0,
+            "delta_one95": 2,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "bd208cb32d2e9d877f9c213bd331be7379341a6bccfa9a9970fa571dbfa41bb5",
+            "crossing": {
+              "query90": 14,
+              "bi90": 4,
+              "delta_one90": 4,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 17,
+            "added_sha256": "9aa151da253238a80772bea41b02d9786b0a838ef66225b8a92261ea9d3fb375",
+            "min_flank_links": 2,
+            "min_local_links": 8,
+            "min_aa": 121
+          }
+        },
+        "small": {
+          "before": {
+            "pairs": 1000000,
+            "k": 25,
+            "output_records": 20242,
+            "eligible": 22902,
+            "low": 8348,
+            "one90": 623,
+            "low_one": 36,
+            "one95": 196,
+            "low_one95": 10,
+            "sha256": {
+              "tx.fa": "c90ff0735c4b322aae218e11b2f7d6f110982e46bacb5f1932037222813294ba",
+              "graph.gfa": "528392990f8136b3bc51d6e8ef559727ee97de702a4e462ea1834b338e80a8d0",
+              "removed.fa": "d2cffb13f6842ee9c7bc7a3259ac3672f612c912a74898a49e553611e7c43d81"
+            },
+            "fastq_sha256": [
+              "efbb8255dd897b4b9ed1a5a74725f9fd43586f837786a334826ffb4af2132a07",
+              "a22a32b9f28cfac91f7c9754e2537d5e00fbfdbda9f05bf8183b5c3beeb7c968"
+            ],
+            "paf_gz_sha256": "3fe0ebc6643a051fbf847e6d5a88fb5b839f0c42ebd6253ebd5592f07f58212f"
+          },
+          "change": {
+            "added": 3,
+            "added_bases": 2760,
+            "sha256": {
+              "removed.fa": "d2cffb13f6842ee9c7bc7a3259ac3672f612c912a74898a49e553611e7c43d81",
+              "tx.fa": "6ed9adf62803428fe0bb2952c298c5c5d79cd34f43e6aa07506452d2a221723f",
+              "graph.gfa": "db40ecc846d03bf7b375a6d32dd1c12c0a9cb7325bd92245d686993fe12f957e"
+            },
+            "orf_branch_paths_before": 7,
+            "query90": 1,
+            "bi90": 0,
+            "new_direct": 0,
+            "new_low_direct": [],
+            "added_paf_sha256": "575f190e4e0f57260faf0b0395eb28c5887adfd5ab1e9c60efa10641ac7651d6",
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "delta_one95": 0,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "e5455f9b37ab8aeabd9052a65f19fd4c294eb3a30707de19848f524c83c73d8e",
+            "crossing": {
+              "query90": 1,
+              "bi90": 0,
+              "delta_one90": 0,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 3,
+            "added_sha256": "10f181dd2c1a3f7082de370c45d93bcb0b7583bda04f42dcf157d9590eb1d6f7",
+            "min_flank_links": 2,
+            "min_local_links": 4,
+            "min_aa": 160
+          }
+        }
+      },
+      "species": "Arabidopsis thaliana",
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "quant_sha256": "79cc6d248412bd621c50d2519d0e790a855a238a2a66628fc2404b006bcb86db"
+    },
+    "DRR706993": {
+      "shortlist": {
+        "count": 41,
+        "windows": {
+          "1": 25,
+          "2": 9,
+          "3": 5,
+          "4": 2
+        },
+        "weakest_votes": {
+          "0": 39,
+          "1": 2
+        },
+        "two_or_more": [],
+        "exact": [],
+        "alignment": []
+      },
+      "additional_mapq5": {
+        "delta_one90": 10,
+        "delta_low_one": 0
+      },
+      "depths": {
+        "full": {
+          "before": {
+            "pairs": 15286525,
+            "k": 25,
+            "output_records": 69986,
+            "eligible": 26758,
+            "low": 8844,
+            "one90": 9618,
+            "low_one": 1445,
+            "one95": 5607,
+            "low_one95": 825,
+            "sha256": {
+              "tx.fa": "b0a9815885b545fab4a90eb7645dbc011c73dd4e3ebcb51055732f4ab85cd8be",
+              "graph.gfa": "96841a41d99c64d9ecf7bf31ec6363995c38160296b50b136670f2a84fb464c0",
+              "removed.fa": "2a9dda24c2597b5fe1d61b8be0c553c9b608ecd573b00efa5e6dff31729f23cb"
+            },
+            "fastq_sha256": [
+              "227450821a961ee3b89ddea213c97786a903e4c2c22c8d144962e2582047a834",
+              "8884a46c4a7dd3c409795f9cde1f975e734ee94df69e39bf4782fba9c1dbc547"
+            ],
+            "paf_gz_sha256": "ac793cd42e40945d529e1e7c036e0ac3c3377b1b2b06f80928d1b0c1d4249234"
+          },
+          "change": {
+            "added": 39,
+            "added_bases": 78271,
+            "sha256": {
+              "removed.fa": "2a9dda24c2597b5fe1d61b8be0c553c9b608ecd573b00efa5e6dff31729f23cb",
+              "tx.fa": "92594f6042eee0a2578d8ba596d3ae4dcd4a57a573d8db9156bd99339d12cfec",
+              "graph.gfa": "4fe224d20b0fe1656fa7e7f37ae5429d090e12533ffeee93301a877135c7753f"
+            },
+            "orf_branch_paths_before": 61,
+            "query90": 19,
+            "bi90": 14,
+            "new_direct": 15,
+            "new_low_direct": [
+              "XM_015765877.3",
+              "XM_015791460.3",
+              "XR_010737071.1"
+            ],
+            "added_paf_sha256": "f652ca61d6e6318f6fcceb4c5c7f899f8fe433d1f432f964c6f2a56a40bccc6b",
+            "delta_one90": 12,
+            "delta_low_one": 3,
+            "delta_one95": 8,
+            "delta_low_one95": 0,
+            "shortlist_hits": [],
+            "splits": [],
+            "genome_paf_sha256": "a90afb1c49b6044d6aff813c630512be235ebf63f6af5810d318149e47a93487",
+            "crossing": {
+              "query90": 19,
+              "bi90": 14,
+              "delta_one90": 12,
+              "delta_low_one": 3
+            },
+            "genome_aligned": 39,
+            "added_sha256": "39514bfd56c5c3631c77260177c6ca2049f502aa279e5439424ca7c6df8ffc7d",
+            "min_flank_links": 2,
+            "min_local_links": 4,
+            "min_aa": 128
+          }
+        },
+        "large": {
+          "before": {
+            "pairs": 10000000,
+            "k": 25,
+            "output_records": 57588,
+            "eligible": 26758,
+            "low": 8844,
+            "one90": 8522,
+            "low_one": 1051,
+            "one95": 4893,
+            "low_one95": 559,
+            "sha256": {
+              "tx.fa": "628b1bfa27020fae6dcf6b5374dc5fe77efbebc4192b506da828f59fcac07ee9",
+              "graph.gfa": "77eeb092ede38e027af0372870acfe5509b2f9e819bf6c75e812144d43388638",
+              "removed.fa": "68eca4f527cecd53a301422b89b74dd711a818daf099624d403ddb8a6f407b5c"
+            },
+            "fastq_sha256": [
+              "1df65650b89d8d2ed1639ba38d4e7afae1619ce34dd682d2c2fb4a2ace3856c2",
+              "79c1561d8f476889ba3f2d753110ef344ad1b396797c17fb2d8c99622fd0465f"
+            ],
+            "paf_gz_sha256": "b043c120e01b124f025d04e294847529b581baa764b46fccbbda684f588d710a"
+          },
+          "change": {
+            "added": 21,
+            "added_bases": 41047,
+            "sha256": {
+              "removed.fa": "68eca4f527cecd53a301422b89b74dd711a818daf099624d403ddb8a6f407b5c",
+              "tx.fa": "1db5cf52481793341b93243858426b381948f47dcf6970ddfa6e74f9d1301bc0",
+              "graph.gfa": "ea3a263a948cf6288e434f323fead2f7607e7d42daec98cace948a4bc240b9bd"
+            },
+            "orf_branch_paths_before": 56,
+            "query90": 13,
+            "bi90": 8,
+            "new_direct": 5,
+            "new_low_direct": [],
+            "added_paf_sha256": "ca955e43b4a41fd7b112dd0e571877300977e5219264265d7265382ce7090834",
+            "delta_one90": 5,
+            "delta_low_one": 0,
+            "delta_one95": 4,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "17fe0ed187caddbc885ec431a5312f3351c99b40382f99e998280b7f048ba8e7",
+            "crossing": {
+              "query90": 13,
+              "bi90": 8,
+              "delta_one90": 5,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 21,
+            "added_sha256": "b4b45c49c1daed1349fd841005bce0c0456d73919d49308e846c9ec68750168a",
+            "min_flank_links": 2,
+            "min_local_links": 4,
+            "min_aa": 218
+          }
+        },
+        "small": {
+          "before": {
+            "pairs": 1000000,
+            "k": 25,
+            "output_records": 19112,
+            "eligible": 26758,
+            "low": 8844,
+            "one90": 1732,
+            "low_one": 70,
+            "one95": 979,
+            "low_one95": 33,
+            "sha256": {
+              "tx.fa": "ab1b35d265de61b61ddb046cdd18e1941d96a2d6cf25e9e5acea636a72903dac",
+              "graph.gfa": "b0132350bca0bd3fd210c8429d8a557bfd919f223b5a128a30a94c9f426d41f7",
+              "removed.fa": "ec9aff77d7441472568be9db965edde2b963b4f144da35f3afd370e556eea50a"
+            },
+            "fastq_sha256": [
+              "f7059bb2fd9ba1322c4d3358391ece539f77836fde3afe8e047e9ad6b907b8e4",
+              "e2a486d97a60424194d173e0f0b41503e4ede0a978ac8a4bcb633c4b018be277"
+            ],
+            "paf_gz_sha256": "986ca04ec7db117d4f0d1cd3c6efc8f48f63d5253f3f42d85a28bd19c51d544e"
+          },
+          "change": {
+            "added": 3,
+            "added_bases": 4749,
+            "sha256": {
+              "removed.fa": "ec9aff77d7441472568be9db965edde2b963b4f144da35f3afd370e556eea50a",
+              "tx.fa": "863c092221f48cf49cb6b967f0f3a0c22d87eb6c7b335f57df6352a8402eef2f",
+              "graph.gfa": "f52a6654fca604699c23b3dee0f86c49fca434ecf68bbd95f617b404a85c846b"
+            },
+            "orf_branch_paths_before": 8,
+            "query90": 2,
+            "bi90": 1,
+            "new_direct": 0,
+            "new_low_direct": [],
+            "added_paf_sha256": "a81c8de5681dcf2515a19a406c969d9207992d7c6ef6584c1cec7636d3fd7280",
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "delta_one95": 1,
+            "delta_low_one95": 0,
+            "splits": [],
+            "genome_paf_sha256": "073d5fd53fcb425c04a57a5df93f0f62a134d06d2b32c2d7a7c4fa9f58a3a04e",
+            "crossing": {
+              "query90": 2,
+              "bi90": 1,
+              "delta_one90": 1,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 3,
+            "added_sha256": "d466f3dafcd41304b462b9b348729b0fa350c9f0280252bad2d86119fc49436d",
+            "min_flank_links": 2,
+            "min_local_links": 8,
+            "min_aa": 245
+          }
+        }
+      },
+      "species": "Oryza sativa Japonica Group",
+      "reference_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "quant_sha256": "d263373b9df4b44bad5b660869e50a356fe62cb2b56a53ad533d5a0593c21520"
+    },
+    "SRR3380743": {
+      "shortlist": {
+        "count": 41,
+        "windows": {
+          "1": 26,
+          "2": 13,
+          "3": 2
+        },
+        "weakest_votes": {
+          "0": 39,
+          "1": 1,
+          "3": 1
+        },
+        "two_or_more": [
+          "NM_001365282.1"
+        ],
+        "exact": [],
+        "alignment": []
+      },
+      "additional_mapq5": {
+        "delta_one90": 1,
+        "delta_low_one": 0
+      },
+      "depths": {
+        "full": {
+          "before": {
+            "pairs": 28598296,
+            "k": 25,
+            "output_records": 155581,
+            "eligible": 33123,
+            "low": 17183,
+            "one90": 8691,
+            "low_one": 2802,
+            "one95": 6060,
+            "low_one95": 1803,
+            "sha256": {
+              "tx.fa": "169c0e66fc90b1b65cca37cf8e5290361d9f715f51ff80d6a24a6a4ce5c2a1d0",
+              "graph.gfa": "e4053003a204da36de06394cd3b9a68036dddc610673245e51fe2e68c033fbe0",
+              "removed.fa": "cb9a5b634311bb48645ab23109de812cc03ba0f81e2cc03a71e09d079deb587f"
+            },
+            "fastq_sha256": [
+              "299b767c9d9a6f6731b208598e880e60a39ef370ef006fa3eebeeee848122b17",
+              "255234f7b39dc07eeb8c883cbf39e9c04374593a7ebaf5a71fbf53dbef1e10e4"
+            ],
+            "paf_gz_sha256": "33f4ea9fccb4f655af097f4dc7f4f5d7a4f172c9d19339baa9a2fa06a316e2af"
+          },
+          "change": {
+            "added": 18,
+            "added_bases": 36960,
+            "sha256": {
+              "removed.fa": "cb9a5b634311bb48645ab23109de812cc03ba0f81e2cc03a71e09d079deb587f",
+              "tx.fa": "25a10d5f4d1f149d8cba6baa78cdd74ef20d8e8fcc1e20bb68d5ffeee0d762e3",
+              "graph.gfa": "7bc9141b96a9b2354482842c95e661e03f733981bee9fb77b1af52b1873228b3"
+            },
+            "orf_branch_paths_before": 145,
+            "query90": 8,
+            "bi90": 4,
+            "new_direct": 0,
+            "new_low_direct": [],
+            "added_paf_sha256": "49893822274b436cee2d7ca53792a34260c30dded97b8a3ea4536cbfd5f9dd9d",
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "delta_one95": 1,
+            "delta_low_one95": 0,
+            "shortlist_hits": [],
+            "crossing": {
+              "query90": 8,
+              "bi90": 4,
+              "delta_one90": 1,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 18,
+            "splits": [],
+            "added_sha256": "85aa83e822a6d6073225eeffff5f170e91beb93d5b83799b103cb7242ec1ef23",
+            "min_flank_links": 2,
+            "min_local_links": 2,
+            "min_aa": 105
+          }
+        },
+        "large": {
+          "before": {
+            "pairs": 10000000,
+            "k": 25,
+            "output_records": 84352,
+            "eligible": 33123,
+            "low": 17183,
+            "one90": 6606,
+            "low_one": 1541,
+            "one95": 4676,
+            "low_one95": 889,
+            "sha256": {
+              "tx.fa": "c124b4ac25318924db8dc7452bc9ae9d8c8fe7f51a7825142cf03cbcddaa235e",
+              "graph.gfa": "ef9cd5a946ace9147ddf234c08a30b05929b25a06833c3d4b1b4ce433b111ee5",
+              "removed.fa": "d8cda23b47add1599d50d339b82ef26299cd7f5aa554924b2b699e8ff9a8d824"
+            },
+            "fastq_sha256": [
+              "f913779e7fb641b32c11c55cf1173bc2e8893f1b3c886041b360e2c82a9b1461",
+              "eb89630976637e1106f90d10092157084c1ebc5a6fbda0d99c096af31187ecf0"
+            ],
+            "paf_gz_sha256": "21c68a80a1cb1b7df792f709550c6d641e0eb2c656e977db7d6dfb56fa6af0b8"
+          },
+          "change": {
+            "added": 7,
+            "added_bases": 12605,
+            "sha256": {
+              "removed.fa": "d8cda23b47add1599d50d339b82ef26299cd7f5aa554924b2b699e8ff9a8d824",
+              "tx.fa": "3a18f0cb84d0c14434757a73610464626355c462249548557c1fbd9c02800115",
+              "graph.gfa": "fb421a7331e304f0598cbc7a3823ebc0b72d355331248b8e89ab25ced274564f"
+            },
+            "orf_branch_paths_before": 106,
+            "query90": 3,
+            "bi90": 1,
+            "new_direct": 0,
+            "new_low_direct": [],
+            "added_paf_sha256": "6eec3bd0e4adb3363819c0d8cb783a13bf04941c4b2fd9540f5f46521507077f",
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "delta_one95": 0,
+            "delta_low_one95": 0,
+            "crossing": {
+              "query90": 3,
+              "bi90": 1,
+              "delta_one90": 1,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 7,
+            "splits": [],
+            "added_sha256": "153b787201b24fa565e3f38fc9d676ca74211a54b2078967844f38daeb3c3581",
+            "min_flank_links": 2,
+            "min_local_links": 4,
+            "min_aa": 171
+          }
+        },
+        "small": {
+          "before": {
+            "pairs": 1000000,
+            "k": 25,
+            "output_records": 24164,
+            "eligible": 33123,
+            "low": 17183,
+            "one90": 1381,
+            "low_one": 160,
+            "one95": 945,
+            "low_one95": 86,
+            "sha256": {
+              "tx.fa": "c019c1f1c42b9276b5fc3377ad278d5c9b3cccdc2a8a018477a1174ce7e91b47",
+              "graph.gfa": "5074c7d695f9218b26d83de97d371fea04665f4bf51a714df00592b1a31a2b3d",
+              "removed.fa": "a5047b37d9614f9d34caf2e0cb9a1c84d1e4ffbe2c4088c837f6544f096399de"
+            },
+            "fastq_sha256": [
+              "86d83c7618ce62f48871f3c988937b18a1fd7fef238f618407ca437b3fe94ac1",
+              "7e01445a8a30d52641bb0abe27b286ae6c3c467c8705de52a9ac0c75916b0c52"
+            ],
+            "paf_gz_sha256": "e293fdf446c13b200d95aabf2c658ea8dc29a11e0452e86d836cf9fefadcccfe"
+          },
+          "change": {
+            "added": 0,
+            "added_bases": 0,
+            "sha256": {
+              "removed.fa": "a5047b37d9614f9d34caf2e0cb9a1c84d1e4ffbe2c4088c837f6544f096399de",
+              "tx.fa": "c019c1f1c42b9276b5fc3377ad278d5c9b3cccdc2a8a018477a1174ce7e91b47",
+              "graph.gfa": "5074c7d695f9218b26d83de97d371fea04665f4bf51a714df00592b1a31a2b3d"
+            },
+            "orf_branch_paths_before": 11,
+            "query90": 0,
+            "bi90": 0,
+            "new_direct": 0,
+            "new_low_direct": [],
+            "added_paf_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "delta_one95": 0,
+            "delta_low_one95": 0,
+            "crossing": {
+              "query90": 0,
+              "bi90": 0,
+              "delta_one90": 0,
+              "delta_low_one": 0
+            },
+            "genome_aligned": 0,
+            "splits": [],
+            "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      },
+      "species": "Homo sapiens",
+      "reference_sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+      "quant_sha256": "93903c6af5b62f583bbd8f781bc057f11ef10e75258c2219710d5c7fef8aa860"
+    }
+  },
+  "total": {
+    "small": {
+      "before": {
+        "pairs": 4000000,
+        "output_records": 91898,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 7536,
+        "low_one": 520,
+        "one95": 4235,
+        "low_one95": 264
+      },
+      "change": {
+        "added": 16,
+        "added_bases": 21306,
+        "orf_branch_paths_before": 42,
+        "query90": 10,
+        "bi90": 6,
+        "new_direct": 5,
+        "delta_one90": 6,
+        "delta_low_one": 0,
+        "delta_one95": 5,
+        "delta_low_one95": 0,
+        "crossing": {
+          "query90": 10,
+          "bi90": 6,
+          "delta_one90": 6,
+          "delta_low_one": 0
+        },
+        "genome_aligned": 16,
+        "split_count": 0
+      },
+      "f1_percent": [
+        7.573184335085268,
+        7.578604660510265
+      ]
+    },
+    "large": {
+      "before": {
+        "pairs": 40000000,
+        "output_records": 257140,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 31056,
+        "low_one": 5069,
+        "one95": 18220,
+        "low_one95": 2735
+      },
+      "change": {
+        "added": 77,
+        "added_bases": 137090,
+        "orf_branch_paths_before": 315,
+        "query90": 52,
+        "bi90": 27,
+        "new_direct": 18,
+        "delta_one90": 20,
+        "delta_low_one": 0,
+        "delta_one95": 13,
+        "delta_low_one95": 0,
+        "crossing": {
+          "query90": 52,
+          "bi90": 27,
+          "delta_one90": 20,
+          "delta_low_one": 0
+        },
+        "genome_aligned": 77,
+        "split_count": 0
+      },
+      "f1_percent": [
+        17.051556580464503,
+        17.058931703340587
+      ]
+    },
+    "full": {
+      "before": {
+        "pairs": 76439342,
+        "output_records": 373904,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 36041,
+        "low_one": 7672,
+        "one95": 21243,
+        "low_one95": 4442
+      },
+      "change": {
+        "added": 136,
+        "added_bases": 266648,
+        "orf_branch_paths_before": 380,
+        "query90": 81,
+        "bi90": 50,
+        "new_direct": 36,
+        "delta_one90": 34,
+        "delta_low_one": 7,
+        "delta_one95": 21,
+        "delta_low_one95": 2,
+        "crossing": {
+          "query90": 79,
+          "bi90": 50,
+          "delta_one90": 34,
+          "delta_low_one": 7
+        },
+        "genome_aligned": 136,
+        "split_count": 0
+      },
+      "f1_percent": [
+        14.985115087812666,
+        14.995012054202345
+      ]
+    }
+  },
+  "other_bulk": {
+    "samples": {
+      "SRR11214545": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1237322,
+        "before": {
+          "one90": 1276,
+          "low_one": 46,
+          "eligible": 22619,
+          "low": 5858,
+          "output_records": 24976,
+          "sha256": {
+            "tx.fa": "d9fd2df4dba275c079b7708d13f898a1252463d87731239c4617ca7b07bcca59",
+            "conf.tsv": "c6f5f6ff005750c67c57f0fd9c487c88747e89a0b7e32a0038c57b2fc09bc927",
+            "graph.gfa": "ecda687e0c84616ab208b5e42925f27bb9543d1528c271dac03806d7234e4625",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          }
+        },
+        "change": {
+          "added": 3,
+          "query90": 3,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "d04643767c95909fb73b61e6d2118be9b1e13a62d05f9eed15e7d67c0b5ddd03",
+            "conf.tsv": "e4f8f68899f3a8b3f4d924949421b025b6fd340c4abf0e1c5f239ea3bf924201",
+            "graph.gfa": "914326763db021cfe1f50376015d80c418809895b3d99e91607b46be41dc1506",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          },
+          "added_sha256": "f8f6b81bb486b47aad97e34e580ac1577cc3adfaf361d60f8b6ccf9ec6c93491"
+        }
+      },
+      "SRR27930027": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1000000,
+        "before": {
+          "one90": 2684,
+          "low_one": 122,
+          "eligible": 11309,
+          "low": 2662,
+          "output_records": 16588,
+          "sha256": {
+            "tx.fa": "e108014a7aff6322f8f882f8cd6dac4609454855cc7350981570e47b51491fc4",
+            "conf.tsv": "1a8208399720393b19e8d7149880a2431602e8cf82491608ffa383733d294d87",
+            "graph.gfa": "e5ecc5d4291a6479242a009c5c21987b7eb6af21fd8fd78d4644ee48ad25f885",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          }
+        },
+        "change": {
+          "added": 2,
+          "query90": 2,
+          "bi90": 2,
+          "delta_one90": 2,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "7166cf8bcef4a36f14eb957c09abf6b5d57edb587d0793d67fc70737b2ca2b5a",
+            "conf.tsv": "bac29946e978aee68127fba68f60f30261151b02dd96af856aef527ade116e98",
+            "graph.gfa": "1534b917699879e5e5b006b91c6dbd896de2cc1faf896cb4f4a5ea291d8258eb",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          },
+          "added_sha256": "e66e8aeb9cd74591bf29667118f3379f61cfa5dcd27e143d88808098fc2337fb"
+        }
+      },
+      "SRR5285482": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1335786,
+        "before": {
+          "one90": 896,
+          "low_one": 12,
+          "eligible": 20555,
+          "low": 6768,
+          "output_records": 15131,
+          "sha256": {
+            "tx.fa": "2122f808db23f3a3a042188444d1c75314ec27c8ad310af2bf0341f409a94fed",
+            "conf.tsv": "fe359bc77ad2b366ff8201dfd0db861d0f01517d593bb9e693e84c8bc84a1063",
+            "graph.gfa": "58f70adf9fa0cf97d2a372ebfbe45253e38df5e82b3fbd01013f499628e850bc",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          }
+        },
+        "change": {
+          "added": 4,
+          "query90": 2,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "73a49a1e984da601166230bd5c16ab74b71c80142288c7e11ec24829e1e843d6",
+            "conf.tsv": "cd0903e68f7f09285b24fbdc6897b1f84fcd25f9ebd4eafdb54f209d145c4551",
+            "graph.gfa": "8aa26b1e42035b2c34da09cb451dfc54d6acc48db98257a29afa8b2e1a9b8a18",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          },
+          "added_sha256": "43bdf3f9c011c3105f585debcb80151d20ddfe07f6287ca70a9b0744ee1797ed"
+        }
+      },
+      "SRR15294172": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1570385,
+        "before": {
+          "one90": 1141,
+          "low_one": 20,
+          "eligible": 21853,
+          "low": 5690,
+          "output_records": 21270,
+          "sha256": {
+            "tx.fa": "ef550479fdcf20464196d28f1bf5b32c986d76abc3435516873a25b6822bcac6",
+            "conf.tsv": "39bd167f551ec312ac820cc4066682fb64f308ab824d083d0c5599002165609c",
+            "graph.gfa": "6828afce0e8685c100451e6b58d2cc074825e920b121d79efa9520c4c4572fe2",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          }
+        },
+        "change": {
+          "added": 5,
+          "query90": 4,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "86d93aa93092e351001649da7766cbf7a4eadbc1027c5908c6765d2b4f40f46d",
+            "conf.tsv": "d124cb7b9bad2245d4af3936388e84e9628b09b231f7b5bb8d3579d698eb828a",
+            "graph.gfa": "4062ff8c9893180a893a72ea75bcf271ab46d6f0df4ade53597dbe0b3c11b28f",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          },
+          "added_sha256": "a2e5a915483b8447a2616c8f51b297a08af1e6c6c66b340cf314aecff3fad86a"
+        }
+      },
+      "SRR11541883": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1298333,
+        "before": {
+          "one90": 1172,
+          "low_one": 3,
+          "eligible": 7915,
+          "low": 754,
+          "output_records": 14793,
+          "sha256": {
+            "tx.fa": "445d8a34372efe3e5c9a2d1a4e6f1a851c2b5f3c00d4129e5a5393b0d03bce50",
+            "conf.tsv": "afcddddf2e4da31ad4d49cc5c1c2f484e69a0cdadf1110c5570c57d87f2d4c95",
+            "graph.gfa": "9e07f5c03ee11268dc6342be8ed1d574ae960cf20e74406ab4cb5e360219fb51",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          }
+        },
+        "change": {
+          "added": 0,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "445d8a34372efe3e5c9a2d1a4e6f1a851c2b5f3c00d4129e5a5393b0d03bce50",
+            "conf.tsv": "afcddddf2e4da31ad4d49cc5c1c2f484e69a0cdadf1110c5570c57d87f2d4c95",
+            "graph.gfa": "9e07f5c03ee11268dc6342be8ed1d574ae960cf20e74406ab4cb5e360219fb51",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          },
+          "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "SRR5285888": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 992011,
+        "before": {
+          "one90": 432,
+          "low_one": 1,
+          "eligible": 20270,
+          "low": 6157,
+          "output_records": 12038,
+          "sha256": {
+            "tx.fa": "a6f6d3ed3d7750b29a297880c80bdc172c75437a22d1fce557a417b0a904bb64",
+            "conf.tsv": "079c85b5ae8c640dc593f752a44a3ca6870bc93f9fb261ccfcbcff3a2cb62493",
+            "graph.gfa": "84001a7d40cb092547256a386844a52847ca80bb843971a6460fbd254d678bc4",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          }
+        },
+        "change": {
+          "added": 1,
+          "query90": 1,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "a495cb354e7a1b826d30c9fd18edc1e153c9a1e7d7c408b2909c682f737a689d",
+            "conf.tsv": "6c4cbf2d3b06fa02ff1e6441f91eb4463540405f944cef910d063d0208914ba3",
+            "graph.gfa": "76a004a033ef9c0a567e2effd7190f805b1666824e4a419bbc4c0fd7402f6bb4",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          },
+          "added_sha256": "e09709818d1d025356e26bff3e917f9181c838113c08d5c07c030e36e0819021"
+        }
+      },
+      "DRR016127": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1000000,
+        "before": {
+          "one90": 663,
+          "low_one": 14,
+          "eligible": 19691,
+          "low": 6410,
+          "output_records": 16013,
+          "sha256": {
+            "tx.fa": "e0efeaf486beb15f680e3153c5b5e0a795c0ca2b56ae683602cc2b3ec96753c5",
+            "conf.tsv": "68fda6bfe626336d4ac95d7addf02e07dfe9ab6929ffc227f3aa84a8a669adf5",
+            "graph.gfa": "b35cb323ae9f5b258a7fdf1e6688da1eb5dcd2830e06359c7a37a304d0339a4c",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          }
+        },
+        "change": {
+          "added": 1,
+          "query90": 1,
+          "bi90": 1,
+          "delta_one90": 1,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "10a382b5a2b879cde2a5828dfb1437ac2a06034c6072458b13633e02f9085172",
+            "conf.tsv": "28b43e9654d7dbb84bdb832247e2522f9b19a75c7c66e35539e2cf9be5241c3c",
+            "graph.gfa": "f158eb44579e31adbc571cb8cf186e0cfbb0972fa7462b2722d3762689b5ae0b",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          },
+          "added_sha256": "1ae675b15af04add0b9359b049c737392f110caa94d27d1b944724970ca115ad"
+        }
+      },
+      "SRR22878494": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 500000,
+        "before": {
+          "one90": 665,
+          "low_one": 4,
+          "eligible": 19593,
+          "low": 3780,
+          "output_records": 21673,
+          "sha256": {
+            "tx.fa": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d",
+            "conf.tsv": "3b016b334b1de2dfaebc1e8b58b8811358e1a4f478b814bf4364cfbbc1ac1a16",
+            "graph.gfa": "04f25b67052ea8576bbdc64ecc913876476e132d21938bb44b9429fcebbd009f",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          }
+        },
+        "change": {
+          "added": 1,
+          "query90": 1,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5",
+            "conf.tsv": "93548dcce69472d7034530919e692c01b1030195a58ae40a8efaf1e1ea2beb8a",
+            "graph.gfa": "aa25d895fb8077b99ab1686f612e56b9cce9277621092a67c03faec4c8cb2281",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          },
+          "added_sha256": "e5357b946e609f350287461f17f64184f6aee0014795aef82865eccb78d180ee"
+        }
+      },
+      "ERR16803549": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 583682,
+        "before": {
+          "one90": 36,
+          "low_one": 0,
+          "eligible": 11111,
+          "low": 1138,
+          "output_records": 12730,
+          "sha256": {
+            "tx.fa": "31404532f38111e1695d6a393688cba89c88ea2fbe4550d10cc714818fe77f39",
+            "conf.tsv": "65491ccd6957ce7e9d4c439f326b243234496b9b634734486280263996b2e39c",
+            "graph.gfa": "ca31805e81108c7d5e6f257a3f1774aa79f376674aff342f52930c0e2748398c",
+            "removed.fa": "2d60ed5af00a6dceaa297484748df9feafd0b5800260bce4aaaa6b124a736b1d"
+          }
+        },
+        "change": {
+          "added": 3,
+          "query90": 3,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "3a65f8b7ecd19633b830a4ff661e2a84e133b8ba6a0fc1adcada747e60974848",
+            "conf.tsv": "a79d5d77a976d07d6d4048c0490d276a28c4eb94a576929d46b6b8437049005b",
+            "graph.gfa": "01607d218f30c86a1fe1298ec0417747cae5779226d87aac8f29c82944f02af9",
+            "removed.fa": "2d60ed5af00a6dceaa297484748df9feafd0b5800260bce4aaaa6b124a736b1d"
+          },
+          "added_sha256": "43fe73843174d9aca30aa817c63c3e3f05a76bcc332a95caf98999fc4bf3b011"
+        }
+      },
+      "ERR16804251": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 569621,
+        "before": {
+          "one90": 21,
+          "low_one": 0,
+          "eligible": 8693,
+          "low": 1019,
+          "output_records": 10023,
+          "sha256": {
+            "tx.fa": "206c07217315e5e0ed6b86d85318629b8a22444e3c82a3cfbf5992b68a20847c",
+            "conf.tsv": "4f59f10d9145b9a8cc72d25a5ba57f48a8ee70b1e6f0d4b668bb898e9d2f98af",
+            "graph.gfa": "88b3fdf528f74e4328e53500a099c20d5b2df5b1e0f7f187930a3517de3b8b10",
+            "removed.fa": "89c6bf9eea8a94d1c7c69d3d74d0710128dcd6af53ba1128603c9887d5efb0f2"
+          }
+        },
+        "change": {
+          "added": 1,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "89e8427266a21438f5625965fb1c51996b3c38283776d36b99561d19b8fa77e5",
+            "conf.tsv": "01019e871f9b9dab03f25fc30c95111c2b187983fce4d3409cf8ec8790e01653",
+            "graph.gfa": "17bc758cbc6f1f53184a6ad495abed0d18787cae2f163e02d39c34221bbaceae",
+            "removed.fa": "89c6bf9eea8a94d1c7c69d3d74d0710128dcd6af53ba1128603c9887d5efb0f2"
+          },
+          "added_sha256": "ac9658bde3bb73fb7c1fcc3ae61fe0e91347fa2558efc9992f42da7267bd4db1"
+        }
+      },
+      "SRR4733601": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1212572,
+        "before": {
+          "one90": 139,
+          "low_one": 3,
+          "eligible": 8407,
+          "low": 4371,
+          "output_records": 16546,
+          "sha256": {
+            "tx.fa": "9f60ec1b6e4becf18c6993ba773cd8b21f4568dbd1d6203b6be11e98e077c4ce",
+            "conf.tsv": "fa1134fc5939e9566f7a21aaa8c22b16c1ef49810134a268730e1298e0951f77",
+            "graph.gfa": "6c4502fd42b20e95251b5a032c912704409b8b6e596bafd7c46e8b2234ddcef4",
+            "removed.fa": "79cbc778497306d2d5d2de949ada5aa3fb0ae2851bb642bbb74f099537172ea0"
+          }
+        },
+        "change": {
+          "added": 0,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "9f60ec1b6e4becf18c6993ba773cd8b21f4568dbd1d6203b6be11e98e077c4ce",
+            "conf.tsv": "fa1134fc5939e9566f7a21aaa8c22b16c1ef49810134a268730e1298e0951f77",
+            "graph.gfa": "6c4502fd42b20e95251b5a032c912704409b8b6e596bafd7c46e8b2234ddcef4",
+            "removed.fa": "79cbc778497306d2d5d2de949ada5aa3fb0ae2851bb642bbb74f099537172ea0"
+          },
+          "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "SRR12141748": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 951813,
+        "before": {
+          "one90": 1,
+          "low_one": 0,
+          "eligible": 8215,
+          "low": 3206,
+          "output_records": 3785,
+          "sha256": {
+            "tx.fa": "88fa56546a53ac7e3fa244284a4b0f7ab2afa5417e3b66a603a0a7b057dd0cb3",
+            "conf.tsv": "cf8f1a16084f0c68bc2103192e1247a5bbdd8c0efa40f3af8f6f956a2dc2941d",
+            "graph.gfa": "15d2520243b8458386dd1a71e52d49e8357996ec7a9bdfd3bfb1b951be230003",
+            "removed.fa": "1143f9ee86372dca7abaab092606713f479ff92811b1f50cc80644e4bc5c02a7"
+          }
+        },
+        "change": {
+          "added": 0,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "88fa56546a53ac7e3fa244284a4b0f7ab2afa5417e3b66a603a0a7b057dd0cb3",
+            "conf.tsv": "cf8f1a16084f0c68bc2103192e1247a5bbdd8c0efa40f3af8f6f956a2dc2941d",
+            "graph.gfa": "15d2520243b8458386dd1a71e52d49e8357996ec7a9bdfd3bfb1b951be230003",
+            "removed.fa": "1143f9ee86372dca7abaab092606713f479ff92811b1f50cc80644e4bc5c02a7"
+          },
+          "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "SRR8270463": {
+        "species": "Drosophila melanogaster",
+        "pairs": 822361,
+        "before": {
+          "one90": 486,
+          "low_one": 2,
+          "eligible": 13434,
+          "low": 2275,
+          "output_records": 19412,
+          "sha256": {
+            "tx.fa": "976a07e51387c202cb4eedbe50f87c545972cda42d08bc1bb6035f289975dc9f",
+            "conf.tsv": "b74d3e01abcafe955c60cb0336350d38b578301b21e19b26abc579a373c90cc2",
+            "graph.gfa": "16d511f1f71272f4012ab9c65202a04edfe7773784910d791f8337b2cdc5da75",
+            "removed.fa": "a64e271d6c30e46673a83c696466a40bbb91291a995ce97a381be20b37955aad"
+          }
+        },
+        "change": {
+          "added": 0,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "976a07e51387c202cb4eedbe50f87c545972cda42d08bc1bb6035f289975dc9f",
+            "conf.tsv": "b74d3e01abcafe955c60cb0336350d38b578301b21e19b26abc579a373c90cc2",
+            "graph.gfa": "16d511f1f71272f4012ab9c65202a04edfe7773784910d791f8337b2cdc5da75",
+            "removed.fa": "a64e271d6c30e46673a83c696466a40bbb91291a995ce97a381be20b37955aad"
+          },
+          "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "SRR5304369": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1172365,
+        "before": {
+          "one90": 728,
+          "low_one": 2,
+          "eligible": 20283,
+          "low": 6364,
+          "output_records": 13624,
+          "sha256": {
+            "tx.fa": "b5e17f278abbae52be7f30c0991387acfa73c68c3142fc50a84881e63d27065a",
+            "conf.tsv": "d60e94a351a56d0df468532436d1eed37d68aa5fad47e4b1e38a941bd42d574b",
+            "graph.gfa": "43dd917997fe6144810817e11f9f9eccaa0e0ba9a3ee038302933c0aff4180f8",
+            "removed.fa": "bfb4bfe8ff616c6b07126dabcbd94302ba0f32d65e5d385cc75b5f826e62dd1c"
+          }
+        },
+        "change": {
+          "added": 3,
+          "query90": 2,
+          "bi90": 2,
+          "delta_one90": 2,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "2f714519246d806ff6ebf483fea7d32ebf65d4d0166e5076606ce116815968a0",
+            "conf.tsv": "82daa60d8052e3599fedba8fcbacaf2b3843278d41b2c1ae3c1c4350544fe131",
+            "graph.gfa": "c788d67d9858bf2c0410973dbbac69991c96e84e104f22968bd3c2714d7a6ec7",
+            "removed.fa": "bfb4bfe8ff616c6b07126dabcbd94302ba0f32d65e5d385cc75b5f826e62dd1c"
+          },
+          "added_sha256": "3182a6597bfcba0b61c3547b3129486480e08fca4c89eee5f0ead575e840cfe5"
+        }
+      },
+      "SRR5262995": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1515538,
+        "before": {
+          "one90": 777,
+          "low_one": 4,
+          "eligible": 20559,
+          "low": 6002,
+          "output_records": 14825,
+          "sha256": {
+            "tx.fa": "fe9fdeb4ff6cf7d2bd1f111e0fc7dccb571af41fc6e16ce774c0e06832e90556",
+            "conf.tsv": "f206d206be941094078cd23e3e17309f53821e197cfd17334d22977fd33a2b3b",
+            "graph.gfa": "f0f821adee889231bbf154320bf249791cb360cd05250c00d05a407e0685b8b1",
+            "removed.fa": "196e6d17a4a1862b888a12b36683094c2e2edb596deb414c2199f9993565e46e"
+          }
+        },
+        "change": {
+          "added": 0,
+          "query90": 0,
+          "bi90": 0,
+          "delta_one90": 0,
+          "delta_low_one": 0,
+          "sha256": {
+            "tx.fa": "fe9fdeb4ff6cf7d2bd1f111e0fc7dccb571af41fc6e16ce774c0e06832e90556",
+            "conf.tsv": "f206d206be941094078cd23e3e17309f53821e197cfd17334d22977fd33a2b3b",
+            "graph.gfa": "f0f821adee889231bbf154320bf249791cb360cd05250c00d05a407e0685b8b1",
+            "removed.fa": "196e6d17a4a1862b888a12b36683094c2e2edb596deb414c2199f9993565e46e"
+          },
+          "added_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      }
+    },
+    "total": {
+      "before": {
+        "one90": 11117,
+        "low_one": 233,
+        "eligible": 234507,
+        "low": 62454,
+        "output_records": 233427
+      },
+      "change": {
+        "added": 24,
+        "query90": 19,
+        "bi90": 5,
+        "delta_one90": 5,
+        "delta_low_one": 0
+      },
+      "f1_percent": [
+        4.751524787683733,
+        4.753418041790075
+      ]
+    },
+    "genome": {
+      "plant": {
+        "added": 22,
+        "aligned": 22,
+        "split": [],
+        "sha256": "0211b542593733b45743c55f3061bbf60f6009f141e5f892d5db0fc6a40a4c7a"
+      },
+      "fly": {
+        "added": 2,
+        "aligned": 2,
+        "split": [],
+        "sha256": "99b270755384b829eaa5a6ce790bf01caff60f28f3fef65b376329440dbdc7d3"
+      }
+    }
+  },
+  "coverage_definition": "Minimum of query and transcript span fractions. The primary cutoff is 0.90. Counts are per-library maximum one-to-one matches.",
+  "additional_mapq5_definition": "Keep the original alignments. Require MAPQ >= 5 on added queries only.",
+  "crossing_definition": "Require the query alignment to include the shared run and at least k bases beyond both sides, on added queries only.",
+  "shortlist_definition": "Minimum number of absent windows and maximum weakest flank link count across tested central-anchor walks, measured separately.",
+  "assembler_sha256": "e7c6b26343efe16034a891b0cec7f2f44a7c0435ff7c790b8cf9b162c41ea411",
+  "before_assembler_sha256": "ce941e147795f324fee97e8eca23a539814a104c9a1283eb78a1528fa6f4ab0f",
+  "diagnostic_snapshot_sha256": "5bdad199536e7b46fa109928b6f0dd380ea931fe48bf4de14798abdd6df6c152",
+  "human_genome": {
+    "reference": "GCF_000001405.40_GRCh38.p14_genomic.fna.gz",
+    "reference_sha256": "11912a45a545bf01a10b2a7f10eb7a42924436b4d19b476b1899834fb7ba74a3",
+    "paf_sha256": "b7fa0a2ead5aeb71f87307510dc8364f0d2454c8d0634dd7cdc032dfad9daf38",
+    "split": [],
+    "aligned": 25
+  },
+  "timing": {
+    "run": "SRR22878494",
+    "pairs": 500000,
+    "threads": 4,
+    "platform": "Apple M2 Max, macOS 27.0.1, Rust 1.94.0, concurrent workloads",
+    "sha256": {
+      "before": "ce941e147795f324fee97e8eca23a539814a104c9a1283eb78a1528fa6f4ab0f",
+      "final": "93225b6417c94698e3d12649e21d476d301b3d6eed7466003eb6ad7a0e8692f3"
+    },
+    "sanity": {
+      "default": [
+        {
+          "version": "before",
+          "wall": 4.615260916296393,
+          "cpu": 4.640812,
+          "rss_mib": 341.46875,
+          "sha": "40ef9b972620a8eb0a4bd80e1d18fd97cc518961a39452986739b619eb83c23b"
+        },
+        {
+          "version": "final",
+          "wall": 3.8325478327460587,
+          "cpu": 4.324922,
+          "rss_mib": 349.515625,
+          "sha": "40ef9b972620a8eb0a4bd80e1d18fd97cc518961a39452986739b619eb83c23b"
+        }
+      ],
+      "extend": [
+        {
+          "version": "before",
+          "wall": 4.228728707879782,
+          "cpu": 4.581835,
+          "rss_mib": 328.015625,
+          "sha": "9cde213225838de3e582513ff07e75b1bc7d18e7778a761ae4033fc68434c500"
+        },
+        {
+          "version": "final",
+          "wall": 3.961602999828756,
+          "cpu": 4.323977999999999,
+          "rss_mib": 331.0,
+          "sha": "9cde213225838de3e582513ff07e75b1bc7d18e7778a761ae4033fc68434c500"
+        }
+      ],
+      "branch": [
+        {
+          "version": "before",
+          "wall": 3.37632495816797,
+          "cpu": 4.238482,
+          "rss_mib": 344.96875,
+          "sha": "1de910c3d6519a3d313bda9caf87e3575096c1ad94681b6debbc349ef014f476"
+        },
+        {
+          "version": "final",
+          "wall": 3.850198875181377,
+          "cpu": 4.358421,
+          "rss_mib": 344.09375,
+          "sha": "bf27b5a99cf6abcc06fe4b61af9a8089a39b5923c541ef1b5cb5585465b453ab"
+        }
+      ],
+      "both": [
+        {
+          "version": "before",
+          "wall": 3.5575760826468468,
+          "cpu": 4.371527,
+          "rss_mib": 347.0625,
+          "sha": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d"
+        },
+        {
+          "version": "final",
+          "wall": 3.354298290796578,
+          "cpu": 4.367643,
+          "rss_mib": 345.28125,
+          "sha": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5"
+        }
+      ]
+    },
+    "samples": [
+      {
+        "version": "before",
+        "wall": 3.047463458031416,
+        "cpu": 4.281576,
+        "rss_mib": 344.78125,
+        "sha": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d"
+      },
+      {
+        "version": "final",
+        "wall": 2.817945583257824,
+        "cpu": 4.680715,
+        "rss_mib": 341.5625,
+        "sha": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5"
+      },
+      {
+        "version": "final",
+        "wall": 3.3036370002664626,
+        "cpu": 4.5489749999999995,
+        "rss_mib": 340.03125,
+        "sha": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5"
+      },
+      {
+        "version": "before",
+        "wall": 3.641939708031714,
+        "cpu": 4.365817,
+        "rss_mib": 341.4375,
+        "sha": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d"
+      },
+      {
+        "version": "before",
+        "wall": 4.17154737515375,
+        "cpu": 4.4107330000000005,
+        "rss_mib": 344.640625,
+        "sha": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d"
+      },
+      {
+        "version": "final",
+        "wall": 4.502391208894551,
+        "cpu": 4.3762989999999995,
+        "rss_mib": 340.15625,
+        "sha": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5"
+      },
+      {
+        "version": "final",
+        "wall": 3.717979291919619,
+        "cpu": 4.337943999999999,
+        "rss_mib": 346.171875,
+        "sha": "1b5736efdcdd56f745ad01f492e92600fa95888bb7955a64ffe8029241832ca5"
+      },
+      {
+        "version": "before",
+        "wall": 3.284218874759972,
+        "cpu": 4.59026,
+        "rss_mib": 339.234375,
+        "sha": "76ce6e9eba92a6224757538252dfdd4ded87eed82464c4911fd2aa44a674926d"
+      }
+    ],
+    "medians": {
+      "before": {
+        "wall": 3.463079291395843,
+        "cpu": 4.388275,
+        "rss_mib": 343.0390625
+      },
+      "final": {
+        "wall": 3.5108081460930407,
+        "cpu": 4.462636999999999,
+        "rss_mib": 340.859375
+      }
+    }
+  },
+  "genome_sha256": {
+    "rice": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4",
+    "plant": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2"
+  }
+}

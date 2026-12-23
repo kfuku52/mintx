@@ -442,6 +442,12 @@ impl Graph {
     /// when a stronger competitor has observations at different offsets.
     /// Keep raw depth for simplification and transcript coverage.
     pub fn branch_support(&self, edge: Handle) -> u32 {
+        self.branch_evidence(edge).0
+    }
+
+    /// Effective support and the number of observations discounted to
+    /// a single vote. Only small repeated-start groups are discounted.
+    pub fn branch_evidence(&self, edge: Handle) -> (u32, u8) {
         let link = &self.links[edge.index()];
         if link.count <= 3 && self.repeated_start(edge) {
             let source = self.end(edge.rev()).rev();
@@ -451,10 +457,10 @@ impl Graph {
                     rival.count > link.count && rival.origin == 0
                 })
             {
-                return 1;
+                return (1, link.count as u8);
             }
         }
-        link.count
+        (link.count, 0)
     }
 
     #[inline]

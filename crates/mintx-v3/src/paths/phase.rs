@@ -158,6 +158,12 @@ impl Extender<'_> {
     /// Extending a new combination can change the pairing at a nearby
     /// bubble. Require a witness across each nearby merge and fork.
     pub(super) fn witnessed(&self) -> bool {
+        self.witnessed_with_outer_link(None)
+    }
+
+    /// Rephasing can independently verify one pair on a simple path.
+    /// Every other merge and fork still needs its own direct link.
+    pub(super) fn witnessed_with_outer_link(&self, verified: Option<(Handle, Handle)>) -> bool {
         let g = self.graph;
         for (i, &a) in self.path.iter().enumerate() {
             if g.outgoing(g.end(a).rev()).len() < 2 {
@@ -168,7 +174,10 @@ impl Extender<'_> {
                 if span > PHASE_BASES {
                     break;
                 }
-                if g.outgoing(g.end(b.rev()).rev()).len() > 1 && self.support.get(a, b) == 0 {
+                if g.outgoing(g.end(b.rev()).rev()).len() > 1
+                    && verified != Some((a, b))
+                    && self.support.get(a, b) == 0
+                {
                     return false;
                 }
                 span += g.span(b);

@@ -14,7 +14,9 @@ pub(crate) struct Segment {
     sequence: std::ops::Range<usize>,
     pub mass: u64,
     pub supported_overlap: bool,
-    pub repeated_starts_only: bool,
+    // Two bits per orientation for discounted starts (0, 2 or 3).
+    // Keep the segment-wide flag in the same byte to avoid growing Segment.
+    repeated_starts: u8,
     ends: [Handle; 2],
     support: [u32; 2],
     // Consecutive bases at the start of each orientation observed once.
@@ -22,6 +24,12 @@ pub(crate) struct Segment {
 }
 
 impl Segment {
+    const REPEATED_ONLY: u8 = 1 << 4;
+
+    pub fn repeated_starts_only(&self) -> bool {
+        self.repeated_starts & Self::REPEATED_ONLY != 0
+    }
+
     pub fn len(&self) -> usize {
         self.sequence.len()
     }
@@ -249,17 +257,20 @@ impl Compact {
                     // Keep another step to locate the drop in coverage.
                     let unconfirmed =
                         [coverage.prefix, coverage.suffix].map(|n| n.min(k + 3 * STEP) as u8);
+                    let (forward, left) = graph.branch_evidence(first);
+                    let (reverse, right) = graph.branch_evidence(edge.rev());
+                    let mut repeated_starts = left | (right << 2);
+                    if !coverage.has_other_evidence {
+                        repeated_starts |= Segment::REPEATED_ONLY;
+                    }
                     segments.push(Segment {
                         supported_overlap: coverage.supported_overlap(sequence.len() - k),
-                        repeated_starts_only: !coverage.has_other_evidence,
+                        repeated_starts,
                         block,
                         sequence,
                         mass: coverage.mass,
                         ends: [end, v.rev()],
-                        support: [
-                            graph.branch_support(first),
-                            graph.branch_support(edge.rev()),
-                        ],
+                        support: [forward, reverse],
                         unconfirmed,
                     });
                 }
@@ -357,6 +368,11 @@ impl Compact {
     /// Number of observations at the start of this oriented segment.
     pub fn support(&self, id: Handle) -> u32 {
         self.segment(id).support[id.strand()]
+    }
+
+    /// Raw observations collapsed to one vote at this oriented start.
+    pub fn discounted_starts(&self, id: Handle) -> u32 {
+        u32::from((self.segment(id).repeated_starts >> (2 * id.strand())) & 3)
     }
 
     pub fn append(&self, id: Handle, skip: usize, seq: &mut Vec<u8>) {

@@ -127,6 +127,13 @@ pub enum Organism {
     Prokaryote,
 }
 
+impl Organism {
+    /// Branch by default only for eukaryotic short reads without a long-read library.
+    pub fn default_orf_branches(self, has_long_reads: bool) -> bool {
+        self == Self::Eukaryote && !has_long_reads
+    }
+}
+
 impl std::str::FromStr for Organism {
     type Err = &'static str;
 
@@ -213,7 +220,8 @@ impl Config {
         }
     }
 
-    fn validate(&self, long: Option<&long::LongReads>) -> Result<()> {
+    fn validate(&self, options: &AssemblyOptions) -> Result<()> {
+        let long = options.long;
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
         if self.prune_shallow_fragments {
@@ -227,8 +235,19 @@ impl Config {
             );
         }
         ensure!(
-            self.orf_starts.is_none() || representatives.is_some(),
-            "--orf-starts requires --representatives"
+            !options.extend_orfs || self.organism == Organism::Eukaryote,
+            "--extend-orfs requires --organism eukaryote"
+        );
+        ensure!(
+            !options.orf_branches || self.organism == Organism::Eukaryote,
+            "--orf-branches requires --organism eukaryote"
+        );
+        ensure!(
+            self.orf_starts.is_none()
+                || representatives.is_some()
+                || options.extend_orfs
+                || options.orf_branches,
+            "--orf-starts requires --representatives, --extend-orfs or --orf-branches"
         );
         ensure!(
             self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
@@ -298,6 +317,10 @@ pub struct Stats {
     pub output_records: usize,
     pub output_bases: usize,
     pub representative_records: Option<usize>,
+    /// Number of paths extended using complete ORFs, if requested.
+    pub orf_extensions: Option<usize>,
+    /// Added paths from fork selection and rephasing, if enabled.
+    pub orf_branch_paths: Option<usize>,
     pub total_ms: u128,
     /// Optional second pass, excluded from assembly timings.
     pub quantification: Option<quant::QuantStats>,
@@ -501,13 +524,24 @@ impl Stats {
         self.filtered.report(out)?;
         writeln!(out, "output_records\t{}", self.output_records)?;
         writeln!(out, "output_bases\t{}", self.output_bases)?;
-        if let Some(count) = self.representative_records {
+        if let Some(count) = self.orf_extensions {
+            writeln!(out, "orf_extensions\t{count}")?;
+        }
+        if let Some(count) = self.orf_branch_paths {
+            writeln!(out, "orf_branch_paths\t{count}")?;
+        }
+        if self.orf_extensions.is_some()
+            || self.orf_branch_paths.is_some()
+            || self.representative_records.is_some()
+        {
             writeln!(out, "genetic_code\t{}", self.genetic_code.number())?;
             let starts = match self.orf_starts {
                 representatives::OrfStarts::Atg => "atg",
                 representatives::OrfStarts::Table => "table",
             };
             writeln!(out, "orf_starts\t{starts}")?;
+        }
+        if let Some(count) = self.representative_records {
             writeln!(out, "representative_records\t{count}")?;
         }
         writeln!(out, "build_ms\t{}", self.build_ms)?;
@@ -548,12 +582,47 @@ pub fn assemble_hybrid(
 }
 
 /// Assemble with an optional interleaved FASTX layout and optional long reads.
+/// As in [`assemble`], ORF branching defaults on for short-read-only eukaryotes.
 pub fn assemble_with_layout(
     config: &Config,
     memory: MemoryLimit,
     long: Option<&long::LongReads>,
     interleaved: bool,
 ) -> Result<Stats> {
+    assemble_with_options(
+        config,
+        AssemblyOptions {
+            memory,
+            long,
+            interleaved,
+            orf_branches: config.organism.default_orf_branches(long.is_some()),
+            ..Default::default()
+        },
+    )
+}
+
+/// Explicit run settings. Without an organism or layout, `Default` leaves both
+/// ORF passes off. Use [`Organism::default_orf_branches`] for the CLI policy.
+#[derive(Default)]
+pub struct AssemblyOptions<'a> {
+    pub memory: MemoryLimit,
+    pub long: Option<&'a long::LongReads>,
+    pub interleaved: bool,
+    /// Extend stalled eukaryotic paths with fragment and coding evidence.
+    pub extend_orfs: bool,
+    /// Append supported isoforms at forks and across shared paths using ORF evidence.
+    pub orf_branches: bool,
+}
+
+/// Assemble with optional path extension, layout, long reads and RSS limit.
+pub fn assemble_with_options(config: &Config, options: AssemblyOptions<'_>) -> Result<Stats> {
+    let AssemblyOptions {
+        memory,
+        long,
+        interleaved,
+        extend_orfs,
+        orf_branches,
+    } = options;
     let library = Library {
         left: &config.left,
         right: config.right.as_deref(),
@@ -565,7 +634,7 @@ pub fn assemble_with_layout(
             && (library.left == Path::new("-") || library.right == Some(Path::new("-")))),
         "only one input can use stdin"
     );
-    config.validate(long)?;
+    config.validate(&options)?;
     ensure!(
         !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
         "--long-map-only conflicts with --long-resolved and --long-combined"
@@ -619,7 +688,7 @@ pub fn assemble_with_layout(
         paired_read_len,
         &mut audit,
         config,
-        memory,
+        &options,
     )?;
     memory.check("path inference")?;
     let long_stats = long
@@ -652,6 +721,8 @@ pub fn assemble_with_layout(
         saturated_segments: assembly.saturated_segments,
         dense_fragments: assembly.dense_fragments,
         retry_paths: assembly.retry_paths,
+        orf_extensions: extend_orfs.then_some(assembly.orf_extensions),
+        orf_branch_paths: orf_branches.then_some(assembly.orf_branch_paths),
         filtered,
         scratch_bytes,
         translation_scratch_bytes,

@@ -93,7 +93,7 @@ mod tests {
             sequence: 0..0,
             mass: 0,
             supported_overlap: false,
-            repeated_starts_only: false,
+            repeated_starts: 0,
             ends: [end, start.rev()],
             support: [1, 1],
             unconfirmed: [0, 0],

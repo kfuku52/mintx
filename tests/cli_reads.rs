@@ -89,6 +89,8 @@ fn interleaved_replays_and_checks_stdin_mates() {
             "--input",
             "pairs.fq",
             "--interleaved",
+            "--report",
+            "report.tsv",
             "-o",
             "tx.fa",
             "--quant-out",
@@ -99,6 +101,9 @@ fn interleaved_replays_and_checks_stdin_mates() {
     .unwrap());
     same(dir, "ref.fa", "tx.fa");
     same(dir, "ref.tsv", "counts");
+    assert!(fs::read_to_string(dir.join("report.tsv"))
+        .unwrap()
+        .contains("orf_branch_paths\t0\n"));
     ok(mintx(
         dir,
         &[

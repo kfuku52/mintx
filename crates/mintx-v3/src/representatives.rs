@@ -60,7 +60,7 @@ const MIN_AA: usize = 100;
 const MIN_NT: usize = (MIN_AA + 1) * 3;
 
 /// Include the stop codon. Ties prefer the earliest start in this orientation.
-fn longest(seq: &[u8], rules: Rules) -> &[u8] {
+fn longest_range(seq: &[u8], rules: Rules) -> std::ops::Range<usize> {
     let table = rules.code.table();
     let atg = crate::genetic_code::index(b"ATG").unwrap();
     let mut best = 0..0;
@@ -95,7 +95,28 @@ fn longest(seq: &[u8], rules: Rules) -> &[u8] {
             }
         }
     }
-    &seq[best]
+    best
+}
+
+fn longest(seq: &[u8], rules: Rules) -> &[u8] {
+    &seq[longest_range(seq, rules)]
+}
+
+/// Strand and translated interval in input coordinates, excluding the stop.
+/// A tie across strands cannot establish a common reading frame.
+pub(crate) fn translated_span(
+    seq: &[u8],
+    code: GeneticCode,
+    starts: OrfStarts,
+) -> Option<(bool, std::ops::Range<usize>)> {
+    let rules = Rules { code, starts };
+    let fwd = longest_range(seq, rules);
+    let rev = longest_range(&reverse_complement_sequence(seq), rules);
+    match fwd.len().cmp(&rev.len()) {
+        std::cmp::Ordering::Greater => Some((false, fwd.start..fwd.end - 3)),
+        std::cmp::Ordering::Less => Some((true, seq.len() - rev.end + 3..seq.len() - rev.start)),
+        std::cmp::Ordering::Equal => None,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]

@@ -58,7 +58,9 @@ mintx assemble -t 4 \
 
 For a [public run](docs/read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. Local libraries such as `-i reads.bam` or `-i reads.sralite` also carry their own pairing information.
 
-For FASTA or FASTQ, use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier defaults use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
+For FASTA or FASTQ, use synchronized inward-facing pairs or omit `-2` for single-end reads. Mate IDs are always checked, ignoring a trailing `/1` or `/2`. MinTx uses up to four threads by default and emits sequences of at least 150 bases. The graph stays in RAM. By default `--fragment-storage auto` moves large fragment buffers to temporary storage and `--high-depth auto` checks strong local evidence for short incomplete paths. For the earlier storage and depth settings use `--fragment-storage memory --high-depth off`. See [v3 options, limitations and evaluation](docs/v3.md).
+
+For eukaryotic short reads without `--long`, [ORF branching](docs/v3.md#orf-branch-selection) is on by default. MinTx preserves the original FASTA records and can append candidate isoforms supported by fragments and an open reading frame. Use `--no-orf-branches` for the previous behavior. Eukaryotic hybrid runs still require `--orf-branches` to opt in. Prokaryotic and long-only runs skip branching.
 
 For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the command above. For a second FASTA that includes full-length consensus sequences missing from the graph, add `--long-combined combined.fa`. For [long reads alone](docs/long_reads.md#long-reads-alone), keep `--long` and omit both short-read files and `--gfa`. This experimental mode omits singletons and has limited recovery on noisy or incomplete reads. See the [PacBio and ONT comparison](docs/long_reads_2026-12-23.md) and [filtering, representative selection and plant BUSCO results](docs/long_extensions_2026-12-23.md).
 
@@ -67,6 +69,8 @@ Use [`mintx long-quant`](docs/long_reads.md#long-read-counts-and-partial-transcr
 On Linux or macOS, `--max-memory 8G` sets a [process RSS budget](docs/v3.md) for `assemble`, `quant` or `long-quant`. Short-read assembly and quantification can spill large tables to disk as memory runs low. Use `--scratch-dir DIR` to select an existing directory on a local SSD. The budget is cooperative. Temporary overshoot is possible and the remaining working set must fit in RAM.
 
 For FASTQ with low-quality 3′ ends, [`--trim-quality`](docs/v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default.
+
+[`--extend-orfs`](docs/v3.md#experimental-orf-extension) remains opt-in. It can lengthen an existing eukaryotic transcript across a fragment-supported merge before branch selection. For extension alone use `--extend-orfs --no-orf-branches`.
 
 Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and also write one transcript per inferred isoform group. With known gene IDs, use [`mintx representatives`](docs/v3.md#representative-transcripts) on an existing FASTA to select one transcript per assigned gene. Both modes accept [all 27 NCBI genetic codes](docs/v3.md#genetic-codes) with `--genetic-code ID` (default 1).
 

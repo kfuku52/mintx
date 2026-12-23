@@ -1,0 +1,4629 @@
+{
+  "previous": "v3_orf_precision_2026-12-23.json",
+  "source_sha256": {
+    "crates/mintx-v3/src/compact.rs": "b9d174281ac539a44f29baa3b4392db2b070eecb7d23a652e9ccc5250fc013a3",
+    "crates/mintx-v3/src/compact/adjacency.rs": "4312befcd76c081be5889184d8dc9edbfd924be15bd4b9ce96ef7559d54da984",
+    "crates/mintx-v3/src/graph.rs": "e6f27414a985e253721cbedbb5e00eb6be3820962ad1f41fa66642841d5a254e",
+    "crates/mintx-v3/src/paths.rs": "c034c386769480b2617ea89fbcda4128aa71bb5992ffebcc167e8b1ad131fd0a",
+    "crates/mintx-v3/src/paths/coding.rs": "be3c0560603243707871ba027b47acec8e334ad0dcdcdfab1429da6aa7ff15ab"
+  },
+  "binary_sha256": {
+    "previous": "fed599b42464e5a5732468dd06815c64fb2796ef2e192afe8149b16d3b3f4e8a",
+    "frozen": "ac0b3b589720fc4bbcfdee5690978ab3e7643b604376a2b312638b2aee34599b",
+    "final": "4222d7cb8770adb9d4f6f836bca1d016f5dfd2ae6872162aa990dd8b6077ec63",
+    "repo-current": "72ba16e04a9f4ff5ec4d083aaa98dcbc77d646314581ea36b6e1b4bce599ed4a",
+    "minimap2": "c37b80e3aeb47770d3e83896f8bc5be090610291da337d946f9564f7e4145335"
+  },
+  "conditions": {
+    "default": [],
+    "previous_extension": [
+      "--extend-orfs"
+    ],
+    "extension": [
+      "--extend-orfs"
+    ],
+    "previous_both": [
+      "--extend-orfs",
+      "--orf-branches"
+    ],
+    "both": [
+      "--extend-orfs",
+      "--orf-branches"
+    ],
+    "discount_only": [
+      "--extend-orfs"
+    ]
+  },
+  "build": "cargo build --release --locked --offline",
+  "platform": "macOS 27.0.1 arm64, Apple M2 Max, rustc 1.94.0",
+  "command": "mintx assemble -1 R1 -2 R2 -o tx.fa --report report -t 4 --component-confidence conf.tsv --gfa graph.gfa --filtered removed.fa",
+  "orf_code_override": {
+    "SRR26924267": 6
+  },
+  "alignment": {
+    "reference": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "genome": [
+      "-x",
+      "splice:hq",
+      "-u",
+      "b",
+      "-C5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20"
+    ],
+    "threads": 4
+  },
+  "biopython": "1.88",
+  "minimap2": "2.30",
+  "builds": {
+    "previous": "v3_orf_precision_2026-12-23.json current",
+    "frozen": "discount_only",
+    "final": "discounted starts and short arm check",
+    "repo-current": "workspace release with SRA input update 25f0ff52"
+  },
+  "workspace_comparison": {
+    "SRR22878494": {
+      "default": true,
+      "branch": true,
+      "new": true,
+      "combo": true
+    },
+    "SRR26924267": {
+      "default": true,
+      "branch": true,
+      "new": true,
+      "combo": true
+    }
+  },
+  "development": {
+    "totals": {
+      "extension": {
+        "output_records": 142413,
+        "output_bases": 116409244,
+        "eligible": 143805,
+        "query90": 121451,
+        "reciprocal90": 11873,
+        "one90": 8916,
+        "one95": 3956,
+        "split": 254,
+        "genes": 6373,
+        "distinct": 6755,
+        "genes_multi": 336,
+        "additional_after_first": 382,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 260116,
+        "annotated_junctions_recovered": 255594,
+        "expressed_annotated_splice_junctions": 631377,
+        "expressed_junctions_recovered": 255128,
+        "protein": 22101,
+        "extensions": 102,
+        "junction_precision_pct": 98.26154484922111,
+        "f1_pct": 6.230216128964635
+      },
+      "both": {
+        "output_records": 142463,
+        "output_bases": 116494103,
+        "eligible": 143805,
+        "query90": 121491,
+        "reciprocal90": 11886,
+        "one90": 8925,
+        "one95": 3959,
+        "split": 254,
+        "genes": 6376,
+        "distinct": 6763,
+        "genes_multi": 340,
+        "additional_after_first": 387,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 260141,
+        "annotated_junctions_recovered": 255612,
+        "expressed_annotated_splice_junctions": 631377,
+        "expressed_junctions_recovered": 255146,
+        "protein": 22116,
+        "extensions": 102,
+        "junction_precision_pct": 98.25902106934316,
+        "f1_pct": 6.235415764248885
+      },
+      "default": {
+        "output_records": 142413,
+        "output_bases": 116307929,
+        "eligible": 143805,
+        "query90": 121464,
+        "reciprocal90": 11855,
+        "one90": 8901,
+        "one95": 3952,
+        "split": 254,
+        "genes": 6364,
+        "distinct": 6746,
+        "genes_multi": 336,
+        "additional_after_first": 382,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 260103,
+        "annotated_junctions_recovered": 255583,
+        "expressed_annotated_splice_junctions": 631377,
+        "expressed_junctions_recovered": 255117,
+        "protein": 22079,
+        "extensions": 0,
+        "junction_precision_pct": 98.26222688704091,
+        "f1_pct": 6.219734607886297
+      },
+      "previous_extension": {
+        "output_records": 142413,
+        "output_bases": 116441788,
+        "eligible": 143805,
+        "query90": 121443,
+        "reciprocal90": 11879,
+        "one90": 8916,
+        "one95": 3956,
+        "split": 262,
+        "genes": 6373,
+        "distinct": 6755,
+        "genes_multi": 336,
+        "additional_after_first": 382,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 260114,
+        "annotated_junctions_recovered": 255592,
+        "expressed_annotated_splice_junctions": 631377,
+        "expressed_junctions_recovered": 255126,
+        "protein": 22104,
+        "extensions": 134,
+        "junction_precision_pct": 98.26153148235005,
+        "f1_pct": 6.230216128964635
+      },
+      "previous_both": {
+        "output_records": 142463,
+        "output_bases": 116526647,
+        "eligible": 143805,
+        "query90": 121483,
+        "reciprocal90": 11892,
+        "one90": 8925,
+        "one95": 3959,
+        "split": 262,
+        "genes": 6376,
+        "distinct": 6763,
+        "genes_multi": 340,
+        "additional_after_first": 387,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 260139,
+        "annotated_junctions_recovered": 255610,
+        "expressed_annotated_splice_junctions": 631377,
+        "expressed_junctions_recovered": 255144,
+        "protein": 22119,
+        "extensions": 134,
+        "junction_precision_pct": 98.25900768435336,
+        "f1_pct": 6.235415764248885
+      },
+      "discount_only": {
+        "one90": 8916,
+        "one95": 3956,
+        "split": 254,
+        "output_records": 142413,
+        "extensions": 119
+      }
+    },
+    "samples": {
+      "SRR11214545": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1237322,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 20145,
+        "input_sha256": {
+          "reads": [
+            "3498acc6c40ede8b85d191719c853f79744cb4e3badc9030bd291c1a77e8d5ff",
+            "dd58187e6c77c191c0ffb8079b53526aade7c647916306a17c24bfa01d2d7afd"
+          ],
+          "quant": "e4a7c06da05300f47f5a65b8084fb07068002cfe1350bc5a01c7143081954bb3",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "13b00fdef202387bf0cf652676acde5c12e45706132a14b24c4319adb9668616"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "9d06655694b38fe77afea6ff6e6beeaba5f8c9b7ff61b569547e094544242233",
+            "conf.tsv": "0d36f59af10835d458f062738597740994d2b75c71fd11100523cdc647a1c79c",
+            "graph.gfa": "5e7311f52b15accaf5fe7dff818f1c75fd9defcb24eff732d461a3c393dbac70",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          },
+          "previous_extension": {
+            "tx.fa": "7afae0f75b212b9f4ecc9e616ff042d6a43e091bb667aa874f10f2667f8c9b00",
+            "conf.tsv": "32cbf75f76739821649a3604393e742a5ae40fa7b709a010ec6358f5911aa39b",
+            "graph.gfa": "a9767faff3cf138df03b54b3be7cd1f855f80891e26b745ea8eea153d5eaec8e",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          },
+          "extension": {
+            "tx.fa": "61481bba308d62aba67a98d615e81bfb5a449565bb8c2c1b6dd9099bada68be0",
+            "conf.tsv": "d97fa3945258ba568643545987a16b7bc3d78a03dcf718a1061f4203504cb19c",
+            "graph.gfa": "b030e03e27b212e931f0383e7ef7fcb128ba4525bc36b2c88e1e954a1a2e483e",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          },
+          "both": {
+            "tx.fa": "c6a1ddb1dc354623edbda6413d22ad7c783b810df733ae6b008f9a455198f7e4",
+            "conf.tsv": "26ad1d605669b03ec40b91959088d3893262ad383c2e3e36650f8b807bc9fa89",
+            "graph.gfa": "3b50f98d6642c86a3679149ee137c09453538107bea739374ef5792c7f06af5a",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          },
+          "previous_both": {
+            "tx.fa": "a67a3fdb218c3bd66c487dede6c7a51d2b50829598b80681bf925df66b1f40c6",
+            "conf.tsv": "b29ced8d8e21f67805cc83f183ad2d752167e4875748cd9a4a98cc666288d8d5",
+            "graph.gfa": "5330a0d8cd61dcdb1d86cfe0b1e745275a1c2b9a5efb35e85bebcec1a3387cbd",
+            "removed.fa": "06303cab7c77405c0f20c47167b39aa3c38aeeb635c082bc5951c3af0e3cc631"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 24951,
+            "output_bases": 19612898,
+            "eligible": 22619,
+            "query90": 21343,
+            "reciprocal90": 1476,
+            "one90": 1272,
+            "one95": 395,
+            "split": 24,
+            "genes": 904,
+            "distinct": 957,
+            "genes_multi": 49,
+            "additional_after_first": 53,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 56393,
+            "annotated_junctions_recovered": 55177,
+            "expressed_annotated_splice_junctions": 97839,
+            "expressed_junctions_recovered": 55056,
+            "protein": 4514,
+            "extensions": 14
+          },
+          "both": {
+            "output_records": 24970,
+            "output_bases": 19635746,
+            "eligible": 22619,
+            "query90": 21361,
+            "reciprocal90": 1479,
+            "one90": 1275,
+            "one95": 395,
+            "split": 24,
+            "genes": 906,
+            "distinct": 959,
+            "genes_multi": 49,
+            "additional_after_first": 53,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 56404,
+            "annotated_junctions_recovered": 55183,
+            "expressed_annotated_splice_junctions": 97839,
+            "expressed_junctions_recovered": 55062,
+            "protein": 4520,
+            "extensions": 14
+          },
+          "default": {
+            "output_records": 24951,
+            "output_bases": 19605520,
+            "eligible": 22619,
+            "query90": 21346,
+            "reciprocal90": 1475,
+            "one90": 1271,
+            "one95": 394,
+            "split": 24,
+            "genes": 903,
+            "distinct": 956,
+            "genes_multi": 49,
+            "additional_after_first": 53,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 56393,
+            "annotated_junctions_recovered": 55177,
+            "expressed_annotated_splice_junctions": 97839,
+            "expressed_junctions_recovered": 55056,
+            "protein": 4511,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 24951,
+            "output_bases": 19615615,
+            "eligible": 22619,
+            "query90": 21343,
+            "reciprocal90": 1476,
+            "one90": 1272,
+            "one95": 395,
+            "split": 24,
+            "genes": 904,
+            "distinct": 957,
+            "genes_multi": 49,
+            "additional_after_first": 53,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 56393,
+            "annotated_junctions_recovered": 55177,
+            "expressed_annotated_splice_junctions": 97839,
+            "expressed_junctions_recovered": 55056,
+            "protein": 4514,
+            "extensions": 16
+          },
+          "previous_both": {
+            "output_records": 24970,
+            "output_bases": 19638463,
+            "eligible": 22619,
+            "query90": 21361,
+            "reciprocal90": 1479,
+            "one90": 1275,
+            "one95": 395,
+            "split": 24,
+            "genes": 906,
+            "distinct": 959,
+            "genes_multi": 49,
+            "additional_after_first": 53,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 56404,
+            "annotated_junctions_recovered": 55183,
+            "expressed_annotated_splice_junctions": 97839,
+            "expressed_junctions_recovered": 55062,
+            "protein": 4520,
+            "extensions": 16
+          },
+          "discount_only": {
+            "one90": 1272,
+            "one95": 395,
+            "split": 24,
+            "output_records": 24951,
+            "extensions": 16
+          }
+        },
+        "checks": {
+          "gfa_paths": 24970,
+          "spanning_orfs": 14
+        },
+        "changes": {
+          "withheld": [
+            "tx24324",
+            "tx24808"
+          ],
+          "kept": 14,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 19,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 19
+        },
+        "discount_only_changes": []
+      },
+      "SRR27930027": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 9335,
+        "input_sha256": {
+          "reads": [
+            "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+            "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511"
+          ],
+          "quant": "f13da1588f9d06d5eab8c1ef54838506739a4203f8fc81c216c990e1785efe01",
+          "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+          "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+          "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b",
+          "eligible_proteins": "3f2d5d9879cb8db138bd2989c35b83b86522b294a595471bd96a393d9d81c7a4"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "bef6409b7e48d91a762cffb4eaf7f8d99683c149bad082178e5dce1fc1fc766f",
+            "conf.tsv": "a4b7027631616b25cc6eec605ce385272f8b574e9bdf7cacc804b0451bfc8b59",
+            "graph.gfa": "a12cf03cbe55631c579d51c89203d74a997c642c24c6a2ce888c3722778c38e1",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          },
+          "previous_extension": {
+            "tx.fa": "69341b22b36d4dfa502e8e88677e7a1d46db8331b190c35418ec366497f4ea43",
+            "conf.tsv": "d8f43e69a6d199b37156942613df4749a6090f78f0266027cf1118c966eaebf2",
+            "graph.gfa": "959498f5dde2eee61cd93e0ae81609dd770595d8d5aee62a802bab54cf376ecb",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          },
+          "extension": {
+            "tx.fa": "31575a84e2bbd9e27c77dbaaae861ed13ba6f80f681047af787f5583f4cd8bf4",
+            "conf.tsv": "72134a13c1d5e07be5487f8b98e47068333d44c4e8cc0bb78837b8b213b9b176",
+            "graph.gfa": "13f9794a68cdb58da257a41fd572d98ced5b5da9dc51c4a16334fb4ec1d97dcc",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          },
+          "both": {
+            "tx.fa": "95d36b8764ba140ff746b941065f49d5ec3b5eb9613e5eab32ceb4e79e9d4164",
+            "conf.tsv": "895df2f40b43c19b1216c240fe2a27f1a8ba4c736aa30fe3ca8546138b3e5f8b",
+            "graph.gfa": "e66f9e2c269f194409bea5ddc4d48e7998bab1ab2d518427ef2e475baaa958ae",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          },
+          "previous_both": {
+            "tx.fa": "f6d39be4b9a284532f1e8ffba73aa7df7a2746746e772054f146ff2ef03282a3",
+            "conf.tsv": "f4e76b24f4ea396622c7fd924aad957304857150f8f03c6ae04878818c246c14",
+            "graph.gfa": "39bac2aa689527d236962126db2ff8015bd329f5cb89397956ccda2270056844",
+            "removed.fa": "b1d7eeaf7bb53f369653cacf384183dbae079381518ea4f273edc849e766ea03"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 16564,
+            "output_bases": 24071045,
+            "eligible": 11309,
+            "query90": 14098,
+            "reciprocal90": 3544,
+            "one90": 2677,
+            "one95": 1650,
+            "split": 17,
+            "genes": 1948,
+            "distinct": 2148,
+            "genes_multi": 171,
+            "additional_after_first": 200,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 23189,
+            "annotated_junctions_recovered": 22645,
+            "expressed_annotated_splice_junctions": 33447,
+            "expressed_junctions_recovered": 22548,
+            "protein": 2303,
+            "extensions": 29
+          },
+          "both": {
+            "output_records": 16579,
+            "output_bases": 24109403,
+            "eligible": 11309,
+            "query90": 14110,
+            "reciprocal90": 3550,
+            "one90": 2681,
+            "one95": 1652,
+            "split": 17,
+            "genes": 1948,
+            "distinct": 2152,
+            "genes_multi": 174,
+            "additional_after_first": 204,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 23196,
+            "annotated_junctions_recovered": 22652,
+            "expressed_annotated_splice_junctions": 33447,
+            "expressed_junctions_recovered": 22555,
+            "protein": 2309,
+            "extensions": 29
+          },
+          "default": {
+            "output_records": 16564,
+            "output_bases": 24010597,
+            "eligible": 11309,
+            "query90": 14098,
+            "reciprocal90": 3534,
+            "one90": 2669,
+            "one95": 1648,
+            "split": 17,
+            "genes": 1945,
+            "distinct": 2145,
+            "genes_multi": 171,
+            "additional_after_first": 200,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 23188,
+            "annotated_junctions_recovered": 22644,
+            "expressed_annotated_splice_junctions": 33447,
+            "expressed_junctions_recovered": 22547,
+            "protein": 2297,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 16564,
+            "output_bases": 24087018,
+            "eligible": 11309,
+            "query90": 14098,
+            "reciprocal90": 3550,
+            "one90": 2677,
+            "one95": 1650,
+            "split": 17,
+            "genes": 1948,
+            "distinct": 2148,
+            "genes_multi": 171,
+            "additional_after_first": 200,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 23189,
+            "annotated_junctions_recovered": 22645,
+            "expressed_annotated_splice_junctions": 33447,
+            "expressed_junctions_recovered": 22548,
+            "protein": 2305,
+            "extensions": 42
+          },
+          "previous_both": {
+            "output_records": 16579,
+            "output_bases": 24125376,
+            "eligible": 11309,
+            "query90": 14110,
+            "reciprocal90": 3556,
+            "one90": 2681,
+            "one95": 1652,
+            "split": 17,
+            "genes": 1948,
+            "distinct": 2152,
+            "genes_multi": 174,
+            "additional_after_first": 204,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 23196,
+            "annotated_junctions_recovered": 22652,
+            "expressed_annotated_splice_junctions": 33447,
+            "expressed_junctions_recovered": 22555,
+            "protein": 2311,
+            "extensions": 42
+          },
+          "discount_only": {
+            "one90": 2677,
+            "one95": 1650,
+            "split": 17,
+            "output_records": 16564,
+            "extensions": 41
+          }
+        },
+        "checks": {
+          "gfa_paths": 16579,
+          "spanning_orfs": 29
+        },
+        "changes": {
+          "withheld": [
+            "tx12109",
+            "tx13310",
+            "tx13604",
+            "tx13744",
+            "tx13875",
+            "tx15210",
+            "tx15250",
+            "tx15445",
+            "tx15793",
+            "tx16133",
+            "tx16271",
+            "tx16436",
+            "tx9829"
+          ],
+          "kept": 29,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 15,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 15
+        },
+        "discount_only_changes": [
+          "tx12109"
+        ]
+      },
+      "SRR5285482": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1335786,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 18556,
+        "input_sha256": {
+          "reads": [
+            "d1425f8591dbe95a3eda866a4b8419364839e8809e201a12e5aea5ab92632368",
+            "2b3eb18525b762d84ec2667cd072e808b3c300dfef6b8c0eb2462b0271b2ccb2"
+          ],
+          "quant": "4d8229773d4685676e9e2c495086e95e17d2bdb2f6cad60a501c6d7a9db128e0",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "4792701e26edfb2940f1147df5d94cbd921e56fd3097ddefa1ab8cf93e2ecc7a"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "14919bb60d1fdb240755e16bd4e6d61bf430789750dec95c0c9bd7da5c86042d",
+            "conf.tsv": "b2d70e8ad0ed7df1e31eccb0a7afdebb71619b79e77d820544d79d7ca2346956",
+            "graph.gfa": "f4dfeb0e15846947fdcf92932ba2cdfd4bdf444a299fc8352c06876b925a5f3c",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          },
+          "previous_extension": {
+            "tx.fa": "186a4bddc38e5e4d2ed8a0d1cffe15210f7d7a1c939674acef30c3c73e5114a7",
+            "conf.tsv": "448e91e7b4d6fa596e601e637294be8cc07de100ce618e153e5805337c5604c1",
+            "graph.gfa": "c88b4f76bf2aef82418375f410c226ddb0e10939f05d69e96c26934450a2d29d",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          },
+          "extension": {
+            "tx.fa": "80302e044b275043923c3ff974f797fc620a4e318ea2bb11a8443b93ce40c591",
+            "conf.tsv": "b67113543fbeb13087e51d6270efd7a8157cf88be9e59eb481824e978869e300",
+            "graph.gfa": "afe04cbdc74bc0f307237f76ee8de5a9cb7c4bcca8979fcc2d254debf4eb6699",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          },
+          "both": {
+            "tx.fa": "80302e044b275043923c3ff974f797fc620a4e318ea2bb11a8443b93ce40c591",
+            "conf.tsv": "b67113543fbeb13087e51d6270efd7a8157cf88be9e59eb481824e978869e300",
+            "graph.gfa": "afe04cbdc74bc0f307237f76ee8de5a9cb7c4bcca8979fcc2d254debf4eb6699",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          },
+          "previous_both": {
+            "tx.fa": "186a4bddc38e5e4d2ed8a0d1cffe15210f7d7a1c939674acef30c3c73e5114a7",
+            "conf.tsv": "448e91e7b4d6fa596e601e637294be8cc07de100ce618e153e5805337c5604c1",
+            "graph.gfa": "c88b4f76bf2aef82418375f410c226ddb0e10939f05d69e96c26934450a2d29d",
+            "removed.fa": "76f098fc8b1b2d73c0fe97e7322742e25b182fa14ddb1f374ca7bf9959bb73cc"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 15130,
+            "output_bases": 10534435,
+            "eligible": 20555,
+            "query90": 12935,
+            "reciprocal90": 1356,
+            "one90": 896,
+            "one95": 280,
+            "split": 8,
+            "genes": 649,
+            "distinct": 659,
+            "genes_multi": 9,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 24225,
+            "annotated_junctions_recovered": 23950,
+            "expressed_annotated_splice_junctions": 92819,
+            "expressed_junctions_recovered": 23918,
+            "protein": 2836,
+            "extensions": 4
+          },
+          "both": {
+            "output_records": 15130,
+            "output_bases": 10534435,
+            "eligible": 20555,
+            "query90": 12935,
+            "reciprocal90": 1356,
+            "one90": 896,
+            "one95": 280,
+            "split": 8,
+            "genes": 649,
+            "distinct": 659,
+            "genes_multi": 9,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 24225,
+            "annotated_junctions_recovered": 23950,
+            "expressed_annotated_splice_junctions": 92819,
+            "expressed_junctions_recovered": 23918,
+            "protein": 2836,
+            "extensions": 4
+          },
+          "default": {
+            "output_records": 15130,
+            "output_bases": 10532769,
+            "eligible": 20555,
+            "query90": 12936,
+            "reciprocal90": 1355,
+            "one90": 895,
+            "one95": 280,
+            "split": 8,
+            "genes": 648,
+            "distinct": 658,
+            "genes_multi": 9,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 24223,
+            "annotated_junctions_recovered": 23948,
+            "expressed_annotated_splice_junctions": 92819,
+            "expressed_junctions_recovered": 23916,
+            "protein": 2835,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 15130,
+            "output_bases": 10535559,
+            "eligible": 20555,
+            "query90": 12934,
+            "reciprocal90": 1356,
+            "one90": 896,
+            "one95": 280,
+            "split": 8,
+            "genes": 649,
+            "distinct": 659,
+            "genes_multi": 9,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 24225,
+            "annotated_junctions_recovered": 23950,
+            "expressed_annotated_splice_junctions": 92819,
+            "expressed_junctions_recovered": 23918,
+            "protein": 2837,
+            "extensions": 6
+          },
+          "previous_both": {
+            "output_records": 15130,
+            "output_bases": 10535559,
+            "eligible": 20555,
+            "query90": 12934,
+            "reciprocal90": 1356,
+            "one90": 896,
+            "one95": 280,
+            "split": 8,
+            "genes": 649,
+            "distinct": 659,
+            "genes_multi": 9,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 24225,
+            "annotated_junctions_recovered": 23950,
+            "expressed_annotated_splice_junctions": 92819,
+            "expressed_junctions_recovered": 23918,
+            "protein": 2837,
+            "extensions": 6
+          },
+          "discount_only": {
+            "one90": 896,
+            "one95": 280,
+            "split": 8,
+            "output_records": 15130,
+            "extensions": 5
+          }
+        },
+        "checks": {
+          "gfa_paths": 15130,
+          "spanning_orfs": 4
+        },
+        "changes": {
+          "withheld": [
+            "tx11949",
+            "tx1820"
+          ],
+          "kept": 4,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 0,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 0
+        },
+        "discount_only_changes": [
+          "tx11949"
+        ]
+      },
+      "SRR15294172": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1570385,
+        "k": 23,
+        "genetic_code": 1,
+        "eligible_proteins": 19608,
+        "input_sha256": {
+          "reads": [
+            "19371989f4b456070f40228ecefe3987fba2651445bab72ff518ea634edbad42",
+            "a4aba0ea5c677b0a28586e286258739cb4dae2ac25ef82e195277aa7a9220dbd"
+          ],
+          "quant": "743222acf595108158552733698a6e09859c6b709dab076ec9750ca256f96b04",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "b4112b32f6651756b19b172c7649af7760679770cac9e93d95e05b645955dbc1"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "b3e85b88275717ef8982a16e321b0cf143e30f78be77313e741d32072cafbc7a",
+            "conf.tsv": "ef2a20e157a9eb13ca5d1ceba1fc10f25a1a7c7ad7d14127e03f9f9f32558649",
+            "graph.gfa": "0aac00e4321a5188b7c7df5f3715c99e0dd450c64b010f74bff6544f8eb9411b",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          },
+          "previous_extension": {
+            "tx.fa": "6ad392c9f00631c9130aa359a5a9f368f87516ff4b3e8fa7f1d035a519796940",
+            "conf.tsv": "c48a88741c90c9c81da8d687901cdee13c60b7a79c6a4753e28b2077dd68f09d",
+            "graph.gfa": "c18dbc1f61dff5db6fb987a6d5b27886124f3f9f952dba53bbd52d68f00f83cb",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          },
+          "extension": {
+            "tx.fa": "2795b5b1a5943261c15bcceef33f98a8c8616373ff5aaace2124cbb563ca8006",
+            "conf.tsv": "d7cf3a038cb904d8c9759e9e3cf7d28886c48072da3738673229d90e58551767",
+            "graph.gfa": "074c562d66d7f515d3b9a57567a5ad999c93822f52f7ac6cb14572c7bf356182",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          },
+          "both": {
+            "tx.fa": "ef550479fdcf20464196d28f1bf5b32c986d76abc3435516873a25b6822bcac6",
+            "conf.tsv": "39bd167f551ec312ac820cc4066682fb64f308ab824d083d0c5599002165609c",
+            "graph.gfa": "6828afce0e8685c100451e6b58d2cc074825e920b121d79efa9520c4c4572fe2",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          },
+          "previous_both": {
+            "tx.fa": "bf5dc462c019c0fba5a4a4b17dbd6fc7ab4873336fd1444c7eee704886cd7ea8",
+            "conf.tsv": "083b14695a8afa2535b6898889dfba650d3e9e6530c9e9f708dbbf9a3e606f30",
+            "graph.gfa": "7e5f8da73bbde64d07bf08e6afa9b86b2728537bd068e20498e2ec08a761361a",
+            "removed.fa": "03e47dd1fd4887266f2517208832a1cbb4453f93336c6efcfef594d339eb7c8d"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 21266,
+            "output_bases": 15541799,
+            "eligible": 21853,
+            "query90": 18976,
+            "reciprocal90": 1290,
+            "one90": 1139,
+            "one95": 371,
+            "split": 34,
+            "genes": 797,
+            "distinct": 819,
+            "genes_multi": 20,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48357,
+            "annotated_junctions_recovered": 47789,
+            "expressed_annotated_splice_junctions": 98356,
+            "expressed_junctions_recovered": 47753,
+            "protein": 3841,
+            "extensions": 10
+          },
+          "both": {
+            "output_records": 21270,
+            "output_bases": 15550651,
+            "eligible": 21853,
+            "query90": 18978,
+            "reciprocal90": 1292,
+            "one90": 1141,
+            "one95": 372,
+            "split": 34,
+            "genes": 798,
+            "distinct": 821,
+            "genes_multi": 21,
+            "additional_after_first": 23,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48360,
+            "annotated_junctions_recovered": 47791,
+            "expressed_annotated_splice_junctions": 98356,
+            "expressed_junctions_recovered": 47755,
+            "protein": 3842,
+            "extensions": 10
+          },
+          "default": {
+            "output_records": 21266,
+            "output_bases": 15536178,
+            "eligible": 21853,
+            "query90": 18980,
+            "reciprocal90": 1290,
+            "one90": 1139,
+            "one95": 371,
+            "split": 34,
+            "genes": 797,
+            "distinct": 819,
+            "genes_multi": 20,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48353,
+            "annotated_junctions_recovered": 47786,
+            "expressed_annotated_splice_junctions": 98356,
+            "expressed_junctions_recovered": 47750,
+            "protein": 3837,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 21266,
+            "output_bases": 15542790,
+            "eligible": 21853,
+            "query90": 18976,
+            "reciprocal90": 1290,
+            "one90": 1139,
+            "one95": 371,
+            "split": 34,
+            "genes": 797,
+            "distinct": 819,
+            "genes_multi": 20,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48357,
+            "annotated_junctions_recovered": 47789,
+            "expressed_annotated_splice_junctions": 98356,
+            "expressed_junctions_recovered": 47753,
+            "protein": 3841,
+            "extensions": 11
+          },
+          "previous_both": {
+            "output_records": 21270,
+            "output_bases": 15551642,
+            "eligible": 21853,
+            "query90": 18978,
+            "reciprocal90": 1292,
+            "one90": 1141,
+            "one95": 372,
+            "split": 34,
+            "genes": 798,
+            "distinct": 821,
+            "genes_multi": 21,
+            "additional_after_first": 23,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48360,
+            "annotated_junctions_recovered": 47791,
+            "expressed_annotated_splice_junctions": 98356,
+            "expressed_junctions_recovered": 47755,
+            "protein": 3842,
+            "extensions": 11
+          },
+          "discount_only": {
+            "one90": 1139,
+            "one95": 371,
+            "split": 34,
+            "output_records": 21266,
+            "extensions": 11
+          }
+        },
+        "checks": {
+          "gfa_paths": 21270,
+          "spanning_orfs": 10
+        },
+        "changes": {
+          "withheld": [
+            "tx20852"
+          ],
+          "kept": 10,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 4,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 4
+        },
+        "discount_only_changes": []
+      },
+      "SRR11541883": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1298333,
+        "k": 23,
+        "genetic_code": 1,
+        "eligible_proteins": 6439,
+        "input_sha256": {
+          "reads": [
+            "989a44abfd8fd8fa8d3b0065693a28cf5ec0af9960e9d517def1efd4e3ba26c0",
+            "6c2759c2583708a52e284c13b93cbc848e9bfcc0feb04d419865d17489c2e6ac"
+          ],
+          "quant": "bea136017318b349a6c0f589115aad054a7764758542008088aa9d916fb92699",
+          "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+          "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+          "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b",
+          "eligible_proteins": "a02b66978c76b33c18670508e0fc629e324360b4dd97a7037efc2378a6be7955"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "279f974d4883f1b0db0e89a537dba26cf349502a11de3b05b4e1c1920bf4d758",
+            "conf.tsv": "ca3d4124f5e742eb24e31fa2a54e24bb93dd55f3f0438bf90caf8af842d1d1dd",
+            "graph.gfa": "e3dadc974de6e731823ade6d56e400ea894e3d165f35757448a31d967e3ca531",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          },
+          "previous_extension": {
+            "tx.fa": "ddb478e8446926cab2c7011dffa01bbe48d39941a29bd92b0cad8c806133e5ec",
+            "conf.tsv": "87edf74e101e9ff889ce7934b7565f5f4a77559c9e6d87c3faa361048ce750ed",
+            "graph.gfa": "d1cf6b5601dfcea18f2fba9b55c7e1b0de19cc9937468e9ea91bee98c2a7dfa2",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          },
+          "extension": {
+            "tx.fa": "ddb478e8446926cab2c7011dffa01bbe48d39941a29bd92b0cad8c806133e5ec",
+            "conf.tsv": "87edf74e101e9ff889ce7934b7565f5f4a77559c9e6d87c3faa361048ce750ed",
+            "graph.gfa": "d1cf6b5601dfcea18f2fba9b55c7e1b0de19cc9937468e9ea91bee98c2a7dfa2",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          },
+          "both": {
+            "tx.fa": "445d8a34372efe3e5c9a2d1a4e6f1a851c2b5f3c00d4129e5a5393b0d03bce50",
+            "conf.tsv": "afcddddf2e4da31ad4d49cc5c1c2f484e69a0cdadf1110c5570c57d87f2d4c95",
+            "graph.gfa": "9e07f5c03ee11268dc6342be8ed1d574ae960cf20e74406ab4cb5e360219fb51",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          },
+          "previous_both": {
+            "tx.fa": "445d8a34372efe3e5c9a2d1a4e6f1a851c2b5f3c00d4129e5a5393b0d03bce50",
+            "conf.tsv": "afcddddf2e4da31ad4d49cc5c1c2f484e69a0cdadf1110c5570c57d87f2d4c95",
+            "graph.gfa": "9e07f5c03ee11268dc6342be8ed1d574ae960cf20e74406ab4cb5e360219fb51",
+            "removed.fa": "2b6dba468d32dfc0dea63ac3ab90027414c64c83b1b4a24323ed511e95b832ab"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 14792,
+            "output_bases": 11117078,
+            "eligible": 7915,
+            "query90": 10665,
+            "reciprocal90": 1914,
+            "one90": 1172,
+            "one95": 739,
+            "split": 10,
+            "genes": 864,
+            "distinct": 927,
+            "genes_multi": 55,
+            "additional_after_first": 63,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 11272,
+            "annotated_junctions_recovered": 10779,
+            "expressed_annotated_splice_junctions": 25893,
+            "expressed_junctions_recovered": 10738,
+            "protein": 1114,
+            "extensions": 9
+          },
+          "both": {
+            "output_records": 14793,
+            "output_bases": 11118036,
+            "eligible": 7915,
+            "query90": 10666,
+            "reciprocal90": 1915,
+            "one90": 1172,
+            "one95": 739,
+            "split": 10,
+            "genes": 864,
+            "distinct": 927,
+            "genes_multi": 55,
+            "additional_after_first": 63,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 11272,
+            "annotated_junctions_recovered": 10779,
+            "expressed_annotated_splice_junctions": 25893,
+            "expressed_junctions_recovered": 10738,
+            "protein": 1114,
+            "extensions": 9
+          },
+          "default": {
+            "output_records": 14792,
+            "output_bases": 11105869,
+            "eligible": 7915,
+            "query90": 10664,
+            "reciprocal90": 1911,
+            "one90": 1170,
+            "one95": 739,
+            "split": 10,
+            "genes": 862,
+            "distinct": 925,
+            "genes_multi": 55,
+            "additional_after_first": 63,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 11272,
+            "annotated_junctions_recovered": 10779,
+            "expressed_annotated_splice_junctions": 25893,
+            "expressed_junctions_recovered": 10738,
+            "protein": 1113,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 14792,
+            "output_bases": 11117078,
+            "eligible": 7915,
+            "query90": 10665,
+            "reciprocal90": 1914,
+            "one90": 1172,
+            "one95": 739,
+            "split": 10,
+            "genes": 864,
+            "distinct": 927,
+            "genes_multi": 55,
+            "additional_after_first": 63,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 11272,
+            "annotated_junctions_recovered": 10779,
+            "expressed_annotated_splice_junctions": 25893,
+            "expressed_junctions_recovered": 10738,
+            "protein": 1114,
+            "extensions": 9
+          },
+          "previous_both": {
+            "output_records": 14793,
+            "output_bases": 11118036,
+            "eligible": 7915,
+            "query90": 10666,
+            "reciprocal90": 1915,
+            "one90": 1172,
+            "one95": 739,
+            "split": 10,
+            "genes": 864,
+            "distinct": 927,
+            "genes_multi": 55,
+            "additional_after_first": 63,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 11272,
+            "annotated_junctions_recovered": 10779,
+            "expressed_annotated_splice_junctions": 25893,
+            "expressed_junctions_recovered": 10738,
+            "protein": 1114,
+            "extensions": 9
+          },
+          "discount_only": {
+            "one90": 1172,
+            "one95": 739,
+            "split": 10,
+            "output_records": 14792,
+            "extensions": 9
+          }
+        },
+        "checks": {
+          "gfa_paths": 14793,
+          "spanning_orfs": 9
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 9,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 1,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 1
+        },
+        "discount_only_changes": []
+      },
+      "SRR5285888": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 992011,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 18491,
+        "input_sha256": {
+          "reads": [
+            "7c4d0a5e6c856b7b4cf176fbdb710c43b9676714e20b56008e5dea0ec8b63661",
+            "aae313076e0ba501fa1d760412438f6e3fdb7f45fb366d9b1c8ca787fc46494e"
+          ],
+          "quant": "574b8ea975da12e7a5498b396006662a2ec1accbe556434c98f52dac7678abed",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "552f525f130d0f87dff3ffe31006317731598eb7a190f3a177a982fae78b59d7"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "6ed8a438266f070be6da7141486ab75b4a8780bbe42a4be3d386ab8dbba3ce41",
+            "conf.tsv": "52d5edbfd75e41c07e0f0559761fc856bc17955be256e6287215601eecfec680",
+            "graph.gfa": "d5f72639ae3af1f9d243a6f882e8ae2eaade169687a2b5c310683015d5c949f1",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          },
+          "previous_extension": {
+            "tx.fa": "443f9fa9c8da7deebf74e655c9f86631b8c8df609e2900455589e179bfb74a53",
+            "conf.tsv": "23db166bf7ae2a83ca9ffcabd668944234ccadeecebef0414a3b836d3e3d5afc",
+            "graph.gfa": "5d9e8ed7c32d8f66d3c299151eb4f47994d8b5b7379f13faf22ed11726894112",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          },
+          "extension": {
+            "tx.fa": "443f9fa9c8da7deebf74e655c9f86631b8c8df609e2900455589e179bfb74a53",
+            "conf.tsv": "23db166bf7ae2a83ca9ffcabd668944234ccadeecebef0414a3b836d3e3d5afc",
+            "graph.gfa": "5d9e8ed7c32d8f66d3c299151eb4f47994d8b5b7379f13faf22ed11726894112",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          },
+          "both": {
+            "tx.fa": "506660b112e7a117f0e688c53b95bb486de74e7a2b2b49bf282bd02cc53f9267",
+            "conf.tsv": "c7fc6f350343965157c708ad801d88ced629eacb4882805dca4b7cb9e30e2e2a",
+            "graph.gfa": "ee7e01220beeebf22aaf3d3de4eaa3f83779f75658f5957b175344489852f3cb",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          },
+          "previous_both": {
+            "tx.fa": "506660b112e7a117f0e688c53b95bb486de74e7a2b2b49bf282bd02cc53f9267",
+            "conf.tsv": "c7fc6f350343965157c708ad801d88ced629eacb4882805dca4b7cb9e30e2e2a",
+            "graph.gfa": "ee7e01220beeebf22aaf3d3de4eaa3f83779f75658f5957b175344489852f3cb",
+            "removed.fa": "2f3a22d4d596c864e6560c811334d0edf49a474a64c77ead98393fcc16dfa728"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 12035,
+            "output_bases": 6964048,
+            "eligible": 20270,
+            "query90": 9622,
+            "reciprocal90": 654,
+            "one90": 432,
+            "one95": 127,
+            "split": 6,
+            "genes": 286,
+            "distinct": 287,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14527,
+            "annotated_junctions_recovered": 14304,
+            "expressed_annotated_splice_junctions": 93470,
+            "expressed_junctions_recovered": 14268,
+            "protein": 1545,
+            "extensions": 9
+          },
+          "both": {
+            "output_records": 12037,
+            "output_bases": 6965549,
+            "eligible": 20270,
+            "query90": 9622,
+            "reciprocal90": 654,
+            "one90": 432,
+            "one95": 127,
+            "split": 6,
+            "genes": 286,
+            "distinct": 287,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14528,
+            "annotated_junctions_recovered": 14304,
+            "expressed_annotated_splice_junctions": 93470,
+            "expressed_junctions_recovered": 14268,
+            "protein": 1545,
+            "extensions": 9
+          },
+          "default": {
+            "output_records": 12035,
+            "output_bases": 6960011,
+            "eligible": 20270,
+            "query90": 9624,
+            "reciprocal90": 652,
+            "one90": 430,
+            "one95": 127,
+            "split": 6,
+            "genes": 284,
+            "distinct": 285,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14530,
+            "annotated_junctions_recovered": 14307,
+            "expressed_annotated_splice_junctions": 93470,
+            "expressed_junctions_recovered": 14271,
+            "protein": 1542,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 12035,
+            "output_bases": 6964048,
+            "eligible": 20270,
+            "query90": 9622,
+            "reciprocal90": 654,
+            "one90": 432,
+            "one95": 127,
+            "split": 6,
+            "genes": 286,
+            "distinct": 287,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14527,
+            "annotated_junctions_recovered": 14304,
+            "expressed_annotated_splice_junctions": 93470,
+            "expressed_junctions_recovered": 14268,
+            "protein": 1545,
+            "extensions": 9
+          },
+          "previous_both": {
+            "output_records": 12037,
+            "output_bases": 6965549,
+            "eligible": 20270,
+            "query90": 9622,
+            "reciprocal90": 654,
+            "one90": 432,
+            "one95": 127,
+            "split": 6,
+            "genes": 286,
+            "distinct": 287,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14528,
+            "annotated_junctions_recovered": 14304,
+            "expressed_annotated_splice_junctions": 93470,
+            "expressed_junctions_recovered": 14268,
+            "protein": 1545,
+            "extensions": 9
+          },
+          "discount_only": {
+            "one90": 432,
+            "one95": 127,
+            "split": 6,
+            "output_records": 12035,
+            "extensions": 9
+          }
+        },
+        "checks": {
+          "gfa_paths": 12037,
+          "spanning_orfs": 9
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 9,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 2,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 2
+        },
+        "discount_only_changes": []
+      },
+      "DRR016127": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1000000,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 18119,
+        "input_sha256": {
+          "reads": [
+            "a43a8a9048d8ba5f0ab1079545f2d09f036a5bea4572f3faba235a5307e1c4ea",
+            "08cb87bc108f0b4c38eaa7f35227c58a9ecc68282a2ddc8f8f5958e2f8813d4f"
+          ],
+          "quant": "c8f2a5291a3bf6656abce2ba9f43b54780b96440ceff093a0dc2889051da6764",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "84a34e758d1de32f6cc81b08c6902d4f106a7d6160c2b5505d3d0d15b8c58022"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "7ba006fca09a97ea2fd1a177aa7ecc526f9f8b7d44906d0e563d5eadf6e830bf",
+            "conf.tsv": "6e067bdfd2d5201a2c2ebce7288fba7a2ad781af771757c045b9d3cad5b79473",
+            "graph.gfa": "6c0050ad4a92125fd6b243a89ae2d255f337acb5c9073c811908d16f6ce283bc",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          },
+          "previous_extension": {
+            "tx.fa": "010b4ec74367ea1df64be287f8cc285b34e89b81f322dab8c4a66a75e17aff6c",
+            "conf.tsv": "68a4fcf6d565606df3ecba394a029decdd48ea8684a2f303756753107720d917",
+            "graph.gfa": "781eca0ca67466b12c6dce838bc47d83f8a499bb9a749f33bf36029b3c41c98b",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          },
+          "extension": {
+            "tx.fa": "f6f6456e06ae900936e3b2277717a30237ad9eea8fd6deafbc5c55eae24af480",
+            "conf.tsv": "6d1581c21515f6c7e10e3651f6551933e2195de1bfaa1968a7c4421f4c04c551",
+            "graph.gfa": "0ec3b9114240b73c2957d6354801839f9855c277d0435d60ac3ed94ecc064e72",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          },
+          "both": {
+            "tx.fa": "57890be3b738b6d1964cd1ff6f9638ac87aada170e1719bfb7bd82ca05449c49",
+            "conf.tsv": "5b4318d653e82047872180fcaaa891e873f976c1e998a3e37749a86d2ae5fabc",
+            "graph.gfa": "c50f78ce5ea3510c965ae0fc7454be29e865ccc7a47c4d5fbb3597d1f5d622f1",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          },
+          "previous_both": {
+            "tx.fa": "7d21ce7e42c1cf6f7c5ab5a0430c920624e9ca13962d0f7d31cbc93857e76910",
+            "conf.tsv": "def7e7201b706aa8c15f094d5b233ce94dabaf8ba9dc796a1e277e1263aca61a",
+            "graph.gfa": "ada4edfe3130f6a036138fcbc4281642a8fda82596bbdf747c818ee4c061c423",
+            "removed.fa": "2361e5af02751665ac21c94c4af3191ab5124725809e0519e12414cc06ec7139"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 16007,
+            "output_bases": 12125586,
+            "eligible": 19691,
+            "query90": 14072,
+            "reciprocal90": 759,
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "genes": 434,
+            "distinct": 456,
+            "genes_multi": 21,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 33604,
+            "annotated_junctions_recovered": 33019,
+            "expressed_annotated_splice_junctions": 92823,
+            "expressed_junctions_recovered": 32978,
+            "protein": 2824,
+            "extensions": 12
+          },
+          "both": {
+            "output_records": 16012,
+            "output_bases": 12131065,
+            "eligible": 19691,
+            "query90": 14076,
+            "reciprocal90": 759,
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "genes": 434,
+            "distinct": 456,
+            "genes_multi": 21,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 33605,
+            "annotated_junctions_recovered": 33020,
+            "expressed_annotated_splice_junctions": 92823,
+            "expressed_junctions_recovered": 32979,
+            "protein": 2824,
+            "extensions": 12
+          },
+          "default": {
+            "output_records": 16007,
+            "output_bases": 12120588,
+            "eligible": 19691,
+            "query90": 14074,
+            "reciprocal90": 759,
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "genes": 434,
+            "distinct": 456,
+            "genes_multi": 21,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 33602,
+            "annotated_junctions_recovered": 33017,
+            "expressed_annotated_splice_junctions": 92823,
+            "expressed_junctions_recovered": 32976,
+            "protein": 2823,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 16007,
+            "output_bases": 12125917,
+            "eligible": 19691,
+            "query90": 14072,
+            "reciprocal90": 759,
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "genes": 434,
+            "distinct": 456,
+            "genes_multi": 21,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 33605,
+            "annotated_junctions_recovered": 33020,
+            "expressed_annotated_splice_junctions": 92823,
+            "expressed_junctions_recovered": 32979,
+            "protein": 2824,
+            "extensions": 13
+          },
+          "previous_both": {
+            "output_records": 16012,
+            "output_bases": 12131396,
+            "eligible": 19691,
+            "query90": 14076,
+            "reciprocal90": 759,
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "genes": 434,
+            "distinct": 456,
+            "genes_multi": 21,
+            "additional_after_first": 22,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 33606,
+            "annotated_junctions_recovered": 33021,
+            "expressed_annotated_splice_junctions": 92823,
+            "expressed_junctions_recovered": 32980,
+            "protein": 2824,
+            "extensions": 13
+          },
+          "discount_only": {
+            "one90": 663,
+            "one95": 232,
+            "split": 4,
+            "output_records": 16007,
+            "extensions": 13
+          }
+        },
+        "checks": {
+          "gfa_paths": 16012,
+          "spanning_orfs": 12
+        },
+        "changes": {
+          "withheld": [
+            "tx2243"
+          ],
+          "kept": 12,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 5,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 5
+        },
+        "discount_only_changes": []
+      },
+      "SRR22878494": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 500000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 18204,
+        "input_sha256": {
+          "reads": [
+            "e2036cec560a2706ae632ec6b93bc5a63fcf6f7a829952a953fbf6cdc64f8ab4",
+            "b077de93259ffb8648dbf64566774777355731b4f7775245e7e7a69bd1b4353d"
+          ],
+          "quant": "4448beb2b93531d9fb54c850fb1a737c0b248ba5812fcf9053ddcb2400aa5875",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "987d151eedcea91df95d7d112fa76c11fbcbfb3aa9503391934a3a3c0f3f2d3f"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "40ef9b972620a8eb0a4bd80e1d18fd97cc518961a39452986739b619eb83c23b",
+            "conf.tsv": "e74666ecc2c79c5e379a9d8ab6c39245bf0c8958a7492d6ee6d654031b8fb56f",
+            "graph.gfa": "a637edf38cda3b3c6aeb7b39b1fc9607e85856b13c62521f560a89ac035fe20f",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          },
+          "previous_extension": {
+            "tx.fa": "50b78c3e3d9b2e23a1c287a8a70e332ddd749b9242260517a0ad338dd25c96ca",
+            "conf.tsv": "78eb8c78531f867e662e747c3291598bd3239e79c4251bda8fa5260d93d9041a",
+            "graph.gfa": "a7f5a6806f39913f85eee383de81c3f40e14fe918d2fc848aa51f32f8928b228",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          },
+          "extension": {
+            "tx.fa": "9cde213225838de3e582513ff07e75b1bc7d18e7778a761ae4033fc68434c500",
+            "conf.tsv": "1768efb27e5e281359a4dd6dd8fdaa79f060ff6e0dd337f1a2eb2cdf94992572",
+            "graph.gfa": "166f1fba30ad074092d7f88eb7da441ea2a0ab996fa998c8200872653c2eb146",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          },
+          "both": {
+            "tx.fa": "72fa1b1deac8318df0e99df14f653b97a5581f6fcb061474161dcc173122e76f",
+            "conf.tsv": "68adced7ae20ecdf8f41decbd3e1b96a0436f552c59799881f4bcc24153c84a2",
+            "graph.gfa": "88dc3e155b6915a71994f98bac9b1f6229a1df6d8cf33b0fdabfd9d9191dd0ea",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          },
+          "previous_both": {
+            "tx.fa": "e81b4a52302e6b42789fa034057b7cc0792481bb16eb3a2ccc5dce9f33a9fc3d",
+            "conf.tsv": "93180d6596446719c3635cb60c9edc0cf3531c024c9cce4f396afa077ffbfc1a",
+            "graph.gfa": "860cef3c19338c3c3e943392a94b0a4449d5ac87fe7ebfc45b0a34c3b3d23b81",
+            "removed.fa": "e2c8e51be57d5275dd130fa883ff24fe4470db17325f3727de667b39caa5d89e"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 21668,
+            "output_bases": 16442355,
+            "eligible": 19593,
+            "query90": 19740,
+            "reciprocal90": 880,
+            "one90": 665,
+            "one95": 162,
+            "split": 151,
+            "genes": 491,
+            "distinct": 502,
+            "genes_multi": 10,
+            "additional_after_first": 11,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48549,
+            "annotated_junctions_recovered": 47931,
+            "expressed_annotated_splice_junctions": 96730,
+            "expressed_junctions_recovered": 47869,
+            "protein": 3124,
+            "extensions": 15
+          },
+          "both": {
+            "output_records": 21672,
+            "output_bases": 16449218,
+            "eligible": 19593,
+            "query90": 19743,
+            "reciprocal90": 881,
+            "one90": 665,
+            "one95": 162,
+            "split": 151,
+            "genes": 491,
+            "distinct": 502,
+            "genes_multi": 10,
+            "additional_after_first": 11,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48551,
+            "annotated_junctions_recovered": 47933,
+            "expressed_annotated_splice_junctions": 96730,
+            "expressed_junctions_recovered": 47871,
+            "protein": 3126,
+            "extensions": 15
+          },
+          "default": {
+            "output_records": 21668,
+            "output_bases": 16436397,
+            "eligible": 19593,
+            "query90": 19742,
+            "reciprocal90": 879,
+            "one90": 664,
+            "one95": 161,
+            "split": 151,
+            "genes": 491,
+            "distinct": 502,
+            "genes_multi": 10,
+            "additional_after_first": 11,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48542,
+            "annotated_junctions_recovered": 47925,
+            "expressed_annotated_splice_junctions": 96730,
+            "expressed_junctions_recovered": 47863,
+            "protein": 3121,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 21668,
+            "output_bases": 16453763,
+            "eligible": 19593,
+            "query90": 19733,
+            "reciprocal90": 880,
+            "one90": 665,
+            "one95": 162,
+            "split": 159,
+            "genes": 491,
+            "distinct": 502,
+            "genes_multi": 10,
+            "additional_after_first": 11,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48546,
+            "annotated_junctions_recovered": 47928,
+            "expressed_annotated_splice_junctions": 96730,
+            "expressed_junctions_recovered": 47866,
+            "protein": 3124,
+            "extensions": 28
+          },
+          "previous_both": {
+            "output_records": 21672,
+            "output_bases": 16460626,
+            "eligible": 19593,
+            "query90": 19736,
+            "reciprocal90": 881,
+            "one90": 665,
+            "one95": 162,
+            "split": 159,
+            "genes": 491,
+            "distinct": 502,
+            "genes_multi": 10,
+            "additional_after_first": 11,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 48548,
+            "annotated_junctions_recovered": 47930,
+            "expressed_annotated_splice_junctions": 96730,
+            "expressed_junctions_recovered": 47868,
+            "protein": 3126,
+            "extensions": 28
+          },
+          "discount_only": {
+            "one90": 665,
+            "one95": 162,
+            "split": 151,
+            "output_records": 21668,
+            "extensions": 15
+          }
+        },
+        "checks": {
+          "gfa_paths": 21672,
+          "spanning_orfs": 15
+        },
+        "changes": {
+          "withheld": [
+            "tx1458",
+            "tx14689",
+            "tx16859",
+            "tx1800",
+            "tx20659",
+            "tx20672",
+            "tx2220",
+            "tx2940",
+            "tx3929",
+            "tx5470",
+            "tx582",
+            "tx7194",
+            "tx7688"
+          ],
+          "kept": 15,
+          "new_extensions": [],
+          "old_split_new": [
+            "tx1458",
+            "tx14689",
+            "tx16859",
+            "tx1800",
+            "tx2220",
+            "tx2940",
+            "tx3929",
+            "tx5470"
+          ],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 4,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 4
+        },
+        "discount_only_changes": [
+          "tx1458",
+          "tx14689",
+          "tx16859",
+          "tx1800",
+          "tx20659",
+          "tx20672",
+          "tx2220",
+          "tx2940",
+          "tx3929",
+          "tx5470",
+          "tx582",
+          "tx7194",
+          "tx7688"
+        ]
+      }
+    }
+  },
+  "cross_species": {
+    "totals": {
+      "extension": {
+        "output_records": 145529,
+        "output_bases": 125006877,
+        "eligible": 111582,
+        "query90": 84512,
+        "reciprocal90": 16263,
+        "one90": 12129,
+        "one95": 6900,
+        "split": 463,
+        "genes": 7960,
+        "distinct": 8112,
+        "genes_multi": 144,
+        "additional_after_first": 152,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 215660,
+        "annotated_junctions_recovered": 185398,
+        "expressed_annotated_splice_junctions": 474221,
+        "expressed_junctions_recovered": 184554,
+        "protein": 15737,
+        "extensions": 84,
+        "junction_precision_pct": 85.96772697765,
+        "f1_pct": 9.434835537958314
+      },
+      "both": {
+        "output_records": 145597,
+        "output_bases": 125086971,
+        "eligible": 111582,
+        "query90": 84540,
+        "reciprocal90": 16276,
+        "one90": 12132,
+        "one95": 6903,
+        "split": 466,
+        "genes": 7962,
+        "distinct": 8116,
+        "genes_multi": 146,
+        "additional_after_first": 154,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 215685,
+        "annotated_junctions_recovered": 185414,
+        "expressed_annotated_splice_junctions": 474221,
+        "expressed_junctions_recovered": 184570,
+        "protein": 15746,
+        "extensions": 84,
+        "junction_precision_pct": 85.96518070334052,
+        "f1_pct": 9.434673904167914
+      },
+      "default": {
+        "output_records": 145529,
+        "output_bases": 124962322,
+        "eligible": 111582,
+        "query90": 84519,
+        "reciprocal90": 16260,
+        "one90": 12127,
+        "one95": 6899,
+        "split": 461,
+        "genes": 7958,
+        "distinct": 8110,
+        "genes_multi": 144,
+        "additional_after_first": 152,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 215650,
+        "annotated_junctions_recovered": 185392,
+        "expressed_annotated_splice_junctions": 474221,
+        "expressed_junctions_recovered": 184548,
+        "protein": 15735,
+        "extensions": 0,
+        "junction_precision_pct": 85.96893113841874,
+        "f1_pct": 9.43327978966283
+      },
+      "previous_extension": {
+        "output_records": 145529,
+        "output_bases": 125022474,
+        "eligible": 111582,
+        "query90": 84506,
+        "reciprocal90": 16266,
+        "one90": 12131,
+        "one95": 6900,
+        "split": 469,
+        "genes": 7961,
+        "distinct": 8113,
+        "genes_multi": 144,
+        "additional_after_first": 152,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 215655,
+        "annotated_junctions_recovered": 185393,
+        "expressed_annotated_splice_junctions": 474221,
+        "expressed_junctions_recovered": 184549,
+        "protein": 15739,
+        "extensions": 106,
+        "junction_precision_pct": 85.96740163687372,
+        "f1_pct": 9.436391286253796
+      },
+      "previous_both": {
+        "output_records": 145597,
+        "output_bases": 125102568,
+        "eligible": 111582,
+        "query90": 84534,
+        "reciprocal90": 16279,
+        "one90": 12134,
+        "one95": 6903,
+        "split": 472,
+        "genes": 7963,
+        "distinct": 8117,
+        "genes_multi": 146,
+        "additional_after_first": 154,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 215680,
+        "annotated_junctions_recovered": 185409,
+        "expressed_annotated_splice_junctions": 474221,
+        "expressed_junctions_recovered": 184565,
+        "protein": 15748,
+        "extensions": 106,
+        "junction_precision_pct": 85.96485534124629,
+        "f1_pct": 9.43622924111222
+      },
+      "discount_only": {
+        "one90": 12131,
+        "one95": 6900,
+        "split": 468,
+        "output_records": 145529,
+        "extensions": 104
+      }
+    },
+    "samples": {
+      "SRR12023559": {
+        "species": "Oryza sativa Japonica Group",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 17865,
+        "input_sha256": {
+          "quant": "78346dda855c677d5f6d51492e710b4091e0fef4d6a78d1f750027bb247ce22c",
+          "ref": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+          "dna": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4",
+          "gff": "452fa68cd157694276d485f87c4fa9d922220e720e98d28e6230fb4f1be91019",
+          "eligible_proteins": "dbc98ee0d18ced66ef21fee89c139c584099cfd8bac8fee9c0e3f1a96b4595e1",
+          "uncompressed_reads": [
+            "8cbd25e44e465b84b700d09da3aa52a2a245a7b1740fa1333fa41c7fb36e4260",
+            "413761807baf697af8602a4355515e49064a0395fea0c7ffe98c061c02b46c61"
+          ],
+          "nuclear_ids": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "ee2c41bf7b663755812a629830958c37a96f472d2b952d16bdf689cb02a1aff9",
+            "conf.tsv": "993966aafbbb894f73f4a452ca0411651feeeaa4958d90ec439fff4ada79ecf2",
+            "graph.gfa": "f03169818b9576af22f2c2e449711c17b447b17844119b60d92404e39d16ca8d",
+            "removed.fa": "96c0fe093eac8f11079ffd72a33a203e65dedc1d582fc06825af3f233d3c501b"
+          },
+          "previous_extension": {
+            "tx.fa": "e0208bbe8ac8459d195c38fd728f34be278fa9702e386f3bb99fbb9f28f6b9ea",
+            "conf.tsv": "dd249a132a9339be0de24857f76b1a2aa859b616dfa723dd747fe56ee274fd76",
+            "graph.gfa": "9f9d052695ec7c713dcc3329bdb2e2ed7f5c2a4c0a71ba1c52edf9aed520d37d",
+            "removed.fa": "96c0fe093eac8f11079ffd72a33a203e65dedc1d582fc06825af3f233d3c501b"
+          },
+          "extension": {
+            "tx.fa": "22c6a3664853866babd1bc4dac5841e865ec8662692f7ae1f501f8146c7251f0",
+            "conf.tsv": "cf5e4869fc4ba6c8f5222e98d4c8b17d1a57480f6c4a36968d136e35cbd15752",
+            "graph.gfa": "dbe69992a9dd29b5ee549e2f112c42a489ddf81ce05bdbdfc9831babbd68a4e0",
+            "removed.fa": "96c0fe093eac8f11079ffd72a33a203e65dedc1d582fc06825af3f233d3c501b"
+          },
+          "both": {
+            "tx.fa": "544926574291fbb061509f70121f33f39b427b4244484671a630630d5ded3767",
+            "conf.tsv": "9b43264c8da80817573d535a34904a4a1a9ec3d8677471479a665402a0b41491",
+            "graph.gfa": "96f9f5c9cfa482c6b97e3ea066c856a02161274bb695d61ebed1aa105a5f4497",
+            "removed.fa": "96c0fe093eac8f11079ffd72a33a203e65dedc1d582fc06825af3f233d3c501b"
+          },
+          "previous_both": {
+            "tx.fa": "0a1db140a9fa5e44c7ae8870067213cdf98da0606ec0330c11a9071905ca96ec",
+            "conf.tsv": "15deee23e0326743831ca2391a18f6061c67d142be583aa005f55303390cc401",
+            "graph.gfa": "c75be10022131be0caa81ba3ceefe28206c368638e5e10975a81bb61933704ee",
+            "removed.fa": "96c0fe093eac8f11079ffd72a33a203e65dedc1d582fc06825af3f233d3c501b"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 28392,
+            "output_bases": 27258069,
+            "eligible": 22803,
+            "query90": 22199,
+            "reciprocal90": 4491,
+            "one90": 3850,
+            "one95": 2148,
+            "split": 96,
+            "genes": 3184,
+            "distinct": 3330,
+            "genes_multi": 138,
+            "additional_after_first": 146,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68089,
+            "annotated_junctions_recovered": 66687,
+            "expressed_annotated_splice_junctions": 103377,
+            "expressed_junctions_recovered": 66509,
+            "protein": 4695,
+            "extensions": 33
+          },
+          "both": {
+            "output_records": 28405,
+            "output_bases": 27276733,
+            "eligible": 22803,
+            "query90": 22208,
+            "reciprocal90": 4494,
+            "one90": 3851,
+            "one95": 2149,
+            "split": 97,
+            "genes": 3184,
+            "distinct": 3332,
+            "genes_multi": 140,
+            "additional_after_first": 148,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68096,
+            "annotated_junctions_recovered": 66692,
+            "expressed_annotated_splice_junctions": 103377,
+            "expressed_junctions_recovered": 66514,
+            "protein": 4699,
+            "extensions": 33
+          },
+          "default": {
+            "output_records": 28392,
+            "output_bases": 27236648,
+            "eligible": 22803,
+            "query90": 22200,
+            "reciprocal90": 4490,
+            "one90": 3849,
+            "one95": 2147,
+            "split": 96,
+            "genes": 3182,
+            "distinct": 3328,
+            "genes_multi": 138,
+            "additional_after_first": 146,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68087,
+            "annotated_junctions_recovered": 66684,
+            "expressed_annotated_splice_junctions": 103377,
+            "expressed_junctions_recovered": 66506,
+            "protein": 4693,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 28392,
+            "output_bases": 27263022,
+            "eligible": 22803,
+            "query90": 22197,
+            "reciprocal90": 4492,
+            "one90": 3851,
+            "one95": 2148,
+            "split": 98,
+            "genes": 3185,
+            "distinct": 3331,
+            "genes_multi": 138,
+            "additional_after_first": 146,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68089,
+            "annotated_junctions_recovered": 66687,
+            "expressed_annotated_splice_junctions": 103377,
+            "expressed_junctions_recovered": 66509,
+            "protein": 4697,
+            "extensions": 38
+          },
+          "previous_both": {
+            "output_records": 28405,
+            "output_bases": 27281686,
+            "eligible": 22803,
+            "query90": 22206,
+            "reciprocal90": 4495,
+            "one90": 3852,
+            "one95": 2149,
+            "split": 99,
+            "genes": 3185,
+            "distinct": 3333,
+            "genes_multi": 140,
+            "additional_after_first": 148,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68096,
+            "annotated_junctions_recovered": 66692,
+            "expressed_annotated_splice_junctions": 103377,
+            "expressed_junctions_recovered": 66514,
+            "protein": 4701,
+            "extensions": 38
+          },
+          "discount_only": {
+            "one90": 3851,
+            "one95": 2148,
+            "split": 97,
+            "output_records": 28392,
+            "extensions": 37
+          }
+        },
+        "checks": {
+          "gfa_paths": 28405,
+          "spanning_orfs": 33
+        },
+        "changes": {
+          "withheld": [
+            "tx12067",
+            "tx27097",
+            "tx27757",
+            "tx4520",
+            "tx8648"
+          ],
+          "kept": 33,
+          "new_extensions": [],
+          "old_split_new": [
+            "tx12067",
+            "tx27757"
+          ],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 13,
+          "combined_split": [
+            "tx28395"
+          ],
+          "novel_branches": 0,
+          "retained_branches": 13
+        },
+        "assembly": "GCF_034140825.1",
+        "discount_only_changes": [
+          "tx12067"
+        ]
+      },
+      "SRR8306012": {
+        "species": "Chlamydomonas reinhardtii",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 7746,
+        "input_sha256": {
+          "quant": "173292c593fa68707283df655bb6f24ac213b8e66b23f89c93c5dcbb93e2c4f1",
+          "ref": "7ff7bf3ea164a10674b10e10db94efbb88c366abee67f3f3322b8a328afea8a3",
+          "dna": "b82e27092efdea97f3b76532c81e5ba6d3b29d15ab2ad157af7290806bf85a2b",
+          "gff": "354e4a27413f368f848ea0b66c00cce391d2d6ba517cf38f6a5cc1a0b343cbdb",
+          "eligible_proteins": "8ea5476b27bad99e96b1b4e6880c1e53afcf7e04e70f51a7d410505582fe5b73",
+          "uncompressed_reads": [
+            "c517340255392c1cd6af8d950b8d4095ef5efd2927ceb947964acc70a3d305c8",
+            "6323427adfce25deb486b030de3eb4faa090f66dbbb2b2cfd149cdfd100e7c81"
+          ],
+          "nuclear_ids": "5225e95ce1e8a2e23d69c5882960f87b2a4ecf2255f3043492f1e5819c55f441"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "6699f4be1f6e50f8a77a53cf81d63a0d00181d90615a345491213f436ba62e22",
+            "conf.tsv": "ff3d3e75ef0fe1598c25b01a03fb5e1ce1ea12ce66649d318f3d3aa9cef40437",
+            "graph.gfa": "8c1299fcbf08d8d9087fbcd0141c40d03e58f186d113482f0ced28d2294b00c0",
+            "removed.fa": "473a59d7822148a8f464e0b91385b3bf4e7f1c182ee3b38683890c519c1485b6"
+          },
+          "previous_extension": {
+            "tx.fa": "7e46351d1d6f0f71935e4b6bb6fbaf60d34c0849ccfd5b1c067413bff8ed4790",
+            "conf.tsv": "9cef5b01387ab8049c6e8ca0b972398d98ccfc9c2d6c56fa25741b96e6f62750",
+            "graph.gfa": "f01b85a3c00ec04ce2835e7aaff886a3c854b4ef830cae2c00c044db05c65397",
+            "removed.fa": "473a59d7822148a8f464e0b91385b3bf4e7f1c182ee3b38683890c519c1485b6"
+          },
+          "extension": {
+            "tx.fa": "feaf7cc97ed5ef3a5f55d18c65bbafc092308346463fe80feecede0d12f852b4",
+            "conf.tsv": "c0e813a29e4565e61cf1d7e6fb61a14c2ef1f9dcd8fc9389189ff41682c446df",
+            "graph.gfa": "a705e47cc5233fffc228dad89cb0800d493c62a7798feb2b2467b48a6767faff",
+            "removed.fa": "473a59d7822148a8f464e0b91385b3bf4e7f1c182ee3b38683890c519c1485b6"
+          },
+          "both": {
+            "tx.fa": "feaf7cc97ed5ef3a5f55d18c65bbafc092308346463fe80feecede0d12f852b4",
+            "conf.tsv": "c0e813a29e4565e61cf1d7e6fb61a14c2ef1f9dcd8fc9389189ff41682c446df",
+            "graph.gfa": "a705e47cc5233fffc228dad89cb0800d493c62a7798feb2b2467b48a6767faff",
+            "removed.fa": "473a59d7822148a8f464e0b91385b3bf4e7f1c182ee3b38683890c519c1485b6"
+          },
+          "previous_both": {
+            "tx.fa": "7e46351d1d6f0f71935e4b6bb6fbaf60d34c0849ccfd5b1c067413bff8ed4790",
+            "conf.tsv": "9cef5b01387ab8049c6e8ca0b972398d98ccfc9c2d6c56fa25741b96e6f62750",
+            "graph.gfa": "f01b85a3c00ec04ce2835e7aaff886a3c854b4ef830cae2c00c044db05c65397",
+            "removed.fa": "473a59d7822148a8f464e0b91385b3bf4e7f1c182ee3b38683890c519c1485b6"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 9376,
+            "output_bases": 7278960,
+            "eligible": 8197,
+            "query90": 7498,
+            "reciprocal90": 678,
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "genes": 489,
+            "distinct": 495,
+            "genes_multi": 6,
+            "additional_after_first": 6,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 16207,
+            "annotated_junctions_recovered": 15697,
+            "expressed_annotated_splice_junctions": 62749,
+            "expressed_junctions_recovered": 15583,
+            "protein": 914,
+            "extensions": 5
+          },
+          "both": {
+            "output_records": 9376,
+            "output_bases": 7278960,
+            "eligible": 8197,
+            "query90": 7498,
+            "reciprocal90": 678,
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "genes": 489,
+            "distinct": 495,
+            "genes_multi": 6,
+            "additional_after_first": 6,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 16207,
+            "annotated_junctions_recovered": 15697,
+            "expressed_annotated_splice_junctions": 62749,
+            "expressed_junctions_recovered": 15583,
+            "protein": 914,
+            "extensions": 5
+          },
+          "default": {
+            "output_records": 9376,
+            "output_bases": 7277209,
+            "eligible": 8197,
+            "query90": 7499,
+            "reciprocal90": 678,
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "genes": 489,
+            "distinct": 495,
+            "genes_multi": 6,
+            "additional_after_first": 6,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 16200,
+            "annotated_junctions_recovered": 15693,
+            "expressed_annotated_splice_junctions": 62749,
+            "expressed_junctions_recovered": 15579,
+            "protein": 914,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 9376,
+            "output_bases": 7279288,
+            "eligible": 8197,
+            "query90": 7499,
+            "reciprocal90": 678,
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "genes": 489,
+            "distinct": 495,
+            "genes_multi": 6,
+            "additional_after_first": 6,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 16207,
+            "annotated_junctions_recovered": 15697,
+            "expressed_annotated_splice_junctions": 62749,
+            "expressed_junctions_recovered": 15583,
+            "protein": 914,
+            "extensions": 7
+          },
+          "previous_both": {
+            "output_records": 9376,
+            "output_bases": 7279288,
+            "eligible": 8197,
+            "query90": 7499,
+            "reciprocal90": 678,
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "genes": 489,
+            "distinct": 495,
+            "genes_multi": 6,
+            "additional_after_first": 6,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 16207,
+            "annotated_junctions_recovered": 15697,
+            "expressed_annotated_splice_junctions": 62749,
+            "expressed_junctions_recovered": 15583,
+            "protein": 914,
+            "extensions": 7
+          },
+          "discount_only": {
+            "one90": 549,
+            "one95": 349,
+            "split": 36,
+            "output_records": 9376,
+            "extensions": 7
+          }
+        },
+        "checks": {
+          "gfa_paths": 9376,
+          "spanning_orfs": 5
+        },
+        "changes": {
+          "withheld": [
+            "tx8778",
+            "tx8899"
+          ],
+          "kept": 5,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 0,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 0
+        },
+        "assembly": "GCF_000002595.2",
+        "discount_only_changes": []
+      },
+      "SRR9945457": {
+        "species": "Salpingoeca rosetta",
+        "pairs": 1000000,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 9725,
+        "input_sha256": {
+          "quant": "a0b1a6242428fddfe9c63d2083c032bf3ec08d3625be025a0aff99bad46c6f7e",
+          "ref": "49543c709c64ef538766fcc88d85140dc57e605df09ce90087d59f70354da3d7",
+          "dna": "fbc6cd23b8358fb3ebc5777952f33576db7a21b065a2738431e42f85e15a27bb",
+          "gff": "e600137de5839cc528723b56e517e010b55ffc26e7ddecc039cab35edbbc542e",
+          "eligible_proteins": "51a4e48f7e14866c2d9aa21d5414eb5e13feeae90e8821fa47f81338390ca5c9",
+          "uncompressed_reads": [
+            "82992f6050bc948272d0e79f9f4989a406d88d8b46a0f45083942ef55f36f713",
+            "e5b1b0508d73de259381068cc9156aaae1e5fcef1817f8d9cf3332eb3f4c1749"
+          ],
+          "nuclear_ids": "ee1c1503c6a503369dfd774cbcc0c08b2d10197726debf0b41d2ba898fe7df06"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "179e530805b6969289d1cc87a09af844029832d05af40507c7da11920844ec84",
+            "conf.tsv": "3ffa7a581278e13ac0ff0a14d814ce62c2b8b62b8410c7a786b3675e290d8e20",
+            "graph.gfa": "b9e398219bc4f349c32fa87e07b90f2d0347b4b2a81e815adee8c2d589341d20",
+            "removed.fa": "9106399e2ba9f3756ab9975d6bfd0fe8c10ed4ef2edd9ace77119b92cc02fbbd"
+          },
+          "previous_extension": {
+            "tx.fa": "246f2695f141f8c4d968d50c097c74b2ce8694d5b398083e54220ce757b3e67b",
+            "conf.tsv": "7050d02474cd40528d8cce12967b738c5c5f251dc9b10d47e6df3b2f7c301ed0",
+            "graph.gfa": "50badc6efe682edc6d8cbccc212270bf08e97b096e096f8296d910868d2c1029",
+            "removed.fa": "9106399e2ba9f3756ab9975d6bfd0fe8c10ed4ef2edd9ace77119b92cc02fbbd"
+          },
+          "extension": {
+            "tx.fa": "204de42a05441d27a21e4baeb297a231912d572a29bbc21cde6f9697c4007020",
+            "conf.tsv": "8edcd9da4727b694e1eb92ea95caf896ee0f9f6a449ab90df20122552d6b305a",
+            "graph.gfa": "197ec12141733a7a9450dfbce9312ae46d416b8d0bbde6c8e7692c2fff33ffdf",
+            "removed.fa": "9106399e2ba9f3756ab9975d6bfd0fe8c10ed4ef2edd9ace77119b92cc02fbbd"
+          },
+          "both": {
+            "tx.fa": "7d2662a3754a32ec91e6c63a7e0b96a629b42241851b6d6956c24cb9a286fbbe",
+            "conf.tsv": "422d9d3ce0e576876c77a6b4ec6745479415b4496e793ff135ef510560807e65",
+            "graph.gfa": "df0aa4b87e848137a11ffa72f88bd4754b72fb8ca3badca25567750432f2ddb1",
+            "removed.fa": "9106399e2ba9f3756ab9975d6bfd0fe8c10ed4ef2edd9ace77119b92cc02fbbd"
+          },
+          "previous_both": {
+            "tx.fa": "b218e379bb54039d13105e94f4e750bb4ceffdfa0affc31295791bdc6d350dc2",
+            "conf.tsv": "c322346753b7d9dbc2299c6bbe73d97ca885079ad678a51d90e15d9b5c6f012e",
+            "graph.gfa": "72e7544b914a5eb4fb8a222ac0ea83e6ed7601230d3e8b5d64503fe5d391371f",
+            "removed.fa": "9106399e2ba9f3756ab9975d6bfd0fe8c10ed4ef2edd9ace77119b92cc02fbbd"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 14526,
+            "output_bases": 11139340,
+            "eligible": 10105,
+            "query90": 8501,
+            "reciprocal90": 890,
+            "one90": 786,
+            "one95": 405,
+            "split": 42,
+            "genes": 665,
+            "distinct": 665,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 29529,
+            "annotated_junctions_recovered": 27971,
+            "expressed_annotated_splice_junctions": 80270,
+            "expressed_junctions_recovered": 27955,
+            "protein": 1347,
+            "extensions": 5
+          },
+          "both": {
+            "output_records": 14533,
+            "output_bases": 11147599,
+            "eligible": 10105,
+            "query90": 8505,
+            "reciprocal90": 891,
+            "one90": 786,
+            "one95": 405,
+            "split": 42,
+            "genes": 665,
+            "distinct": 665,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 29533,
+            "annotated_junctions_recovered": 27974,
+            "expressed_annotated_splice_junctions": 80270,
+            "expressed_junctions_recovered": 27958,
+            "protein": 1348,
+            "extensions": 5
+          },
+          "default": {
+            "output_records": 14526,
+            "output_bases": 11136007,
+            "eligible": 10105,
+            "query90": 8502,
+            "reciprocal90": 890,
+            "one90": 786,
+            "one95": 405,
+            "split": 41,
+            "genes": 665,
+            "distinct": 665,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 29529,
+            "annotated_junctions_recovered": 27971,
+            "expressed_annotated_splice_junctions": 80270,
+            "expressed_junctions_recovered": 27955,
+            "protein": 1347,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 14526,
+            "output_bases": 11140203,
+            "eligible": 10105,
+            "query90": 8500,
+            "reciprocal90": 890,
+            "one90": 786,
+            "one95": 405,
+            "split": 42,
+            "genes": 665,
+            "distinct": 665,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 29524,
+            "annotated_junctions_recovered": 27966,
+            "expressed_annotated_splice_junctions": 80270,
+            "expressed_junctions_recovered": 27950,
+            "protein": 1347,
+            "extensions": 6
+          },
+          "previous_both": {
+            "output_records": 14533,
+            "output_bases": 11148462,
+            "eligible": 10105,
+            "query90": 8504,
+            "reciprocal90": 891,
+            "one90": 786,
+            "one95": 405,
+            "split": 42,
+            "genes": 665,
+            "distinct": 665,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 29528,
+            "annotated_junctions_recovered": 27969,
+            "expressed_annotated_splice_junctions": 80270,
+            "expressed_junctions_recovered": 27953,
+            "protein": 1348,
+            "extensions": 6
+          },
+          "discount_only": {
+            "one90": 786,
+            "one95": 405,
+            "split": 42,
+            "output_records": 14526,
+            "extensions": 5
+          }
+        },
+        "checks": {
+          "gfa_paths": 14533,
+          "spanning_orfs": 5
+        },
+        "changes": {
+          "withheld": [
+            "tx4623"
+          ],
+          "kept": 5,
+          "new_extensions": [],
+          "old_split_new": [
+            "tx13493"
+          ],
+          "old_split_lost": [],
+          "split_new": [
+            "tx13493"
+          ],
+          "split_lost": [],
+          "branches": 7,
+          "combined_split": [
+            "tx13493"
+          ],
+          "novel_branches": 0,
+          "retained_branches": 7
+        },
+        "assembly": "GCF_000188695.1",
+        "discount_only_changes": [
+          "tx4623"
+        ]
+      },
+      "SRR26924267": {
+        "species": "Tetrahymena thermophila",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 6,
+        "eligible_proteins": 13736,
+        "input_sha256": {
+          "quant": "14d0d180b2517233ef15b735b843acd47d3a96cb14d388f6232d0f30aec055fa",
+          "ref": "49b85ad0d50842c889953db2192a15d3371f93a60c9ba7c1b14075c44a47ebbc",
+          "dna": "75bf0ffb6283ff1687e82624f99471ed9f5bd2dcb95356577db71982c73d99bf",
+          "gff": "95d89fb28d8e5f163d2160fef1f0bbe9935aed3f70da44b631bdca369d5adab4",
+          "eligible_proteins": "a0e41893ef9e3a4002e475d6db81f176d8a495a853d122e6b43f12dd5bf69528",
+          "uncompressed_reads": [
+            "e802623dd90164038437403417bfad4474a9378a4c4e7aa2741bf1366894ed7c",
+            "2073ce53a6694047509a37bdaa6cb3dd39badc68d8f28bfa31bef8840745b903"
+          ],
+          "nuclear_ids": "8932d37e54e0957f6da8168bd0e3828b2e35080f99d9f193b27f5df231f82ab9"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "9c2d56ef1970ab8ad69500d218c84d36768cfd8685e82906b9818ee96ef28857",
+            "conf.tsv": "33bf7b7d2704b218a79f2f168d36b9f3b8e05b0db3064757f80a244f0ea7e144",
+            "graph.gfa": "64fd5d3c7f3be859b9e3ba5be21ad619cc43c6d08b32005664b28ac1639bff8c",
+            "removed.fa": "efffbbcc305c3d06dfc895d55d30f1d67873c98c2bdb2777ccf8f2e101f71c7b"
+          },
+          "previous_extension": {
+            "tx.fa": "078f141c012e5ec20df03df1965d312d8544a45b78e0e1763f02797f23160285",
+            "conf.tsv": "de5529a8ba328cfc3cb7f1564ee0362b4d7d1a32324f54bf9c0bbdcff59b6cdc",
+            "graph.gfa": "776056bf7a9dfef3f560a261bdbdb7596530da217237ce01dae0351b480137c4",
+            "removed.fa": "efffbbcc305c3d06dfc895d55d30f1d67873c98c2bdb2777ccf8f2e101f71c7b"
+          },
+          "extension": {
+            "tx.fa": "e1d8e1aa628a94181ea3f3baaf3c5ee9fd17c822708d578f99ef6a43e1804d67",
+            "conf.tsv": "7b247cbe166e139c88e99020197ccc12b8e20b9ab6de156c20fb0d46eba4ad9c",
+            "graph.gfa": "30dfb458048a22b3e557ed332176be5b776881fc670c30ab05af8be71efe3f4c",
+            "removed.fa": "efffbbcc305c3d06dfc895d55d30f1d67873c98c2bdb2777ccf8f2e101f71c7b"
+          },
+          "both": {
+            "tx.fa": "3f0b1264081e90c5646451f57d2e0c767725dd000d5af15c53119b1ad3a18b68",
+            "conf.tsv": "8da43c9d701d84aa8914f740f8c92433a5ed13a3a29aad4f3dab905d9f65d75b",
+            "graph.gfa": "5b49ad3a0c735e347b3d567b2f3001c6d406bf713fe5f099516abb0d841dcce9",
+            "removed.fa": "efffbbcc305c3d06dfc895d55d30f1d67873c98c2bdb2777ccf8f2e101f71c7b"
+          },
+          "previous_both": {
+            "tx.fa": "43dbc1b83de219a116c8c55bde6bb7f416126f1e4b99f5e5e153006809f70157",
+            "conf.tsv": "e58ddf5b6b7e417684217bd6d60940cec8d23e4610086ea0a5e747e0b1709928",
+            "graph.gfa": "966ef602ab51f80ecb7a6a20c09f249998bac2b1056d2996b703b6afd501a629",
+            "removed.fa": "efffbbcc305c3d06dfc895d55d30f1d67873c98c2bdb2777ccf8f2e101f71c7b"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 23037,
+            "output_bases": 18470172,
+            "eligible": 14187,
+            "query90": 12288,
+            "reciprocal90": 1524,
+            "one90": 1234,
+            "one95": 389,
+            "split": 65,
+            "genes": 855,
+            "distinct": 855,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 27240,
+            "annotated_junctions_recovered": 26039,
+            "expressed_annotated_splice_junctions": 48061,
+            "expressed_junctions_recovered": 25691,
+            "protein": 3875,
+            "extensions": 5
+          },
+          "both": {
+            "output_records": 23048,
+            "output_bases": 18486062,
+            "eligible": 14187,
+            "query90": 12290,
+            "reciprocal90": 1526,
+            "one90": 1235,
+            "one95": 390,
+            "split": 66,
+            "genes": 856,
+            "distinct": 856,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 27245,
+            "annotated_junctions_recovered": 26041,
+            "expressed_annotated_splice_junctions": 48061,
+            "expressed_junctions_recovered": 25693,
+            "protein": 3876,
+            "extensions": 5
+          },
+          "default": {
+            "output_records": 23037,
+            "output_bases": 18467292,
+            "eligible": 14187,
+            "query90": 12289,
+            "reciprocal90": 1524,
+            "one90": 1234,
+            "one95": 389,
+            "split": 65,
+            "genes": 855,
+            "distinct": 855,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 27244,
+            "annotated_junctions_recovered": 26043,
+            "expressed_annotated_splice_junctions": 48061,
+            "expressed_junctions_recovered": 25695,
+            "protein": 3875,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 23037,
+            "output_bases": 18474062,
+            "eligible": 14187,
+            "query90": 12287,
+            "reciprocal90": 1526,
+            "one90": 1235,
+            "one95": 389,
+            "split": 69,
+            "genes": 855,
+            "distinct": 855,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 27240,
+            "annotated_junctions_recovered": 26039,
+            "expressed_annotated_splice_junctions": 48061,
+            "expressed_junctions_recovered": 25691,
+            "protein": 3875,
+            "extensions": 13
+          },
+          "previous_both": {
+            "output_records": 23048,
+            "output_bases": 18489952,
+            "eligible": 14187,
+            "query90": 12289,
+            "reciprocal90": 1528,
+            "one90": 1236,
+            "one95": 390,
+            "split": 70,
+            "genes": 856,
+            "distinct": 856,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 27245,
+            "annotated_junctions_recovered": 26041,
+            "expressed_annotated_splice_junctions": 48061,
+            "expressed_junctions_recovered": 25693,
+            "protein": 3876,
+            "extensions": 13
+          },
+          "discount_only": {
+            "one90": 1235,
+            "one95": 389,
+            "split": 69,
+            "output_records": 23037,
+            "extensions": 13
+          }
+        },
+        "checks": {
+          "gfa_paths": 23048,
+          "spanning_orfs": 5
+        },
+        "changes": {
+          "withheld": [
+            "tx1347",
+            "tx21181",
+            "tx22740",
+            "tx22850",
+            "tx22851",
+            "tx22937",
+            "tx6322",
+            "tx8393"
+          ],
+          "kept": 5,
+          "new_extensions": [],
+          "old_split_new": [
+            "tx22850",
+            "tx22937",
+            "tx6322",
+            "tx8393"
+          ],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 11,
+          "combined_split": [
+            "tx23042"
+          ],
+          "novel_branches": 0,
+          "retained_branches": 11
+        },
+        "assembly": "GCF_000189635.1",
+        "discount_only_changes": []
+      },
+      "SRR31059543": {
+        "species": "Dictyostelium discoideum",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 8459,
+        "input_sha256": {
+          "quant": "69c18c16532bb9461b4d3f60a4c7dc989a612543b8ae35de4bcc3de98734ac75",
+          "ref": "8b4f14ac9abbb275447ef1b4ff51343f2c81920dbf0ca4a603b0a09943ad76d9",
+          "dna": "6f8307eb5ff78950071f2460d554bf790b3f7c36819bc7c0bf3631db751ff055",
+          "gff": "78c1919a0a4d13841e676c2634ba8ee2a77e08a38e63fd27e81f3bf3c9a19b98",
+          "eligible_proteins": "34a256aa610e9f69fb6e31cbeb4031faf2820d0c3c527008d3de7044332f033e",
+          "uncompressed_reads": [
+            "43e4362c37bd9bef8b8521c2a6ef808b3463bcd8b8735308fc2dbc15bab0c6d3",
+            "5b8d2eabae7d490fe9a6cf29f710e54ca1bf68c14e2053af740923baa127bba0"
+          ],
+          "nuclear_ids": "9574f5923aa0285532ee2305bd7e01938c211092b4125301933469f72c1488f6"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "c0a0e6b6c7fca544d9593e4954cf2f95c443e579c83bfcbb4016206adcc00dfd",
+            "conf.tsv": "50234503721365ff1c512745325cfacec9d1565fbc965962e13093eddbfaeb0d",
+            "graph.gfa": "ae3c64c8c9fa9bee5ac797915f02d7aeafc57c65379e88b3d7248302d822e466",
+            "removed.fa": "bbc667730bc7497686ae7d5fa8f23f567748804b9dbc062ca3aa7f0c9fc129be"
+          },
+          "previous_extension": {
+            "tx.fa": "1355333702a8f0dfd795b22171e98948f77b1767dc74ea9ce7512c98b34115ab",
+            "conf.tsv": "964f515b705225a99416cec0cc9adb608215f637da200d2224f53f060ccbf101",
+            "graph.gfa": "70884193fe6892f63e7d1fa121024b74623e8cf8bd14a350145d372e038950f6",
+            "removed.fa": "bbc667730bc7497686ae7d5fa8f23f567748804b9dbc062ca3aa7f0c9fc129be"
+          },
+          "extension": {
+            "tx.fa": "1355333702a8f0dfd795b22171e98948f77b1767dc74ea9ce7512c98b34115ab",
+            "conf.tsv": "964f515b705225a99416cec0cc9adb608215f637da200d2224f53f060ccbf101",
+            "graph.gfa": "70884193fe6892f63e7d1fa121024b74623e8cf8bd14a350145d372e038950f6",
+            "removed.fa": "bbc667730bc7497686ae7d5fa8f23f567748804b9dbc062ca3aa7f0c9fc129be"
+          },
+          "both": {
+            "tx.fa": "6de462643ad389d91845d7a9788f2943cebb104b59c06a6faa0a7d1a14054a2f",
+            "conf.tsv": "e2ff1e03ac4d979262c2fdfe6bb2d3efc8dd1ad8d199fb8897706ec778b08d69",
+            "graph.gfa": "7321eb8bbf489a5372d93951690e9af73eb04c399647cbb056811d1cacda1cbd",
+            "removed.fa": "bbc667730bc7497686ae7d5fa8f23f567748804b9dbc062ca3aa7f0c9fc129be"
+          },
+          "previous_both": {
+            "tx.fa": "6de462643ad389d91845d7a9788f2943cebb104b59c06a6faa0a7d1a14054a2f",
+            "conf.tsv": "e2ff1e03ac4d979262c2fdfe6bb2d3efc8dd1ad8d199fb8897706ec778b08d69",
+            "graph.gfa": "7321eb8bbf489a5372d93951690e9af73eb04c399647cbb056811d1cacda1cbd",
+            "removed.fa": "bbc667730bc7497686ae7d5fa8f23f567748804b9dbc062ca3aa7f0c9fc129be"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 13459,
+            "output_bases": 9113871,
+            "eligible": 9196,
+            "query90": 9987,
+            "reciprocal90": 1238,
+            "one90": 1113,
+            "one95": 539,
+            "split": 38,
+            "genes": 717,
+            "distinct": 717,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6128,
+            "annotated_junctions_recovered": 5481,
+            "expressed_annotated_splice_junctions": 12798,
+            "expressed_junctions_recovered": 5470,
+            "protein": 898,
+            "extensions": 3
+          },
+          "both": {
+            "output_records": 13464,
+            "output_bases": 9118168,
+            "eligible": 9196,
+            "query90": 9990,
+            "reciprocal90": 1239,
+            "one90": 1113,
+            "one95": 539,
+            "split": 39,
+            "genes": 717,
+            "distinct": 717,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6128,
+            "annotated_junctions_recovered": 5481,
+            "expressed_annotated_splice_junctions": 12798,
+            "expressed_junctions_recovered": 5470,
+            "protein": 898,
+            "extensions": 3
+          },
+          "default": {
+            "output_records": 13459,
+            "output_bases": 9113164,
+            "eligible": 9196,
+            "query90": 9988,
+            "reciprocal90": 1237,
+            "one90": 1113,
+            "one95": 539,
+            "split": 38,
+            "genes": 717,
+            "distinct": 717,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6129,
+            "annotated_junctions_recovered": 5482,
+            "expressed_annotated_splice_junctions": 12798,
+            "expressed_junctions_recovered": 5471,
+            "protein": 898,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 13459,
+            "output_bases": 9113871,
+            "eligible": 9196,
+            "query90": 9987,
+            "reciprocal90": 1238,
+            "one90": 1113,
+            "one95": 539,
+            "split": 38,
+            "genes": 717,
+            "distinct": 717,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6128,
+            "annotated_junctions_recovered": 5481,
+            "expressed_annotated_splice_junctions": 12798,
+            "expressed_junctions_recovered": 5470,
+            "protein": 898,
+            "extensions": 3
+          },
+          "previous_both": {
+            "output_records": 13464,
+            "output_bases": 9118168,
+            "eligible": 9196,
+            "query90": 9990,
+            "reciprocal90": 1239,
+            "one90": 1113,
+            "one95": 539,
+            "split": 39,
+            "genes": 717,
+            "distinct": 717,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6128,
+            "annotated_junctions_recovered": 5481,
+            "expressed_annotated_splice_junctions": 12798,
+            "expressed_junctions_recovered": 5470,
+            "protein": 898,
+            "extensions": 3
+          },
+          "discount_only": {
+            "one90": 1113,
+            "one95": 539,
+            "split": 38,
+            "output_records": 13459,
+            "extensions": 3
+          }
+        },
+        "checks": {
+          "gfa_paths": 13464,
+          "spanning_orfs": 3
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 3,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 5,
+          "combined_split": [
+            "tx13462"
+          ],
+          "novel_branches": 0,
+          "retained_branches": 5
+        },
+        "assembly": "GCF_000004695.1",
+        "discount_only_changes": []
+      },
+      "SRR10584696": {
+        "species": "Emiliania huxleyi",
+        "pairs": 1000000,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 15501,
+        "input_sha256": {
+          "quant": "4d5f8396da7615522aacb6665180b0f52d2946e29d15814bbfea5ec4407030db",
+          "ref": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3",
+          "dna": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944",
+          "gff": "4ba4196ef5c30599e7c70a34f78e04a13c587d35cc6bf64298aa3e9b8b72b92e",
+          "eligible_proteins": "5935cb53cfa52d22bafb0defaa33907be88ced184f4a03e4acb67ae4aa349ef1",
+          "uncompressed_reads": [
+            "5f8bb09219f8ed97bc95e122fb54312a1c737cb51ec042ac0e386f681d65a951",
+            "bfa5efd14d96a5563b54786739d4ef60d5e9e6054b0189c1ae7c8de7aaa6177f"
+          ],
+          "nuclear_ids": "c6c3a3718197b2d282904ad9422564fae9023b985f237de215998bf24bd62019"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "dedc7a10139447e1308df2a2b9a47d69f67fed50a946774116e38dbaa3a27360",
+            "conf.tsv": "8101b87432c6457da529799af9088e23ca465ed8966412860db069ef8d49a640",
+            "graph.gfa": "ae378f4d16615521aa25835b9c3f38becc2686c5f91a807d18062de495dcc70a",
+            "removed.fa": "c46f1808cae670c60b6bc9803ceda19d90884424cefe7c3a77b2995e0ffaf82d"
+          },
+          "previous_extension": {
+            "tx.fa": "3a7184dcdeb0210342763000ec107d778733ce3654ce94fb34dce3722d3e7ea3",
+            "conf.tsv": "f8365b6f311ff6dacd5138c3c25ed137df49bd368ad0c1e1250aaa98a7fcdd56",
+            "graph.gfa": "8520689a2f23203769a0622b51de6f83d4bf7b0cf87e3625f5367af1d1ec0810",
+            "removed.fa": "c46f1808cae670c60b6bc9803ceda19d90884424cefe7c3a77b2995e0ffaf82d"
+          },
+          "extension": {
+            "tx.fa": "3a7184dcdeb0210342763000ec107d778733ce3654ce94fb34dce3722d3e7ea3",
+            "conf.tsv": "f8365b6f311ff6dacd5138c3c25ed137df49bd368ad0c1e1250aaa98a7fcdd56",
+            "graph.gfa": "8520689a2f23203769a0622b51de6f83d4bf7b0cf87e3625f5367af1d1ec0810",
+            "removed.fa": "c46f1808cae670c60b6bc9803ceda19d90884424cefe7c3a77b2995e0ffaf82d"
+          },
+          "both": {
+            "tx.fa": "a3ffc6274c976640b316edb2197fc6942159fa740b331392320b0a6ac18abe82",
+            "conf.tsv": "92e8269330787a37e994f4afe475b7d251a0729ef29d807ede6b45d1128d2a40",
+            "graph.gfa": "083c96fa1784d09c3362416c5b373ab16a625067076bcf23768959001f9b4473",
+            "removed.fa": "c46f1808cae670c60b6bc9803ceda19d90884424cefe7c3a77b2995e0ffaf82d"
+          },
+          "previous_both": {
+            "tx.fa": "a3ffc6274c976640b316edb2197fc6942159fa740b331392320b0a6ac18abe82",
+            "conf.tsv": "92e8269330787a37e994f4afe475b7d251a0729ef29d807ede6b45d1128d2a40",
+            "graph.gfa": "083c96fa1784d09c3362416c5b373ab16a625067076bcf23768959001f9b4473",
+            "removed.fa": "c46f1808cae670c60b6bc9803ceda19d90884424cefe7c3a77b2995e0ffaf82d"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 19591,
+            "output_bases": 13546651,
+            "eligible": 20169,
+            "query90": 5861,
+            "reciprocal90": 1342,
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "genes": 277,
+            "distinct": 277,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 18018,
+            "annotated_junctions_recovered": 8758,
+            "expressed_annotated_splice_junctions": 62131,
+            "expressed_junctions_recovered": 8649,
+            "protein": 661,
+            "extensions": 11
+          },
+          "both": {
+            "output_records": 19600,
+            "output_bases": 13552691,
+            "eligible": 20169,
+            "query90": 5862,
+            "reciprocal90": 1342,
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "genes": 277,
+            "distinct": 277,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 18019,
+            "annotated_junctions_recovered": 8758,
+            "expressed_annotated_splice_junctions": 62131,
+            "expressed_junctions_recovered": 8649,
+            "protein": 661,
+            "extensions": 11
+          },
+          "default": {
+            "output_records": 19591,
+            "output_bases": 13543738,
+            "eligible": 20169,
+            "query90": 5861,
+            "reciprocal90": 1342,
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "genes": 277,
+            "distinct": 277,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 18017,
+            "annotated_junctions_recovered": 8757,
+            "expressed_annotated_splice_junctions": 62131,
+            "expressed_junctions_recovered": 8648,
+            "protein": 661,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 19591,
+            "output_bases": 13546651,
+            "eligible": 20169,
+            "query90": 5861,
+            "reciprocal90": 1342,
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "genes": 277,
+            "distinct": 277,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 18018,
+            "annotated_junctions_recovered": 8758,
+            "expressed_annotated_splice_junctions": 62131,
+            "expressed_junctions_recovered": 8649,
+            "protein": 661,
+            "extensions": 11
+          },
+          "previous_both": {
+            "output_records": 19600,
+            "output_bases": 13552691,
+            "eligible": 20169,
+            "query90": 5862,
+            "reciprocal90": 1342,
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "genes": 277,
+            "distinct": 277,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 18019,
+            "annotated_junctions_recovered": 8758,
+            "expressed_annotated_splice_junctions": 62131,
+            "expressed_junctions_recovered": 8649,
+            "protein": 661,
+            "extensions": 11
+          },
+          "discount_only": {
+            "one90": 815,
+            "one95": 432,
+            "split": 105,
+            "output_records": 19591,
+            "extensions": 11
+          }
+        },
+        "checks": {
+          "gfa_paths": 19600,
+          "spanning_orfs": 11
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 11,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 9,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 9
+        },
+        "assembly": "GCF_000372725.1",
+        "discount_only_changes": []
+      },
+      "SRR6475615": {
+        "species": "Guillardia theta",
+        "pairs": 1000000,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 12871,
+        "input_sha256": {
+          "quant": "f09fca1ad947899dd9b46dfc7d82f1841fb479318912fba9941849b22705cc22",
+          "ref": "f9aa9d600c103375b6212f8b339e5b71c9592e13f09e9c13b0b361da8f17f36c",
+          "dna": "73f3da5868d89711d27a84115a6f2e0ca23b128a1d27aa203b47f6ea0e975e47",
+          "gff": "2be678d2b8dfe0490b541f0a4b1acd3e18a53780bae3c774884e9c505123f131",
+          "eligible_proteins": "2f30e731d8baed22f58bdd943032d481484a1618882e365cfd4b90e3f5c20ccc",
+          "uncompressed_reads": [
+            "7b16296a5d59e65bf5b985f857eee014bc6685ef9297fddfe514e8613326ed0f",
+            "f3cf1d8e4415cfd86c21fd2f6b178b7585fc2ff49741ad3e9629376a43927894"
+          ],
+          "nuclear_ids": "cf81c0707557c48aba8ebbd021c505f749711c9eff96c53b3dae42983bcc94e4"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "208384a35cae7fe2716f32460ebf271c133cf137716d485356e0b1100f1a1191",
+            "conf.tsv": "c69b994da031ed25fd84618170890ea7fec375b06fe8dc2c3bafb8ec92894d3f",
+            "graph.gfa": "4a55a79657f9d5566e4a6b4c2e17d051671ee150a5b0bc48cefe9ddb154bc179",
+            "removed.fa": "6de147e305655bb6767788a447c694eaed9204f520ea912723511412fa1216d5"
+          },
+          "previous_extension": {
+            "tx.fa": "50aa429f6d549f139c2717809a2167f9f032e4fcae3c0381ea646bdf061a752b",
+            "conf.tsv": "f0aa2e2ff321fb6613e01416b19496f4fae085c592caf228b079c446c0993410",
+            "graph.gfa": "bb4deae032532505cdf2e502abd8426fa59b3e556386aa38b0d98080ecaedb2b",
+            "removed.fa": "6de147e305655bb6767788a447c694eaed9204f520ea912723511412fa1216d5"
+          },
+          "extension": {
+            "tx.fa": "ad0d451d2732bd9c4acaa2802c0cbda6426e39854ecae22ca601482a8445658f",
+            "conf.tsv": "d871baa6ba511ebec64f3f306ac0fe4feb61b938f7a487e08c0c936c7f8259fd",
+            "graph.gfa": "8f15934b472f0dfcd7e602268a59ac5a6259feba977bb5e890893f4c27ea4676",
+            "removed.fa": "6de147e305655bb6767788a447c694eaed9204f520ea912723511412fa1216d5"
+          },
+          "both": {
+            "tx.fa": "9fe9084e3c268a62019ca46d6be665db1f3fd7715eff55dc70174c36578c92b3",
+            "conf.tsv": "e8e50679c8f7a8b389cf7ff495d502fa1f38918e0c6442a20a5f160dad0a6070",
+            "graph.gfa": "47c36001890c02ad6f54229cf4e237c598943c7325b314a720ea32f63e2d3da2",
+            "removed.fa": "6de147e305655bb6767788a447c694eaed9204f520ea912723511412fa1216d5"
+          },
+          "previous_both": {
+            "tx.fa": "5befd176381f6bbeac757b0f49a6f3d5960eb0bb00c61f8a9ab8ec414aed3cef",
+            "conf.tsv": "89103b52f71e50d9acaa13e7e72b8e69b5b2dd94e5a723f90ebbf031654b6380",
+            "graph.gfa": "3796acecfafb21f27aa3b3348bcb89417389561d1e54ec9ef17aeb6fc317cd2a",
+            "removed.fa": "6de147e305655bb6767788a447c694eaed9204f520ea912723511412fa1216d5"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 16642,
+            "output_bases": 16572912,
+            "eligible": 16049,
+            "query90": 5482,
+            "reciprocal90": 1669,
+            "one90": 1387,
+            "one95": 938,
+            "split": 20,
+            "genes": 866,
+            "distinct": 866,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 44901,
+            "annotated_junctions_recovered": 30840,
+            "expressed_annotated_splice_junctions": 96716,
+            "expressed_junctions_recovered": 30781,
+            "protein": 1652,
+            "extensions": 12
+          },
+          "both": {
+            "output_records": 16660,
+            "output_bases": 16592489,
+            "eligible": 16049,
+            "query90": 5488,
+            "reciprocal90": 1672,
+            "one90": 1388,
+            "one95": 938,
+            "split": 20,
+            "genes": 867,
+            "distinct": 867,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 44909,
+            "annotated_junctions_recovered": 30846,
+            "expressed_annotated_splice_junctions": 96716,
+            "expressed_junctions_recovered": 30787,
+            "protein": 1653,
+            "extensions": 12
+          },
+          "default": {
+            "output_records": 16642,
+            "output_bases": 16566198,
+            "eligible": 16049,
+            "query90": 5483,
+            "reciprocal90": 1669,
+            "one90": 1387,
+            "one95": 938,
+            "split": 20,
+            "genes": 866,
+            "distinct": 866,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 44896,
+            "annotated_junctions_recovered": 30837,
+            "expressed_annotated_splice_junctions": 96716,
+            "expressed_junctions_recovered": 30778,
+            "protein": 1652,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 16642,
+            "output_bases": 16573669,
+            "eligible": 16049,
+            "query90": 5481,
+            "reciprocal90": 1668,
+            "one90": 1387,
+            "one95": 938,
+            "split": 20,
+            "genes": 866,
+            "distinct": 866,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 44901,
+            "annotated_junctions_recovered": 30840,
+            "expressed_annotated_splice_junctions": 96716,
+            "expressed_junctions_recovered": 30781,
+            "protein": 1652,
+            "extensions": 13
+          },
+          "previous_both": {
+            "output_records": 16660,
+            "output_bases": 16593246,
+            "eligible": 16049,
+            "query90": 5487,
+            "reciprocal90": 1671,
+            "one90": 1388,
+            "one95": 938,
+            "split": 20,
+            "genes": 867,
+            "distinct": 867,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 44909,
+            "annotated_junctions_recovered": 30846,
+            "expressed_annotated_splice_junctions": 96716,
+            "expressed_junctions_recovered": 30787,
+            "protein": 1653,
+            "extensions": 13
+          },
+          "discount_only": {
+            "one90": 1387,
+            "one95": 938,
+            "split": 20,
+            "output_records": 16642,
+            "extensions": 13
+          }
+        },
+        "checks": {
+          "gfa_paths": 16660,
+          "spanning_orfs": 12
+        },
+        "changes": {
+          "withheld": [
+            "tx16073"
+          ],
+          "kept": 12,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": [],
+          "branches": 18,
+          "combined_split": [],
+          "novel_branches": 0,
+          "retained_branches": 18
+        },
+        "assembly": "GCF_000315625.1",
+        "discount_only_changes": []
+      },
+      "SRR32097004": {
+        "species": "Naegleria gruberi",
+        "pairs": 1000000,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 10280,
+        "input_sha256": {
+          "quant": "41e4aee23b0f53f623c93fb2a6076d668a02e0ab332983891f9b63b68d2b4c03",
+          "ref": "e4802e31a317f20f39ecccec0395dfe6f1dacb2e02c6413819d478382410a3ac",
+          "dna": "b95145971c4fb44ceedb2baa702485716f6b2497dfcc4a83a0dc328b275b414c",
+          "gff": "81f528313e096d885ff1fb0c63f05b6746d1850a5d0e0f2364756f370a05f6bf",
+          "eligible_proteins": "01ba687c7994233ad458baba708930aea898ff4253c62554ecba93d7dcb1f1c1",
+          "uncompressed_reads": [
+            "0a63194423604e00b6e9919b2bda53550931e5544e2bdb26f275880a84a7f2a4",
+            "9dd8865d3304a1836933847a6f8c81cca1eaddde5deabf9501af951666f4e8ab"
+          ],
+          "nuclear_ids": "f1be3207408549451c285a224a3286665c3015e5ca56ca73430b1fc99bd8afdf"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "b29d15460508c15d0a20ed56ddf48e053d1fea4d9ed6b08b9aa0d0ccec7eaa0e",
+            "conf.tsv": "49f5d8e51a8c3a8c1ad096b0a2b467b55b5be06f0db5f1f321cc72fa8d02fd17",
+            "graph.gfa": "941a9899c0e1982550bd96ba1a84eb945f40616bb2c5949fb2084749a53e0c0a",
+            "removed.fa": "2236c6b38dc8446548b43625ee5ad974dd7626df51ae43190fec39053c0eda05"
+          },
+          "previous_extension": {
+            "tx.fa": "f1ef40c169b553bbb41dd46834361c6bbb35f1e20d97e63c42eacdf3337162d5",
+            "conf.tsv": "bf6f3907acc185101022d0d2e93a614a4bb9c3759118baa805f5a1d45ee1b2e5",
+            "graph.gfa": "4538b569b8009da0d19598055eb9841b91f6c8c93813c73a212be51dc6473501",
+            "removed.fa": "2236c6b38dc8446548b43625ee5ad974dd7626df51ae43190fec39053c0eda05"
+          },
+          "extension": {
+            "tx.fa": "95bfbac236aacb02685fd1dfa6b3e6f4d03fc038d0321611c0ed03b011cac726",
+            "conf.tsv": "ced9aa172c3e25e34a28cdeec409a805e2296bf94b3b6317a6026025cd65282e",
+            "graph.gfa": "764c211c86105ae3b3c7c85f410f2c90c0f19a984f9ccd965f33f1e053d606ea",
+            "removed.fa": "2236c6b38dc8446548b43625ee5ad974dd7626df51ae43190fec39053c0eda05"
+          },
+          "both": {
+            "tx.fa": "4c8e1693661ee7c859d74cd0e3f0175dfffd1040d7666251a04807a9c08e139e",
+            "conf.tsv": "7a6e739eb8b7f3ae44d537e079a0cd8d3331f3ca63dc9e8a9e903f863cd4e178",
+            "graph.gfa": "52a4f18b58a0b785b39bac8eaa2058d14e6c3e3a80765dfa0f85d48886bf5a61",
+            "removed.fa": "2236c6b38dc8446548b43625ee5ad974dd7626df51ae43190fec39053c0eda05"
+          },
+          "previous_both": {
+            "tx.fa": "54083ddb1eb7fb85dec728d3b34517403d210e3046e17adbbcfc4a8c675e904a",
+            "conf.tsv": "b7657323fa6c0c41fa56c002dd42fd0550f2c5b633e23294b4a4b0df8997e172",
+            "graph.gfa": "0272628b19242d69fab5c2082ffee96358d667f85d6d3a3b927567b6544d9092",
+            "removed.fa": "2236c6b38dc8446548b43625ee5ad974dd7626df51ae43190fec39053c0eda05"
+          }
+        },
+        "scores": {
+          "extension": {
+            "output_records": 20506,
+            "output_bases": 21626902,
+            "eligible": 10876,
+            "query90": 12696,
+            "reciprocal90": 4431,
+            "one90": 2395,
+            "one95": 1700,
+            "split": 61,
+            "genes": 907,
+            "distinct": 907,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 5548,
+            "annotated_junctions_recovered": 3925,
+            "expressed_annotated_splice_junctions": 8119,
+            "expressed_junctions_recovered": 3916,
+            "protein": 1695,
+            "extensions": 10
+          },
+          "both": {
+            "output_records": 20511,
+            "output_bases": 21634269,
+            "eligible": 10876,
+            "query90": 12699,
+            "reciprocal90": 4434,
+            "one90": 2395,
+            "one95": 1701,
+            "split": 61,
+            "genes": 907,
+            "distinct": 907,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 5548,
+            "annotated_junctions_recovered": 3925,
+            "expressed_annotated_splice_junctions": 8119,
+            "expressed_junctions_recovered": 3916,
+            "protein": 1697,
+            "extensions": 10
+          },
+          "default": {
+            "output_records": 20506,
+            "output_bases": 21622066,
+            "eligible": 10876,
+            "query90": 12697,
+            "reciprocal90": 4430,
+            "one90": 2394,
+            "one95": 1700,
+            "split": 60,
+            "genes": 907,
+            "distinct": 907,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 5548,
+            "annotated_junctions_recovered": 3925,
+            "expressed_annotated_splice_junctions": 8119,
+            "expressed_junctions_recovered": 3916,
+            "protein": 1695,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 20506,
+            "output_bases": 21631708,
+            "eligible": 10876,
+            "query90": 12694,
+            "reciprocal90": 4432,
+            "one90": 2395,
+            "one95": 1700,
+            "split": 61,
+            "genes": 907,
+            "distinct": 907,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 5548,
+            "annotated_junctions_recovered": 3925,
+            "expressed_annotated_splice_junctions": 8119,
+            "expressed_junctions_recovered": 3916,
+            "protein": 1695,
+            "extensions": 15
+          },
+          "previous_both": {
+            "output_records": 20511,
+            "output_bases": 21639075,
+            "eligible": 10876,
+            "query90": 12697,
+            "reciprocal90": 4435,
+            "one90": 2395,
+            "one95": 1701,
+            "split": 61,
+            "genes": 907,
+            "distinct": 907,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 5548,
+            "annotated_junctions_recovered": 3925,
+            "expressed_annotated_splice_junctions": 8119,
+            "expressed_junctions_recovered": 3916,
+            "protein": 1697,
+            "extensions": 15
+          },
+          "discount_only": {
+            "one90": 2395,
+            "one95": 1700,
+            "split": 61,
+            "output_records": 20506,
+            "extensions": 15
+          }
+        },
+        "checks": {
+          "gfa_paths": 20511,
+          "spanning_orfs": 10
+        },
+        "changes": {
+          "withheld": [
+            "tx14521",
+            "tx14653",
+            "tx18178",
+            "tx19649",
+            "tx20041"
+          ],
+          "kept": 10,
+          "new_extensions": [],
+          "old_split_new": [
+            "tx1069"
+          ],
+          "old_split_lost": [],
+          "split_new": [
+            "tx1069"
+          ],
+          "split_lost": [],
+          "branches": 5,
+          "combined_split": [
+            "tx1069"
+          ],
+          "novel_branches": 0,
+          "retained_branches": 5
+        },
+        "assembly": "GCF_000004985.1",
+        "discount_only_changes": []
+      }
+    }
+  },
+  "additional_bulk": {
+    "totals": {
+      "default": {
+        "output_records": 90926,
+        "output_bases": 51772235,
+        "eligible": 90702,
+        "query90": 68941,
+        "reciprocal90": 3821,
+        "one90": 2186,
+        "one95": 798,
+        "split": 89,
+        "genes": 1533,
+        "distinct": 1591,
+        "genes_multi": 53,
+        "additional_after_first": 58,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 79393,
+        "annotated_junctions_recovered": 77761,
+        "expressed_annotated_splice_junctions": 394672,
+        "expressed_junctions_recovered": 77421,
+        "protein": 5427,
+        "extensions": 0,
+        "junction_precision_pct": 97.94440315896867,
+        "f1_pct": 2.4071178452661486
+      },
+      "previous_extension": {
+        "output_records": 90926,
+        "output_bases": 51802350,
+        "eligible": 90702,
+        "query90": 68939,
+        "reciprocal90": 3824,
+        "one90": 2188,
+        "one95": 799,
+        "split": 89,
+        "genes": 1533,
+        "distinct": 1593,
+        "genes_multi": 55,
+        "additional_after_first": 60,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 79400,
+        "annotated_junctions_recovered": 77767,
+        "expressed_annotated_splice_junctions": 394672,
+        "expressed_junctions_recovered": 77427,
+        "protein": 5436,
+        "extensions": 71,
+        "junction_precision_pct": 97.94332493702771,
+        "f1_pct": 2.409320148875724
+      },
+      "extension": {
+        "output_records": 90926,
+        "output_bases": 51793824,
+        "eligible": 90702,
+        "query90": 68940,
+        "reciprocal90": 3824,
+        "one90": 2188,
+        "one95": 799,
+        "split": 89,
+        "genes": 1533,
+        "distinct": 1593,
+        "genes_multi": 55,
+        "additional_after_first": 60,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 79400,
+        "annotated_junctions_recovered": 77767,
+        "expressed_annotated_splice_junctions": 394672,
+        "expressed_junctions_recovered": 77427,
+        "protein": 5434,
+        "extensions": 52,
+        "junction_precision_pct": 97.94332493702771,
+        "f1_pct": 2.409320148875724
+      }
+    },
+    "samples": {
+      "ERR16803549": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 583682,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 10548,
+        "input_sha256": {
+          "reads": [
+            "0ae33fe24633aaf8fd7d3ccab977f631bcbc532b775aa0978605945e66b58645",
+            "b0963034524295f5f6c81d6620c7d0e70ea2faa023c3ad2f600aee3e2e23c6fd"
+          ],
+          "quant": "087680de4c9765bea7839389e7fa90c72865016196d5a0ac379e0439d52216f8",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "0e7c9568f343803c3c80a6ad7f0a225595a033ffab67f8e98b61d6aabfcc14c1"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "75e4f9a8afeb3621c7d56a29e53e483ab61abfa51199f807ae38615ff22c30dc",
+            "conf.tsv": "ca50c38457adfc6cc2ce0ec0ed91629a8c96dc0a6ab0e17f821c3a26a1e3aee6",
+            "graph.gfa": "bd0bd29fc4ab721e143ee71e6c1ea6ddb9bdac0b0e776031fa375208941d9be3",
+            "removed.fa": "2d60ed5af00a6dceaa297484748df9feafd0b5800260bce4aaaa6b124a736b1d"
+          },
+          "previous_extension": {
+            "tx.fa": "0ce34bb4c31f9783926f144c11ca7c8947905d2cfaacdb0cc2e869bcf8d052af",
+            "conf.tsv": "d44071bbde524cc2c7ecb44734a6daf8162fce9866f1a074a8e27092e1e55b86",
+            "graph.gfa": "c20b5ae5d2bac5ca64a5d4c901b2d9c39c88ce36f80e890e5d34fa82ca54e59e",
+            "removed.fa": "2d60ed5af00a6dceaa297484748df9feafd0b5800260bce4aaaa6b124a736b1d"
+          },
+          "extension": {
+            "tx.fa": "af1834caf6f5a783d27b52bcbf10b8d93fbfd0df3891b0b0eab190335126ddb3",
+            "conf.tsv": "3684ebf9ec6390a65a19dcc859b9101983df88a6188629e75231470aedea8926",
+            "graph.gfa": "fcf86db829064f27446273b1bdd207ac9d2519a07dcb7748743c1bb8c99832f4",
+            "removed.fa": "2d60ed5af00a6dceaa297484748df9feafd0b5800260bce4aaaa6b124a736b1d"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 12727,
+            "output_bases": 5340726,
+            "eligible": 11111,
+            "query90": 8879,
+            "reciprocal90": 64,
+            "one90": 36,
+            "one95": 11,
+            "split": 43,
+            "genes": 15,
+            "distinct": 15,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 9195,
+            "annotated_junctions_recovered": 9047,
+            "expressed_annotated_splice_junctions": 57923,
+            "expressed_junctions_recovered": 9037,
+            "protein": 367,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 12727,
+            "output_bases": 5343058,
+            "eligible": 11111,
+            "query90": 8879,
+            "reciprocal90": 64,
+            "one90": 36,
+            "one95": 11,
+            "split": 43,
+            "genes": 15,
+            "distinct": 15,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 9195,
+            "annotated_junctions_recovered": 9047,
+            "expressed_annotated_splice_junctions": 57923,
+            "expressed_junctions_recovered": 9037,
+            "protein": 369,
+            "extensions": 7
+          },
+          "extension": {
+            "output_records": 12727,
+            "output_bases": 5341675,
+            "eligible": 11111,
+            "query90": 8879,
+            "reciprocal90": 64,
+            "one90": 36,
+            "one95": 11,
+            "split": 43,
+            "genes": 15,
+            "distinct": 15,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 9195,
+            "annotated_junctions_recovered": 9047,
+            "expressed_annotated_splice_junctions": 57923,
+            "expressed_junctions_recovered": 9037,
+            "protein": 368,
+            "extensions": 3
+          }
+        },
+        "checks": {
+          "gfa_paths": 12727,
+          "spanning_orfs": 3
+        },
+        "changes": {
+          "withheld": [
+            "tx10402",
+            "tx1804",
+            "tx2330",
+            "tx5904"
+          ],
+          "kept": 3,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "ERR16804251": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 569621,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 8269,
+        "input_sha256": {
+          "reads": [
+            "272b33fc3f9f1db5a2c700579a06b437cf9f44a0340243bffdd96f04d7c76b48",
+            "de4f574f1fa455553cadce26d97e4fecc008fdecf6570e83b5cb6990a094164f"
+          ],
+          "quant": "1ae06d9e7a992e2d634bab0087980ab01ddbf380fb6575ca8b425f2c16706fdd",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "bb2e68b6dd6b6b4b169f5acb547d353febd3cfbb9ffdf3f48af1d31edecededa"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "3a6465e0962d07393144cae8a6af3f55e7bd9806a5e8fec9155ce3e294df97e6",
+            "conf.tsv": "e9f64c58e746ade4e84e181ab3af9dc3d87bfb3a78b4f1c33e175006c7abf0fe",
+            "graph.gfa": "c10533ef7a021a4a3c38e8271dea1e10b9b8b3111924a37a2dc0371c415bd87e",
+            "removed.fa": "89c6bf9eea8a94d1c7c69d3d74d0710128dcd6af53ba1128603c9887d5efb0f2"
+          },
+          "previous_extension": {
+            "tx.fa": "2c383d6a8abbf3a2e3b6917f03a3c9d6f1d8e4e364d3c9c1c72e1fa6c09e93b6",
+            "conf.tsv": "86f4992379e03deb117b3095331d57f7dfeff1fd2ea63a803f0a51c925d5a2a6",
+            "graph.gfa": "e5f114f4522e4885e0167f2f0f4a07883405637a26c0d3e5aeb31e0240562cf0",
+            "removed.fa": "89c6bf9eea8a94d1c7c69d3d74d0710128dcd6af53ba1128603c9887d5efb0f2"
+          },
+          "extension": {
+            "tx.fa": "206c07217315e5e0ed6b86d85318629b8a22444e3c82a3cfbf5992b68a20847c",
+            "conf.tsv": "4f59f10d9145b9a8cc72d25a5ba57f48a8ee70b1e6f0d4b668bb898e9d2f98af",
+            "graph.gfa": "88b3fdf528f74e4328e53500a099c20d5b2df5b1e0f7f187930a3517de3b8b10",
+            "removed.fa": "89c6bf9eea8a94d1c7c69d3d74d0710128dcd6af53ba1128603c9887d5efb0f2"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 10023,
+            "output_bases": 4218789,
+            "eligible": 8693,
+            "query90": 7042,
+            "reciprocal90": 43,
+            "one90": 21,
+            "one95": 6,
+            "split": 13,
+            "genes": 11,
+            "distinct": 11,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6120,
+            "annotated_junctions_recovered": 6018,
+            "expressed_annotated_splice_junctions": 47463,
+            "expressed_junctions_recovered": 6011,
+            "protein": 192,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 10023,
+            "output_bases": 4225038,
+            "eligible": 8693,
+            "query90": 7042,
+            "reciprocal90": 43,
+            "one90": 21,
+            "one95": 6,
+            "split": 13,
+            "genes": 11,
+            "distinct": 11,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6122,
+            "annotated_junctions_recovered": 6019,
+            "expressed_annotated_splice_junctions": 47463,
+            "expressed_junctions_recovered": 6012,
+            "protein": 192,
+            "extensions": 17
+          },
+          "extension": {
+            "output_records": 10023,
+            "output_bases": 4221086,
+            "eligible": 8693,
+            "query90": 7042,
+            "reciprocal90": 43,
+            "one90": 21,
+            "one95": 6,
+            "split": 13,
+            "genes": 11,
+            "distinct": 11,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 6122,
+            "annotated_junctions_recovered": 6019,
+            "expressed_annotated_splice_junctions": 47463,
+            "expressed_junctions_recovered": 6012,
+            "protein": 192,
+            "extensions": 9
+          }
+        },
+        "checks": {
+          "gfa_paths": 10023,
+          "spanning_orfs": 9
+        },
+        "changes": {
+          "withheld": [
+            "tx1414",
+            "tx321",
+            "tx7618",
+            "tx8117",
+            "tx8485",
+            "tx8572",
+            "tx8718",
+            "tx9890"
+          ],
+          "kept": 9,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "SRR4733601": {
+        "species": "Drosophila melanogaster",
+        "pairs": 1212572,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 6901,
+        "input_sha256": {
+          "reads": [
+            "ad3bc4f66b2eec128965247a7d69769946c5537e27715e01b2bec6b0a65960b5",
+            "04691e6ef4f9d695056315a1fa956ee97f251f2bd7a12b4daa0371e70a411e5a"
+          ],
+          "quant": "3b05a08f6d4f7fceaf5c4f97995929fc06e861156e6c10d9bb21663d8ad607de",
+          "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+          "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+          "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b",
+          "eligible_proteins": "c5f2037f67b37dc18bf6a1a520cd33549b1638551f75f47395540e4c55bb12d8"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "613b5c126bdf96d94d25de70524efd0ff4fad3fc33e6d82c60abbbb9daeda6e6",
+            "conf.tsv": "93036a0f13c8408c21d64b9c238ecb1eea9c1d5430dbffd2d02ac76116b83380",
+            "graph.gfa": "66b08a5298a749d3ecf98f3ab35a37191b8d7c06ca3f7cd9a5cf5a9714e457af",
+            "removed.fa": "79cbc778497306d2d5d2de949ada5aa3fb0ae2851bb642bbb74f099537172ea0"
+          },
+          "previous_extension": {
+            "tx.fa": "9f60ec1b6e4becf18c6993ba773cd8b21f4568dbd1d6203b6be11e98e077c4ce",
+            "conf.tsv": "fa1134fc5939e9566f7a21aaa8c22b16c1ef49810134a268730e1298e0951f77",
+            "graph.gfa": "6c4502fd42b20e95251b5a032c912704409b8b6e596bafd7c46e8b2234ddcef4",
+            "removed.fa": "79cbc778497306d2d5d2de949ada5aa3fb0ae2851bb642bbb74f099537172ea0"
+          },
+          "extension": {
+            "tx.fa": "9f60ec1b6e4becf18c6993ba773cd8b21f4568dbd1d6203b6be11e98e077c4ce",
+            "conf.tsv": "fa1134fc5939e9566f7a21aaa8c22b16c1ef49810134a268730e1298e0951f77",
+            "graph.gfa": "6c4502fd42b20e95251b5a032c912704409b8b6e596bafd7c46e8b2234ddcef4",
+            "removed.fa": "79cbc778497306d2d5d2de949ada5aa3fb0ae2851bb642bbb74f099537172ea0"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 16546,
+            "output_bases": 7221749,
+            "eligible": 8407,
+            "query90": 12949,
+            "reciprocal90": 832,
+            "one90": 139,
+            "one95": 75,
+            "split": 1,
+            "genes": 92,
+            "distinct": 102,
+            "genes_multi": 10,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 2935,
+            "annotated_junctions_recovered": 2710,
+            "expressed_annotated_splice_junctions": 24842,
+            "expressed_junctions_recovered": 2549,
+            "protein": 123,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 16546,
+            "output_bases": 7222274,
+            "eligible": 8407,
+            "query90": 12949,
+            "reciprocal90": 832,
+            "one90": 139,
+            "one95": 75,
+            "split": 1,
+            "genes": 92,
+            "distinct": 102,
+            "genes_multi": 10,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 2935,
+            "annotated_junctions_recovered": 2710,
+            "expressed_annotated_splice_junctions": 24842,
+            "expressed_junctions_recovered": 2549,
+            "protein": 123,
+            "extensions": 4
+          },
+          "extension": {
+            "output_records": 16546,
+            "output_bases": 7222274,
+            "eligible": 8407,
+            "query90": 12949,
+            "reciprocal90": 832,
+            "one90": 139,
+            "one95": 75,
+            "split": 1,
+            "genes": 92,
+            "distinct": 102,
+            "genes_multi": 10,
+            "additional_after_first": 10,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 2935,
+            "annotated_junctions_recovered": 2710,
+            "expressed_annotated_splice_junctions": 24842,
+            "expressed_junctions_recovered": 2549,
+            "protein": 123,
+            "extensions": 4
+          }
+        },
+        "checks": {
+          "gfa_paths": 16546,
+          "spanning_orfs": 4
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 4,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "SRR12141748": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 951813,
+        "k": 31,
+        "genetic_code": 1,
+        "eligible_proteins": 7698,
+        "input_sha256": {
+          "reads": [
+            "229810c8b4c67275c24fd62c82d51ac46c235857025c8ecbd19b8cffec934f34",
+            "d25a1724591888f4a4621fe8a02ade18a7720499cbbe03b2d4e71c6c1bc17ee5"
+          ],
+          "quant": "b7d061e9bc72d1915fc36f9b6478d86b9410b49831009072559539dc6a131563",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "50a924c3a9973917d24b7b008f78e6132a58f1d6072a0e080fb475904d24e739"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "9575d5c3e8fa4cf68a679f1a347d08e88911d713de2d47d87174ba299505b5d6",
+            "conf.tsv": "825fccfc4071b6368f62586dcfae27517529c2e54a9d44521cf22e10d67857b2",
+            "graph.gfa": "d456415daab4045614ee5c08d41a9e9f4e873f420e423f29d1d85409cdcbec04",
+            "removed.fa": "1143f9ee86372dca7abaab092606713f479ff92811b1f50cc80644e4bc5c02a7"
+          },
+          "previous_extension": {
+            "tx.fa": "8d506911c956213c967a482a02b3c68771a8b54da7451d0485ae4adf343e03a8",
+            "conf.tsv": "8718523146361e3b395578dc2c1503c0a4899f771b4763b38e5a821de0058b0f",
+            "graph.gfa": "6e7f0a19c45f3206df7fa3c6d42823d1fe52c72f5bbf2fd0308abbcfadc027c4",
+            "removed.fa": "1143f9ee86372dca7abaab092606713f479ff92811b1f50cc80644e4bc5c02a7"
+          },
+          "extension": {
+            "tx.fa": "434ac8fefb50f6b8717db3de46c2a5f86e2cca30773244ce368e13766b603354",
+            "conf.tsv": "43bacc8611a50e39c3f53c8cc635bc468932c7ffca991f0185faba3e37d476b9",
+            "graph.gfa": "8e715d3c45a87fdd5bcb53741160841aeb058e7e6e05ba279acfe3cf6917f21b",
+            "removed.fa": "1143f9ee86372dca7abaab092606713f479ff92811b1f50cc80644e4bc5c02a7"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 3784,
+            "output_bases": 1238813,
+            "eligible": 8215,
+            "query90": 1655,
+            "reciprocal90": 2,
+            "one90": 1,
+            "one95": 0,
+            "split": 0,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 888,
+            "annotated_junctions_recovered": 816,
+            "expressed_annotated_splice_junctions": 36006,
+            "expressed_junctions_recovered": 813,
+            "protein": 18,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 3784,
+            "output_bases": 1241696,
+            "eligible": 8215,
+            "query90": 1655,
+            "reciprocal90": 2,
+            "one90": 1,
+            "one95": 0,
+            "split": 0,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 888,
+            "annotated_junctions_recovered": 816,
+            "expressed_annotated_splice_junctions": 36006,
+            "expressed_junctions_recovered": 813,
+            "protein": 18,
+            "extensions": 14
+          },
+          "extension": {
+            "output_records": 3784,
+            "output_bases": 1241561,
+            "eligible": 8215,
+            "query90": 1655,
+            "reciprocal90": 2,
+            "one90": 1,
+            "one95": 0,
+            "split": 0,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 888,
+            "annotated_junctions_recovered": 816,
+            "expressed_annotated_splice_junctions": 36006,
+            "expressed_junctions_recovered": 813,
+            "protein": 18,
+            "extensions": 13
+          }
+        },
+        "checks": {
+          "gfa_paths": 3784,
+          "spanning_orfs": 13
+        },
+        "changes": {
+          "withheld": [
+            "tx599"
+          ],
+          "kept": 13,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "SRR8270463": {
+        "species": "Drosophila melanogaster",
+        "pairs": 822361,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 11281,
+        "input_sha256": {
+          "reads": [
+            "11f001300990931eb6b29a25e32ec853653b3712e33d18bf097b2b33116de162",
+            "934e855595e6e957a03a63163e86f5c7a68d96e49c440eba67d1db329713d83d"
+          ],
+          "quant": "7d4463c0f212988a8a935749a4093d552d66522bf24d9bf479efdf7050ee9969",
+          "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+          "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+          "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b",
+          "eligible_proteins": "cdf7decbe3a410acf4d07c66f928d26cfe6883b9e02218a9a1f28e5b5030642f"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "6709e92d0aac3802e1d3c46e252cb194f68b4e05b3f305334a36a16f499ba818",
+            "conf.tsv": "8471c44bcce1c1785df779b77c5dd338598407153f306aa1ed66afc9265ff8da",
+            "graph.gfa": "a9d3a0862f6a21b60196b3ff0ec1fb4982991b50a3921194e90d7928e7c2693b",
+            "removed.fa": "a64e271d6c30e46673a83c696466a40bbb91291a995ce97a381be20b37955aad"
+          },
+          "previous_extension": {
+            "tx.fa": "d9a764db3472245b9c1a1986d05fd3aa9eb5c121015e3b8cbbd12c6c1beddb4d",
+            "conf.tsv": "84c3359f1ab7f66a551d13716032f7c210abb5797a80a843d625ad19a512c83e",
+            "graph.gfa": "4c3c03bce71909ae73565e18c43ffcef6ac0f1b371bf8e546cc8b904c5c47527",
+            "removed.fa": "a64e271d6c30e46673a83c696466a40bbb91291a995ce97a381be20b37955aad"
+          },
+          "extension": {
+            "tx.fa": "d9a764db3472245b9c1a1986d05fd3aa9eb5c121015e3b8cbbd12c6c1beddb4d",
+            "conf.tsv": "84c3359f1ab7f66a551d13716032f7c210abb5797a80a843d625ad19a512c83e",
+            "graph.gfa": "4c3c03bce71909ae73565e18c43ffcef6ac0f1b371bf8e546cc8b904c5c47527",
+            "removed.fa": "a64e271d6c30e46673a83c696466a40bbb91291a995ce97a381be20b37955aad"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 19403,
+            "output_bases": 14204582,
+            "eligible": 13434,
+            "query90": 14780,
+            "reciprocal90": 614,
+            "one90": 484,
+            "one95": 275,
+            "split": 20,
+            "genes": 347,
+            "distinct": 382,
+            "genes_multi": 31,
+            "additional_after_first": 35,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14144,
+            "annotated_junctions_recovered": 13692,
+            "expressed_annotated_splice_junctions": 42237,
+            "expressed_junctions_recovered": 13614,
+            "protein": 414,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 19403,
+            "output_bases": 14215010,
+            "eligible": 13434,
+            "query90": 14780,
+            "reciprocal90": 616,
+            "one90": 486,
+            "one95": 276,
+            "split": 20,
+            "genes": 347,
+            "distinct": 383,
+            "genes_multi": 32,
+            "additional_after_first": 36,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14144,
+            "annotated_junctions_recovered": 13692,
+            "expressed_annotated_splice_junctions": 42237,
+            "expressed_junctions_recovered": 13614,
+            "protein": 416,
+            "extensions": 12
+          },
+          "extension": {
+            "output_records": 19403,
+            "output_bases": 14215010,
+            "eligible": 13434,
+            "query90": 14780,
+            "reciprocal90": 616,
+            "one90": 486,
+            "one95": 276,
+            "split": 20,
+            "genes": 347,
+            "distinct": 383,
+            "genes_multi": 32,
+            "additional_after_first": 36,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 14144,
+            "annotated_junctions_recovered": 13692,
+            "expressed_annotated_splice_junctions": 42237,
+            "expressed_junctions_recovered": 13614,
+            "protein": 416,
+            "extensions": 12
+          }
+        },
+        "checks": {
+          "gfa_paths": 19403,
+          "spanning_orfs": 12
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 12,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "SRR5304369": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1172365,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 18393,
+        "input_sha256": {
+          "reads": [
+            "65a0a6c8a0305e2d2bd82a2642a1e2f8f6a7adaeedeafe306e426cd5367e0e45",
+            "40d677385eca05c9c6f3aec7a45509cd90324cd17d83c7f3a009fb21da90e39c"
+          ],
+          "quant": "43bb9e7df1284dffe3fc6ae97c4e902470b41c226b4f3d4e96be7d9b7f42d6e6",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "b7ac19070070bab9a20198f5f32ba77b031f8efe2b1495eefac81f629f4aed80"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "6ed32be8889e3e989bb0a17d483054403776fbbbc3a466452edf0d26ad095c68",
+            "conf.tsv": "0a1cab33cd606862bfff26e92a14ac149140b9efdbe6cdb14e61b24752e21104",
+            "graph.gfa": "004ceef4264f1cf44656630db6353715cc5e8114433968694147f3a76e06339f",
+            "removed.fa": "bfb4bfe8ff616c6b07126dabcbd94302ba0f32d65e5d385cc75b5f826e62dd1c"
+          },
+          "previous_extension": {
+            "tx.fa": "c881abd472a03ba39a89c5ba2137532480ff6943cefe25fca01dae4ca75632e5",
+            "conf.tsv": "339bf99fdaea16e1ca2f59691d5b03e8396e3c99f80e67876d730d68e9240d13",
+            "graph.gfa": "3bd628ccea221112094607383932d459421c59134bdb8e0141064025877cf3cb",
+            "removed.fa": "bfb4bfe8ff616c6b07126dabcbd94302ba0f32d65e5d385cc75b5f826e62dd1c"
+          },
+          "extension": {
+            "tx.fa": "b275107d2bdb08e89c711a795bab2e16667175dd4321c3b4c21e145687186888",
+            "conf.tsv": "c741efff69502c7c1c47c4e0702756bc53e7594fc6be76a452c99092a0473b20",
+            "graph.gfa": "26ea181419a6228fca17d79fa70aa413ca8c1c8228911686fdfed01fc2833b37",
+            "removed.fa": "bfb4bfe8ff616c6b07126dabcbd94302ba0f32d65e5d385cc75b5f826e62dd1c"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 13620,
+            "output_bases": 9208385,
+            "eligible": 20283,
+            "query90": 11496,
+            "reciprocal90": 1159,
+            "one90": 728,
+            "one95": 202,
+            "split": 5,
+            "genes": 519,
+            "distinct": 520,
+            "genes_multi": 1,
+            "additional_after_first": 1,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 20610,
+            "annotated_junctions_recovered": 20392,
+            "expressed_annotated_splice_junctions": 92666,
+            "expressed_junctions_recovered": 20356,
+            "protein": 2302,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 13620,
+            "output_bases": 9211352,
+            "eligible": 20283,
+            "query90": 11496,
+            "reciprocal90": 1160,
+            "one90": 728,
+            "one95": 202,
+            "split": 5,
+            "genes": 519,
+            "distinct": 521,
+            "genes_multi": 2,
+            "additional_after_first": 2,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 20611,
+            "annotated_junctions_recovered": 20393,
+            "expressed_annotated_splice_junctions": 92666,
+            "expressed_junctions_recovered": 20357,
+            "protein": 2303,
+            "extensions": 8
+          },
+          "extension": {
+            "output_records": 13620,
+            "output_bases": 9210934,
+            "eligible": 20283,
+            "query90": 11496,
+            "reciprocal90": 1160,
+            "one90": 728,
+            "one95": 202,
+            "split": 5,
+            "genes": 519,
+            "distinct": 521,
+            "genes_multi": 2,
+            "additional_after_first": 2,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 20611,
+            "annotated_junctions_recovered": 20393,
+            "expressed_annotated_splice_junctions": 92666,
+            "expressed_junctions_recovered": 20357,
+            "protein": 2303,
+            "extensions": 5
+          }
+        },
+        "checks": {
+          "gfa_paths": 13620,
+          "spanning_orfs": 5
+        },
+        "changes": {
+          "withheld": [
+            "tx12399",
+            "tx13462",
+            "tx13584"
+          ],
+          "kept": 5,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      },
+      "SRR5262995": {
+        "species": "Arabidopsis thaliana",
+        "pairs": 1515538,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 18500,
+        "input_sha256": {
+          "reads": [
+            "d6886482805a4e46004978615d942db1192194de20990c79dafe1bf25dc50ec3",
+            "baa89916faadd8fb6c54a4b35be6d1d0c7dd91a4730adc5257591672e927f22c"
+          ],
+          "quant": "2c9705337d0b7cb9b3519a0d69449302387c96a573d215fd72a9e47e6413e099",
+          "ref": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+          "dna": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+          "gff": "39f97354999cc9599ee93198c196d23355f1c34162ae0b98e2b82197cf325903",
+          "eligible_proteins": "27a2fa449fb9621048938f9ab4d14fc68359b1181b0c4412e089f464beaf6dcf"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "2092419ef97cbc36840ee1a854791ff3a253a06cb0552e69234e21572d104061",
+            "conf.tsv": "b5686b73c97093966e271ff1ed4ead997d625a5639c9286a4034a56a5e699432",
+            "graph.gfa": "339c4b2570e2f82b5e285aa862ab83cab2012d927f632f007e09f7322467525b",
+            "removed.fa": "196e6d17a4a1862b888a12b36683094c2e2edb596deb414c2199f9993565e46e"
+          },
+          "previous_extension": {
+            "tx.fa": "20aa4249979fee74765998c4498ba3535c1b4bb5234394cf05e6040fc7836a6d",
+            "conf.tsv": "fdd11c21c50dca0d19150cb7841aedf8981f2ea3b64dd1d9e2d8dff9c1e9559f",
+            "graph.gfa": "80c99a895a360ad25f17c5adeb1be642ffdb9a624f77fc4e4433590c708839d1",
+            "removed.fa": "196e6d17a4a1862b888a12b36683094c2e2edb596deb414c2199f9993565e46e"
+          },
+          "extension": {
+            "tx.fa": "ebe7333850e211d7db1127cfb8c0abe07b25be36031b118e79a2f2d31991f987",
+            "conf.tsv": "cef14dea2e4e4988481f03930df74832a6d4507ce85b463434d9cf45fc1138bd",
+            "graph.gfa": "6cf777a9aa7f9bc64616702053d5fb3410c0a1a95a95d9178bd923f4aec76099",
+            "removed.fa": "196e6d17a4a1862b888a12b36683094c2e2edb596deb414c2199f9993565e46e"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 14823,
+            "output_bases": 10339191,
+            "eligible": 20559,
+            "query90": 12140,
+            "reciprocal90": 1107,
+            "one90": 777,
+            "one95": 229,
+            "split": 7,
+            "genes": 549,
+            "distinct": 561,
+            "genes_multi": 11,
+            "additional_after_first": 12,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 25501,
+            "annotated_junctions_recovered": 25086,
+            "expressed_annotated_splice_junctions": 93535,
+            "expressed_junctions_recovered": 25041,
+            "protein": 2011,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 14823,
+            "output_bases": 10343922,
+            "eligible": 20559,
+            "query90": 12138,
+            "reciprocal90": 1107,
+            "one90": 777,
+            "one95": 229,
+            "split": 7,
+            "genes": 549,
+            "distinct": 561,
+            "genes_multi": 11,
+            "additional_after_first": 12,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 25505,
+            "annotated_junctions_recovered": 25090,
+            "expressed_annotated_splice_junctions": 93535,
+            "expressed_junctions_recovered": 25045,
+            "protein": 2015,
+            "extensions": 9
+          },
+          "extension": {
+            "output_records": 14823,
+            "output_bases": 10341284,
+            "eligible": 20559,
+            "query90": 12139,
+            "reciprocal90": 1107,
+            "one90": 777,
+            "one95": 229,
+            "split": 7,
+            "genes": 549,
+            "distinct": 561,
+            "genes_multi": 11,
+            "additional_after_first": 12,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 25505,
+            "annotated_junctions_recovered": 25090,
+            "expressed_annotated_splice_junctions": 93535,
+            "expressed_junctions_recovered": 25045,
+            "protein": 2014,
+            "extensions": 6
+          }
+        },
+        "checks": {
+          "gfa_paths": 14823,
+          "spanning_orfs": 6
+        },
+        "changes": {
+          "withheld": [
+            "tx11634",
+            "tx12581",
+            "tx6733"
+          ],
+          "kept": 6,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      }
+    }
+  },
+  "single_cell": {
+    "totals": {
+      "default": {
+        "output_records": 618,
+        "output_bases": 450536,
+        "eligible": 320,
+        "query90": 243,
+        "reciprocal90": 0,
+        "one90": 0,
+        "one95": 0,
+        "split": 1,
+        "genes": 0,
+        "distinct": 0,
+        "genes_multi": 0,
+        "additional_after_first": 0,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 68,
+        "annotated_junctions_recovered": 51,
+        "expressed_annotated_splice_junctions": 897,
+        "expressed_junctions_recovered": 50,
+        "protein": 0,
+        "extensions": 0,
+        "junction_precision_pct": 75.0,
+        "f1_pct": 0.0
+      },
+      "previous_extension": {
+        "output_records": 618,
+        "output_bases": 450536,
+        "eligible": 320,
+        "query90": 243,
+        "reciprocal90": 0,
+        "one90": 0,
+        "one95": 0,
+        "split": 1,
+        "genes": 0,
+        "distinct": 0,
+        "genes_multi": 0,
+        "additional_after_first": 0,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 68,
+        "annotated_junctions_recovered": 51,
+        "expressed_annotated_splice_junctions": 897,
+        "expressed_junctions_recovered": 50,
+        "protein": 0,
+        "extensions": 0,
+        "junction_precision_pct": 75.0,
+        "f1_pct": 0.0
+      },
+      "extension": {
+        "output_records": 618,
+        "output_bases": 450536,
+        "eligible": 320,
+        "query90": 243,
+        "reciprocal90": 0,
+        "one90": 0,
+        "one95": 0,
+        "split": 1,
+        "genes": 0,
+        "distinct": 0,
+        "genes_multi": 0,
+        "additional_after_first": 0,
+        "missing_gene": 0,
+        "assembly_splice_junctions": 68,
+        "annotated_junctions_recovered": 51,
+        "expressed_annotated_splice_junctions": 897,
+        "expressed_junctions_recovered": 50,
+        "protein": 0,
+        "extensions": 0,
+        "junction_precision_pct": 75.0,
+        "f1_pct": 0.0
+      }
+    },
+    "samples": {
+      "ERR6140987": {
+        "species": "Drosophila melanogaster",
+        "pairs": 842062,
+        "k": 25,
+        "genetic_code": 1,
+        "eligible_proteins": 278,
+        "input_sha256": {
+          "reads": [
+            "60d8666f34d8cfb0aa544294fbf9e368b5e199f2f89bfcc4adab7b28937ab4bd",
+            "fe618eea059f1f88eaddb6dd33201b370c25ddb44189fd42d66721c5f409fa71"
+          ],
+          "quant": "3eae4d4418e55db1ffadb6c0f91114051866bac5b5aab032406e0f142093bf35",
+          "ref": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+          "dna": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879",
+          "gff": "0a725bcce088a1df4475637c831110c96bd508d0f1375a2da5164241b0136d0b",
+          "eligible_proteins": "bcf9282d495863117c57c6846b34f66e439d0515b34febabc517bf520ed4fdf5"
+        },
+        "output_sha256": {
+          "default": {
+            "tx.fa": "c4082c20da504bdd93f21a0004ffaff91377ae6ee4f4f04c26aeb7b3231f0e93",
+            "conf.tsv": "60f938b10ecca6df2e98729cf6e08505c0515786201ed562e913113d1722485c",
+            "graph.gfa": "0036e3a5efbd81ae2423619f841207fa9f2a2cf8f5c30dc6993214d1713a4109",
+            "removed.fa": "276e7ff6221ff591c4d99fca779146a1e3de27fd81fb23991494bf12333ee0f4"
+          },
+          "previous_extension": {
+            "tx.fa": "c4082c20da504bdd93f21a0004ffaff91377ae6ee4f4f04c26aeb7b3231f0e93",
+            "conf.tsv": "60f938b10ecca6df2e98729cf6e08505c0515786201ed562e913113d1722485c",
+            "graph.gfa": "0036e3a5efbd81ae2423619f841207fa9f2a2cf8f5c30dc6993214d1713a4109",
+            "removed.fa": "276e7ff6221ff591c4d99fca779146a1e3de27fd81fb23991494bf12333ee0f4"
+          },
+          "extension": {
+            "tx.fa": "c4082c20da504bdd93f21a0004ffaff91377ae6ee4f4f04c26aeb7b3231f0e93",
+            "conf.tsv": "60f938b10ecca6df2e98729cf6e08505c0515786201ed562e913113d1722485c",
+            "graph.gfa": "0036e3a5efbd81ae2423619f841207fa9f2a2cf8f5c30dc6993214d1713a4109",
+            "removed.fa": "276e7ff6221ff591c4d99fca779146a1e3de27fd81fb23991494bf12333ee0f4"
+          }
+        },
+        "scores": {
+          "default": {
+            "output_records": 618,
+            "output_bases": 450536,
+            "eligible": 320,
+            "query90": 243,
+            "reciprocal90": 0,
+            "one90": 0,
+            "one95": 0,
+            "split": 1,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68,
+            "annotated_junctions_recovered": 51,
+            "expressed_annotated_splice_junctions": 897,
+            "expressed_junctions_recovered": 50,
+            "protein": 0,
+            "extensions": 0
+          },
+          "previous_extension": {
+            "output_records": 618,
+            "output_bases": 450536,
+            "eligible": 320,
+            "query90": 243,
+            "reciprocal90": 0,
+            "one90": 0,
+            "one95": 0,
+            "split": 1,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68,
+            "annotated_junctions_recovered": 51,
+            "expressed_annotated_splice_junctions": 897,
+            "expressed_junctions_recovered": 50,
+            "protein": 0,
+            "extensions": 0
+          },
+          "extension": {
+            "output_records": 618,
+            "output_bases": 450536,
+            "eligible": 320,
+            "query90": 243,
+            "reciprocal90": 0,
+            "one90": 0,
+            "one95": 0,
+            "split": 1,
+            "genes": 0,
+            "distinct": 0,
+            "genes_multi": 0,
+            "additional_after_first": 0,
+            "missing_gene": 0,
+            "assembly_splice_junctions": 68,
+            "annotated_junctions_recovered": 51,
+            "expressed_annotated_splice_junctions": 897,
+            "expressed_junctions_recovered": 50,
+            "protein": 0,
+            "extensions": 0
+          }
+        },
+        "checks": {
+          "gfa_paths": 618,
+          "spanning_orfs": 0
+        },
+        "changes": {
+          "withheld": [],
+          "kept": 0,
+          "new_extensions": [],
+          "old_split_new": [],
+          "old_split_lost": [],
+          "split_new": [],
+          "split_lost": []
+        }
+      }
+    }
+  },
+  "timing": {
+    "command": "mintx assemble -1 R1 -2 R2 -o tx.fa --report report -t 4 --extend-orfs",
+    "sample": "SRR22878494",
+    "warmup_pair_index": 0,
+    "measurements": {
+      "timed-0-previous": {
+        "wall_s": 3.2854,
+        "rss_MiB": 345.08,
+        "cpu_s": 4.3126,
+        "inference_ms": 493,
+        "scratch_bytes": 0
+      },
+      "timed-0-final": {
+        "wall_s": 3.2815,
+        "rss_MiB": 344.58,
+        "cpu_s": 4.3359,
+        "inference_ms": 408,
+        "scratch_bytes": 0
+      },
+      "timed-1-final": {
+        "wall_s": 3.7091,
+        "rss_MiB": 345.3,
+        "cpu_s": 4.3694,
+        "inference_ms": 529,
+        "scratch_bytes": 0
+      },
+      "timed-1-previous": {
+        "wall_s": 3.0662,
+        "rss_MiB": 354.95,
+        "cpu_s": 4.2323,
+        "inference_ms": 605,
+        "scratch_bytes": 0
+      },
+      "timed-2-previous": {
+        "wall_s": 2.8625,
+        "rss_MiB": 342.02,
+        "cpu_s": 4.3181,
+        "inference_ms": 367,
+        "scratch_bytes": 0
+      },
+      "timed-2-final": {
+        "wall_s": 3.9504,
+        "rss_MiB": 344.09,
+        "cpu_s": 4.3473,
+        "inference_ms": 514,
+        "scratch_bytes": 0
+      },
+      "timed-3-previous": {
+        "wall_s": 3.1417,
+        "rss_MiB": 344.5,
+        "cpu_s": 4.3556,
+        "inference_ms": 488,
+        "scratch_bytes": 0
+      },
+      "timed-3-final": {
+        "wall_s": 3.0242,
+        "rss_MiB": 345.8,
+        "cpu_s": 4.4354,
+        "inference_ms": 476,
+        "scratch_bytes": 0
+      },
+      "timed-4-final": {
+        "wall_s": 3.1821,
+        "rss_MiB": 345.11,
+        "cpu_s": 4.3602,
+        "inference_ms": 552,
+        "scratch_bytes": 0
+      },
+      "timed-4-previous": {
+        "wall_s": 3.1243,
+        "rss_MiB": 344.94,
+        "cpu_s": 4.516,
+        "inference_ms": 526,
+        "scratch_bytes": 0
+      },
+      "timed-5-previous": {
+        "wall_s": 2.404,
+        "rss_MiB": 350.53,
+        "cpu_s": 4.2528,
+        "inference_ms": 240,
+        "scratch_bytes": 0
+      },
+      "timed-5-final": {
+        "wall_s": 2.3529,
+        "rss_MiB": 343.09,
+        "cpu_s": 4.3428,
+        "inference_ms": 306,
+        "scratch_bytes": 0
+      },
+      "timed-6-final": {
+        "wall_s": 2.5847,
+        "rss_MiB": 345.06,
+        "cpu_s": 4.5643,
+        "inference_ms": 451,
+        "scratch_bytes": 0
+      },
+      "timed-6-previous": {
+        "wall_s": 2.2871,
+        "rss_MiB": 343.86,
+        "cpu_s": 4.4135,
+        "inference_ms": 345,
+        "scratch_bytes": 0
+      },
+      "timed-7-final": {
+        "wall_s": 2.4994,
+        "rss_MiB": 345.39,
+        "cpu_s": 4.5088,
+        "inference_ms": 360,
+        "scratch_bytes": 0
+      },
+      "timed-7-previous": {
+        "wall_s": 3.1825,
+        "rss_MiB": 344.5,
+        "cpu_s": 4.4159,
+        "inference_ms": 479,
+        "scratch_bytes": 0
+      },
+      "timed-8-previous": {
+        "wall_s": 2.8868,
+        "rss_MiB": 348.81,
+        "cpu_s": 4.5682,
+        "inference_ms": 443,
+        "scratch_bytes": 0
+      },
+      "timed-8-final": {
+        "wall_s": 2.6841,
+        "rss_MiB": 345.73,
+        "cpu_s": 4.4234,
+        "inference_ms": 314,
+        "scratch_bytes": 0
+      }
+    }
+  }
+}

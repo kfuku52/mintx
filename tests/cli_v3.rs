@@ -297,6 +297,7 @@ fn v3_auto_k_outputs_the_paired_transcript_and_its_graph_path() {
         "fragment_bridges\t1",
         "phased_paths\t0",
         "splice_paths\t0",
+        "orf_branch_paths\t0",
         "output_records\t1",
     ] {
         assert!(report.lines().any(|s| s == value), "{report}");
@@ -999,9 +1000,85 @@ fn v3_models_are_explicit_and_deep_votes_are_reported() {
     );
     let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
     assert!(report.contains("organism\tprokaryote\n"));
+    assert!(!report.contains("orf_branch_paths"));
+    assert!(!report.contains("genetic_code"));
     assert!(report.contains("deep_support\ttrue\n"));
     assert!(report.contains("segments_saturated\t0\n"));
     assert!(!assemble(dir, &["--organism", "bogus"]).status.success());
+}
+
+#[test]
+fn coding_options_are_independent_and_share_translation_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("reads.fa"),
+        format!(">a\n{FRAGMENT}\n>b\n{FRAGMENT}\n"),
+    )
+    .unwrap();
+    assert!(assemble(dir, &[]).status.success());
+    let baseline = fs::read(dir.join("out.fa")).unwrap();
+    let report = || fs::read_to_string(dir.join("report.tsv")).unwrap();
+    assert!(!report().contains("orf_extensions"));
+    for field in ["orf_branch_paths\t0", "genetic_code\t1", "orf_starts\tatg"] {
+        assert!(report().lines().any(|line| line == field));
+    }
+    for flags in [
+        &["--no-orf-branches"][..],
+        &["--organism", "prokaryote", "--no-orf-branches"],
+    ] {
+        assert!(assemble(dir, flags).status.success());
+        assert_eq!(fs::read(dir.join("out.fa")).unwrap(), baseline);
+        let rows = report();
+        assert!(!rows.contains("orf_") && !rows.contains("genetic_code"));
+    }
+    for flags in [
+        &[][..],
+        &["--extend-orfs"],
+        &["--extend-orfs", "--no-orf-branches"],
+        &["--no-orf-branches", "--representatives", "reps.fa"],
+        &["--orf-branches"],
+        &["--extend-orfs", "--orf-branches"],
+        &["--extend-orfs", "--representatives", "reps.fa"],
+        &[
+            "--extend-orfs",
+            "--orf-branches",
+            "--representatives",
+            "reps.fa",
+        ],
+    ] {
+        let mut args = vec!["--genetic-code", "6", "--orf-starts", "atg"];
+        args.extend_from_slice(flags);
+        let out = assemble(dir, &args);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(fs::read(dir.join("out.fa")).unwrap(), baseline);
+        let rows = report();
+        for (field, expected) in [
+            ("orf_extensions\t0", flags.contains(&"--extend-orfs")),
+            ("orf_branch_paths\t0", !flags.contains(&"--no-orf-branches")),
+            ("genetic_code\t6", true),
+            ("orf_starts\tatg", true),
+        ] {
+            assert_eq!(
+                rows.lines().filter(|&line| line == field).count(),
+                usize::from(expected)
+            );
+        }
+    }
+    for flags in [
+        ["--orf-branches", "--no-orf-branches"],
+        ["--no-orf-branches", "--orf-branches"],
+    ] {
+        let out = assemble(dir, &flags);
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(fs::read(dir.join("out.fa")).unwrap(), baseline);
+    }
+    for flag in ["--extend-orfs", "--orf-branches"] {
+        let out = assemble(dir, &[flag, "--organism", "prokaryote"]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr)
+            .contains(&format!("{flag} requires --organism eukaryote")));
+    }
 }
 
 #[test]
@@ -1056,7 +1133,17 @@ fn genetic_code_is_shared_by_mapped_and_graph_representatives() {
             .unwrap()
             .contains(&format!("genetic_code\t{code}\n")));
     }
-    assert!(!assemble(dir, &["--genetic-code", "6"]).status.success());
+    assert!(assemble(dir, &["--genetic-code", "6"]).status.success());
+    assert!(
+        !assemble(dir, &["--no-orf-branches", "--genetic-code", "6"])
+            .status
+            .success()
+    );
+    assert!(
+        !assemble(dir, &["--organism", "prokaryote", "--genetic-code", "1"])
+            .status
+            .success()
+    );
     assert!(!assemble(
         dir,
         &["--representatives", "reps.fa", "--genetic-code", "99"]
@@ -1098,7 +1185,12 @@ fn representative_starts_follow_the_selected_policy_on_both_strands() {
         format!(">r1\n{FRAGMENT}\n>r2\n{FRAGMENT}\n"),
     )
     .unwrap();
-    assert!(!assemble(dir, &["--orf-starts", "table"]).status.success());
+    assert!(assemble(dir, &["--orf-starts", "table"]).status.success());
+    assert!(
+        !assemble(dir, &["--no-orf-branches", "--orf-starts", "table"])
+            .status
+            .success()
+    );
     assert!(assemble(
         dir,
         &["--representatives", "reps.fa", "--orf-starts", "table"]
@@ -1277,6 +1369,8 @@ fn only_current_assembly_options_are_registered() {
     assert!(help.status.success());
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(text.contains("-t, --threads") && text.contains("--high-depth"));
+    assert!(text.contains("--orf-branches") && text.contains("--no-orf-branches"));
+    assert!(text.contains("default for eukaryotic short reads without --long"));
     for retired in [
         "--engine",
         "--v3-",

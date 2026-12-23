@@ -83,7 +83,21 @@ fn spanning_support_is_strand_independent_and_separate_from_quantification() {
         let report = fs::read_to_string(dir.join("report")).unwrap();
         assert!(report.contains("long_records\t4\n"));
         assert!(report.contains("long_spanning\t3\n"));
+        assert!(!report.contains("orf_branch_paths"));
     }
+    for flag in ["--no-orf-branches", "--orf-branches"] {
+        let run = assemble(dir, &["--long", "l.fa", "--long-map-only", flag]);
+        assert!(run.status.success(), "{run:?}");
+        assert_eq!(original, fs::read(dir.join("out.fa")).unwrap());
+        let report = fs::read_to_string(dir.join("report")).unwrap();
+        assert_eq!(
+            report.contains("orf_branch_paths\t0\n"),
+            flag == "--orf-branches"
+        );
+    }
+    assert!(!assemble(dir, &["--long", "l.fa", "--orf-starts", "table"])
+        .status
+        .success());
 }
 
 #[test]
@@ -193,6 +207,9 @@ fn links_distant_alternatives_only_with_repeated_molecule_support() {
         }
         let run = assemble(dir, &args);
         assert!(run.status.success(), "{run:?}");
+        assert!(!fs::read_to_string(dir.join("report"))
+            .unwrap()
+            .contains("orf_branch_paths"));
         let mut result = records(dir);
         assert!(result.starts_with(&original));
         let support = fs::read_to_string(dir.join("votes")).unwrap();
@@ -360,7 +377,15 @@ fn long_only_skips_singletons_and_rejects_inapplicable_graph_flags() {
     let result = only(dir, &["--long-platform", "ont-cdna"]);
     assert!(result.status.success());
     assert_eq!(records(dir).len(), 1);
+    assert!(!fs::read_to_string(dir.join("report"))
+        .unwrap()
+        .contains("orf_branch_paths"));
     for args in [
+        vec!["--orf-branches"],
+        vec!["--no-orf-branches"],
+        vec!["--extend-orfs"],
+        vec!["--genetic-code", "1"],
+        vec!["--orf-starts", "table"],
         vec!["-2", "long.fa"],
         vec!["--long-map-only"],
         vec!["--gfa", "out.gfa"],

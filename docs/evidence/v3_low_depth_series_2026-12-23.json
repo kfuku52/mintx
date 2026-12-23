@@ -1,0 +1,3001 @@
+{
+  "inputs": "v3_read_layouts_2026-12-22.json",
+  "baseline": "v3_low_paths_2026-12-23.json",
+  "assembler_sha256": "35cc4d13f36a291a451465e9251bcd85120f069bc633a4cec0aeeee62ab06518",
+  "flags": [
+    "--extend-orfs",
+    "--orf-branches",
+    "-t",
+    "4"
+  ],
+  "salmon_version": "2.13.0",
+  "quant_pairs": 10000000,
+  "seed": 20261222,
+  "minimap2": "2.30-r1287",
+  "reference_options": [
+    "-x",
+    "asm5",
+    "-c",
+    "--secondary=yes",
+    "-N",
+    "20"
+  ],
+  "coverage": [
+    0.9,
+    0.95
+  ],
+  "identity": 0.95,
+  "min_block": 100,
+  "low_tpm": "1 <= TPM < 5",
+  "total": {
+    "depths": {
+      "small": {
+        "pairs": 4000000,
+        "output_records": 91898,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 7536,
+        "low_direct": 571,
+        "low_one": 520,
+        "low_min": 132,
+        "missed_union90": 378,
+        "extra_one90": 3,
+        "extra_low_one": 0,
+        "combined_missed_union90": 528,
+        "one95": 4235,
+        "low_one95": 264,
+        "filtered_new": 0,
+        "exact": 64,
+        "in_output": 42,
+        "graph_only": 22,
+        "filtered_graph_only": 0,
+        "too_long": 88,
+        "fragments": 290,
+        "incomplete": 42538,
+        "anchors": {
+          "all": {
+            "count": 43487,
+            "valid": 43447,
+            "raw_below50": 27807,
+            "raw90": 1851,
+            "graph90": 1631,
+            "both90": 1624,
+            "raw90_graph_below90": 227
+          },
+          "missed": {
+            "count": 42916,
+            "valid": 42876,
+            "raw_below50": 27807,
+            "raw90": 1352,
+            "graph90": 1161,
+            "both90": 1154,
+            "raw90_graph_below90": 198
+          },
+          "recovered": {
+            "count": 571,
+            "valid": 571,
+            "raw_below50": 0,
+            "raw90": 499,
+            "graph90": 470,
+            "both90": 470,
+            "raw90_graph_below90": 29
+          },
+          "supported_misses": {
+            "too_long": 71,
+            "fragments": 218,
+            "incomplete": 865,
+            "graph_only": 21,
+            "filtered": 0
+          }
+        },
+        "branch_ablation": {
+          "appended": 42,
+          "query90": 34,
+          "delta_one90": 4,
+          "delta_low_one": 0,
+          "new_direct": 3,
+          "new_low_direct": 0
+        },
+        "output_parts": {
+          "matched": 7536,
+          "other_reciprocal": 1127,
+          "partial": 66864,
+          "outside_eligible": 421,
+          "shorter_alignment": 8273,
+          "no_hit": 7677
+        },
+        "filtered_records": 436202,
+        "path_usage": {
+          "used_links": 4,
+          "unused_link": 0,
+          "unused_segment": 18
+        },
+        "graph_only_alignment": {
+          "too_long": 3,
+          "fragments": 6,
+          "incomplete": 13
+        },
+        "graph_only_specific": {
+          "all": {
+            "no_specific_window": 9,
+            "none_in_graph": 7,
+            "none_in_output": 4,
+            "some_in_output": 0,
+            "all_in_output": 2
+          },
+          "used_links": {
+            "no_specific_window": 1,
+            "none_in_graph": 2,
+            "none_in_output": 0,
+            "some_in_output": 0,
+            "all_in_output": 1
+          },
+          "unused_link": {
+            "no_specific_window": 0,
+            "none_in_graph": 0,
+            "none_in_output": 0,
+            "some_in_output": 0,
+            "all_in_output": 0
+          },
+          "unused_segment": {
+            "no_specific_window": 8,
+            "none_in_graph": 5,
+            "none_in_output": 4,
+            "some_in_output": 0,
+            "all_in_output": 1
+          }
+        }
+      },
+      "large": {
+        "pairs": 40000000,
+        "output_records": 257140,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 31056,
+        "low_direct": 5365,
+        "low_one": 5069,
+        "low_min": 3834,
+        "missed_union90": 4351,
+        "extra_one90": 13,
+        "extra_low_one": 2,
+        "combined_missed_union90": 5581,
+        "one95": 18220,
+        "low_one95": 2735,
+        "filtered_new": 2,
+        "exact": 1840,
+        "in_output": 726,
+        "graph_only": 1114,
+        "filtered_graph_only": 2,
+        "too_long": 1133,
+        "fragments": 3218,
+        "incomplete": 33771,
+        "anchors": {
+          "all": {
+            "count": 43487,
+            "valid": 43447,
+            "raw_below50": 2589,
+            "raw90": 18651,
+            "graph90": 17236,
+            "both90": 17202,
+            "raw90_graph_below90": 1449
+          },
+          "missed": {
+            "count": 38122,
+            "valid": 38085,
+            "raw_below50": 2589,
+            "raw90": 13470,
+            "graph90": 12133,
+            "both90": 12104,
+            "raw90_graph_below90": 1366
+          },
+          "recovered": {
+            "count": 5365,
+            "valid": 5362,
+            "raw_below50": 0,
+            "raw90": 5181,
+            "graph90": 5103,
+            "both90": 5098,
+            "raw90_graph_below90": 83
+          },
+          "supported_misses": {
+            "too_long": 1097,
+            "fragments": 2834,
+            "incomplete": 8173,
+            "graph_only": 1091,
+            "filtered": 2
+          }
+        },
+        "branch_ablation": {
+          "appended": 315,
+          "query90": 212,
+          "delta_one90": 22,
+          "delta_low_one": 12,
+          "new_direct": 16,
+          "new_low_direct": 12
+        },
+        "output_parts": {
+          "matched": 31056,
+          "other_reciprocal": 13356,
+          "partial": 103671,
+          "outside_eligible": 7432,
+          "shorter_alignment": 48949,
+          "no_hit": 52676
+        },
+        "filtered_records": 1583927,
+        "path_usage": {
+          "used_links": 442,
+          "unused_link": 114,
+          "unused_segment": 558
+        },
+        "graph_only_alignment": {
+          "too_long": 93,
+          "fragments": 340,
+          "incomplete": 681
+        },
+        "graph_only_specific": {
+          "all": {
+            "no_specific_window": 535,
+            "none_in_graph": 49,
+            "none_in_output": 171,
+            "some_in_output": 61,
+            "all_in_output": 298
+          },
+          "used_links": {
+            "no_specific_window": 234,
+            "none_in_graph": 18,
+            "none_in_output": 13,
+            "some_in_output": 3,
+            "all_in_output": 174
+          },
+          "unused_link": {
+            "no_specific_window": 52,
+            "none_in_graph": 4,
+            "none_in_output": 1,
+            "some_in_output": 0,
+            "all_in_output": 57
+          },
+          "unused_segment": {
+            "no_specific_window": 249,
+            "none_in_graph": 27,
+            "none_in_output": 157,
+            "some_in_output": 58,
+            "all_in_output": 67
+          }
+        }
+      },
+      "full": {
+        "pairs": 76439342,
+        "output_records": 373904,
+        "eligible": 107120,
+        "low": 43487,
+        "one90": 36041,
+        "low_direct": 8006,
+        "low_one": 7672,
+        "low_min": 6615,
+        "missed_union90": 7257,
+        "extra_one90": 18,
+        "extra_low_one": 7,
+        "combined_missed_union90": 8620,
+        "one95": 21243,
+        "low_one95": 4442,
+        "filtered_new": 4,
+        "exact": 3376,
+        "in_output": 1436,
+        "graph_only": 1940,
+        "filtered_graph_only": 2,
+        "too_long": 2165,
+        "fragments": 5092,
+        "incomplete": 28224,
+        "anchors": {
+          "all": {
+            "count": 43487,
+            "valid": 43447,
+            "raw_below50": 1206,
+            "raw90": 26242,
+            "graph90": 24827,
+            "both90": 24788,
+            "raw90_graph_below90": 1454
+          },
+          "missed": {
+            "count": 35481,
+            "valid": 35447,
+            "raw_below50": 1206,
+            "raw90": 18459,
+            "graph90": 17120,
+            "both90": 17086,
+            "raw90_graph_below90": 1373
+          },
+          "recovered": {
+            "count": 8006,
+            "valid": 8000,
+            "raw_below50": 0,
+            "raw90": 7783,
+            "graph90": 7707,
+            "both90": 7702,
+            "raw90_graph_below90": 81
+          },
+          "supported_misses": {
+            "too_long": 2108,
+            "fragments": 4649,
+            "incomplete": 10329,
+            "graph_only": 1915,
+            "filtered": 4
+          }
+        },
+        "branch_ablation": {
+          "appended": 380,
+          "query90": 244,
+          "delta_one90": 24,
+          "delta_low_one": 12,
+          "new_direct": 18,
+          "new_low_direct": 12
+        },
+        "output_parts": {
+          "matched": 36041,
+          "other_reciprocal": 21672,
+          "partial": 117737,
+          "outside_eligible": 18349,
+          "shorter_alignment": 81191,
+          "no_hit": 98914
+        },
+        "filtered_records": 2785990,
+        "path_usage": {
+          "used_links": 951,
+          "unused_link": 210,
+          "unused_segment": 779
+        },
+        "graph_only_alignment": {
+          "too_long": 205,
+          "fragments": 745,
+          "incomplete": 990
+        },
+        "graph_only_specific": {
+          "all": {
+            "no_specific_window": 945,
+            "none_in_graph": 71,
+            "none_in_output": 168,
+            "some_in_output": 125,
+            "all_in_output": 631
+          },
+          "used_links": {
+            "no_specific_window": 500,
+            "none_in_graph": 29,
+            "none_in_output": 18,
+            "some_in_output": 15,
+            "all_in_output": 389
+          },
+          "unused_link": {
+            "no_specific_window": 89,
+            "none_in_graph": 3,
+            "none_in_output": 7,
+            "some_in_output": 4,
+            "all_in_output": 107
+          },
+          "unused_segment": {
+            "no_specific_window": 356,
+            "none_in_graph": 39,
+            "none_in_output": 143,
+            "some_in_output": 106,
+            "all_in_output": 135
+          }
+        }
+      }
+    },
+    "transitions": {
+      "small_to_large": {
+        "lost_direct": 131,
+        "new_direct": 4925,
+        "formerly_graph_only": {
+          "graph_only": {
+            "now_direct": 7,
+            "still_graph_only": 7,
+            "other_miss": 8
+          },
+          "used_links": {
+            "now_direct": 2,
+            "still_graph_only": 1,
+            "other_miss": 1
+          },
+          "unused_link": {
+            "now_direct": 0,
+            "still_graph_only": 0,
+            "other_miss": 0
+          },
+          "unused_segment": {
+            "now_direct": 5,
+            "still_graph_only": 6,
+            "other_miss": 7
+          }
+        }
+      },
+      "large_to_full": {
+        "lost_direct": 694,
+        "new_direct": 3335,
+        "formerly_graph_only": {
+          "graph_only": {
+            "now_direct": 214,
+            "still_graph_only": 663,
+            "other_miss": 237
+          },
+          "used_links": {
+            "now_direct": 73,
+            "still_graph_only": 280,
+            "other_miss": 89
+          },
+          "unused_link": {
+            "now_direct": 27,
+            "still_graph_only": 66,
+            "other_miss": 21
+          },
+          "unused_segment": {
+            "now_direct": 114,
+            "still_graph_only": 317,
+            "other_miss": 127
+          }
+        }
+      }
+    }
+  },
+  "samples": {
+    "SRR12023559": {
+      "species": "Oryza sativa Japonica Group",
+      "library": "Illumina NovaSeq 6000",
+      "study": "PRJNA639684",
+      "raw_sha256": [
+        "d695c70d41295518bd750c4bf8eb7527c1047d008466a3e76abb904aefc6e1e7",
+        "3c3d43bfcf522a4c9358ef220a13589d4a4158550bd506d133a8c5c9466815ae"
+      ],
+      "reference_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "quant_sha256": "ebf1718befd3784fcca07f11b6b9a3300fecded1b6e361329f02c062fd96e24e",
+      "allowlist_sha256": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2",
+      "depths": {
+        "small": {
+          "pairs": 1000000,
+          "fastq_sha256": [
+            "525898d65fa75b388ec759da8e47d7f6b7d1e05a7f6152c38b52f76165d5c165",
+            "30a3594fff1eeb7c26ed422a4ea61ea8f1c1104d91dd288309d71f570bdbcb8c"
+          ],
+          "k": 31,
+          "output_records": 28380,
+          "sha256": {
+            "tx.fa": "1544d58366846fd69162659de0eacbcf390c2d7320bf5769af7a58c58d9afb34",
+            "graph.gfa": "d3622fe84ee1d39ca86b081a1a9e8c4744c56acc380d4c4003225c1af6ae6a30",
+            "removed.fa": "b37d303a7a0c0f6df87940c6cc89517a051664c893722fc13f64ab879a0a9c7a"
+          },
+          "eligible": 24337,
+          "low": 9112,
+          "one90": 3800,
+          "low_direct": 277,
+          "low_one": 254,
+          "low_min": 61,
+          "missed_union90": 172,
+          "extra_one90": 2,
+          "extra_low_one": 0,
+          "combined_missed_union90": 250,
+          "one95": 2115,
+          "low_one95": 135,
+          "filtered_new": 0,
+          "exact": 18,
+          "in_output": 13,
+          "graph_only": 5,
+          "filtered_graph_only": 0,
+          "too_long": 32,
+          "fragments": 140,
+          "incomplete": 8663,
+          "anchors": {
+            "all": {
+              "count": 9112,
+              "valid": 9090,
+              "raw_below50": 5669,
+              "raw90": 643,
+              "graph90": 592,
+              "both90": 591,
+              "raw90_graph_below90": 52
+            },
+            "missed": {
+              "count": 8835,
+              "valid": 8813,
+              "raw_below50": 5669,
+              "raw90": 401,
+              "graph90": 360,
+              "both90": 359,
+              "raw90_graph_below90": 42
+            },
+            "recovered": {
+              "count": 277,
+              "valid": 277,
+              "raw_below50": 0,
+              "raw90": 242,
+              "graph90": 232,
+              "both90": 232,
+              "raw90_graph_below90": 10
+            },
+            "supported_misses": {
+              "too_long": 27,
+              "fragments": 106,
+              "incomplete": 226,
+              "graph_only": 5,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 43,
+            "orf_branches": 16
+          },
+          "branch_ablation": {
+            "appended": 16,
+            "query90": 11,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_direct": 1,
+            "new_low_direct": 0
+          },
+          "output_parts": {
+            "matched": 3800,
+            "other_reciprocal": 570,
+            "partial": 17749,
+            "outside_eligible": 130,
+            "shorter_alignment": 3398,
+            "no_hit": 2733
+          },
+          "filtered_records": 63214,
+          "path_usage": {
+            "used_links": 2,
+            "unused_link": 0,
+            "unused_segment": 3
+          },
+          "graph_only_alignment": {
+            "too_long": 2,
+            "fragments": 2,
+            "incomplete": 1
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 1,
+              "none_in_graph": 2,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 1
+            },
+            "used_links": {
+              "no_specific_window": 0,
+              "none_in_graph": 1,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 1
+            },
+            "unused_link": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_segment": {
+              "no_specific_window": 1,
+              "none_in_graph": 1,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 0
+            }
+          }
+        },
+        "large": {
+          "pairs": 10000000,
+          "fastq_sha256": [
+            "e18ebc906d43b204d3258b3194d97e7e1fb46ebb7a18084c7175f88777af20a7",
+            "58f64c0e1eaef55c78a06d7f885b1486d7bcd40db95264d384b8bd56720f767f"
+          ],
+          "k": 31,
+          "output_records": 71268,
+          "sha256": {
+            "tx.fa": "a66505a43130441b0bcf6d76a27cac15c924282d33e799a4dc6d880e7a2b79ec",
+            "graph.gfa": "db0c9a45d6b48daa12167c873bf8cb9807710697b31fa5200f64a40ad1b53a2a",
+            "removed.fa": "2ae3b285626a10c6c0eaf5919b879b79883944bfccd97dafc327502f19b3fe1f"
+          },
+          "eligible": 24337,
+          "low": 9112,
+          "one90": 10748,
+          "low_direct": 1868,
+          "low_one": 1800,
+          "low_min": 1544,
+          "missed_union90": 1450,
+          "extra_one90": 4,
+          "extra_low_one": 0,
+          "combined_missed_union90": 1755,
+          "one95": 6606,
+          "low_one95": 1016,
+          "filtered_new": 0,
+          "exact": 644,
+          "in_output": 273,
+          "graph_only": 371,
+          "filtered_graph_only": 0,
+          "too_long": 402,
+          "fragments": 1048,
+          "incomplete": 5794,
+          "anchors": {
+            "all": {
+              "count": 9112,
+              "valid": 9090,
+              "raw_below50": 379,
+              "raw90": 4562,
+              "graph90": 4293,
+              "both90": 4287,
+              "raw90_graph_below90": 275
+            },
+            "missed": {
+              "count": 7244,
+              "valid": 7224,
+              "raw_below50": 379,
+              "raw90": 2772,
+              "graph90": 2522,
+              "both90": 2518,
+              "raw90_graph_below90": 254
+            },
+            "recovered": {
+              "count": 1868,
+              "valid": 1866,
+              "raw_below50": 0,
+              "raw90": 1790,
+              "graph90": 1771,
+              "both90": 1769,
+              "raw90_graph_below90": 21
+            },
+            "supported_misses": {
+              "too_long": 393,
+              "fragments": 878,
+              "incomplete": 1247,
+              "graph_only": 359,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 155,
+            "orf_branches": 110
+          },
+          "branch_ablation": {
+            "appended": 110,
+            "query90": 67,
+            "delta_one90": 11,
+            "delta_low_one": 7,
+            "new_direct": 9,
+            "new_low_direct": 7
+          },
+          "output_parts": {
+            "matched": 10748,
+            "other_reciprocal": 4936,
+            "partial": 16656,
+            "outside_eligible": 2852,
+            "shorter_alignment": 17105,
+            "no_hit": 18971
+          },
+          "filtered_records": 331400,
+          "path_usage": {
+            "used_links": 161,
+            "unused_link": 54,
+            "unused_segment": 156
+          },
+          "graph_only_alignment": {
+            "too_long": 34,
+            "fragments": 141,
+            "incomplete": 196
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 149,
+              "none_in_graph": 8,
+              "none_in_output": 38,
+              "some_in_output": 37,
+              "all_in_output": 139
+            },
+            "used_links": {
+              "no_specific_window": 69,
+              "none_in_graph": 4,
+              "none_in_output": 3,
+              "some_in_output": 2,
+              "all_in_output": 83
+            },
+            "unused_link": {
+              "no_specific_window": 19,
+              "none_in_graph": 2,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 33
+            },
+            "unused_segment": {
+              "no_specific_window": 61,
+              "none_in_graph": 2,
+              "none_in_output": 35,
+              "some_in_output": 35,
+              "all_in_output": 23
+            }
+          }
+        },
+        "full": {
+          "pairs": 18930413,
+          "fastq_sha256": [
+            "a76a24f025458b9f4e357a3af3950da6197b2ea03551021bb55a2250322b7a14",
+            "c11f877fbe8afb3a0acb96584c516be90c47b89e2462f183279d7f95ee3e7c9c"
+          ],
+          "k": 31,
+          "output_records": 98585,
+          "sha256": {
+            "tx.fa": "34d35bdc17824e40e22f1b8ccbfb1bc66c148e21ab395febf7b55cfa74010097",
+            "graph.gfa": "7cc7e15374b75764a9b349b1c9de3ff3914f002f7ef3542c85232510e6a5546f",
+            "removed.fa": "eb417b4c881c4eeec641cdf1e5c0786a313cdd0046b6256d82010a76d26a5b05"
+          },
+          "eligible": 24337,
+          "low": 9112,
+          "one90": 11562,
+          "low_direct": 2577,
+          "low_one": 2499,
+          "low_min": 2308,
+          "missed_union90": 1965,
+          "extra_one90": 4,
+          "extra_low_one": 2,
+          "combined_missed_union90": 2244,
+          "one95": 7044,
+          "low_one95": 1421,
+          "filtered_new": 1,
+          "exact": 1010,
+          "in_output": 502,
+          "graph_only": 508,
+          "filtered_graph_only": 0,
+          "too_long": 670,
+          "fragments": 1295,
+          "incomplete": 4570,
+          "anchors": {
+            "all": {
+              "count": 9112,
+              "valid": 9090,
+              "raw_below50": 247,
+              "raw90": 5872,
+              "graph90": 5647,
+              "both90": 5641,
+              "raw90_graph_below90": 231
+            },
+            "missed": {
+              "count": 6535,
+              "valid": 6517,
+              "raw_below50": 247,
+              "raw90": 3377,
+              "graph90": 3176,
+              "both90": 3171,
+              "raw90_graph_below90": 206
+            },
+            "recovered": {
+              "count": 2577,
+              "valid": 2573,
+              "raw_below50": 0,
+              "raw90": 2495,
+              "graph90": 2471,
+              "both90": 2470,
+              "raw90_graph_below90": 25
+            },
+            "supported_misses": {
+              "too_long": 650,
+              "fragments": 1116,
+              "incomplete": 1405,
+              "graph_only": 496,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 152,
+            "orf_branches": 120
+          },
+          "branch_ablation": {
+            "appended": 120,
+            "query90": 62,
+            "delta_one90": 5,
+            "delta_low_one": 2,
+            "new_direct": 3,
+            "new_low_direct": 2
+          },
+          "output_parts": {
+            "matched": 11562,
+            "other_reciprocal": 7491,
+            "partial": 18153,
+            "outside_eligible": 5153,
+            "shorter_alignment": 26784,
+            "no_hit": 29442
+          },
+          "filtered_records": 635680,
+          "path_usage": {
+            "used_links": 288,
+            "unused_link": 69,
+            "unused_segment": 151
+          },
+          "graph_only_alignment": {
+            "too_long": 50,
+            "fragments": 235,
+            "incomplete": 223
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 178,
+              "none_in_graph": 9,
+              "none_in_output": 25,
+              "some_in_output": 54,
+              "all_in_output": 242
+            },
+            "used_links": {
+              "no_specific_window": 121,
+              "none_in_graph": 3,
+              "none_in_output": 0,
+              "some_in_output": 6,
+              "all_in_output": 158
+            },
+            "unused_link": {
+              "no_specific_window": 21,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 1,
+              "all_in_output": 47
+            },
+            "unused_segment": {
+              "no_specific_window": 36,
+              "none_in_graph": 6,
+              "none_in_output": 25,
+              "some_in_output": 47,
+              "all_in_output": 37
+            }
+          }
+        }
+      },
+      "transitions": {
+        "small_to_large": {
+          "lost_direct": 56,
+          "new_direct": 1647,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 1,
+              "still_graph_only": 2,
+              "other_miss": 2
+            },
+            "used_links": {
+              "now_direct": 0,
+              "still_graph_only": 1,
+              "other_miss": 1
+            },
+            "unused_link": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_segment": {
+              "now_direct": 1,
+              "still_graph_only": 1,
+              "other_miss": 1
+            }
+          }
+        },
+        "large_to_full": {
+          "lost_direct": 216,
+          "new_direct": 925,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 73,
+              "still_graph_only": 215,
+              "other_miss": 83
+            },
+            "used_links": {
+              "now_direct": 27,
+              "still_graph_only": 104,
+              "other_miss": 30
+            },
+            "unused_link": {
+              "now_direct": 14,
+              "still_graph_only": 32,
+              "other_miss": 8
+            },
+            "unused_segment": {
+              "now_direct": 32,
+              "still_graph_only": 79,
+              "other_miss": 45
+            }
+          },
+          "persistent_ids": {
+            "used_links": [
+              "NM_001406281.1",
+              "NM_001420623.1",
+              "NM_001423883.1",
+              "NR_184404.1",
+              "NR_187121.1",
+              "XM_015759230.3",
+              "XM_015760071.3",
+              "XM_015761918.3",
+              "XM_015762092.3",
+              "XM_015762470.3",
+              "XM_015763590.3",
+              "XM_015764231.3",
+              "XM_015765794.3",
+              "XM_015765950.3",
+              "XM_015767903.3",
+              "XM_015769904.3",
+              "XM_015770945.3",
+              "XM_015772096.3",
+              "XM_015776365.3",
+              "XM_015776495.2",
+              "XM_015776518.3",
+              "XM_015777618.3",
+              "XM_015778776.3",
+              "XM_015779583.3",
+              "XM_015780041.3",
+              "XM_015780709.3",
+              "XM_015780710.3",
+              "XM_015780741.3",
+              "XM_015781489.3",
+              "XM_015781986.3",
+              "XM_015782683.3",
+              "XM_015783690.3",
+              "XM_015784311.3",
+              "XM_015785236.3",
+              "XM_015785360.3",
+              "XM_015786389.3",
+              "XM_015790607.3",
+              "XM_015794981.3",
+              "XM_015794983.3",
+              "XM_026020854.2",
+              "XM_026021286.2",
+              "XM_026021986.2",
+              "XM_026024000.2",
+              "XM_026025651.2",
+              "XM_026025911.2",
+              "XM_026025915.2",
+              "XM_026026396.2",
+              "XM_026026632.2",
+              "XM_066303320.1",
+              "XM_066304641.1",
+              "XM_066304655.1",
+              "XM_066304702.1",
+              "XM_066304812.1",
+              "XM_066304824.1",
+              "XM_066304831.1",
+              "XM_066305097.1",
+              "XM_066305098.1",
+              "XM_066305103.1",
+              "XM_066305104.1",
+              "XM_066305520.1",
+              "XM_066305553.1",
+              "XM_066306905.1",
+              "XM_066307224.1",
+              "XM_066307232.1",
+              "XM_066307236.1",
+              "XM_066307272.1",
+              "XM_066307442.1",
+              "XM_066307892.1",
+              "XM_066308029.1",
+              "XM_066308031.1",
+              "XM_066308034.1",
+              "XM_066308895.1",
+              "XM_066308980.1",
+              "XM_066309373.1",
+              "XM_066309379.1",
+              "XM_066309381.1",
+              "XM_066309873.1",
+              "XM_066310286.1",
+              "XM_066310675.1",
+              "XM_066310840.1",
+              "XM_066311832.1",
+              "XR_001539787.3",
+              "XR_001540740.3",
+              "XR_001541933.3",
+              "XR_001542180.3",
+              "XR_001542319.3",
+              "XR_001544019.2",
+              "XR_001544148.3",
+              "XR_001544225.3",
+              "XR_001544434.3",
+              "XR_001544929.3",
+              "XR_001546378.3",
+              "XR_001546448.3",
+              "XR_001546472.3",
+              "XR_001546866.3",
+              "XR_001546875.3",
+              "XR_001547165.3",
+              "XR_001548379.3",
+              "XR_001548538.3",
+              "XR_003239863.2",
+              "XR_003240309.2",
+              "XR_003240391.2",
+              "XR_010734283.1",
+              "XR_010734574.1",
+              "XR_010734939.1",
+              "XR_010735062.1",
+              "XR_010737359.1",
+              "XR_010737481.1",
+              "XR_010737557.1",
+              "XR_010737559.1",
+              "XR_010737659.1",
+              "XR_010738281.1",
+              "XR_010738337.1",
+              "XR_010738338.1",
+              "XR_010738357.1",
+              "XR_010738364.1",
+              "XR_010738366.1",
+              "XR_010738465.1",
+              "XR_010738528.1",
+              "XR_010738555.1",
+              "XR_010738556.1",
+              "XR_010738583.1",
+              "XR_010738731.1",
+              "XR_010738743.1",
+              "XR_010738846.1",
+              "XR_010738847.1",
+              "XR_010739141.1",
+              "XR_010739143.1",
+              "XR_010739880.1",
+              "XR_010739881.1",
+              "XR_010739883.1",
+              "XR_010739907.1",
+              "XR_010740192.1",
+              "XR_010740255.1",
+              "XR_010740863.1",
+              "XR_010740950.1",
+              "XR_010740951.1",
+              "XR_010741028.1",
+              "XR_010741451.1",
+              "XR_010741626.1",
+              "XR_010741655.1",
+              "XR_010741989.1",
+              "XR_010742164.1",
+              "XR_010742165.1",
+              "XR_010742568.1"
+            ],
+            "unused_link": [
+              "XM_015755478.3",
+              "XM_015760249.3",
+              "XM_015766186.3",
+              "XM_015766203.2",
+              "XM_015780742.3",
+              "XM_015782178.3",
+              "XM_015782613.3",
+              "XM_015788094.3",
+              "XM_026025921.2",
+              "XM_066304439.1",
+              "XM_066304441.1",
+              "XM_066305569.1",
+              "XM_066311574.1",
+              "XM_066311844.1",
+              "XM_066312640.1",
+              "XM_066312656.1",
+              "XR_001540838.3",
+              "XR_003239426.2",
+              "XR_010736878.1",
+              "XR_010736980.1",
+              "XR_010737480.1",
+              "XR_010738310.1",
+              "XR_010740003.1",
+              "XR_010741411.1"
+            ],
+            "unused_segment": [
+              "NM_001408984.1",
+              "NM_001416502.1",
+              "XM_015756920.3",
+              "XM_015760961.3",
+              "XM_015761633.3",
+              "XM_015764298.2",
+              "XM_015768701.3",
+              "XM_015770059.3",
+              "XM_015777209.3",
+              "XM_015777715.3",
+              "XM_015785318.3",
+              "XM_015785580.3",
+              "XM_015788155.3",
+              "XM_015791280.3",
+              "XM_015792331.3",
+              "XM_015795209.2",
+              "XM_026021543.2",
+              "XM_026027035.2",
+              "XM_066304659.1",
+              "XM_066304660.1",
+              "XM_066304803.1",
+              "XM_066304832.1",
+              "XM_066308416.1",
+              "XM_066311433.1",
+              "XM_066311597.1",
+              "XM_066311655.1",
+              "XM_066311679.1",
+              "XM_066311973.1",
+              "XR_001541300.3",
+              "XR_001541741.3",
+              "XR_001548038.3",
+              "XR_010734275.1",
+              "XR_010738896.1",
+              "XR_010739140.1",
+              "XR_010739162.1",
+              "XR_010739480.1",
+              "XR_010739566.1",
+              "XR_010740079.1",
+              "XR_010740254.1",
+              "XR_010740367.1",
+              "XR_010740534.1",
+              "XR_010740798.1",
+              "XR_010741027.1",
+              "XR_010741412.1",
+              "XR_010742000.1",
+              "XR_010742449.1"
+            ]
+          }
+        }
+      }
+    },
+    "SRR27588189": {
+      "species": "Arabidopsis thaliana",
+      "library": "BGISEQ-500",
+      "study": "PRJNA1065785",
+      "raw_sha256": [
+        "e52eb0d7e0a5e37310070e464a66f0463b09ef9692d93ee08810099477225745"
+      ],
+      "reference_sha256": "4a4302c4d5320cd8c26437bbb307145de63d749585931a144c40f5ffe47cbfe8",
+      "quant_sha256": "79cc6d248412bd621c50d2519d0e790a855a238a2a66628fc2404b006bcb86db",
+      "allowlist_sha256": "f1a2a33d82cba8f6c2c901f8284e0198532971a7958d17b52ecadf1f78614b46",
+      "depths": {
+        "small": {
+          "pairs": 1000000,
+          "fastq_sha256": [
+            "efbb8255dd897b4b9ed1a5a74725f9fd43586f837786a334826ffb4af2132a07",
+            "a22a32b9f28cfac91f7c9754e2537d5e00fbfdbda9f05bf8183b5c3beeb7c968"
+          ],
+          "k": 25,
+          "output_records": 20242,
+          "sha256": {
+            "tx.fa": "c90ff0735c4b322aae218e11b2f7d6f110982e46bacb5f1932037222813294ba",
+            "graph.gfa": "528392990f8136b3bc51d6e8ef559727ee97de702a4e462ea1834b338e80a8d0",
+            "removed.fa": "d2cffb13f6842ee9c7bc7a3259ac3672f612c912a74898a49e553611e7c43d81"
+          },
+          "eligible": 22902,
+          "low": 8348,
+          "one90": 623,
+          "low_direct": 37,
+          "low_one": 36,
+          "low_min": 20,
+          "missed_union90": 21,
+          "extra_one90": 0,
+          "extra_low_one": 0,
+          "combined_missed_union90": 24,
+          "one95": 196,
+          "low_one95": 10,
+          "filtered_new": 0,
+          "exact": 5,
+          "in_output": 4,
+          "graph_only": 1,
+          "filtered_graph_only": 0,
+          "too_long": 7,
+          "fragments": 14,
+          "incomplete": 8290,
+          "anchors": {
+            "all": {
+              "count": 8348,
+              "valid": 8346,
+              "raw_below50": 5901,
+              "raw90": 93,
+              "graph90": 80,
+              "both90": 79,
+              "raw90_graph_below90": 14
+            },
+            "missed": {
+              "count": 8311,
+              "valid": 8309,
+              "raw_below50": 5901,
+              "raw90": 65,
+              "graph90": 55,
+              "both90": 54,
+              "raw90_graph_below90": 11
+            },
+            "recovered": {
+              "count": 37,
+              "valid": 37,
+              "raw_below50": 0,
+              "raw90": 28,
+              "graph90": 25,
+              "both90": 25,
+              "raw90_graph_below90": 3
+            },
+            "supported_misses": {
+              "too_long": 6,
+              "fragments": 8,
+              "incomplete": 40,
+              "graph_only": 1,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 8,
+            "orf_branches": 7
+          },
+          "branch_ablation": {
+            "appended": 7,
+            "query90": 7,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_direct": 1,
+            "new_low_direct": 0
+          },
+          "output_parts": {
+            "matched": 623,
+            "other_reciprocal": 103,
+            "partial": 17018,
+            "outside_eligible": 71,
+            "shorter_alignment": 1029,
+            "no_hit": 1398
+          },
+          "filtered_records": 75734,
+          "path_usage": {
+            "used_links": 0,
+            "unused_link": 0,
+            "unused_segment": 1
+          },
+          "graph_only_alignment": {
+            "too_long": 0,
+            "fragments": 1,
+            "incomplete": 0
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 0,
+              "none_in_graph": 1,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "used_links": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_link": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_segment": {
+              "no_specific_window": 0,
+              "none_in_graph": 1,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            }
+          }
+        },
+        "large": {
+          "pairs": 10000000,
+          "fastq_sha256": [
+            "c295533af1a86e93acc62cd6203d85a0ec14ad0f559c21cb378e3ca636ef80b6",
+            "69c9ee8aa435ba2bcefbba2fd80a707655bc4901f23310aa329742a48831e85b"
+          ],
+          "k": 25,
+          "output_records": 43932,
+          "sha256": {
+            "tx.fa": "416d92b9214a898e258c24bc8301879b834f2f80304175be78dbd966256c1a7f",
+            "graph.gfa": "d3b1eca56c1b05cdbc0b7471e0d8e1ef49c58f14c91da04b9033bdce1feb876c",
+            "removed.fa": "7296cb8ad4b5c6d66861dffaed9ec5bdf9b0518ed9551553ec5272e91a265f0e"
+          },
+          "eligible": 22902,
+          "low": 8348,
+          "one90": 5180,
+          "low_direct": 705,
+          "low_one": 677,
+          "low_min": 531,
+          "missed_union90": 563,
+          "extra_one90": 4,
+          "extra_low_one": 1,
+          "combined_missed_union90": 696,
+          "one95": 2045,
+          "low_one95": 271,
+          "filtered_new": 1,
+          "exact": 179,
+          "in_output": 104,
+          "graph_only": 75,
+          "filtered_graph_only": 1,
+          "too_long": 117,
+          "fragments": 446,
+          "incomplete": 7080,
+          "anchors": {
+            "all": {
+              "count": 8348,
+              "valid": 8346,
+              "raw_below50": 396,
+              "raw90": 2155,
+              "graph90": 1996,
+              "both90": 1976,
+              "raw90_graph_below90": 179
+            },
+            "missed": {
+              "count": 7643,
+              "valid": 7642,
+              "raw_below50": 396,
+              "raw90": 1507,
+              "graph90": 1364,
+              "both90": 1346,
+              "raw90_graph_below90": 161
+            },
+            "recovered": {
+              "count": 705,
+              "valid": 704,
+              "raw_below50": 0,
+              "raw90": 648,
+              "graph90": 632,
+              "both90": 630,
+              "raw90_graph_below90": 18
+            },
+            "supported_misses": {
+              "too_long": 110,
+              "fragments": 351,
+              "incomplete": 885,
+              "graph_only": 75,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 33,
+            "orf_branches": 43
+          },
+          "branch_ablation": {
+            "appended": 43,
+            "query90": 39,
+            "delta_one90": 4,
+            "delta_low_one": 2,
+            "new_direct": 3,
+            "new_low_direct": 2
+          },
+          "output_parts": {
+            "matched": 5180,
+            "other_reciprocal": 2009,
+            "partial": 26756,
+            "outside_eligible": 1161,
+            "shorter_alignment": 4460,
+            "no_hit": 4366
+          },
+          "filtered_records": 288233,
+          "path_usage": {
+            "used_links": 27,
+            "unused_link": 3,
+            "unused_segment": 45
+          },
+          "graph_only_alignment": {
+            "too_long": 6,
+            "fragments": 18,
+            "incomplete": 51
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 28,
+              "none_in_graph": 6,
+              "none_in_output": 18,
+              "some_in_output": 3,
+              "all_in_output": 20
+            },
+            "used_links": {
+              "no_specific_window": 10,
+              "none_in_graph": 2,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 15
+            },
+            "unused_link": {
+              "no_specific_window": 2,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 1
+            },
+            "unused_segment": {
+              "no_specific_window": 16,
+              "none_in_graph": 4,
+              "none_in_output": 18,
+              "some_in_output": 3,
+              "all_in_output": 4
+            }
+          }
+        },
+        "full": {
+          "pairs": 13624108,
+          "fastq_sha256": [
+            "f4b93cc36faadfcfeaf1cb2058249219714da62b91898ecb329c2b16adad13f9",
+            "abab7ca9c2ec0b1fd00b5318c456f8b44bb12ba2072f8fd2f222de792400f5fd"
+          ],
+          "k": 25,
+          "output_records": 49752,
+          "sha256": {
+            "tx.fa": "68c5cbb29f8c807ffc45d6daa774b5cd7e75520109bd1ba4641108eaef53b20b",
+            "graph.gfa": "f65b7879cc2d073b5496f15c330cf7ba1ce393f0c61c74dae566ee2fcfb572ad",
+            "removed.fa": "dd8c13b47ab61f913dd742972d743bdf0f7e25310cbb15d31c62fb972b49f1fe"
+          },
+          "eligible": 22902,
+          "low": 8348,
+          "one90": 6170,
+          "low_direct": 962,
+          "low_one": 926,
+          "low_min": 766,
+          "missed_union90": 789,
+          "extra_one90": 3,
+          "extra_low_one": 1,
+          "combined_missed_union90": 937,
+          "one95": 2532,
+          "low_one95": 393,
+          "filtered_new": 1,
+          "exact": 263,
+          "in_output": 159,
+          "graph_only": 104,
+          "filtered_graph_only": 1,
+          "too_long": 184,
+          "fragments": 605,
+          "incomplete": 6597,
+          "anchors": {
+            "all": {
+              "count": 8348,
+              "valid": 8346,
+              "raw_below50": 242,
+              "raw90": 2766,
+              "graph90": 2588,
+              "both90": 2565,
+              "raw90_graph_below90": 201
+            },
+            "missed": {
+              "count": 7386,
+              "valid": 7385,
+              "raw_below50": 242,
+              "raw90": 1872,
+              "graph90": 1711,
+              "both90": 1691,
+              "raw90_graph_below90": 181
+            },
+            "recovered": {
+              "count": 962,
+              "valid": 961,
+              "raw_below50": 0,
+              "raw90": 894,
+              "graph90": 877,
+              "both90": 874,
+              "raw90_graph_below90": 20
+            },
+            "supported_misses": {
+              "too_long": 176,
+              "fragments": 472,
+              "incomplete": 1043,
+              "graph_only": 101,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 38,
+            "orf_branches": 54
+          },
+          "branch_ablation": {
+            "appended": 54,
+            "query90": 47,
+            "delta_one90": 4,
+            "delta_low_one": 3,
+            "new_direct": 3,
+            "new_low_direct": 3
+          },
+          "output_parts": {
+            "matched": 6170,
+            "other_reciprocal": 2882,
+            "partial": 28155,
+            "outside_eligible": 1773,
+            "shorter_alignment": 5600,
+            "no_hit": 5172
+          },
+          "filtered_records": 392372,
+          "path_usage": {
+            "used_links": 57,
+            "unused_link": 7,
+            "unused_segment": 40
+          },
+          "graph_only_alignment": {
+            "too_long": 7,
+            "fragments": 28,
+            "incomplete": 69
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 39,
+              "none_in_graph": 9,
+              "none_in_output": 13,
+              "some_in_output": 1,
+              "all_in_output": 42
+            },
+            "used_links": {
+              "no_specific_window": 22,
+              "none_in_graph": 6,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 29
+            },
+            "unused_link": {
+              "no_specific_window": 3,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 4
+            },
+            "unused_segment": {
+              "no_specific_window": 14,
+              "none_in_graph": 3,
+              "none_in_output": 13,
+              "some_in_output": 1,
+              "all_in_output": 9
+            }
+          }
+        }
+      },
+      "transitions": {
+        "small_to_large": {
+          "lost_direct": 8,
+          "new_direct": 676,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 0,
+              "still_graph_only": 1,
+              "other_miss": 0
+            },
+            "used_links": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_link": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_segment": {
+              "now_direct": 0,
+              "still_graph_only": 1,
+              "other_miss": 0
+            }
+          }
+        },
+        "large_to_full": {
+          "lost_direct": 43,
+          "new_direct": 300,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 17,
+              "still_graph_only": 50,
+              "other_miss": 8
+            },
+            "used_links": {
+              "now_direct": 3,
+              "still_graph_only": 23,
+              "other_miss": 1
+            },
+            "unused_link": {
+              "now_direct": 0,
+              "still_graph_only": 3,
+              "other_miss": 0
+            },
+            "unused_segment": {
+              "now_direct": 14,
+              "still_graph_only": 24,
+              "other_miss": 7
+            }
+          },
+          "persistent_ids": {
+            "used_links": [
+              "AT1G03290.6",
+              "AT1G26180.2",
+              "AT1G32740.4",
+              "AT1G33110.2",
+              "AT1G45191.3",
+              "AT1G49730.3",
+              "AT1G73350.4",
+              "AT1G77080.2",
+              "AT2G02410.12",
+              "AT2G02470.3",
+              "AT2G21195.4",
+              "AT2G26540.3",
+              "AT2G29210.2",
+              "AT2G37340.3",
+              "AT2G45990.2",
+              "AT3G54480.6",
+              "AT3G54500.6",
+              "AT3G60910.2",
+              "AT4G05320.4",
+              "AT4G27040.4",
+              "AT4G38120.2",
+              "AT5G09230.4",
+              "AT5G17530.5",
+              "AT5G41790.2",
+              "AT5G46500.1",
+              "AT5G46500.3",
+              "AT5G46500.4",
+              "AT5G53340.2",
+              "AT5G57120.2"
+            ],
+            "unused_link": [
+              "AT1G01520.3",
+              "AT2G20900.4"
+            ],
+            "unused_segment": [
+              "AT1G17140.2",
+              "AT1G23950.5",
+              "AT1G28520.4",
+              "AT2G05185.1",
+              "AT2G05185.2",
+              "AT2G17033.3",
+              "AT2G22795.2",
+              "AT2G23450.2",
+              "AT2G33620.1",
+              "AT2G35390.4",
+              "AT3G04450.4",
+              "AT3G29760.2",
+              "AT3G29760.5",
+              "AT3G30390.3",
+              "AT3G46616.3",
+              "AT5G09330.2",
+              "AT5G44660.2",
+              "AT5G66450.2",
+              "AT5G66450.4"
+            ]
+          }
+        }
+      }
+    },
+    "DRR706993": {
+      "species": "Oryza sativa Japonica Group",
+      "library": "DNBSEQ-G400",
+      "study": "PRJDB35721",
+      "raw_sha256": [
+        "8b80868d206b5deccf16b3b5a260d1a6f26d36a3cbb73de00e5c670c88f4ccb3"
+      ],
+      "reference_sha256": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+      "quant_sha256": "d263373b9df4b44bad5b660869e50a356fe62cb2b56a53ad533d5a0593c21520",
+      "allowlist_sha256": "e299326235f2c8b5b597f269fad8c23cfc498cd9da48913c4d43e3d3e49967f2",
+      "depths": {
+        "small": {
+          "pairs": 1000000,
+          "fastq_sha256": [
+            "f7059bb2fd9ba1322c4d3358391ece539f77836fde3afe8e047e9ad6b907b8e4",
+            "e2a486d97a60424194d173e0f0b41503e4ede0a978ac8a4bcb633c4b018be277"
+          ],
+          "k": 25,
+          "output_records": 19112,
+          "sha256": {
+            "tx.fa": "ab1b35d265de61b61ddb046cdd18e1941d96a2d6cf25e9e5acea636a72903dac",
+            "graph.gfa": "b0132350bca0bd3fd210c8429d8a557bfd919f223b5a128a30a94c9f426d41f7",
+            "removed.fa": "ec9aff77d7441472568be9db965edde2b963b4f144da35f3afd370e556eea50a"
+          },
+          "eligible": 26758,
+          "low": 8844,
+          "one90": 1732,
+          "low_direct": 73,
+          "low_one": 70,
+          "low_min": 11,
+          "missed_union90": 44,
+          "extra_one90": 1,
+          "extra_low_one": 0,
+          "combined_missed_union90": 77,
+          "one95": 979,
+          "low_one95": 33,
+          "filtered_new": 0,
+          "exact": 7,
+          "in_output": 4,
+          "graph_only": 3,
+          "filtered_graph_only": 0,
+          "too_long": 10,
+          "fragments": 34,
+          "incomplete": 8727,
+          "anchors": {
+            "all": {
+              "count": 8844,
+              "valid": 8828,
+              "raw_below50": 5620,
+              "raw90": 321,
+              "graph90": 254,
+              "both90": 251,
+              "raw90_graph_below90": 70
+            },
+            "missed": {
+              "count": 8771,
+              "valid": 8755,
+              "raw_below50": 5620,
+              "raw90": 259,
+              "graph90": 200,
+              "both90": 197,
+              "raw90_graph_below90": 62
+            },
+            "recovered": {
+              "count": 73,
+              "valid": 73,
+              "raw_below50": 0,
+              "raw90": 62,
+              "graph90": 54,
+              "both90": 54,
+              "raw90_graph_below90": 8
+            },
+            "supported_misses": {
+              "too_long": 8,
+              "fragments": 28,
+              "incomplete": 161,
+              "graph_only": 3,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 12,
+            "orf_branches": 8
+          },
+          "branch_ablation": {
+            "appended": 8,
+            "query90": 6,
+            "delta_one90": 0,
+            "delta_low_one": 0,
+            "new_direct": 0,
+            "new_low_direct": 0
+          },
+          "output_parts": {
+            "matched": 1732,
+            "other_reciprocal": 140,
+            "partial": 13017,
+            "outside_eligible": 42,
+            "shorter_alignment": 2643,
+            "no_hit": 1538
+          },
+          "filtered_records": 129704,
+          "path_usage": {
+            "used_links": 0,
+            "unused_link": 0,
+            "unused_segment": 3
+          },
+          "graph_only_alignment": {
+            "too_long": 1,
+            "fragments": 0,
+            "incomplete": 2
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 2,
+              "none_in_graph": 0,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "used_links": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_link": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_segment": {
+              "no_specific_window": 2,
+              "none_in_graph": 0,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 0
+            }
+          }
+        },
+        "large": {
+          "pairs": 10000000,
+          "fastq_sha256": [
+            "1df65650b89d8d2ed1639ba38d4e7afae1619ce34dd682d2c2fb4a2ace3856c2",
+            "79c1561d8f476889ba3f2d753110ef344ad1b396797c17fb2d8c99622fd0465f"
+          ],
+          "k": 25,
+          "output_records": 57588,
+          "sha256": {
+            "tx.fa": "628b1bfa27020fae6dcf6b5374dc5fe77efbebc4192b506da828f59fcac07ee9",
+            "graph.gfa": "77eeb092ede38e027af0372870acfe5509b2f9e819bf6c75e812144d43388638",
+            "removed.fa": "68eca4f527cecd53a301422b89b74dd711a818daf099624d403ddb8a6f407b5c"
+          },
+          "eligible": 26758,
+          "low": 8844,
+          "one90": 8522,
+          "low_direct": 1126,
+          "low_one": 1051,
+          "low_min": 666,
+          "missed_union90": 864,
+          "extra_one90": 4,
+          "extra_low_one": 0,
+          "combined_missed_union90": 1228,
+          "one95": 4893,
+          "low_one95": 559,
+          "filtered_new": 0,
+          "exact": 364,
+          "in_output": 122,
+          "graph_only": 242,
+          "filtered_graph_only": 0,
+          "too_long": 283,
+          "fragments": 581,
+          "incomplete": 6854,
+          "anchors": {
+            "all": {
+              "count": 8844,
+              "valid": 8828,
+              "raw_below50": 417,
+              "raw90": 4109,
+              "graph90": 3661,
+              "both90": 3656,
+              "raw90_graph_below90": 453
+            },
+            "missed": {
+              "count": 7718,
+              "valid": 7702,
+              "raw_below50": 417,
+              "raw90": 3006,
+              "graph90": 2575,
+              "both90": 2571,
+              "raw90_graph_below90": 435
+            },
+            "recovered": {
+              "count": 1126,
+              "valid": 1126,
+              "raw_below50": 0,
+              "raw90": 1103,
+              "graph90": 1086,
+              "both90": 1085,
+              "raw90_graph_below90": 18
+            },
+            "supported_misses": {
+              "too_long": 272,
+              "fragments": 526,
+              "incomplete": 1773,
+              "graph_only": 242,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 83,
+            "orf_branches": 56
+          },
+          "branch_ablation": {
+            "appended": 56,
+            "query90": 41,
+            "delta_one90": 1,
+            "delta_low_one": 0,
+            "new_direct": 0,
+            "new_low_direct": 0
+          },
+          "output_parts": {
+            "matched": 8522,
+            "other_reciprocal": 2279,
+            "partial": 16760,
+            "outside_eligible": 793,
+            "shorter_alignment": 17123,
+            "no_hit": 12111
+          },
+          "filtered_records": 356794,
+          "path_usage": {
+            "used_links": 97,
+            "unused_link": 27,
+            "unused_segment": 118
+          },
+          "graph_only_alignment": {
+            "too_long": 25,
+            "fragments": 64,
+            "incomplete": 153
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 110,
+              "none_in_graph": 4,
+              "none_in_output": 34,
+              "some_in_output": 15,
+              "all_in_output": 79
+            },
+            "used_links": {
+              "no_specific_window": 51,
+              "none_in_graph": 1,
+              "none_in_output": 2,
+              "some_in_output": 0,
+              "all_in_output": 43
+            },
+            "unused_link": {
+              "no_specific_window": 11,
+              "none_in_graph": 0,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 15
+            },
+            "unused_segment": {
+              "no_specific_window": 48,
+              "none_in_graph": 3,
+              "none_in_output": 31,
+              "some_in_output": 15,
+              "all_in_output": 21
+            }
+          }
+        },
+        "full": {
+          "pairs": 15286525,
+          "fastq_sha256": [
+            "227450821a961ee3b89ddea213c97786a903e4c2c22c8d144962e2582047a834",
+            "8884a46c4a7dd3c409795f9cde1f975e734ee94df69e39bf4782fba9c1dbc547"
+          ],
+          "k": 25,
+          "output_records": 69986,
+          "sha256": {
+            "tx.fa": "b0a9815885b545fab4a90eb7645dbc011c73dd4e3ebcb51055732f4ab85cd8be",
+            "graph.gfa": "96841a41d99c64d9ecf7bf31ec6363995c38160296b50b136670f2a84fb464c0",
+            "removed.fa": "2a9dda24c2597b5fe1d61b8be0c553c9b608ecd573b00efa5e6dff31729f23cb"
+          },
+          "eligible": 26758,
+          "low": 8844,
+          "one90": 9618,
+          "low_direct": 1534,
+          "low_one": 1445,
+          "low_min": 1078,
+          "missed_union90": 1283,
+          "extra_one90": 7,
+          "extra_low_one": 1,
+          "combined_missed_union90": 1702,
+          "one95": 5607,
+          "low_one95": 825,
+          "filtered_new": 1,
+          "exact": 582,
+          "in_output": 247,
+          "graph_only": 335,
+          "filtered_graph_only": 1,
+          "too_long": 447,
+          "fragments": 836,
+          "incomplete": 6027,
+          "anchors": {
+            "all": {
+              "count": 8844,
+              "valid": 8828,
+              "raw_below50": 264,
+              "raw90": 5201,
+              "graph90": 4756,
+              "both90": 4747,
+              "raw90_graph_below90": 454
+            },
+            "missed": {
+              "count": 7310,
+              "valid": 7295,
+              "raw_below50": 264,
+              "raw90": 3705,
+              "graph90": 3275,
+              "both90": 3266,
+              "raw90_graph_below90": 439
+            },
+            "recovered": {
+              "count": 1534,
+              "valid": 1533,
+              "raw_below50": 0,
+              "raw90": 1496,
+              "graph90": 1481,
+              "both90": 1481,
+              "raw90_graph_below90": 15
+            },
+            "supported_misses": {
+              "too_long": 430,
+              "fragments": 774,
+              "incomplete": 2062,
+              "graph_only": 333,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "true",
+            "high_depth": "auto",
+            "orf_extensions": 106,
+            "orf_branches": 61
+          },
+          "branch_ablation": {
+            "appended": 61,
+            "query90": 44,
+            "delta_one90": 5,
+            "delta_low_one": 1,
+            "new_direct": 3,
+            "new_low_direct": 1
+          },
+          "output_parts": {
+            "matched": 9618,
+            "other_reciprocal": 3288,
+            "partial": 16653,
+            "outside_eligible": 1432,
+            "shorter_alignment": 22859,
+            "no_hit": 16136
+          },
+          "filtered_records": 514392,
+          "path_usage": {
+            "used_links": 154,
+            "unused_link": 33,
+            "unused_segment": 148
+          },
+          "graph_only_alignment": {
+            "too_long": 44,
+            "fragments": 103,
+            "incomplete": 188
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 139,
+              "none_in_graph": 2,
+              "none_in_output": 44,
+              "some_in_output": 26,
+              "all_in_output": 124
+            },
+            "used_links": {
+              "no_specific_window": 72,
+              "none_in_graph": 2,
+              "none_in_output": 0,
+              "some_in_output": 3,
+              "all_in_output": 77
+            },
+            "unused_link": {
+              "no_specific_window": 11,
+              "none_in_graph": 0,
+              "none_in_output": 1,
+              "some_in_output": 0,
+              "all_in_output": 21
+            },
+            "unused_segment": {
+              "no_specific_window": 56,
+              "none_in_graph": 0,
+              "none_in_output": 43,
+              "some_in_output": 23,
+              "all_in_output": 26
+            }
+          }
+        }
+      },
+      "transitions": {
+        "small_to_large": {
+          "lost_direct": 23,
+          "new_direct": 1076,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 1,
+              "still_graph_only": 1,
+              "other_miss": 1
+            },
+            "used_links": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_link": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_segment": {
+              "now_direct": 1,
+              "still_graph_only": 1,
+              "other_miss": 1
+            }
+          }
+        },
+        "large_to_full": {
+          "lost_direct": 131,
+          "new_direct": 539,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 34,
+              "still_graph_only": 165,
+              "other_miss": 43
+            },
+            "used_links": {
+              "now_direct": 11,
+              "still_graph_only": 68,
+              "other_miss": 18
+            },
+            "unused_link": {
+              "now_direct": 4,
+              "still_graph_only": 19,
+              "other_miss": 4
+            },
+            "unused_segment": {
+              "now_direct": 19,
+              "still_graph_only": 78,
+              "other_miss": 21
+            }
+          },
+          "persistent_ids": {
+            "used_links": [
+              "NM_001417113.1",
+              "NM_001419576.1",
+              "XM_015756449.3",
+              "XM_015761589.3",
+              "XM_015763827.2",
+              "XM_015765101.2",
+              "XM_015771522.3",
+              "XM_015772307.3",
+              "XM_015773154.3",
+              "XM_015784311.3",
+              "XM_015787970.3",
+              "XM_015791811.3",
+              "XM_015794961.3",
+              "XM_026021326.2",
+              "XM_026021598.2",
+              "XM_026022243.2",
+              "XM_026022368.2",
+              "XM_026023295.2",
+              "XM_026025167.2",
+              "XM_026026396.2",
+              "XM_066303608.1",
+              "XM_066304641.1",
+              "XM_066304755.1",
+              "XM_066305100.1",
+              "XM_066305105.1",
+              "XM_066305107.1",
+              "XM_066305108.1",
+              "XM_066306224.1",
+              "XM_066306225.1",
+              "XM_066306402.1",
+              "XM_066306599.1",
+              "XM_066306755.1",
+              "XM_066307720.1",
+              "XM_066308978.1",
+              "XM_066309505.1",
+              "XM_066309939.1",
+              "XM_066310657.1",
+              "XM_066311616.1",
+              "XM_066312159.1",
+              "XM_066312392.1",
+              "XM_066312656.1",
+              "XM_066312659.1",
+              "XM_066312802.1",
+              "XR_001540727.3",
+              "XR_001542907.3",
+              "XR_001544119.3",
+              "XR_001545165.3",
+              "XR_001545819.3",
+              "XR_001547184.3",
+              "XR_003240585.2",
+              "XR_003240813.2",
+              "XR_003242452.2",
+              "XR_010734369.1",
+              "XR_010734659.1",
+              "XR_010736615.1",
+              "XR_010736816.1",
+              "XR_010736878.1",
+              "XR_010737020.1",
+              "XR_010737285.1",
+              "XR_010737355.1",
+              "XR_010737357.1",
+              "XR_010737752.1",
+              "XR_010737786.1",
+              "XR_010737806.1",
+              "XR_010738277.1",
+              "XR_010738329.1",
+              "XR_010738363.1",
+              "XR_010738440.1",
+              "XR_010738550.1",
+              "XR_010738683.1",
+              "XR_010739141.1",
+              "XR_010739251.1",
+              "XR_010739407.1",
+              "XR_010739508.1",
+              "XR_010740130.1",
+              "XR_010740253.1",
+              "XR_010740304.1",
+              "XR_010740310.1",
+              "XR_010740387.1",
+              "XR_010740875.1",
+              "XR_010740949.1",
+              "XR_010741142.1",
+              "XR_010741362.1",
+              "XR_010741437.1",
+              "XR_010741440.1",
+              "XR_010741585.1",
+              "XR_010741969.1",
+              "XR_010742100.1",
+              "XR_010742691.1"
+            ],
+            "unused_link": [
+              "NM_001409336.1",
+              "XM_015770788.3",
+              "XM_015775172.3",
+              "XM_015786268.3",
+              "XM_015794901.3",
+              "XM_026026629.2",
+              "XM_066303534.1",
+              "XM_066307183.1",
+              "XM_066307703.1",
+              "XM_066308290.1",
+              "XM_066309581.1",
+              "XR_001544108.3",
+              "XR_003240530.2",
+              "XR_010738445.1",
+              "XR_010740703.1"
+            ],
+            "unused_segment": [
+              "NM_001417497.1",
+              "NM_001418398.1",
+              "NR_175875.1",
+              "XM_015757328.3",
+              "XM_015764296.2",
+              "XM_015764948.3",
+              "XM_015765626.3",
+              "XM_015766186.3",
+              "XM_015767921.3",
+              "XM_015771937.2",
+              "XM_015772542.3",
+              "XM_015775299.3",
+              "XM_015777672.3",
+              "XM_015780551.3",
+              "XM_015783959.3",
+              "XM_015784999.3",
+              "XM_015789071.3",
+              "XM_015789336.3",
+              "XM_015789992.3",
+              "XM_015792625.3",
+              "XM_026023372.2",
+              "XM_026025116.2",
+              "XM_026025131.2",
+              "XM_066303604.1",
+              "XM_066304187.1",
+              "XM_066305550.1",
+              "XM_066306158.1",
+              "XM_066307343.1",
+              "XM_066308938.1",
+              "XM_066310979.1",
+              "XM_066312230.1",
+              "XR_001540740.3",
+              "XR_001542741.3",
+              "XR_001543877.3",
+              "XR_003241989.2",
+              "XR_010734367.1",
+              "XR_010734475.1",
+              "XR_010737829.1",
+              "XR_010738687.1",
+              "XR_010738963.1",
+              "XR_010739071.1",
+              "XR_010739083.1",
+              "XR_010739475.1",
+              "XR_010739476.1",
+              "XR_010739480.1",
+              "XR_010739511.1",
+              "XR_010739907.1",
+              "XR_010740133.1",
+              "XR_010740135.1",
+              "XR_010740150.1",
+              "XR_010740252.1",
+              "XR_010740510.1",
+              "XR_010741171.1",
+              "XR_010741998.1",
+              "XR_010741999.1",
+              "XR_010742001.1",
+              "XR_010742002.1",
+              "XR_010742026.1",
+              "XR_010742605.1",
+              "XR_010742696.1",
+              "XR_010742697.1"
+            ]
+          }
+        }
+      }
+    },
+    "SRR3380743": {
+      "species": "Homo sapiens",
+      "library": "Illumina HiSeq 2500",
+      "study": "PRJNA318407",
+      "raw_sha256": [
+        "800a3f516051f705c76bea8f23f74703186a6c9ed94478084a64ae0563511c9b"
+      ],
+      "reference_sha256": "a169c8ee1f21cb72b08d9ceaf787de1aacbe161d67f19c336a16045b7c45a4d0",
+      "quant_sha256": "93903c6af5b62f583bbd8f781bc057f11ef10e75258c2219710d5c7fef8aa860",
+      "allowlist_sha256": null,
+      "depths": {
+        "small": {
+          "pairs": 1000000,
+          "fastq_sha256": [
+            "86d83c7618ce62f48871f3c988937b18a1fd7fef238f618407ca437b3fe94ac1",
+            "7e01445a8a30d52641bb0abe27b286ae6c3c467c8705de52a9ac0c75916b0c52"
+          ],
+          "k": 25,
+          "output_records": 24164,
+          "sha256": {
+            "tx.fa": "c019c1f1c42b9276b5fc3377ad278d5c9b3cccdc2a8a018477a1174ce7e91b47",
+            "graph.gfa": "5074c7d695f9218b26d83de97d371fea04665f4bf51a714df00592b1a31a2b3d",
+            "removed.fa": "a5047b37d9614f9d34caf2e0cb9a1c84d1e4ffbe2c4088c837f6544f096399de"
+          },
+          "eligible": 33123,
+          "low": 17183,
+          "one90": 1381,
+          "low_direct": 184,
+          "low_one": 160,
+          "low_min": 40,
+          "missed_union90": 141,
+          "extra_one90": 0,
+          "extra_low_one": 0,
+          "combined_missed_union90": 177,
+          "one95": 945,
+          "low_one95": 86,
+          "filtered_new": 0,
+          "exact": 34,
+          "in_output": 21,
+          "graph_only": 13,
+          "filtered_graph_only": 0,
+          "too_long": 39,
+          "fragments": 102,
+          "incomplete": 16858,
+          "anchors": {
+            "all": {
+              "count": 17183,
+              "valid": 17183,
+              "raw_below50": 10617,
+              "raw90": 794,
+              "graph90": 705,
+              "both90": 703,
+              "raw90_graph_below90": 91
+            },
+            "missed": {
+              "count": 16999,
+              "valid": 16999,
+              "raw_below50": 10617,
+              "raw90": 627,
+              "graph90": 546,
+              "both90": 544,
+              "raw90_graph_below90": 83
+            },
+            "recovered": {
+              "count": 184,
+              "valid": 184,
+              "raw_below50": 0,
+              "raw90": 167,
+              "graph90": 159,
+              "both90": 159,
+              "raw90_graph_below90": 8
+            },
+            "supported_misses": {
+              "too_long": 30,
+              "fragments": 76,
+              "incomplete": 438,
+              "graph_only": 12,
+              "filtered": 0
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 13,
+            "orf_branches": 11
+          },
+          "branch_ablation": {
+            "appended": 11,
+            "query90": 10,
+            "delta_one90": 2,
+            "delta_low_one": 0,
+            "new_direct": 1,
+            "new_low_direct": 0
+          },
+          "output_parts": {
+            "matched": 1381,
+            "other_reciprocal": 314,
+            "partial": 19080,
+            "outside_eligible": 178,
+            "shorter_alignment": 1203,
+            "no_hit": 2008
+          },
+          "filtered_records": 167550,
+          "path_usage": {
+            "used_links": 2,
+            "unused_link": 0,
+            "unused_segment": 11
+          },
+          "graph_only_alignment": {
+            "too_long": 0,
+            "fragments": 3,
+            "incomplete": 10
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 6,
+              "none_in_graph": 4,
+              "none_in_output": 2,
+              "some_in_output": 0,
+              "all_in_output": 1
+            },
+            "used_links": {
+              "no_specific_window": 1,
+              "none_in_graph": 1,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_link": {
+              "no_specific_window": 0,
+              "none_in_graph": 0,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 0
+            },
+            "unused_segment": {
+              "no_specific_window": 5,
+              "none_in_graph": 3,
+              "none_in_output": 2,
+              "some_in_output": 0,
+              "all_in_output": 1
+            }
+          }
+        },
+        "large": {
+          "pairs": 10000000,
+          "fastq_sha256": [
+            "f913779e7fb641b32c11c55cf1173bc2e8893f1b3c886041b360e2c82a9b1461",
+            "eb89630976637e1106f90d10092157084c1ebc5a6fbda0d99c096af31187ecf0"
+          ],
+          "k": 25,
+          "output_records": 84352,
+          "sha256": {
+            "tx.fa": "c124b4ac25318924db8dc7452bc9ae9d8c8fe7f51a7825142cf03cbcddaa235e",
+            "graph.gfa": "ef9cd5a946ace9147ddf234c08a30b05929b25a06833c3d4b1b4ce433b111ee5",
+            "removed.fa": "d8cda23b47add1599d50d339b82ef26299cd7f5aa554924b2b699e8ff9a8d824"
+          },
+          "eligible": 33123,
+          "low": 17183,
+          "one90": 6606,
+          "low_direct": 1666,
+          "low_one": 1541,
+          "low_min": 1093,
+          "missed_union90": 1474,
+          "extra_one90": 1,
+          "extra_low_one": 1,
+          "combined_missed_union90": 1902,
+          "one95": 4676,
+          "low_one95": 889,
+          "filtered_new": 1,
+          "exact": 653,
+          "in_output": 227,
+          "graph_only": 426,
+          "filtered_graph_only": 1,
+          "too_long": 331,
+          "fragments": 1143,
+          "incomplete": 14043,
+          "anchors": {
+            "all": {
+              "count": 17183,
+              "valid": 17183,
+              "raw_below50": 1397,
+              "raw90": 7825,
+              "graph90": 7286,
+              "both90": 7283,
+              "raw90_graph_below90": 542
+            },
+            "missed": {
+              "count": 15517,
+              "valid": 15517,
+              "raw_below50": 1397,
+              "raw90": 6185,
+              "graph90": 5672,
+              "both90": 5669,
+              "raw90_graph_below90": 516
+            },
+            "recovered": {
+              "count": 1666,
+              "valid": 1666,
+              "raw_below50": 0,
+              "raw90": 1640,
+              "graph90": 1614,
+              "both90": 1614,
+              "raw90_graph_below90": 26
+            },
+            "supported_misses": {
+              "too_long": 322,
+              "fragments": 1079,
+              "incomplete": 4268,
+              "graph_only": 415,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 163,
+            "orf_branches": 106
+          },
+          "branch_ablation": {
+            "appended": 106,
+            "query90": 65,
+            "delta_one90": 6,
+            "delta_low_one": 3,
+            "new_direct": 4,
+            "new_low_direct": 3
+          },
+          "output_parts": {
+            "matched": 6606,
+            "other_reciprocal": 4132,
+            "partial": 43499,
+            "outside_eligible": 2626,
+            "shorter_alignment": 10261,
+            "no_hit": 17228
+          },
+          "filtered_records": 607500,
+          "path_usage": {
+            "used_links": 157,
+            "unused_link": 30,
+            "unused_segment": 239
+          },
+          "graph_only_alignment": {
+            "too_long": 28,
+            "fragments": 117,
+            "incomplete": 281
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 248,
+              "none_in_graph": 31,
+              "none_in_output": 81,
+              "some_in_output": 6,
+              "all_in_output": 60
+            },
+            "used_links": {
+              "no_specific_window": 104,
+              "none_in_graph": 11,
+              "none_in_output": 8,
+              "some_in_output": 1,
+              "all_in_output": 33
+            },
+            "unused_link": {
+              "no_specific_window": 20,
+              "none_in_graph": 2,
+              "none_in_output": 0,
+              "some_in_output": 0,
+              "all_in_output": 8
+            },
+            "unused_segment": {
+              "no_specific_window": 124,
+              "none_in_graph": 18,
+              "none_in_output": 73,
+              "some_in_output": 5,
+              "all_in_output": 19
+            }
+          }
+        },
+        "full": {
+          "pairs": 28598296,
+          "fastq_sha256": [
+            "299b767c9d9a6f6731b208598e880e60a39ef370ef006fa3eebeeee848122b17",
+            "255234f7b39dc07eeb8c883cbf39e9c04374593a7ebaf5a71fbf53dbef1e10e4"
+          ],
+          "k": 25,
+          "output_records": 155581,
+          "sha256": {
+            "tx.fa": "169c0e66fc90b1b65cca37cf8e5290361d9f715f51ff80d6a24a6a4ce5c2a1d0",
+            "graph.gfa": "e4053003a204da36de06394cd3b9a68036dddc610673245e51fe2e68c033fbe0",
+            "removed.fa": "cb9a5b634311bb48645ab23109de812cc03ba0f81e2cc03a71e09d079deb587f"
+          },
+          "eligible": 33123,
+          "low": 17183,
+          "one90": 8691,
+          "low_direct": 2933,
+          "low_one": 2802,
+          "low_min": 2463,
+          "missed_union90": 3220,
+          "extra_one90": 4,
+          "extra_low_one": 3,
+          "combined_missed_union90": 3737,
+          "one95": 6060,
+          "low_one95": 1803,
+          "filtered_new": 1,
+          "exact": 1521,
+          "in_output": 528,
+          "graph_only": 993,
+          "filtered_graph_only": 0,
+          "too_long": 864,
+          "fragments": 2356,
+          "incomplete": 11030,
+          "anchors": {
+            "all": {
+              "count": 17183,
+              "valid": 17183,
+              "raw_below50": 453,
+              "raw90": 12403,
+              "graph90": 11836,
+              "both90": 11835,
+              "raw90_graph_below90": 568
+            },
+            "missed": {
+              "count": 14250,
+              "valid": 14250,
+              "raw_below50": 453,
+              "raw90": 9505,
+              "graph90": 8958,
+              "both90": 8958,
+              "raw90_graph_below90": 547
+            },
+            "recovered": {
+              "count": 2933,
+              "valid": 2933,
+              "raw_below50": 0,
+              "raw90": 2898,
+              "graph90": 2878,
+              "both90": 2877,
+              "raw90_graph_below90": 21
+            },
+            "supported_misses": {
+              "too_long": 852,
+              "fragments": 2287,
+              "incomplete": 5819,
+              "graph_only": 985,
+              "filtered": 1
+            }
+          },
+          "mode": {
+            "correction": "false",
+            "high_depth": "auto",
+            "orf_extensions": 273,
+            "orf_branches": 145
+          },
+          "branch_ablation": {
+            "appended": 145,
+            "query90": 91,
+            "delta_one90": 10,
+            "delta_low_one": 6,
+            "new_direct": 9,
+            "new_low_direct": 6
+          },
+          "output_parts": {
+            "matched": 8691,
+            "other_reciprocal": 8011,
+            "partial": 54776,
+            "outside_eligible": 9991,
+            "shorter_alignment": 25948,
+            "no_hit": 48164
+          },
+          "filtered_records": 1243546,
+          "path_usage": {
+            "used_links": 452,
+            "unused_link": 101,
+            "unused_segment": 440
+          },
+          "graph_only_alignment": {
+            "too_long": 104,
+            "fragments": 379,
+            "incomplete": 510
+          },
+          "graph_only_specific": {
+            "all": {
+              "no_specific_window": 589,
+              "none_in_graph": 51,
+              "none_in_output": 86,
+              "some_in_output": 44,
+              "all_in_output": 223
+            },
+            "used_links": {
+              "no_specific_window": 285,
+              "none_in_graph": 18,
+              "none_in_output": 18,
+              "some_in_output": 6,
+              "all_in_output": 125
+            },
+            "unused_link": {
+              "no_specific_window": 54,
+              "none_in_graph": 3,
+              "none_in_output": 6,
+              "some_in_output": 3,
+              "all_in_output": 35
+            },
+            "unused_segment": {
+              "no_specific_window": 250,
+              "none_in_graph": 30,
+              "none_in_output": 62,
+              "some_in_output": 35,
+              "all_in_output": 63
+            }
+          }
+        }
+      },
+      "transitions": {
+        "small_to_large": {
+          "lost_direct": 44,
+          "new_direct": 1526,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 5,
+              "still_graph_only": 3,
+              "other_miss": 5
+            },
+            "used_links": {
+              "now_direct": 2,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_link": {
+              "now_direct": 0,
+              "still_graph_only": 0,
+              "other_miss": 0
+            },
+            "unused_segment": {
+              "now_direct": 3,
+              "still_graph_only": 3,
+              "other_miss": 5
+            }
+          }
+        },
+        "large_to_full": {
+          "lost_direct": 304,
+          "new_direct": 1571,
+          "formerly_graph_only": {
+            "graph_only": {
+              "now_direct": 90,
+              "still_graph_only": 233,
+              "other_miss": 103
+            },
+            "used_links": {
+              "now_direct": 32,
+              "still_graph_only": 85,
+              "other_miss": 40
+            },
+            "unused_link": {
+              "now_direct": 9,
+              "still_graph_only": 12,
+              "other_miss": 9
+            },
+            "unused_segment": {
+              "now_direct": 49,
+              "still_graph_only": 136,
+              "other_miss": 54
+            }
+          },
+          "persistent_ids": {
+            "used_links": [
+              "NM_001003676.3",
+              "NM_001017530.2",
+              "NM_001018048.2",
+              "NM_001039667.3",
+              "NM_001042587.3",
+              "NM_001099627.2",
+              "NM_001113205.2",
+              "NM_001130101.3",
+              "NM_001130965.3",
+              "NM_001160244.2",
+              "NM_001165958.2",
+              "NM_001190880.3",
+              "NM_001206802.2",
+              "NM_001256608.2",
+              "NM_001258306.3",
+              "NM_001270641.2",
+              "NM_001276727.2",
+              "NM_001278230.2",
+              "NM_001282404.2",
+              "NM_001282504.1",
+              "NM_001282720.2",
+              "NM_001284356.2",
+              "NM_001286803.2",
+              "NM_001317789.1",
+              "NM_001318887.2",
+              "NM_001320627.1",
+              "NM_001320676.2",
+              "NM_001322448.2",
+              "NM_001324436.2",
+              "NM_001324437.2",
+              "NM_001348680.2",
+              "NM_001349043.2",
+              "NM_001354457.2",
+              "NM_001362896.2",
+              "NM_001363668.2",
+              "NM_001365282.1",
+              "NM_001370420.1",
+              "NM_001379485.1",
+              "NM_001384864.1",
+              "NM_001386130.2",
+              "NM_001386132.1",
+              "NM_001387435.1",
+              "NM_001400045.1",
+              "NM_001405883.1",
+              "NM_001410986.1",
+              "NM_001413692.1",
+              "NM_001413694.1",
+              "NM_001425184.1",
+              "NM_001425256.1",
+              "NM_001438448.1",
+              "NM_001445448.1",
+              "NM_001446013.1",
+              "NM_013400.4",
+              "NM_018360.3",
+              "NM_023033.4",
+              "NM_033244.4",
+              "NM_138770.4",
+              "NM_152245.3",
+              "NM_174881.4",
+              "NM_182486.2",
+              "NM_182639.4",
+              "NM_198128.3",
+              "NM_199173.6",
+              "NR_024048.3",
+              "NR_024071.2",
+              "NR_027684.2",
+              "NR_033183.2",
+              "NR_033269.2",
+              "NR_045568.2",
+              "NR_045671.2",
+              "NR_132402.2",
+              "NR_135640.1",
+              "NR_135641.1",
+              "NR_136183.2",
+              "NR_163171.1",
+              "NR_165386.1",
+              "NR_174376.1",
+              "XM_005265516.3",
+              "XM_005266460.3",
+              "XM_005278193.4",
+              "XM_006712689.3",
+              "XM_006718652.4",
+              "XM_006719050.5",
+              "XM_006721893.4",
+              "XM_006722927.2",
+              "XM_011518751.2",
+              "XM_011519945.3",
+              "XM_011519947.3",
+              "XM_011523560.3",
+              "XM_011539655.2",
+              "XM_017002722.3",
+              "XM_017013005.2",
+              "XM_017020659.2",
+              "XM_047419095.1",
+              "XM_047419825.1",
+              "XM_047424040.1",
+              "XM_047427381.1",
+              "XM_047429249.1",
+              "XM_047429807.1",
+              "XM_047430450.1",
+              "XM_047430452.1",
+              "XM_047430757.1",
+              "XM_047430940.1",
+              "XM_047431851.1",
+              "XM_047431859.1",
+              "XM_047431866.1",
+              "XM_047431868.1",
+              "XM_047433905.1",
+              "XM_047434232.1",
+              "XM_047435996.1",
+              "XM_047436114.1",
+              "XM_047438512.1",
+              "XM_047438522.1",
+              "XM_047439278.1",
+              "XM_047439296.1",
+              "XM_047439392.1",
+              "XM_047440234.1",
+              "XM_047440511.1",
+              "XM_047440565.1",
+              "XM_047449252.1",
+              "XM_054329885.1",
+              "XM_054329952.1",
+              "XR_007059357.1",
+              "XR_007061267.1",
+              "XR_007064912.1",
+              "XR_007064915.1",
+              "XR_007095705.1",
+              "XR_243117.5",
+              "XR_243950.4",
+              "XR_428913.3"
+            ],
+            "unused_link": [
+              "NM_001008657.3",
+              "NM_001172745.3",
+              "NM_001204139.2",
+              "NM_001253764.2",
+              "NM_001287215.2",
+              "NM_001318845.1",
+              "NM_001319112.2",
+              "NM_001328.3",
+              "NM_001330715.2",
+              "NM_001345968.2",
+              "NM_001388167.1",
+              "NM_001406993.1",
+              "NM_001407099.1",
+              "NM_001413908.1",
+              "NM_001424177.1",
+              "NM_001445470.1",
+              "NM_014856.3",
+              "NR_134880.1",
+              "NR_135842.2",
+              "NR_135843.2",
+              "NR_135844.2",
+              "XM_005255715.6"
+            ],
+            "unused_segment": [
+              "NM_001024210.2",
+              "NM_001098786.2",
+              "NM_001100407.3",
+              "NM_001100408.3",
+              "NM_001130080.3",
+              "NM_001130112.4",
+              "NM_001134373.3",
+              "NM_001135775.4",
+              "NM_001161473.3",
+              "NM_001173454.2",
+              "NM_001177608.2",
+              "NM_001199343.3",
+              "NM_001199492.2",
+              "NM_001271606.2",
+              "NM_001271895.2",
+              "NM_001278463.2",
+              "NM_001281720.2",
+              "NM_001283039.2",
+              "NM_001318314.2",
+              "NM_001318966.2",
+              "NM_001321542.2",
+              "NM_001349348.2",
+              "NM_001353100.2",
+              "NM_001363647.2",
+              "NM_001364999.1",
+              "NM_001374326.1",
+              "NM_001375469.2",
+              "NM_001377388.1",
+              "NM_001377431.1",
+              "NM_001377434.1",
+              "NM_001384425.1",
+              "NM_001387351.1",
+              "NM_001394153.1",
+              "NM_001397.3",
+              "NM_001440861.1",
+              "NM_004409.5",
+              "NM_014096.4",
+              "NM_015017.5",
+              "NM_020127.3",
+              "NM_033544.3",
+              "NM_198061.3",
+              "NM_206876.2",
+              "NR_036516.2",
+              "NR_036517.2",
+              "NR_038370.2",
+              "NR_045929.2",
+              "NR_111939.2",
+              "NR_125381.1",
+              "NR_138483.2",
+              "NR_148551.2",
+              "NR_152607.1",
+              "NR_185922.1",
+              "NR_201263.1",
+              "XM_005245209.3",
+              "XM_005255601.4",
+              "XM_006711555.3",
+              "XM_011513566.2",
+              "XM_011527683.4",
+              "XM_011528123.2",
+              "XM_011528190.3",
+              "XM_011541580.2",
+              "XM_011545960.3",
+              "XM_011545961.2",
+              "XM_017002098.3",
+              "XM_017020851.3",
+              "XM_024446846.2",
+              "XM_024449176.2",
+              "XM_047428529.1",
+              "XM_047428533.1",
+              "XM_047430916.1",
+              "XM_047433375.1",
+              "XM_047434538.1",
+              "XM_047436814.1",
+              "XM_047437616.1",
+              "XM_047438897.1",
+              "XM_047439232.1",
+              "XM_047441790.1",
+              "XM_047445880.1",
+              "XM_047446322.1",
+              "XM_054333336.1",
+              "XR_007069408.1"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
