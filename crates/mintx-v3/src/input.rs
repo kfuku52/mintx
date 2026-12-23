@@ -388,6 +388,7 @@ pub(crate) fn load(
             stats.spectrum_scratch_bytes = runs.written();
             Spectrum::merge(runs, library.scratch, memory)?
         } else {
+            builder.reserve_replay(counter.resident_bytes() / size_of::<u32>() as u64);
             counter.finish()
         };
         stats.correction_scratch_bytes = stored.rewind()?;

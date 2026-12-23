@@ -122,6 +122,23 @@ impl<T: Plain> Array<T> {
         })
     }
 
+    /// An unbudgeted replay can also use resident arrays to return the
+    /// graph's pages at compaction. The reservation is optional. Small
+    /// arrays and systems without mappings retain normal Vec growth.
+    pub fn reserve_hint(&mut self, capacity: usize) {
+        assert!(self.is_empty() && self.mapping.is_none());
+        let _ = self.reserve_batch(capacity);
+    }
+
+    /// A batch can outgrow the initial estimate. If a larger resident
+    /// mapping is unavailable, preserve the prefix and resume Vec growth.
+    pub fn extend_hint(&mut self, extra: usize) {
+        if self.mapping.is_some() && self.reserve_batch(extra).is_err() {
+            assert_eq!(self.disk_bytes(), 0);
+            *self = self.to_vec().into();
+        }
+    }
+
     /// Reserve before each budgeted batch. Use anonymous pages for large
     /// resident arrays so a resize or spill releases them immediately,
     /// even on allocators that keep freed buffers resident.
@@ -515,6 +532,35 @@ impl<T: Plain + Ord> Sorted<T> {
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optional_resident_storage_grows_and_falls_back_without_spilling() {
+        let mut numbers: Array<u32> = Vec::new().into();
+        // An impossible estimate must leave the normal vector usable.
+        numbers.reserve_hint(usize::MAX);
+        assert!(numbers.mapping.is_none());
+        numbers.push(0);
+        numbers.extend_hint(300_000);
+        assert!(numbers.mapping.is_none());
+
+        let mut numbers: Array<u32> = Vec::new().into();
+        numbers.reserve_hint(1 << 18);
+        assert!(numbers.mapping.is_some());
+        for n in 0..200_000 {
+            numbers.push(n);
+        }
+        numbers.extend_hint(200_000);
+        for n in 200_000..400_000 {
+            numbers.push(n);
+        }
+        assert!(numbers.mapping.is_some());
+        assert_eq!(numbers.disk_bytes(), 0);
+        // Force a failed reservation without exhausting system memory.
+        numbers.extend_hint(usize::MAX);
+        assert!(numbers.mapping.is_none());
+        numbers.push(400_000);
+        assert!(numbers.iter().copied().eq(0..=400_000));
+    }
 
     #[test]
     fn resident_growth_then_spill_preserves_all_elements() -> Result<()> {

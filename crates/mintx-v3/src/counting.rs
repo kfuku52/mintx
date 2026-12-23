@@ -19,6 +19,8 @@ pub(crate) struct Counter<T: Table> {
 }
 
 impl<T: Table> Counter<T> {
+    const LOCAL_STRIDE: usize = 4;
+
     pub fn empty(n: usize) -> Self {
         Self {
             tables: (0..n).map(|_| T::default()).collect(),
@@ -42,17 +44,24 @@ impl<T: Table> Counter<T> {
         let batch = &mut self.pending[i];
         batch.push(key);
         if batch.len() == T::BATCH {
-            if self.routes.is_empty() {
-                let table = &mut self.tables[i];
-                for key in batch.drain(..) {
-                    table.insert(key);
-                }
-            } else {
-                let keys = std::mem::replace(batch, Vec::with_capacity(T::BATCH));
-                self.routes[i % self.routes.len()]
-                    .send((i / self.routes.len(), keys))
-                    .expect("counter disconnected");
+            self.flush(i);
+        }
+    }
+
+    #[inline(never)]
+    fn flush(&mut self, i: usize) {
+        let batch = &mut self.pending[i];
+        let local = self.routes.len() == 1 && i.is_multiple_of(Self::LOCAL_STRIDE);
+        if self.routes.is_empty() || local {
+            let table = &mut self.tables[if local { i / Self::LOCAL_STRIDE } else { i }];
+            for key in batch.drain(..) {
+                table.insert(key);
             }
+        } else {
+            let keys = std::mem::replace(batch, Vec::with_capacity(T::BATCH));
+            self.routes[i % self.routes.len()]
+                .send((i / self.routes.len(), keys))
+                .expect("counter disconnected");
         }
     }
 
@@ -71,6 +80,17 @@ impl<T: Table> Counter<T> {
             return Ok(self);
         }
         let mut tables = std::mem::take(&mut self.tables);
+        // With a single consumer the producer spends much of the spectrum
+        // pass blocked on its queue. Keep one table in four on the producer,
+        // which also decodes the reads and distributes all keys. Retain the
+        // original lane indices and restore the tables before the final flush.
+        if workers == 1 {
+            self.tables = tables
+                .iter_mut()
+                .step_by(Self::LOCAL_STRIDE)
+                .map(std::mem::take)
+                .collect();
+        }
         let mut counter = std::thread::scope(|scope| {
             let mut producer = self;
             let mut lanes: Vec<Vec<&mut T>> = (0..workers).map(|_| Vec::new()).collect();
@@ -94,6 +114,13 @@ impl<T: Table> Counter<T> {
             producer.routes.clear();
             Ok::<_, anyhow::Error>(producer)
         })?;
+        for (dest, table) in tables
+            .iter_mut()
+            .step_by(Self::LOCAL_STRIDE)
+            .zip(counter.tables)
+        {
+            *dest = table;
+        }
         counter.tables = tables;
         Ok(counter)
     }
@@ -158,6 +185,33 @@ mod tests {
                 .into_tables();
             for (i, t) in tables.iter().enumerate() {
                 assert!(t.0.iter().copied().eq((i..10013).step_by(11)));
+            }
+        }
+    }
+
+    #[test]
+    fn local_and_queued_tables_keep_pending_keys_across_passes() {
+        let mut counter = Counter::<Trace>::empty(9);
+        for workers in [1, 3, 1, 0] {
+            counter = counter
+                .populate(workers, |c| {
+                    for i in 0..55 {
+                        for j in [0, 1, 4, 7, 8] {
+                            c.push(j, workers * 100 + i);
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+        for (j, t) in counter.into_tables().into_iter().enumerate() {
+            if [0, 1, 4, 7, 8].contains(&j) {
+                assert!(t
+                    .0
+                    .into_iter()
+                    .eq([1, 3, 1, 0].into_iter().flat_map(|w| w * 100..w * 100 + 55)));
+            } else {
+                assert!(t.0.is_empty());
             }
         }
     }

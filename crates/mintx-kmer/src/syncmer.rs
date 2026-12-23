@@ -110,14 +110,20 @@ pub fn visit_closed_syncmers_until(
     let s_mask = crate::bit_mask(config.s);
     let k_mask = crate::bit_mask(config.k);
     if config.k <= 32 {
-        scan(seq, config, s_mask as u64, k_mask as u64, visit);
+        // The graph uses eight score slots at every supported k. Keep
+        // that loop bound constant, including the suffix reduction.
+        if config.k - config.s == 8 {
+            scan::<_, 8>(seq, config, s_mask as u64, k_mask as u64, visit);
+        } else {
+            scan::<_, { crate::MAX_K }>(seq, config, s_mask as u64, k_mask as u64, visit);
+        }
     } else {
-        scan(seq, config, s_mask, k_mask, visit);
+        scan::<_, { crate::MAX_K }>(seq, config, s_mask, k_mask, visit);
     }
 }
 
 #[inline]
-fn scan<W>(
+fn scan<W, const SLOTS: usize>(
     seq: &[u8],
     config: ClosedSyncmerConfig,
     s_mask: W,
@@ -133,7 +139,7 @@ fn scan<W>(
         + Shl<usize, Output = W>
         + Shr<usize, Output = W>,
 {
-    let offset = config.k - config.s;
+    let offset = if SLOTS == 8 { 8 } else { config.k - config.s };
     let mut forward = W::from(0);
     let mut reverse = W::from(0);
     let mut valid = 0;
@@ -141,8 +147,8 @@ fn scan<W>(
     // Split scores into blocks of k - s. The two endpoints are at the
     // same index in adjacent blocks. The intervening scores fit in the
     // previous block's suffix and the current block's running prefix.
-    let mut scores = [0_u64; crate::MAX_K];
-    let mut suffix = [0_u64; crate::MAX_K];
+    let mut scores = [0_u64; SLOTS];
+    let mut suffix = [0_u64; SLOTS];
     let mut prefix = u64::MAX;
     let mut j = 0;
     for (i, &raw) in seq.iter().enumerate() {
@@ -338,8 +344,8 @@ mod tests {
     #[test]
     fn early_stop_delivers_only_the_requested_prefix_on_both_word_sizes() {
         let seq = b"ACGTTGCAAGTCTGGGAATC".repeat(8);
-        for k in [25, 47] {
-            let config = ClosedSyncmerConfig { k, s: 11 };
+        for (k, s) in [(25, 11), (31, 23), (47, 11)] {
+            let config = ClosedSyncmerConfig { k, s };
             let mut all = Vec::new();
             for_each_closed_syncmer(&seq, config, |s, strand| all.push((s, strand)));
             assert!(all.len() > 2);

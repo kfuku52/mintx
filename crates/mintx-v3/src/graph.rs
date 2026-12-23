@@ -57,8 +57,18 @@ impl Handle {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct Vertex {
+    // Validated graph words use at most 62 bits. Only after dropping
+    // the dictionary, cache the two fork flags in the vacant bits.
     key: u64,
     first: [Handle; 2],
+}
+
+impl Vertex {
+    const KEY: u64 = (1 << 62) - 1;
+
+    fn fork_bit(v: Handle) -> u64 {
+        1 << (62 + v.strand())
+    }
 }
 
 #[repr(C)]
@@ -157,6 +167,20 @@ impl Builder {
         self.graph.dir = dir.map(ToOwned::to_owned);
     }
 
+    /// Use the correction table size as a rough diversity estimate before
+    /// replay. Two of the STEP + 1 submer positions select a closed syncmer.
+    /// This is only a capacity hint. Repeats, ties and the different word
+    /// lengths can make the actual vertex and edge counts quite different.
+    pub fn reserve_replay(&mut self, spectrum_slots: u64) {
+        if self.graph.memory.bytes().is_some() {
+            return;
+        }
+        let seeds = spectrum_slots.saturating_mul(2) / (STEP + 1) as u64;
+        let capacity = seeds.min(u64::from(u32::MAX / 2)) as usize;
+        self.graph.vertices.reserve_hint(capacity);
+        self.graph.links.reserve_hint(capacity);
+    }
+
     fn prepare_batch(&mut self, seeds: usize, reads: usize) -> Result<()> {
         let graph = &mut self.graph;
         let dir = graph.dir.as_deref();
@@ -229,6 +253,9 @@ impl Builder {
         );
         if self.graph.memory.bytes().is_some() {
             self.prepare_batch(batch.seeds.len(), batch.reads.len())?;
+        } else {
+            self.graph.vertices.extend_hint(batch.seeds.len());
+            self.graph.links.extend_hint(batch.seeds.len());
         }
         let mut start = 0;
         let mut probe = 0;
@@ -321,7 +348,7 @@ impl Builder {
             if i % 16384 == 0 {
                 self.graph.checkpoint()?;
             }
-            self.graph.attach(Handle::new(i));
+            self.graph.attach(Handle::new(i), true);
         }
         self.graph.remap()?;
         Ok((self.graph, self.fragments))
@@ -483,22 +510,17 @@ impl Graph {
 
     #[inline]
     pub fn fork(&self, v: Handle) -> bool {
-        let e = self.first(v);
-        e != Handle::NONE && self.next(e) != Handle::NONE
+        self.vertices[v.index()].key & Vertex::fork_bit(v) != 0
     }
 
     #[inline]
     pub fn linear(&self, v: Handle) -> bool {
-        let a = self.first(v);
-        let b = self.first(v.rev());
-        a != Handle::NONE
-            && b != Handle::NONE
-            && self.next(a) == Handle::NONE
-            && self.next(b) == Handle::NONE
+        let vertex = &self.vertices[v.index()];
+        vertex.key & !Vertex::KEY == 0 && !vertex.first.contains(&Handle::NONE)
     }
 
     fn bits(&self, v: Handle) -> u128 {
-        let forward = self.vertices[v.index()].key as u128;
+        let forward = (self.vertices[v.index()].key & Vertex::KEY) as u128;
         if v.strand() == 0 {
             forward
         } else {
@@ -507,7 +529,7 @@ impl Graph {
     }
 
     pub fn append_vertex(&self, v: Handle, seq: &mut Vec<u8>) {
-        let bits = self.bits(v);
+        let bits = self.bits(v) as u64;
         seq.extend(
             (0..self.k)
                 .rev()
@@ -516,10 +538,26 @@ impl Graph {
     }
 
     pub fn append(&self, edge: Handle, seq: &mut Vec<u8>) {
-        let bits = self.bits(self.end(edge));
-        for i in (0..self.gap(edge)).rev() {
-            seq.push(decode_base((bits >> (2 * i)) as u8));
-        }
+        // Only the last STEP bases can be new. Decode two groups of
+        // four, then append the requested suffix with one capacity check.
+        const _: () = assert!(STEP == 8);
+        const FOUR: [[u8; 4]; 256] = {
+            let mut table = [[0; 4]; 256];
+            let mut i = 0;
+            while i < 256 {
+                let mut j = 0;
+                while j < 4 {
+                    table[i][j] = b"ACGT"[(i >> (6 - j * 2)) & 3];
+                    j += 1;
+                }
+                i += 1;
+            }
+            table
+        };
+        let [hi, lo] = (self.bits(self.end(edge)) as u16).to_be_bytes();
+        let [a, b, c, d] = FOUR[hi as usize];
+        let [e, f, g, h] = FOUR[lo as usize];
+        seq.extend_from_slice(&[a, b, c, d, e, f, g, h][STEP - self.gap(edge)..]);
     }
 
     #[inline]
@@ -576,11 +614,12 @@ impl Graph {
             gap,
             row: NO_ROW,
         });
-        self.attach(id);
+        self.attach(id, false);
         id
     }
 
-    fn attach(&mut self, id: Handle) {
+    #[inline]
+    fn attach(&mut self, id: Handle, restoring: bool) {
         let [to, back] = self.links[id.index()].dest;
         let from = back.rev();
         let reverse = to.rev();
@@ -589,6 +628,13 @@ impl Graph {
         // tail. Clear both pointers in that case and reuse its row.
         if next != [Handle::NONE; 2] || self.links[id.index()].row != NO_ROW {
             *self.next_pair_mut(id) = next;
+            if restoring {
+                for (v, sibling) in [from, reverse].into_iter().zip(next) {
+                    if sibling != Handle::NONE {
+                        self.vertices[v.index()].key |= Vertex::fork_bit(v);
+                    }
+                }
+            }
         }
         self.vertices[from.index()].first[from.strand()] = id;
         // A self-mirror transition has just one incidence in this list.
@@ -608,6 +654,10 @@ impl Graph {
             }
             self.next_pair_mut(cursor)[cursor.strand()] = next;
         }
+        // Only the transition from two incidences to one clears a flag.
+        if self.fork(source) && self.next(self.first(source)) == Handle::NONE {
+            self.vertices[source.index()].key &= !Vertex::fork_bit(source);
+        }
     }
 
     pub fn remove(&mut self, edge: Handle) {
@@ -624,6 +674,48 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cached_forks_track_both_lists_without_changing_full_width_words() {
+        let mut builder = Builder::new(31);
+        let keys = [0x3123_4567_89ab_cdef, 0x2543_210f_edcb_a987, 3];
+        let [v, a, b] = keys.map(|key| builder.index.intern(&mut builder.graph.vertices, key));
+        let g = &mut builder.graph;
+        let mut edges = Vec::new();
+        for gap in 1..=STEP {
+            edges.push(g.connect(v, a, gap as u8, 12));
+            edges.push(g.connect(v.rev(), b.rev(), gap as u8, 12));
+        }
+        edges.push(g.connect(v, v.rev(), 3, 12));
+        // Promote the oldest edge before restoring the incidence order.
+        assert_eq!(g.connect(v, a, 1, 12), edges[0]);
+        let (mut g, _) = builder.finish();
+        loop {
+            for h in g.states() {
+                let degree = |x| g.outgoing(x).count();
+                assert_eq!(g.fork(h), degree(h) > 1);
+                assert_eq!(g.linear(h), degree(h) == 1 && degree(h.rev()) == 1);
+                let mut bases = mintx_kmer::decode_kmer(keys[h.index()].into(), 31);
+                if h.strand() == 1 {
+                    bases = mintx_kmer::reverse_complement_sequence(&bases);
+                }
+                let mut actual = Vec::new();
+                g.append_vertex(h, &mut actual);
+                assert_eq!(actual, bases);
+                for incoming in g.outgoing(h.rev()) {
+                    let edge = incoming.rev();
+                    actual.clear();
+                    g.append(edge, &mut actual);
+                    assert_eq!(actual, bases[31 - g.gap(edge)..]);
+                }
+            }
+            if edges.is_empty() {
+                break;
+            }
+            let edge = edges.remove(edges.len() / 2);
+            g.remove(edge);
+        }
+    }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]

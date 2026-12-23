@@ -121,23 +121,42 @@ impl Overlap {
         let mut second = 0;
         // Both mates are already in fragment orientation. Negative offsets
         // also allow inserts shorter than either read, with flanking adapters.
-        let first = MIN_OVERLAP as isize - b.len() as isize;
         let minimum = if noisy { SHORT_OVERLAP } else { MIN_OVERLAP };
-        for offset in first..=(a.len() - minimum) as isize {
-            let left = offset.max(0) as usize;
-            let right = (-offset).max(0) as usize;
+        // Before computing the exact overlap length, reject offsets whose
+        // first word alone exceeds even the longest overlap's error budget.
+        // For the two short noisy lengths the first word can be partial.
+        let longest = a.len().min(b.len());
+        let needed = |min: usize, divisor| WORD_BASES.min(min).saturating_sub(longest / divisor);
+        let negative = needed(MIN_OVERLAP, 20);
+        let positive = needed(minimum, if noisy { 14 } else { 20 });
+        let before = self.right[..=b.len() - MIN_OVERLAP]
+            .iter()
+            .enumerate()
+            .skip(1)
+            .rev()
+            .filter_map(|(i, word)| {
+                let hits = (self.left[0] & word).count_ones() as usize;
+                (hits >= negative).then_some((0, i, hits))
+            });
+        let after = self.left[..=a.len() - minimum]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, word)| {
+                let hits = (self.right[0] & word).count_ones() as usize;
+                (hits >= positive).then_some((i, 0, hits))
+            });
+        for (left, right, hits) in before.chain(after) {
             let n = (a.len() - left).min(b.len() - right);
             // Past offset zero the overlap length can only decrease. Even
             // a perfect match must be within ten points to affect the call.
-            if offset >= 0 && n + 10 < high {
+            if right == 0 && n + 10 < high {
                 break;
             }
             // Negative offsets imply read-through. Keep the conservative
             // threshold there even if ordinary overlaps are often noisy.
             let max_errors = if noisy && right == 0 { n / 14 } else { n / 20 };
             // Most offsets already fail in their first word.
-            let common = self.left[left] & self.right[right];
-            let mut errors = n.min(WORD_BASES) - common.count_ones() as usize;
+            let mut errors = n.min(WORD_BASES) - hits;
             if errors > max_errors {
                 continue;
             }
@@ -347,6 +366,73 @@ mod tests {
                 hit.map(|h| h.len),
                 (repeat.len() > 10).then_some(read.len())
             );
+        }
+    }
+
+    #[test]
+    fn screened_offsets_match_exhaustive_scoring() {
+        fn exhaustive(a: &[u8], b: &[u8], noisy: bool) -> Option<Alignment> {
+            let mut hits = Vec::new();
+            for left in 0..a.len() {
+                for right in 0..if left == 0 { b.len() } else { 1 } {
+                    let relaxed = noisy && right == 0;
+                    let len = (a.len() - left).min(b.len() - right);
+                    if len < if relaxed { SHORT_OVERLAP } else { MIN_OVERLAP } {
+                        continue;
+                    }
+                    let seq = &a[left..left + len];
+                    let errors = seq
+                        .iter()
+                        .zip(&b[right..])
+                        .filter(|(x, y)| x != y || **x == b'N')
+                        .count();
+                    if errors > len / if relaxed { 14 } else { 20 } {
+                        continue;
+                    }
+                    if (len < MIN_OVERLAP || errors > len / 20)
+                        && seq.windows(2).filter(|w| w[0] != w[1]).count() < len / 3
+                    {
+                        continue;
+                    }
+                    hits.push((
+                        len - 6 * errors,
+                        Alignment {
+                            left,
+                            right,
+                            len,
+                            errors,
+                        },
+                    ));
+                }
+            }
+            hits.sort_by_key(|h| h.0);
+            let (score, best) = hits.pop()?;
+            hits.last()
+                .is_none_or(|other| score - other.0 > 10)
+                .then_some(best)
+        }
+
+        let mut state = 37_u64;
+        let seq: Vec<u8> = (0..700)
+            .map(|_| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(state >> 62) as usize]
+            })
+            .collect();
+        let mut overlap = Overlap::default();
+        for (start, end, len) in [(5, 20, 27), (20, 40, 20), (0, 150, 151), (17, 350, 320)] {
+            let a = &seq[..end];
+            for offset in [start, end - 14, end - 15, end - 16, end - 20] {
+                let mut b = seq[offset..offset + len].to_vec();
+                for changes in [0, 1, 7, 11, 16] {
+                    b[..changes].fill(b'N');
+                    for noisy in [false, true] {
+                        for (a, b) in [(a, b.as_slice()), (b.as_slice(), a)] {
+                            assert_eq!(overlap.alignment(a, b, noisy), exhaustive(a, b, noisy));
+                        }
+                    }
+                }
+            }
         }
     }
 

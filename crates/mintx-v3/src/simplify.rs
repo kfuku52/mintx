@@ -17,6 +17,7 @@ struct Arm {
     span: usize,
     mass: u64,
     peak: u32,
+    count: u32,
 }
 
 impl Arm {
@@ -77,6 +78,7 @@ impl Graph {
                     span,
                     mass,
                     peak,
+                    count: self.count(first),
                 };
             }
             edge = self.first(end);
@@ -151,8 +153,8 @@ impl Fork {
     }
 
     fn weak_tip(&mut self, g: &Graph, a: Arm, main: Arm) -> bool {
-        let count = g.count(a.first);
-        let other = g.count(main.first);
+        let count = a.count;
+        let other = main.count;
         // One substitution affects a full k-window and can create a short
         // fork. Longer competing ends need evidence of low depth or a close
         // sequence match to avoid trimming distinct transcript ends.
@@ -186,7 +188,7 @@ impl Fork {
             && a.span.abs_diff(b.span) <= 2
             && b.span < limit
             && (b.coverage() >= a.coverage() * 3.0
-                || (g.count(a.first) <= 2 && a.span <= g.k + 2 * STEP + 2))
+                || (a.count <= 2 && a.span <= g.k + 2 * STEP + 2))
             && (self.similar(g, a, b) || self.single_indel(g, a, b))
     }
 
@@ -216,7 +218,7 @@ impl Fork {
         arms.clear();
         arms.extend(g.outgoing(self.vertex).map(|edge| g.arm(edge, limit)));
         self.watch.clear();
-        arms.sort_by_key(|a| (g.count(a.first), a.mass, a.span));
+        arms.sort_by_key(|a| (a.count, a.mass, a.span));
         let main = arms[arms.len() - 1];
         for (i, &a) in arms[..arms.len() - 1].iter().enumerate() {
             if a.span >= limit {
@@ -235,7 +237,7 @@ impl Fork {
                 stats.bubbles += 1;
             } else if a.span <= g.k + 2 * STEP + 5
                 && a.peak == 1
-                && g.count(main.first) >= 6
+                && main.count >= 6
                 && g.outgoing(a.end.rev()).any(|x| g.count(x) >= 6)
             {
                 stats.crossovers += 1;

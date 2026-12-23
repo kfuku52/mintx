@@ -64,7 +64,36 @@ struct Support {
 }
 
 pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
-    (a, b).min((b.rev(), a.rev()))
+    // If the first handles tie, the second handles must also match.
+    if a <= b.rev() {
+        (a, b)
+    } else {
+        (b.rev(), a.rev())
+    }
+}
+
+// Return true if any segment occurs in both orientations.
+fn fragment_path(segments: impl Iterator<Item = Handle>, path: &mut Vec<Handle>) -> bool {
+    path.clear();
+    let mut fold = false;
+    let mut seen = 0_u64;
+    for segment in segments {
+        // A vacant bit rules out both orientations. Resolve collisions
+        // exactly, keeping first occurrence order.
+        let bit = 1_u64 << (segment.index() % 64);
+        if seen & bit != 0 {
+            if path.contains(&segment) {
+                continue;
+            }
+            fold = fold || path.contains(&segment.rev());
+        }
+        seen |= bit;
+        path.push(segment);
+        if path.len() > MAX_FRAGMENT_SEGMENTS {
+            break;
+        }
+    }
+    fold
 }
 
 impl Support {
@@ -105,19 +134,9 @@ impl Support {
                                 }
                                 memory.check("fragment links")?;
                             }
-                            path.clear();
-                            let mut fold = false;
-                            for segment in
-                                steps.flat_map(|(first, n)| translated.segments(first, n))
-                            {
-                                if !path.contains(&segment) {
-                                    fold |= path.contains(&segment.rev());
-                                    path.push(segment);
-                                    if path.len() > MAX_FRAGMENT_SEGMENTS {
-                                        break;
-                                    }
-                                }
-                            }
+                            let segments =
+                                steps.flat_map(|(first, n)| translated.segments(first, n));
+                            let fold = fragment_path(segments, &mut path);
                             // Dense repeats are not persuasive linking evidence. Bound both
                             // runtime and the number of votes any one fragment can cast.
                             if path.len() > MAX_FRAGMENT_SEGMENTS {
@@ -969,4 +988,32 @@ pub(crate) fn infer(
         path: Vec::new(),
     }
     .assemble(paired_read_len, config, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colliding_fragment_bits_preserve_strands_order_and_dense_cutoff() {
+        let mut path = Vec::new();
+        let [a, b, c] = [0, 64, 128].map(Handle::new);
+        assert!(!fragment_path(
+            [a, b.rev(), a, c, b.rev()].into_iter(),
+            &mut path
+        ));
+        assert_eq!(path, [a, b.rev(), c]);
+        assert!(fragment_path([c, b, b.rev(), c, b].into_iter(), &mut path));
+        assert_eq!(path, [c, b, b.rev()]);
+        assert!(!fragment_path(
+            (0..100).map(|i| Handle::new(i * 64)),
+            &mut path
+        ));
+        assert_eq!(path.len(), MAX_FRAGMENT_SEGMENTS + 1);
+        for &x in &path {
+            for y in [a, b, c, x.rev()] {
+                assert_eq!(key(x, y), (x, y).min((y.rev(), x.rev())));
+            }
+        }
+    }
 }
