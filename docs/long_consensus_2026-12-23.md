@@ -3,7 +3,8 @@
 2026年12月23日。ロングリード単独の `--long-platform ont-drna --long-polish` を改良した。
 [前回の補正](long_polish_2026-12-23.md)を旧版として、同じ入力とオプションで比較した。
 [使い方と補正条件](long_reads.md#local-correction-of-standalone-ont-direct-rna)を参照。
-既定では補正しない。
+この比較時点では補正は任意だった。[現在の既定設定](long_defaults_2026-12-23.md)では
+再読込可能なdirect RNAの補正が有効で、ここで併用した部分重複とpoly(A)除去は任意。
 
 **7試料すべてで塩基一致率の中央値が上がった。** 新しい4生物種の一対一復元数は
 合計4,476本から4,971本に増えた。増分495本のうち494本は線虫とショウジョウバエで、
@@ -161,7 +162,8 @@ target/release/mintx assemble --long rna.fq --long-platform ont-drna \
   --long-evidence new.tsv -o new.fa
 
 # Repeat with the previous commit for previous.fa and previous.tsv.
-# Omit --long-polish for draft.fa.
+# For draft.fa, omit --long-polish on the benchmark commits.
+# With the new defaults, replace it with --long-polish off.
 awk 'NR%4==2{gsub("U","T"); print ">"int(NR/4)"\n"$0}' rna.fq >raw.fa
 minimap2 -t 4 -x map-ont draft.fa raw.fa >read.paf
 racon -u -t 4 raw.fa read.paf draft.fa >racon.fa

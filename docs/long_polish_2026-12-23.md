@@ -3,7 +3,9 @@
 2026年12月23日。Mintxのロングリード単独アセンブリーを評価した。
 [前回の検証](long_extensions_2026-12-23.md)と同じく、比較の起点では
 `--long-overlap --long-trim-polya` を有効にしている。
-今回の2つのオプションは既定で無効。ショートリード併用時の挙動は変わらない。
+この検証時点では今回の2つのオプションは既定で無効だった。
+[現在の既定設定](long_defaults_2026-12-23.md)では単独アセンブリー時にプラットフォーム別に選ぶ。
+ショートリード併用時の挙動は変わらない。
 [使い方と制約](long_reads.md#standalone-inserts-with-variable-ends)も参照。
 
 - **植物のPacBio** では `--long-platform pacbio --long-sort` をまず試す。
@@ -177,7 +179,8 @@ target/release/mintx assemble --long rna.fq --long-platform ont-drna \
   --long-evidence clusters.tsv -o polished.fa
 ```
 
-従来設定はそれぞれ `--long-sort` と `--long-polish` を省いたもの。
+当時の従来設定はそれぞれ `--long-sort` と `--long-polish` を省いたもの。
+現行版で同じ操作をする場合は `--long-sort off` と `--long-polish off` を明示する。
 追加の植物比較では `--long-platform auto` も試した。
 
 ```sh

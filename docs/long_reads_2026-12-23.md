@@ -1,6 +1,8 @@
 # MintxのロングRNAリード対応と検証（2026-12-23 JST）
 
 [使い方と制限](long_reads.md)に沿って、参照ゲノムを使わずにアセンブルした。
+単独アセンブリーの測定は[プラットフォーム別の既定設定](long_defaults_2026-12-23.md)の導入前に実施した。
+当時の条件に戻すには[旧設定の例](long_reads.md#long-reads-alone)を参照。
 今回の2細胞株で**復元数を重視する場合はPacBioを使った `--long-combined`、
 出力数とF1を重視する場合はPacBio単独**がMintxの中で最も良かった。
 ONTではまず `--long-map-only` で支持数を確認することを勧める。

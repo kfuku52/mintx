@@ -82,6 +82,38 @@ mintx assemble --long inserts.fq.gz --long-platform pacbio \
   --max-memory 8G -t 4
 ```
 
+Set `--long-platform` when you know the chemistry. These defaults apply
+only to standalone `assemble --long`. The `auto` platform does not infer
+the chemistry. Hybrid assemblies, including `--long-combined`, and
+`long-quant` keep their previous behavior.
+
+| Platform | `--long-overlap` | `--long-trim-polya` | `--long-sort` | `--long-polish` |
+| --- | --- | --- | --- | --- |
+| `auto` (unspecified) | off | off | off | off |
+| `pacbio` | on | on | on | off |
+| `ont-cdna` | off | off | off | off |
+| `ont-drna` | off | off | off | regular files only |
+
+Each switch accepts `auto` (the table above), `on` or `off`. A switch
+without a value means `on`. For more recovery from direct RNA, try
+`--long-overlap` with the default polishing. This can substantially
+increase runtime and partial output. To reproduce the previous standalone
+defaults, disable all features enabled for the preset.
+
+```sh
+mintx assemble --long direct.fq.gz --long-platform ont-drna \
+  --long-polish off -o direct-old.fa
+mintx assemble --long inserts.fq.gz --long-platform pacbio \
+  --long-overlap off --long-trim-polya off --long-sort off -o pacbio-old.fa
+```
+
+The [default comparison](long_defaults_2026-12-23.md) includes recovery,
+partial output, split alignments and resource usage. Clipped votes can
+increase the number of partial outputs. Sorting can increase peak RAM.
+For a small memory budget, try `--long-sort off` on PacBio or
+`--long-polish off` on direct RNA. Mintx does not silently change the
+requested settings to fit `--max-memory`.
+
 The default mode targets **multiple nearly full-length reads per
 isoform**. It cannot extend one partial insert using overlapping pieces of
 another. Provide oriented reads for `ont-drna`. Other presets accept either
@@ -92,8 +124,9 @@ each cluster. Keep input order fixed to compare different thread counts.
    within a read or indexed in more than 24 clusters. Seed lengths for
    `pacbio`, `auto`, `ont-cdna` and `ont-drna` are 21, 17, 13 and 11.
 2. Shortlist up to four templates using seed matches at compatible offsets.
-   Require two nonoverlapping anchors and globally align intervals between
-   them, including both ends. Long unanchored regions, large gaps and
+   Try a full alignment with two nonoverlapping anchors first. With
+   `--long-overlap`, allow a clipped alignment if that fails.
+   Long unanchored regions, large gaps and
    divergent sequence are rejected. The maximum total edit fractions are
    3%, 12%, 18% and 22% respectively. These are algorithm parameters, not
    estimates of sequencer accuracy.
@@ -103,7 +136,8 @@ each cluster. Keep input order fixed to compare different thread counts.
    and consensuses below `--min-len`.
 4. Report `cluster_reads` and `consensus_reads` per FASTA record in
    `--long-evidence`. The first counts all cluster members and the second
-   counts those used for base calls. Neither is a TPM or a UMI count.
+   counts those used for initial base calls. Extra polishing reads do
+   not affect these counts. Neither is a TPM or a UMI count.
 
 The cluster index and templates reside in RAM. The same cooperative
 `--max-memory` checks apply. Sketches are computed in parallel, assignment
@@ -170,12 +204,12 @@ With `--long-sort`, the longest observed reads get first choice as cluster
 templates. Each window closes at 131,072 records or 512 Mi bases, whichever
 comes first. A final insert can exceed the base limit. Sorting is stable by
 raw length before trimming, so equal lengths keep their input order. This
-uses additional RAM and can favor a long artifact. It is optional, applies
-only to standalone assembly, and is recorded as `long_sort` in the report.
+uses additional RAM and can favor a long artifact. It is enabled by
+default for standalone PacBio and recorded as `long_sort` in the report.
 Keep the input order fixed even when sorting across multiple windows.
 
-Use `--long-overlap` to allow partial matches when the original full insert
-alignment fails. This is optional and applies only to standalone assembly.
+`--long-overlap` allows partial matches when the full insert alignment
+fails. It is enabled by default for standalone PacBio.
 It allows up to one quarter of each insert to be clipped and requires at
 least three shared seeds for the fallback. Anchors locate a common interval
 for alignment under the usual platform-specific error and gap limits.
@@ -184,7 +218,8 @@ of the transcript, so this cannot join fragments through an intermediate
 read or reconstruct unobserved ends. The report field `long_partial_voters`
 counts votes covering only a portion of a retained template.
 
-`--long-trim-polya` independently removes a terminal A-rich suffix and a
+`--long-trim-polya` is enabled by default for standalone PacBio.
+It independently removes a terminal A-rich suffix and a
 T-rich prefix before standalone clustering. It requires at least 12 bases
 and 90% agreement. The report includes `long_trimmed_bases`. This heuristic
 may trim real terminal sequence. Remove kit-specific primers separately.
@@ -208,12 +243,14 @@ mintx assemble --long inserts.fq.gz --long-platform ont-cdna \
 
 ```sh
 mintx assemble --long direct.fq.gz --long-platform ont-drna \
-  --long-trim-polya --long-overlap --long-polish \
   -t 4 --max-memory 4G --long-evidence clusters.tsv --report stats.tsv -o polished.fa
 ```
 
-`--long-polish` rereads the same regular file up to twice. It is off by
-default and requires standalone `--long-platform ont-drna`. Each round
+`--long-polish` rereads the same regular file up to twice. It is enabled
+by default for standalone `--long-platform ont-drna` with a regular file,
+including a cached accession. For stdin or a pipe, `auto` skips polishing
+with a diagnostic. Explicit `on` requires both a regular file and this
+platform. Use a file for a polished result. Each round
 indexes the current drafts and starts new vote counts. It stops early
 if no draft changes. Keep the input file unchanged throughout the run.
 

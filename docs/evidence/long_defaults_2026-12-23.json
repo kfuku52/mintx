@@ -1,0 +1,53 @@
+{
+  "date_jst": "2026-12-23",
+  "environment": "macOS 27.0.1 arm64 Apple M2 Max 64 GiB, rustc 1.94.0, minimap2 2.31-r1302",
+  "previous": {
+    "commit": "aed62f63655dd32ab23cee97084dc57638afe54b",
+    "binary_sha256": "5cb072be1659d1f03d113ca70cb37acf28272623299462027931da82399658dc"
+  },
+  "trial": {
+    "commit": "9f0c7a85128b49582985a0efc2927e3237839379",
+    "binary_sha256": "2eeb15d56185f744880f9607bce6cefbeaa8d7a3d8b008e67fad9ca60cc7b89d"
+  },
+  "current": {
+    "commit": "9595f4ef9ce99e407b87e7b95f36e7ab447d5d46",
+    "binary_sha256": "0d0763581d8dc42b6637ca08d390d5c058b28add2688421922c6afd833300b41"
+  },
+  "inputs": {
+    "MCF7": {
+      "manifest": "long_consensus_2026-12-23.json",
+      "input_key": "MCF7",
+      "fastq_sha256": "ba9ea28f2334b8c1b19c6a6a7b8b4b4ca5dd8ae6f9bf49887e58bdeb409492b4"
+    },
+    "A549": {
+      "manifest": "long_consensus_2026-12-23.json",
+      "input_key": "A549",
+      "fastq_sha256": "d18364b1b1e67df78757974d096925f0bdf9fc5400935a25bb2150399bbe0f80"
+    },
+    "M. musculus": {
+      "manifest": "long_consensus_2026-12-23.json",
+      "input_key": "M. musculus",
+      "fastq_sha256": "be871e6dd526dc8cac1d15bd47d8abffdadeb785124edfa93179b1a81725f996"
+    },
+    "C. elegans": {
+      "manifest": "long_consensus_2026-12-23.json",
+      "input_key": "C. elegans",
+      "fastq_sha256": "a357f72cfb51febc4f88317a70f814886bf297c2003a40b29c8d9a0fddc38f2d"
+    },
+    "SRR22719006": {
+      "manifest": "long_polish_2026-12-23.json",
+      "input_key": "SRR22719006",
+      "fastq_sha256": "b536645f25a6ff6489142589dd69446960f7175d809d21709f1de305aa8f745c"
+    },
+    "SRR34539098": {
+      "manifest": "long_polish_2026-12-23.json",
+      "input_key": "SRR34539098",
+      "fastq_sha256": "44fed7cbbd797a71d351b7f45931b6f147e0c5420f137e2a1696bcc6d9c6394d"
+    }
+  },
+  "notes": [
+    "First 120000 reads. Use input_key in the inputs object of the linked manifest for each sample.",
+    "Old binary used for explicit modes. New defaults and disabled features verified by FASTA and evidence TSV hashes.",
+    "Timing runs alternate in order within each series. Round 0 is a warm-up. RSS is ru_maxrss from wait4 on macOS."
+  ]
+}
