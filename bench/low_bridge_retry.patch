@@ -1,0 +1,146 @@
+--- a/crates/mintx-v3/src/paths/bridges.rs
++++ b/crates/mintx-v3/src/paths/bridges.rs
+@@ -85,7 +85,7 @@
+
+ #[derive(Default)]
+ pub(crate) struct Bridges {
+-    links: HashMap<Handle, Bridge>,
++    pub(super) links: HashMap<Handle, Bridge>,
+     pub overlap_only: usize,
+     pub trimmed_ends: usize,
+     pub trimmed_bases: usize,
+--- a/crates/mintx-v3/src/paths.rs
++++ b/crates/mintx-v3/src/paths.rs
+@@ -7,6 +7,7 @@
+ mod phase;
+ mod prefix;
+ mod rephase;
++pub(crate) mod retry;
+ mod splice;
+
+ use std::cmp::Reverse;
+@@ -662,11 +663,12 @@
+         let g = self.graph;
+         let (sequence, mass, bridges) = self.spell();
+         if sequence.len() < min_len {
+-            self.audit.record(Reason::Length, &sequence);
++            self.audit
++                .record_walk(Reason::Length, &self.path, &sequence);
+             return None;
+         }
+         if !self.supported((sequence.len() - g.k) as u64, mass) {
+-            self.audit.record(Reason::Depth, &sequence);
++            self.audit.record_walk(Reason::Depth, &self.path, &sequence);
+             return None;
+         }
+         Some(Transcript {
+@@ -868,7 +870,8 @@
+                     {
+                         deep_incomplete += 1;
+                     }
+-                    self.audit.record(Reason::Incomplete, &tx.sequence);
++                    self.audit
++                        .record_walk(Reason::Incomplete, &tx.path, &tx.sequence);
+                     return false;
+                 }
+                 // A weak tail does not invalidate the shared stem. Keep
+@@ -877,12 +880,12 @@
+                     emitted[id.index()] = true;
+                 }
+                 if check && tx.sequence.len() >= fragment_limit && self.weak_tail(tx) {
+-                    self.audit.record(Reason::Tail, &tx.sequence);
++                    self.audit.record_walk(Reason::Tail, &tx.path, &tx.sequence);
+                     return false;
+                 }
+                 if check && prune && paired_read_len.is_some() {
+                     if let Some(reason) = self.partial_walk(tx, fragment_limit) {
+-                        self.audit.record(reason, &tx.sequence);
++                        self.audit.record_walk(reason, &tx.path, &tx.sequence);
+                         return false;
+                     }
+                 }
+@@ -907,6 +910,11 @@
+             self.add_orf_branches(&mut transcripts, config);
+             self.rephase_orfs(&mut transcripts, config);
+         }
++        let orf_branch_paths = transcripts.len() - before_branches;
++        if eukaryote && paired_read_len.is_some() {
++            let trace = self.retry_bridges(&mut transcripts, config, fragment_limit, walk_limit);
++            eprint!("{trace}");
++        }
+         let mut high_depth_segments = 0;
+         let mut saturated_segments = 0;
+         for votes in &self.support.segments {
+@@ -921,7 +929,7 @@
+             dense_fragments: self.support.dense_fragments,
+             retry_paths,
+             orf_extensions,
+-            orf_branch_paths: transcripts.len() - before_branches,
++            orf_branch_paths,
+             phased_paths: phased - initial,
+             splice_paths,
+             transcripts,
+--- a/crates/mintx-v3/src/filters.rs
++++ b/crates/mintx-v3/src/filters.rs
+@@ -43,6 +43,7 @@
+ #[derive(Default)]
+ pub(crate) struct Audit {
+     counts: Counts,
++    pub(crate) rejected: std::collections::HashMap<Vec<crate::graph::Handle>, (Reason, usize)>,
+     file: Option<BufWriter<NamedTempFile>>,
+     error: Option<anyhow::Error>,
+ }
+@@ -53,6 +54,16 @@
+             file: path.map(temporary).transpose()?.map(BufWriter::new),
+             ..Self::default()
+         })
++    }
++
++    pub fn record_walk(&mut self, reason: Reason, path: &[crate::graph::Handle], sequence: &[u8]) {
++        if path.len() > 1 {
++            self.rejected.insert(
++                crate::paths::retry::canonical(path),
++                (reason, sequence.len()),
++            );
++        }
++        self.record(reason, sequence);
+     }
+
+     pub fn record(&mut self, reason: Reason, sequence: &[u8]) {
+--- a/crates/mintx-v3/src/paths/prefix.rs
++++ b/crates/mintx-v3/src/paths/prefix.rs
+@@ -19,6 +19,17 @@
+     support: &Support,
+     audit: &mut Audit,
+ ) {
++    let mut flags = redundant(paths, support).into_iter();
++    paths.retain(|tx| {
++        let remove = flags.next().unwrap();
++        if remove {
++            audit.record_walk(Reason::Prefix, &tx.path, &tx.sequence);
++        }
++        !remove
++    });
++}
++
++pub(super) fn redundant(paths: &[Transcript], support: &Support) -> Vec<bool> {
+     let mut order = Vec::new();
+     for (i, tx) in paths.iter().enumerate() {
+         if tx.path.len() >= 2 {
+@@ -46,15 +57,7 @@
+             }
+         }
+     }
+-    // Preserve the original order for transcript IDs and later walks.
+-    let mut flags = redundant.into_iter();
+-    paths.retain(|tx| {
+-        let remove = flags.next().unwrap();
+-        if remove {
+-            audit.record(Reason::Prefix, &tx.sequence);
+-        }
+-        !remove
+-    });
++    redundant
+ }
+
+ #[cfg(test)]

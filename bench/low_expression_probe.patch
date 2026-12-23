@@ -1,0 +1,101 @@
+--- a/crates/mintx-v3/src/graph.rs
++++ b/crates/mintx-v3/src/graph.rs
+@@ -497,7 +497,7 @@
+             && self.next(b) == Handle::NONE
+     }
+
+-    fn bits(&self, v: Handle) -> u128 {
++    pub(crate) fn bits(&self, v: Handle) -> u128 {
+         let forward = self.vertices[v.index()].key as u128;
+         if v.strand() == 0 {
+             forward
+--- a/crates/mintx-v3/src/lib.rs
++++ b/crates/mintx-v3/src/lib.rs
+@@ -663,7 +663,9 @@
+     let build_ms = start.elapsed().as_millis();
+     let stage = Instant::now();
+     let (graph_threads, _) = memory.plan(threads)?;
++    paths::probe::sparse(&graph, "built");
+     let pruned = graph.simplify_parallel(graph_threads)?;
++    paths::probe::sparse(&graph, "simplified");
+     graph.checkpoint()?;
+     let simplify_ms = stage.elapsed().as_millis();
+     let stage = Instant::now();
+--- a/crates/mintx-v3/src/simplify.rs
++++ b/crates/mintx-v3/src/simplify.rs
+@@ -285,6 +285,7 @@
+             low_fraction: self.prune_low_fraction(&forks)?,
+             ..Pruned::default()
+         };
++        crate::paths::probe::sparse(self, "fraction");
+         let mut active = Vec::new();
+         for (i, v) in forks.into_iter().enumerate() {
+             if i % 1024 == 0 {
+--- a/crates/mintx-v3/src/paths.rs
++++ b/crates/mintx-v3/src/paths.rs
+@@ -6,6 +6,7 @@
+ mod links;
+ mod phase;
+ mod prefix;
++pub(crate) mod probe;
+ mod rephase;
+ mod splice;
+
+@@ -661,6 +662,7 @@
+     fn transcript(&mut self, min_len: usize) -> Option<Transcript> {
+         let g = self.graph;
+         let (sequence, mass, bridges) = self.spell();
++        probe::linear(&sequence, "walk", 0);
+         if sequence.len() < min_len {
+             self.audit.record(Reason::Length, &sequence);
+             return None;
+@@ -913,6 +915,10 @@
+             high_depth_segments += usize::from(votes.total >= 255);
+             saturated_segments += usize::from(votes.total == u32::MAX);
+         }
++        for (i, tx) in transcripts.iter().enumerate() {
++            probe::linear(&tx.sequence, "final", i + 1);
++        }
++        probe::compact(self.graph, Some((&self.bridges, &self.support, &transcripts)));
+         self.support.links.release()?;
+         Ok(Assembly {
+             high_depth_segments,
+@@ -947,6 +953,8 @@
+         .min(std::thread::available_parallelism().map_or(1, usize::from))
+         .max(1);
+     let (threads, _) = memory.plan(threads)?;
++    probe::translate(&translation);
++    probe::compact(graph, None);
+     let support = Support::build(
+         reads,
+         translation,
+--- a/crates/mintx-v3/src/paths/coding.rs
++++ b/crates/mintx-v3/src/paths/coding.rs
+@@ -305,6 +305,7 @@
+             self.reverse_path();
+         }
+         let (sequence, mass, bridges) = self.spell();
++        super::probe::linear(&sequence, "coding", 0);
+         if sequence.len() < config.min_len || !self.supported((sequence.len() - g.k) as u64, mass) {
+             return None;
+         }
+--- a/crates/mintx-v3/src/paths/rephase.rs
++++ b/crates/mintx-v3/src/paths/rephase.rs
+@@ -261,6 +261,7 @@
+             return None;
+         }
+         let (sequence, mass, bridges) = self.spell();
++        super::probe::linear(&sequence, "rephase", 0);
+         if sequence.len() < config.min_len || !self.supported((sequence.len() - g.k) as u64, mass) {
+             return None;
+         }
+--- a/crates/mintx-v3/src/filters.rs
++++ b/crates/mintx-v3/src/filters.rs
+@@ -59,6 +59,7 @@
+         let i = reason as usize;
+         let (records, bases) = &mut self.counts.0[i];
+         *records += 1;
++        crate::paths::probe::linear(sequence, NAMES[i], *records);
+         *bases += sequence.len();
+         // Retain callbacks cannot return I/O errors. Keep the first one
+         // and fail before publishing any of the assembly outputs.
