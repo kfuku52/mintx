@@ -41,7 +41,10 @@ fn setup() -> tempfile::TempDir {
 
 fn mintx(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mintx"));
-    cmd.current_dir(dir).env("PATH", dir).args(args);
+    cmd.current_dir(dir)
+        .env("PATH", dir)
+        .env("MINTX_VDB_LIBRARY", dir.join("test-vdb"))
+        .args(args);
     cmd
 }
 
@@ -156,20 +159,24 @@ mod sra {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
+    fn library(dir: &Path) {
+        let reads = fs::read_to_string(dir.join("pairs.fq")).unwrap();
+        let mut seqs = reads.lines().skip(1).step_by(4);
+        let bases = format!("{}NN{}", seqs.next().unwrap(), seqs.next().unwrap());
+        fs::write(dir.join("bases"), bases).unwrap();
+        ok(Command::new("cc")
+            .args(["-shared", "-fPIC", "tests/fixtures/vdb.c", "-o"])
+            .arg(dir.join("test-vdb"))
+            .output()
+            .unwrap());
+    }
+
     #[test]
-    fn sra_split_spots_singletons_and_late_converter_errors() {
+    fn vdb_spots_skip_technical_reads_and_preserve_existing_output_on_errors() {
         let tmp = setup();
         let dir = tmp.path();
         reference(dir);
-        fs::write(dir.join("local.sra"), "test").unwrap();
-        tool(
-            dir,
-            "fasterq-dump",
-            r#"
-            [ "$1" = "--split-spot" ] && [ "$2" = "--stdout" ] || exit 7
-            /bin/cat pairs.fq
-        "#,
-        );
+        library(dir);
         let args = [
             "assemble",
             "-i",
@@ -181,29 +188,117 @@ mod sra {
             "--quant-out",
             "counts",
         ];
-        ok(mintx(dir, &args).output().unwrap());
-        same(dir, "ref.fa", "tx.fa");
-        same(dir, "ref.tsv", "counts");
-        let mut pairs = fs::read_to_string(dir.join("pairs.fq")).unwrap();
-        pairs.insert_str(0, &record("0/1", INSERT));
-        fs::write(dir.join("pairs.fq"), &pairs).unwrap();
-        ok(mintx(dir, &args).output().unwrap());
+        let run = |mode: &str| {
+            fs::write(dir.join("local.sra"), mode).unwrap();
+            mintx(dir, &args).output().unwrap()
+        };
+        for mode in ["flat", "database"] {
+            ok(run(mode));
+            same(dir, "ref.fa", "tx.fa");
+            same(dir, "ref.tsv", "counts");
+        }
+        ok(run("mixed"));
         let report = fs::read_to_string(dir.join("report")).unwrap();
         for expected in ["input_records\t17", "input_pairs\t8", "input_singletons\t1"] {
             assert!(report.contains(expected), "{report}");
         }
         fs::write(dir.join("tx.fa"), "original").unwrap();
-        tool(dir, "fasterq-dump", "/bin/cat pairs.fq; exit 19");
-        let run = mintx(dir, &args).output().unwrap();
+        for (mode, error) in [
+            ("late", "SRA spot 49"),
+            ("load_error", "SRA spot 44"),
+            ("empty_block", "invalid VDB blob range"),
+            ("short", "READ and QUALITY"),
+            ("width", "cell layout"),
+            ("three", "more than two"),
+        ] {
+            let out = run(mode);
+            assert!(
+                !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(error),
+                "{out:?}"
+            );
+            assert_eq!(fs::read_to_string(dir.join("tx.fa")).unwrap(), "original");
+        }
+        fs::write(dir.join("local.sralite"), "flat").unwrap();
+        let mut lite = args;
+        lite[2] = "local.sralite";
+        ok(mintx(dir, &lite).output().unwrap());
+        same(dir, "ref.fa", "tx.fa");
+        assert!(!mintx(dir, &lite)
+            .arg("--trim-quality")
+            .output()
+            .unwrap()
+            .status
+            .success());
+    }
+
+    #[test]
+    fn long_sequences_skip_quality_blocks_and_reject_paired_spots() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        library(dir);
+        let run = |input: &str, output: &str| {
+            mintx(
+                dir,
+                &[
+                    "long-quant",
+                    "--transcripts",
+                    "ref.fa",
+                    "--long",
+                    input,
+                    "--long-platform",
+                    "pacbio",
+                    "-o",
+                    output,
+                ],
+            )
+            .output()
+            .unwrap()
+        };
+        ok(run("1.fq", "expected.tsv"));
+        // The fixture rejects any request for the QUALITY block in long mode.
+        fs::write(dir.join("long.sra"), "long").unwrap();
+        ok(run("long.sra", "actual.tsv"));
+        same(dir, "expected.tsv", "actual.tsv");
+        fs::write(dir.join("long.sra"), "flat").unwrap();
+        let paired = run("long.sra", "actual.tsv");
+        assert!(!paired.status.success());
+        assert!(String::from_utf8_lossy(&paired.stderr).contains("found paired reads"));
+        same(dir, "expected.tsv", "actual.tsv");
+    }
+
+    #[test]
+    fn unavailable_vdb_does_not_affect_fastx_or_invoke_an_external_converter() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        tool(dir, "fasterq-dump", "echo unexpected > invoked");
+        fs::write(dir.join("local.sra"), "fixture").unwrap();
+        let result = mintx(dir, &["assemble", "-i", "local.sra", "-o", "tx.fa"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("MINTX_VDB_LIBRARY"));
+        tool(dir, "curl", "echo unexpected > invoked");
+        let run = mintx(
+            dir,
+            &[
+                "assemble",
+                "-i",
+                "SRR123456",
+                "--sra-cache",
+                "cache",
+                "-o",
+                "tx.fa",
+            ],
+        )
+        .output()
+        .unwrap();
         assert!(
             !run.status.success()
-                && String::from_utf8_lossy(&run.stderr).contains("fasterq-dump failed"),
-            "{run:?}"
+                && String::from_utf8_lossy(&run.stderr).contains("MINTX_VDB_LIBRARY")
         );
-        tool(dir, "fasterq-dump", "/bin/cat pairs.fq");
-        fs::write(dir.join("pairs.fq"), pairs + &record("8/3", INSERT)).unwrap();
-        assert!(!mintx(dir, &args).output().unwrap().status.success());
-        assert_eq!(fs::read_to_string(dir.join("tx.fa")).unwrap(), "original");
+        assert!(!dir.join("invoked").exists() && !dir.join("tx.fa").exists());
     }
 
     // The simulated server serves 'abcdef', disconnecting midway once.
@@ -235,15 +330,7 @@ mod sra {
         let tmp = setup();
         let dir = tmp.path();
         tool(dir, "curl", CURL);
-        tool(
-            dir,
-            "fasterq-dump",
-            r#"
-            for last do :; done
-            [ "$(/bin/cat "$last")" = "abcdef" ] || exit 9
-            /bin/cat pairs.fq
-        "#,
-        );
+        library(dir);
         fs::write(dir.join("interrupt"), "").unwrap();
         let args = [
             "assemble",
@@ -286,7 +373,7 @@ mod sra {
         let tmp = setup();
         let dir = tmp.path();
         tool(dir, "curl", CURL);
-        tool(dir, "fasterq-dump", "/bin/cat pairs.fq");
+        library(dir);
         let cache = dir.join("cache/SRR123456");
         let args = [
             "assemble",

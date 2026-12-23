@@ -72,6 +72,7 @@ impl Download {
             );
             return Ok(archive);
         }
+        mintx_io::reads::check_vdb()?;
         let root = self
             .sra_cache
             .clone()

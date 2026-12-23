@@ -1,18 +1,30 @@
-use std::{fs::File, io::Read, path::Path, process::Command};
+use std::{
+    fs::File,
+    io::Read,
+    path::Path,
+    process::{Child, ChildStdout, Command, Stdio},
+};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use noodles_bam as bam;
 use noodles_sam::header::record::value::map::header::tag::{GROUP_ORDER, SORT_ORDER};
+use tempfile::TempDir;
 
-use super::{Converter, Counts, Record, Segment};
+use super::{Counts, Fragment, Record};
+
+struct Segment {
+    record: Record,
+    order: u8,
+}
 
 type Reader = bam::io::Reader<noodles_bgzf::io::Reader<Box<dyn Read>>>;
 
 pub(super) struct Bam {
     input: Reader,
     record: bam::Record,
-    collate: Option<Converter>,
-    pub grouped: bool,
+    collate: Option<Collate>,
+    grouped: bool,
+    pending: Option<Segment>,
 }
 
 impl Bam {
@@ -30,9 +42,7 @@ impl Bam {
         if !long && order.is_some_and(|s| s == "coordinate") {
             // Use bounded external collation rather than retaining all unmatched
             // mates in RAM. Avoid the lossy fast (-f) mode.
-            let mut cmd = Command::new("samtools");
-            cmd.args(["collate", "-u", "-O", "-T"]);
-            let (proc, stdout) = Converter::start(cmd, path, scratch, "samtools")?;
+            let (proc, stdout) = Collate::start(path, scratch)?;
             input = Reader::new(Box::new(stdout));
             input
                 .read_header()
@@ -45,10 +55,11 @@ impl Bam {
             record: bam::Record::default(),
             collate,
             grouped,
+            pending: None,
         })
     }
 
-    pub fn read(&mut self, counts: &mut Counts) -> Result<Option<Segment>> {
+    fn read(&mut self, counts: &mut Counts) -> Result<Option<Segment>> {
         let r = &mut self.record;
         loop {
             if self.input.read_record(r).context("read BAM alignment")? == 0 {
@@ -103,6 +114,116 @@ impl Bam {
             record.reverse_complement_in_place();
         }
         Ok(Some(Segment { record, order }))
+    }
+
+    pub fn next(&mut self, counts: &mut Counts) -> Result<Option<Fragment>> {
+        let first = match self.pending.take() {
+            Some(s) => s,
+            None => match self.read(counts)? {
+                Some(s) => s,
+                None => return Ok(None),
+            },
+        };
+        let mut fragment = Fragment {
+            left: first.record,
+            right: None,
+        };
+        if first.order == 0 {
+            return Ok(Some(fragment));
+        }
+        self.pending = self.read(counts)?;
+        if self
+            .pending
+            .as_ref()
+            .is_none_or(|s| s.record.id != fragment.left.id)
+        {
+            ensure!(
+                self.grouped,
+                "missing adjacent mate for {}. Group BAM by name with samtools collate",
+                fragment.left.id
+            );
+            return Ok(Some(fragment));
+        }
+        let second = self.pending.take().unwrap();
+        ensure!(
+            second.order > 0 && first.order != second.order,
+            "ambiguous mate flags for {}",
+            fragment.left.id
+        );
+        let mut mate = second.record;
+        if first.order > second.order {
+            std::mem::swap(&mut fragment.left, &mut mate);
+        }
+        fragment.right = Some(mate);
+        self.pending = self.read(counts)?;
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|s| s.record.id == fragment.left.id)
+        {
+            bail!(
+                "more than two primary biological reads for {}",
+                fragment.left.id
+            );
+        }
+        Ok(Some(fragment))
+    }
+}
+
+// A successful EOF is meaningful only if the producer also exited cleanly.
+// Reap it on early parse errors and on memory-limit failures too.
+struct Collate {
+    child: Option<Child>,
+    _dir: TempDir,
+}
+
+impl Collate {
+    fn start(input: &Path, scratch: Option<&Path>) -> Result<(Self, ChildStdout)> {
+        let path = input
+            .canonicalize()
+            .with_context(|| format!("open {}", input.display()))?;
+        let dir = match scratch {
+            Some(p) => tempfile::tempdir_in(p)?,
+            None => tempfile::tempdir()?,
+        };
+        let mut child = Command::new("samtools")
+            .args(["collate", "-u", "-O", "-T"])
+            .arg(dir.path().join("collate"))
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .with_context(|| {
+                format!(
+                    "start samtools collate for {}. Check that samtools is on PATH",
+                    input.display()
+                )
+            })?;
+        let stdout = child.stdout.take().unwrap();
+        Ok((
+            Self {
+                child: Some(child),
+                _dir: dir,
+            },
+            stdout,
+        ))
+    }
+
+    fn finish(&mut self) -> Result<()> {
+        if let Some(mut child) = self.child.take() {
+            let status = child.wait()?;
+            ensure!(status.success(), "samtools collate failed ({status})");
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Collate {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 

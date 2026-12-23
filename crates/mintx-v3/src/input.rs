@@ -66,6 +66,7 @@ impl Input {
             library.interleaved,
             library.scratch,
         )?;
+        reads.omit_sra_spot_ids();
         let first = reads.next_fragment()?;
         Ok(Self {
             reads,

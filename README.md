@@ -23,7 +23,7 @@ Run `mintx assemble` directly. [Experimental long RNA reads](docs/long_reads.md)
 
 Building MinTx requires a current stable Rust toolchain. The benchmark scripts use Python 3.10 or newer. CI tests them with Python 3.11.
 
-For SRA inputs install `fasterq-dump` from the NCBI SRA Toolkit. Public run downloads also use `curl`. Coordinate-sorted short-read BAM needs `samtools collate`. See [read formats and download recovery](docs/read_inputs.md).
+MinTx reads SRA and SRA Lite directly through the `libncbi-vdb` shared library. Only SRA inputs need this library. Public run downloads also use `curl`. BAM decoding is built in. Coordinate-sorted short-read BAM needs `samtools collate`. See [read formats and download recovery](docs/read_inputs.md).
 
 Optional benchmark and annotation workflows use tools such as Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity, and TransLiG. They are not required for assembly itself.
 

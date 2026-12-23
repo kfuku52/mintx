@@ -433,16 +433,11 @@ fn batches(
         let mut batch = Vec::new();
         let mut bases = 0;
         while !batch_full(bases, batch.len()) {
-            let Some(record) = reader.next_record()? else {
+            let Some(seq) = reader.next_sequence()? else {
                 break;
             };
-            ensure!(
-                !record.seq.is_empty(),
-                "empty sequence in long-read input: {}",
-                record.id
-            );
-            bases += record.seq.len();
-            batch.push(record.seq);
+            bases += seq.len();
+            batch.push(seq);
         }
         if batch.is_empty() {
             break;

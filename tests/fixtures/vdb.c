@@ -1,0 +1,126 @@
+// Minimal read-only VDB ABI fixture for CLI tests without a toolkit or network.
+// Each spot contains a technical segment between the two biological reads.
+#include <stdint.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+
+typedef const void *Handle;
+static char bases[250], quality[250], mode[16];
+static const uint32_t starts[] = {0, 124, 126}, lengths[] = {124, 2, 124};
+static const uint8_t types[] = {3, 0, 5}, singleton[] = {1, 0, 0}, three[] = {1, 1, 1};
+
+uint32_t VDBManagerMakeRead(Handle *out, Handle wd) {
+    *out = mode;
+    return 0;
+}
+
+uint32_t VDBManagerOpenTableRead(Handle m, Handle *out, Handle schema, const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    const char *path = va_arg(args, const char *);
+    va_end(args);
+    FILE *f = fopen(path, "rb");
+    if (!f) return 1;
+    size_t n = fread(mode, 1, sizeof(mode) - 1, f);
+    fclose(f);
+    mode[n] = 0;
+    if (!strcmp(mode, "database")) return 2;
+    if (strstr(path, "SRR123456.sra") && strcmp(mode, "abcdef")) return 3;
+    *out = mode;
+    return 0;
+}
+
+uint32_t VDBManagerOpenDBRead(Handle m, Handle *out, Handle schema, const char *fmt, ...) {
+    if (strcmp(mode, "database")) return 1;
+    *out = mode;
+    return 0;
+}
+uint32_t VDatabaseOpenTableRead(Handle db, Handle *out, const char *name, ...) {
+    if (strcmp(name, "SEQUENCE")) return 1;
+    *out = mode;
+    return 0;
+}
+uint32_t VTableCreateCachedCursorRead(Handle table, Handle *out, size_t capacity) {
+    FILE *f = fopen("bases", "rb");
+    if (!f) return 1;
+    size_t n = fread(bases, 1, sizeof(bases), f);
+    fclose(f);
+    if (n != sizeof(bases)) return 2;
+    memset(quality, 'I', sizeof(quality));
+    *out = mode;
+    return 0;
+}
+uint32_t VCursorAddColumn(Handle c, uint32_t *idx, const char *fmt, ...) {
+    const char *cols[] = {"(INSDC:dna:text)READ", "(INSDC:quality:text:phred_33)QUALITY",
+                          "READ_START", "READ_LEN", "READ_TYPE"};
+    va_list args;
+    va_start(args, fmt);
+    const char *name = va_arg(args, const char *);
+    va_end(args);
+    for (int i = 0; i < 5; ++i) {
+        if (!strcmp(name, cols[i])) {
+            *idx = i + 1;
+            return 0;
+        }
+    }
+    return 1;
+}
+uint32_t VCursorOpen(Handle c) { return 0; }
+uint32_t VCursorIdRange(Handle c, uint32_t idx, int64_t *first, uint64_t *count) {
+    *first = 42;
+    *count = !strcmp(mode, "mixed") ? 9 : 8;
+    return 0;
+}
+// Columns change blocks at different boundaries. Require one request at
+// each boundary and a release before loading the next block.
+typedef struct {
+    uint32_t idx;
+    int64_t first;
+    int live;
+} Blob;
+static Blob blobs[6];
+
+uint32_t VCursorGetBlobDirect(Handle c, Handle *out, int64_t row, uint32_t idx) {
+    if (idx < 1 || idx > 5 || (row - 42) % (idx + 1)) return 1;
+    if (blobs[idx].live || (idx == 2 && !strcmp(mode, "long"))) return 2;
+    if (row > 42 && !strcmp(mode, "load_error")) return 3;
+    blobs[idx] = (Blob){idx, row, 1};
+    *out = &blobs[idx];
+    return 0;
+}
+uint32_t VBlobIdRange(Handle h, int64_t *first, uint64_t *count) {
+    const Blob *b = h;
+    *first = b->first;
+    *count = !strcmp(mode, "empty_block") ? 0 : b->idx + 1;
+    return 0;
+}
+uint32_t VBlobRelease(Handle h) {
+    const Blob *b = h;
+    if (b) blobs[b->idx].live = 0;
+    return 0;
+}
+uint32_t VBlobCellData(Handle h, int64_t row, uint32_t *bits, Handle *base,
+                       uint32_t *offset, uint32_t *len) {
+    const Blob *b = h;
+    uint32_t idx = b->idx;
+    if (!b->live || row < b->first || row > b->first + idx) return 7;
+    if (row == 49 && !strcmp(mode, "late")) return 8;
+    *offset = 0;
+    *bits = idx == 3 || idx == 4 ? 32 : 8;
+    *len = idx <= 2 ? sizeof(bases) : 3;
+    switch (idx) {
+        case 1: *base = bases; break;
+        case 2: *base = quality; if (!strcmp(mode, "short")) --*len; break;
+        case 3: *base = starts; break;
+        case 4: *base = lengths; if (!strcmp(mode, "width")) *bits = 8; break;
+        case 5: *base = row == 50 || !strcmp(mode, "long") ? singleton
+                      : !strcmp(mode, "three") ? three : types; break;
+        default: return 1;
+    }
+    return 0;
+}
+uint32_t VCursorRelease(Handle h) { return 0; }
+uint32_t VTableRelease(Handle h) { return 0; }
+uint32_t VDatabaseRelease(Handle h) { return 0; }
+uint32_t VDBManagerRelease(Handle h) { return 0; }

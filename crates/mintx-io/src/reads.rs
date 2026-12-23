@@ -1,12 +1,11 @@
 //! Streaming library input. Keep the transcript/catalog Reader FASTX-only.
 mod bam;
+mod sra;
 
 use std::io::{self, BufReader};
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
 
-use anyhow::{bail, ensure, Context, Result};
-use tempfile::TempDir;
+use anyhow::{ensure, Context, Result};
 
 use super::{normalized_pair_id, Reader, Record};
 
@@ -29,7 +28,14 @@ pub struct Reads {
 
 enum Data {
     Fastx(Reader, Option<Reader>, bool),
-    Archive(Archive),
+    Bam(Box<bam::Bam>),
+    Sra(Box<sra::Sra>),
+    Exhausted,
+}
+
+/// Check the native dependency before downloading a potentially large run.
+pub fn check_vdb() -> Result<()> {
+    sra::vdb::check_library()
 }
 
 pub fn is_archive(path: &Path) -> bool {
@@ -87,32 +93,13 @@ impl Reads {
                 right.is_none() && !interleaved,
                 "BAM and SRA have their own layout, omit -2 and --interleaved"
             );
-            let source = if extension(path, "bam") {
-                Source::Bam(Box::new(bam::Bam::open(path, scratch, long)?))
+            if extension(path, "bam") {
+                Data::Bam(Box::new(bam::Bam::open(path, scratch, long)?))
             } else {
-                let mut command = Command::new("fasterq-dump");
-                command.args([
-                    "--split-spot",
-                    "--stdout",
-                    "--skip-technical",
-                    "--seq-defline",
-                    "@$si/$ri",
-                    "--qual-defline",
-                    "+",
-                    "-e",
-                    "1",
-                    "-t",
-                ]);
-                let (process, stdout) = Converter::start(command, path, scratch, "fasterq-dump")?;
-                Source::Sra(
-                    Reader::from_bufread(Box::new(BufReader::with_capacity(128 * 1024, stdout))),
-                    process,
-                )
-            };
-            Data::Archive(Archive {
-                source,
-                pending: None,
-            })
+                Data::Sra(Box::new(
+                    sra::Sra::open(path).with_context(|| format!("open SRA {}", path.display()))?,
+                ))
+            }
         } else {
             Data::Fastx(fastx(path)?, right.map(fastx).transpose()?, interleaved)
         };
@@ -122,8 +109,34 @@ impl Reads {
         })
     }
 
+    /// The assembler uses spot boundaries from VDB, without the numeric
+    /// identifiers. Other formats still need names for mate validation.
+    pub fn omit_sra_spot_ids(&mut self) {
+        if let Data::Sra(reader) = &mut self.data {
+            reader.emit_ids = false;
+        }
+    }
+
     pub fn next_record(&mut self) -> Result<Option<Record>> {
-        let Some(fragment) = self.next_fragment()? else {
+        self.single(true)
+    }
+
+    /// Read one long insert for algorithms which only consume bases.
+    /// Skip expanding SRA quality scores for this pass.
+    pub fn next_sequence(&mut self) -> Result<Option<Vec<u8>>> {
+        let Some(record) = self.single(false)? else {
+            return Ok(None);
+        };
+        ensure!(
+            !record.seq.is_empty(),
+            "empty sequence in long-read input: {}",
+            record.id
+        );
+        Ok(Some(record.seq))
+    }
+
+    fn single(&mut self, with_quality: bool) -> Result<Option<Record>> {
+        let Some(fragment) = self.fragment(with_quality)? else {
             return Ok(None);
         };
         ensure!(
@@ -134,10 +147,24 @@ impl Reads {
     }
 
     pub fn next_fragment(&mut self) -> Result<Option<Fragment>> {
+        self.fragment(true)
+    }
+
+    fn fragment(&mut self, with_quality: bool) -> Result<Option<Fragment>> {
         let pair = self.counts.pairs + 1;
         let fragment = match &mut self.data {
-            Data::Archive(archive) => {
-                let Some(fragment) = archive.next(&mut self.counts)? else {
+            Data::Exhausted => return Ok(None),
+            Data::Sra(reader) => {
+                let Some(fragment) = reader.next(with_quality)? else {
+                    // Release VDB blocks before graph construction or consensus
+                    // continues with the buffered records.
+                    self.data = Data::Exhausted;
+                    return Ok(None);
+                };
+                fragment
+            }
+            Data::Bam(reader) => {
+                let Some(fragment) = reader.next(&mut self.counts)? else {
                     return Ok(None);
                 };
                 fragment
@@ -182,172 +209,6 @@ impl Reads {
             self.counts.pairs += 1;
         } else {
             self.counts.singles += 1;
-        }
-        Ok(Some(fragment))
-    }
-}
-
-// A successful EOF is meaningful only if the producer also exited cleanly.
-// Reap it on early parse errors and on memory-limit failures too.
-struct Converter {
-    child: Option<Child>,
-    tool: &'static str,
-    _dir: TempDir,
-}
-
-impl Converter {
-    fn start(
-        mut command: Command,
-        input: &Path,
-        scratch: Option<&Path>,
-        tool: &'static str,
-    ) -> Result<(Self, ChildStdout)> {
-        let path = input
-            .canonicalize()
-            .with_context(|| format!("open {}", input.display()))?;
-        let dir = match scratch {
-            Some(p) => tempfile::tempdir_in(p)?,
-            None => tempfile::tempdir()?,
-        };
-        let temp = if tool == "samtools" {
-            dir.path().join("collate")
-        } else {
-            dir.path().to_owned()
-        };
-        let mut child = command
-            .arg(temp)
-            .arg(path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .spawn()
-            .with_context(|| {
-                format!(
-                    "start {tool} for {}. Check that {tool} is on PATH",
-                    input.display()
-                )
-            })?;
-        let stdout = child.stdout.take().unwrap();
-        Ok((
-            Self {
-                child: Some(child),
-                tool,
-                _dir: dir,
-            },
-            stdout,
-        ))
-    }
-
-    fn finish(&mut self) -> Result<()> {
-        if let Some(mut child) = self.child.take() {
-            let status = child.wait()?;
-            ensure!(status.success(), "{} failed ({status})", self.tool);
-        }
-        Ok(())
-    }
-}
-
-impl Drop for Converter {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-enum Source {
-    Bam(Box<bam::Bam>),
-    Sra(Reader, Converter),
-}
-
-struct Archive {
-    source: Source,
-    pending: Option<Segment>,
-}
-
-struct Segment {
-    record: Record,
-    // Zero denotes an unsegmented BAM record. SRA read indices can
-    // skip technical reads, so preserve their order within each spot.
-    order: u32,
-}
-
-impl Archive {
-    fn read(&mut self, counts: &mut Counts) -> Result<Option<Segment>> {
-        match &mut self.source {
-            Source::Bam(reader) => reader.read(counts),
-            Source::Sra(reader, converter) => {
-                let Some(mut record) = reader.next_record()? else {
-                    converter.finish()?;
-                    return Ok(None);
-                };
-                let (spot, index) = record
-                    .id
-                    .rsplit_once('/')
-                    .context("missing SRA spot/read index")?;
-                ensure!(
-                    !spot.is_empty() && record.qual.is_some(),
-                    "invalid SRA FASTQ"
-                );
-                let order = index.parse::<u32>().context("invalid SRA read index")?;
-                ensure!(order > 0, "zero SRA read index");
-                record.id.truncate(spot.len());
-                Ok(Some(Segment { record, order }))
-            }
-        }
-    }
-
-    fn next(&mut self, counts: &mut Counts) -> Result<Option<Fragment>> {
-        let first = match self.pending.take() {
-            Some(s) => s,
-            None => match self.read(counts)? {
-                Some(s) => s,
-                None => return Ok(None),
-            },
-        };
-        let mut fragment = Fragment {
-            left: first.record,
-            right: None,
-        };
-        if first.order == 0 {
-            return Ok(Some(fragment));
-        }
-        self.pending = self.read(counts)?;
-        if self
-            .pending
-            .as_ref()
-            .is_none_or(|s| s.record.id != fragment.left.id)
-        {
-            if let Source::Bam(ref b) = self.source {
-                ensure!(
-                    b.grouped,
-                    "missing adjacent mate for {}. Group BAM by name with samtools collate",
-                    fragment.left.id
-                );
-            }
-            return Ok(Some(fragment));
-        }
-        let second = self.pending.take().unwrap();
-        ensure!(
-            second.order > 0 && first.order != second.order,
-            "ambiguous mate flags for {}",
-            fragment.left.id
-        );
-        let mut mate = second.record;
-        if first.order > second.order {
-            std::mem::swap(&mut fragment.left, &mut mate);
-        }
-        fragment.right = Some(mate);
-        self.pending = self.read(counts)?;
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|s| s.record.id == fragment.left.id)
-        {
-            bail!(
-                "more than two primary biological reads for {}",
-                fragment.left.id
-            );
         }
         Ok(Some(fragment))
     }

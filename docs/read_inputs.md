@@ -5,7 +5,7 @@ or `quant`. Use `--long` for one library of long inserts in `assemble` or
 `long-quant`. A hybrid assembly takes both. The transcript catalog for
 quantification remains FASTA.
 
-| Library | Example | Extra executable on PATH |
+| Library | Example | Additional runtime requirements |
 |---|---|---|
 | Single-end FASTA or FASTQ | `-i reads.fq.gz` | None |
 | Inward-facing pairs | `-1 R1.fq.gz -2 R2.fq.gz` | None |
@@ -13,8 +13,8 @@ quantification remains FASTA.
 | Uncompressed FASTA or FASTQ on stdin | `-i -` or `--long -` | None |
 | BAM with adjacent mates, or long-read BAM | `-i reads.bam` or `--long inserts.bam` | None |
 | Coordinate-sorted short-read BAM | `-i aligned.bam` | `samtools` with `collate -T` |
-| Local SRA or SRA Lite | `-i run.sra` or `-i run.sralite` | `fasterq-dump` |
-| Public run accession | `-i DRR028433` or `--long SRR18961263` | `fasterq-dump` and, for downloads, `curl` |
+| Local SRA or SRA Lite | `-i run.sra` or `-i run.sralite` | `libncbi-vdb` |
+| Public run accession | `-i DRR028433` or `--long SRR18961263` | `libncbi-vdb` and, for downloads, `curl` |
 
 MinTx identifies local archives by suffix. BAM and SRA already describe
 the library layout. Omit `-2` and `--interleaved` for these inputs.
@@ -35,6 +35,26 @@ Only one read stream can use stdin. A second pass needs a regular file
 or a cached accession. This applies to the short reads for `--quant-out`
 and `--representative-quant`, and the long reads for `--long-combined`
 and `--long-polish`. Each pass reopens the original library.
+
+## SRA setup
+
+Install the [NCBI VDB](https://github.com/ncbi/ncbi-vdb) shared library
+for the same CPU architecture as MinTx. For example, use the `ncbi-vdb`
+package from Bioconda. MinTx loads VDB only for SRA inputs and checks
+that it can load the library before downloading a run. It looks in
+`$CONDA_PREFIX/lib` and then uses the system loader. To override discovery,
+set `MINTX_VDB_LIBRARY` to the full path of the library file.
+
+```bash
+# Linux
+export MINTX_VDB_LIBRARY="$CONDA_PREFIX/lib/libncbi-vdb.so"
+# On macOS use libncbi-vdb.dylib instead.
+```
+
+Local archives and cached runs use the same reader. It reads each spot
+directly from a standalone table or a database's `SEQUENCE` table. No
+`fasterq-dump` executable or intermediate FASTQ is needed. Avoid `%` in
+archive and cache paths.
 
 ## Public runs and interrupted transfers
 
@@ -68,11 +88,16 @@ entries. If the requested format is unavailable the command fails.
 
 ## SRA qualities and pairing
 
-MinTx streams [fasterq-dump](https://github.com/ncbi/sra-tools/wiki/HowTo%3A-fasterq-dump)
-output, skips technical reads and groups biological reads by spot ID.
-One read gives a singleton, two give a pair, and more than two fail.
-Singletons are retained even in paired libraries. A nonzero converter
-exit status fails the read pass, including when it follows valid records.
+MinTx uses `READ_START`, `READ_LEN` and `READ_TYPE` to split each spot.
+It reuses the current VDB block for each column as it moves through
+consecutive spots. Short-read assembly and quantification use both
+`READ` and `QUALITY`. Long-read passes use only the sequence and layout
+columns, so they skip decoding and validating quality values.
+
+MinTx skips technical and empty segments.
+One biological read gives a singleton, two give a pair, and more than
+two fail. Singletons are retained even in paired libraries. A VDB read
+error fails the read pass, including when it follows valid records.
 
 [NCBI SRA Lite](https://www.ncbi.nlm.nih.gov/sra/docs/sra-data-formats/)
 assigns Q30 or Q3 across a whole read. MinTx keeps both classes.
@@ -82,8 +107,9 @@ disagreements. The two formats can therefore produce different assemblies.
 
 ## BAM
 
-MinTx reads stored sequences and qualities with noodles. It retains
-unmapped reads, skips secondary and supplementary alignments, and restores
+MinTx reads stored sequences and qualities with the built-in Rust
+`noodles` libraries. It retains unmapped reads, skips secondary and
+supplementary alignments, and restores
 the original orientation before processing mates. Missing qualities are
 treated as unavailable. Soft-clipped bases are retained. Hard-clipped or
 previously discarded data cannot be recovered. Reference coordinates and
@@ -101,7 +127,7 @@ Short-read archive reports include `input_pairs`, `input_singletons` and
 `excluded_alignments`. Long-read reports include `long_excluded_alignments`
 when alignments were skipped. Supply [one trimmed insert per long read](long_reads.md).
 
-MinTx does not save a full FASTQ copy. The external tools can still require
-substantial scratch space. Short-read assembly and its quantification pass
-use `--scratch-dir` when provided. Other conversions use the system temporary
-directory. The MinTx process memory and thread budgets exclude external tools.
+`samtools collate` can require substantial scratch space. Short-read
+assembly and its quantification pass use `--scratch-dir` when provided.
+Standalone quantification uses the system temporary directory. The MinTx
+process memory and thread budgets exclude external tools.

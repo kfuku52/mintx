@@ -7,6 +7,7 @@ license = "MIT"
 [dependencies]
 anyhow = "1.0"
 flate2.workspace = true
+libloading = "0.9.1"
 mintx-kmer = { path = "../mintx-kmer" }
 noodles-bam = "0.101"
 noodles-bgzf = "0.55"
