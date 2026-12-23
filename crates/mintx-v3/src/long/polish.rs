@@ -1,5 +1,8 @@
 //! Revisit direct RNA reads against a fixed catalog. Local corrections never
 //! join clusters and do not change the original cluster membership evidence.
+mod paths;
+
+use paths::{Spectrum, Windows};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
@@ -31,6 +34,7 @@ impl Site {
 struct Pile {
     sites: Vec<Site>,
     inserted: Vec<(usize, [u8; MAX_RUN])>,
+    windows: Windows,
 }
 
 impl Pile {
@@ -38,6 +42,7 @@ impl Pile {
         Self {
             sites: (0..length).map(|_| Site::default()).collect(),
             inserted: Vec::new(),
+            windows: Windows::default(),
         }
     }
 
@@ -89,15 +94,21 @@ impl Pile {
     }
 }
 
+struct Match<'a> {
+    id: usize,
+    blocks: Vec<Overlap>,
+    window: &'a [u8],
+}
+
 // Unlike clustering, a forward read can cover an internal interval of
 // several drafts. Repeated seeds and high multiplicity postings abstain.
-fn recruit(
+fn recruit<'a>(
     index: &Index,
     catalog: &Catalog,
-    seq: &[u8],
+    seq: &'a [u8],
     k: usize,
     aligner: &mut Aligner,
-    result: &mut Vec<(usize, Overlap)>,
+    result: &mut Vec<Match<'a>>,
 ) {
     let mut candidates = HashMap::<usize, Vec<(usize, usize)>>::new();
     for s in sketch(seq, k) {
@@ -115,8 +126,11 @@ fn recruit(
     best.sort_unstable_by_key(|(id, anchors)| (Reverse(anchors.len()), *id));
     for (id, mut anchors) in best.into_iter().take(4) {
         anchors.sort_unstable();
-        for block in aligner.blocks(&catalog[id].0, seq, &anchors, k) {
-            result.push((id, block));
+        if let Some((blocks, span)) = aligner.blocks(&catalog[id].0, seq, &anchors, k) {
+            // Retain a little context on each side. Only exact words on
+            // both sides of an internal patch can authorize a correction.
+            let window = &seq[span.start.saturating_sub(90)..(span.end + 90).min(seq.len())];
+            result.push(Match { id, blocks, window });
         }
     }
 }
@@ -167,8 +181,12 @@ pub(super) fn round(
             }
             result
         })?;
-        for (id, block) in parts.into_iter().flatten() {
-            piles[id].add(block);
+        for Match { id, blocks, window } in parts.into_iter().flatten() {
+            let pile = &mut piles[id];
+            pile.windows.add(window, pile.sites.len());
+            for block in blocks {
+                pile.add(block);
+            }
         }
         memory.check("long-read polishing votes")
     })?;
@@ -178,8 +196,11 @@ pub(super) fn round(
     );
     drop(index);
     let mut changed = 0;
-    for ((seq, _), pile) in catalog.iter_mut().zip(piles) {
+    let mut table = Spectrum::new();
+    for ((seq, _), mut pile) in catalog.iter_mut().zip(piles) {
+        let windows = std::mem::take(&mut pile.windows);
         let polished = pile.finish(seq);
+        let polished = table.revise(polished, windows);
         if polished.len() >= min_len && polished != *seq {
             *seq = polished;
             changed += 1;
@@ -235,12 +256,13 @@ mod tests {
             (200, 200),
             (248, 248),
         ];
-        let blocks = aligner.blocks(&seq, &read, &anchors, 11);
+        let (blocks, span) = aligner.blocks(&seq, &read, &anchors, 11).unwrap();
+        assert_eq!(span, 2..259);
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].range, 2..104);
         assert_eq!(blocks[0].edits, vec![Change::Base(50, b'C')]);
         assert_eq!(blocks[1].range, 150..259);
         assert!(blocks[1].edits.is_empty());
-        assert!(aligner.blocks(&seq, &read, &anchors[..2], 11).is_empty());
+        assert!(aligner.blocks(&seq, &read, &anchors[..2], 11).is_none());
     }
 }

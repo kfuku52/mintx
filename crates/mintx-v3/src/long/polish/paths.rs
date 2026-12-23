@@ -1,0 +1,258 @@
+//! Correct short runs of nearby errors that individual column votes miss.
+//! Reuse a dense, forward-only 10-mer table for one draft at a time.
+use super::Aligner;
+
+const K: usize = 10;
+const KEYS: usize = 1 << (2 * K);
+const MAX_STEPS: usize = 48;
+const MAX_SHIFT: usize = 4;
+const MAX_READS: usize = 128;
+
+#[derive(Default)]
+pub(super) struct Windows {
+    reads: Vec<Vec<u8>>,
+    bases: usize,
+}
+
+impl Windows {
+    pub(super) fn add(&mut self, read: &[u8], length: usize) {
+        // Bound both many short matches and long, deep piles. No read can
+        // be added twice for one draft, even if it has several blocks.
+        if self.reads.len() < MAX_READS && self.bases + read.len() <= length.saturating_mul(48) {
+            self.bases += read.len();
+            self.reads.push(read.to_vec());
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Entry {
+    count: u8,
+    last_read: u8,
+    draft_hits: u8,
+}
+
+pub(super) struct Spectrum {
+    table: Vec<Entry>,
+    touched: Vec<usize>,
+    aligner: Aligner,
+}
+
+fn keys(read: &[u8], mut visit: impl FnMut(usize, usize)) {
+    let (mut key, mut len) = (0, 0);
+    for (i, base) in read.iter().enumerate() {
+        let bits = match base {
+            b'A' => 0,
+            b'C' => 1,
+            b'G' => 2,
+            b'T' => 3,
+            _ => {
+                len = 0;
+                key = 0;
+                continue;
+            }
+        };
+        key = ((key << 2) | bits) & (KEYS - 1);
+        len += 1;
+        if len >= K {
+            visit(i + 1 - K, key);
+        }
+    }
+}
+
+impl Spectrum {
+    pub(super) fn new() -> Self {
+        Self {
+            table: vec![Entry::default(); KEYS],
+            touched: Vec::new(),
+            aligner: Aligner::default(),
+        }
+    }
+
+    pub(super) fn revise(&mut self, seq: Vec<u8>, windows: Windows) -> Vec<u8> {
+        if windows.reads.len() < 3 || seq.len() < 2 * K {
+            return seq;
+        }
+        for (i, read) in windows.reads.iter().enumerate() {
+            let id = (i + 1) as u8;
+            keys(read, |_, key| {
+                let entry = &mut self.table[key];
+                if entry.count == 0 {
+                    self.touched.push(key);
+                }
+                if entry.last_read != id {
+                    entry.count += 1;
+                    entry.last_read = id;
+                }
+            });
+        }
+        let mut draft = vec![None; seq.len() - K + 1];
+        keys(&seq, |i, key| {
+            let entry = &mut self.table[key];
+            if entry.count >= 2 {
+                entry.draft_hits = entry.draft_hits.saturating_add(1);
+                draft[i] = Some(key);
+            }
+        });
+        let polished = self.walk(&seq, &draft);
+        for key in self.touched.drain(..) {
+            self.table[key] = Entry::default();
+        }
+        polished
+    }
+
+    // A repeated word is one observation per read. Require a twofold
+    // lead to branch away from the draft and a unique leader thereafter.
+    fn successor(&self, key: usize, first_step: bool) -> Option<usize> {
+        let first = (key << 2) & (KEYS - 1);
+        let (mut winner, mut best, mut second) = (first, 0, 0);
+        for next in first..first + 4 {
+            let count = self.table[next].count;
+            if count > best {
+                second = best;
+                best = count;
+                winner = next;
+            } else {
+                second = second.max(count);
+            }
+        }
+        (best >= 2 && best > second && (!first_step || best >= second.saturating_mul(2)))
+            .then_some(winner)
+    }
+
+    fn walk(&mut self, seq: &[u8], draft: &[Option<usize>]) -> Vec<u8> {
+        let mut output = Vec::with_capacity(seq.len());
+        let (mut copied, mut i) = (0, 0);
+        while i + K < draft.len() {
+            let start = i;
+            i += 1;
+            let Some(mut key) = draft[start] else {
+                continue;
+            };
+            if self.table[key].draft_hits != 1 {
+                continue;
+            }
+            let mut path = [0; MAX_STEPS];
+            let mut seen = [0; MAX_STEPS];
+            for step in 1..=MAX_STEPS {
+                let Some(next) = self.successor(key, step == 1) else {
+                    break;
+                };
+                seen[step - 1] = key;
+                if (step == 1 && draft[i] == Some(next)) || seen[..step].contains(&next) {
+                    break;
+                }
+                key = next;
+                path[step - 1] = b"ACGT"[key & 3];
+                if step < K || self.table[key].draft_hits != 1 {
+                    continue;
+                }
+                // Both flanking words must be unique in the draft. Rejoin
+                // near the original coordinate without changing either end.
+                let lo = (start + step - MAX_SHIFT).max(start + K);
+                let hi = (start + step + MAX_SHIFT + 1).min(draft.len());
+                if lo >= hi {
+                    break;
+                }
+                let Some(pos) = draft[lo..hi].iter().position(|&v| v == Some(key)) else {
+                    continue;
+                };
+                let end = pos + lo;
+                let patch = &path[..step - K];
+                if self.aligner.small_patch(&seq[start + K..end], patch) {
+                    output.extend_from_slice(&seq[copied..start + K]);
+                    output.extend_from_slice(patch);
+                    copied = end;
+                    i = end;
+                }
+                break;
+            }
+        }
+        output.extend_from_slice(&seq[copied..]);
+        output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LEFT: &[u8] = b"ACTAGGTCAATGCGTACTTCAGTT";
+    const RIGHT: &[u8] = b"GACTCTCAATAGACGGTAGATACC";
+
+    fn sequence(middle: &[u8]) -> Vec<u8> {
+        [LEFT, middle, RIGHT].concat()
+    }
+
+    fn votes(reads: &[&[u8]]) -> Windows {
+        let mut windows = Windows::default();
+        for read in reads {
+            windows.add(read, 100);
+        }
+        windows
+    }
+
+    #[test]
+    fn repairs_local_indels_and_substitutions_with_exact_flanks() {
+        let mut pool = Spectrum::new();
+        let read = sequence(b"TA");
+        for error in [b"".as_slice(), b"TT", b"TTAA", b"TCAC"] {
+            let draft = sequence(error);
+            assert_eq!(
+                pool.revise(draft.clone(), votes(&[&read, &read, &draft])),
+                read
+            );
+        }
+    }
+
+    #[test]
+    fn competing_paths_repeats_and_unobserved_flanks_abstain() {
+        let mut pool = Spectrum::new();
+        let alt = sequence(b"T");
+        let original = sequence(b"C");
+        // One record with multiple copies does not outvote another allele.
+        let repeat = alt.repeat(4);
+        for evidence in [
+            votes(&[&alt, &alt]),
+            votes(&[&repeat, &original, LEFT]),
+            votes(&[&alt, &alt, &original, &original]),
+            votes(&[&alt, &alt, &alt, &original, &original]),
+            votes(&[LEFT, LEFT, LEFT]),
+        ] {
+            assert_eq!(pool.revise(original.clone(), evidence), original);
+        }
+        let twice = original.repeat(2);
+        assert_eq!(
+            pool.revise(twice.clone(), votes(&[&alt, &alt, &alt])),
+            twice
+        );
+        let exon = sequence(b"GTCACGTCGGTATA");
+        assert_eq!(pool.revise(exon.clone(), votes(&[&alt, &alt, &alt])), exon);
+        let many_edits = sequence(b"CCCCCCCC");
+        let other = sequence(b"TATATATA");
+        assert_eq!(
+            pool.revise(many_edits.clone(), votes(&[&other, &other, &other])),
+            many_edits
+        );
+    }
+
+    #[test]
+    fn counters_are_local_and_bounded() {
+        let mut pool = Spectrum::new();
+        let alt = sequence(b"T");
+        let original = sequence(b"C");
+        let mut deep = Windows::default();
+        for _ in 0..1000 {
+            deep.add(&alt, 1000);
+        }
+        assert_eq!(deep.reads.len(), MAX_READS);
+        assert_eq!(pool.revise(original.clone(), deep), alt);
+        assert_eq!(
+            pool.revise(original.clone(), votes(&[LEFT, LEFT, LEFT])),
+            original
+        );
+        let mut too_long = Windows::default();
+        too_long.add(&alt.repeat(100), 10);
+        assert!(too_long.reads.is_empty());
+    }
+}

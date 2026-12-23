@@ -954,3 +954,35 @@ fn sorted_overlaps_require_a_tail_and_an_unconfirmed_flank_to_clip() {
     assert!(only(d, &opts[..4]).status.success());
     assert_eq!(records(d), vec![rc(&left).min(left)]);
 }
+
+#[test]
+fn direct_rna_recovers_a_consistent_path_across_split_error_votes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut truth = dna(&mut 104, 1800);
+    truth.replace_range(890..891, "A");
+    let mut first = truth.clone();
+    first.replace_range(890..891, "C");
+    let mut second = truth.clone();
+    second.replace_range(890..891, "T");
+    let data = format!(
+        ">a\n{first}\n>b\n{second}\n>c\n{}\n>d\n{}\n",
+        &truth[300..1410],
+        &truth[310..1450]
+    );
+    fs::write(d.join("long.fa"), data).unwrap();
+    let opts = [
+        "--long-platform",
+        "ont-drna",
+        "--long-evidence",
+        "evidence.tsv",
+    ];
+    assert!(only(d, &opts).status.success());
+    let original = fs::read(d.join("evidence.tsv")).unwrap();
+    assert_eq!(records(d)[0], rc(&first).min(first));
+    let args = [opts.as_slice(), &["--long-polish"]].concat();
+    let run = only(d, &args);
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(records(d)[0], rc(&truth).min(truth));
+    assert_eq!(fs::read(d.join("evidence.tsv")).unwrap(), original);
+}

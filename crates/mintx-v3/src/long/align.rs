@@ -181,28 +181,38 @@ impl Aligner {
     }
 
     // Clip noisy molecules to runs of non-overlapping anchors. A rejected
-    // gap breaks the run. No vote may cross it or extend beyond the anchors.
+    // gap breaks the run. Column votes are limited to accepted blocks. Also
+    // return their outer span in query coordinates for local path support.
     pub(super) fn blocks(
         &mut self,
         template: &[u8],
         query: &[u8],
         anchors: &[(usize, usize)],
         k: usize,
-    ) -> Vec<Overlap> {
+    ) -> Option<(Vec<Overlap>, std::ops::Range<usize>)> {
         let mut blocks = Vec::new();
-        let mut finish =
-            |start: usize, end: usize, count: usize, score: usize, edits: &mut Vec<Change>| {
-                if count >= 3 && end - start >= 90 && score * 4 <= end - start {
-                    blocks.push(Overlap {
-                        range: start..end,
-                        score,
-                        edits: std::mem::take(edits),
-                    });
+        let mut span = 0..0;
+        let mut finish = |start: (usize, usize),
+                          end: (usize, usize),
+                          count: usize,
+                          score: usize,
+                          edits: &mut Vec<Change>| {
+            let len = end.0 - start.0;
+            if count >= 3 && len >= 90 && score * 4 <= len {
+                if blocks.is_empty() {
+                    span.start = start.1;
                 }
-                edits.clear();
-            };
+                span.end = end.1;
+                blocks.push(Overlap {
+                    range: start.0..end.0,
+                    score,
+                    edits: std::mem::take(edits),
+                });
+            }
+            edits.clear();
+        };
         self.edits.clear();
-        let (mut start, mut x, mut y, mut count, mut cost) = (0, 0, 0, 0, 0);
+        let (mut start, mut x, mut y, mut count, mut cost) = ((0, 0), 0, 0, 0, 0);
         for &(a, b) in anchors {
             if a < x || b < y {
                 continue;
@@ -218,8 +228,8 @@ impl Aligner {
             } else {
                 // Traceback can reject a long edit run after recording edits.
                 self.edits.truncate(mark);
-                finish(start, x, count, cost, &mut self.edits);
-                start = a;
+                finish(start, (x, y), count, cost, &mut self.edits);
+                start = (a, b);
                 cost = 0;
                 count = 0;
             }
@@ -227,8 +237,15 @@ impl Aligner {
             y = b + k;
             count += 1;
         }
-        finish(start, x, count, cost, &mut self.edits);
-        blocks
+        finish(start, (x, y), count, cost, &mut self.edits);
+        (!blocks.is_empty()).then_some((blocks, span))
+    }
+
+    // Validate only the short interval between two exact flanks.
+    pub(super) fn small_patch(&mut self, original: &[u8], patch: &[u8]) -> bool {
+        self.edits.clear();
+        self.gap(original, patch, 0, 18)
+            .is_some_and(|score| score <= 6)
     }
 
     fn gap(&mut self, a: &[u8], b: &[u8], start: usize, limit: usize) -> Option<usize> {
