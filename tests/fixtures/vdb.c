@@ -10,6 +10,33 @@ static char bases[250], quality[250], mode[16];
 static const uint32_t starts[] = {0, 124, 126}, lengths[] = {124, 2, 124};
 static const uint8_t types[] = {3, 0, 5}, singleton[] = {1, 0, 0}, three[] = {1, 1, 1};
 
+#ifdef TEST_SCHEMA_CONFIG
+static uint64_t parser = 2;
+static int config_refs;
+
+uint32_t KConfigMake(void **out, Handle dir) {
+    *out = &parser;
+    ++config_refs;
+    return 0;
+}
+uint32_t KConfigReadU64(Handle cfg, const char *key, uint64_t *value) {
+    if (strcmp(key, "vdb/schema/version")) return 1;
+    *value = parser;
+    return 0;
+}
+uint32_t KConfigWriteString(void *cfg, const char *key, const char *value) {
+    if (strcmp(key, "vdb/schema/version")) return 1;
+    if (!strcmp(value, "1")) parser = 1;
+    else if (!strcmp(value, "2")) parser = 2;
+    else return 1;
+    return 0;
+}
+uint32_t KConfigRelease(Handle cfg) {
+    --config_refs;
+    return 0;
+}
+#endif
+
 uint32_t VDBManagerMakeRead(Handle *out, Handle wd) {
     *out = mode;
     return 0;
@@ -66,7 +93,16 @@ uint32_t VCursorAddColumn(Handle c, uint32_t *idx, const char *fmt, ...) {
     }
     return 1;
 }
-uint32_t VCursorOpen(Handle c) { return 0; }
+uint32_t VCursorOpen(Handle c) {
+#ifdef TEST_SCHEMA_CONFIG
+    FILE *log = fopen("parsers", "a");
+    if (!log) return 1;
+    fputc('0' + parser, log);
+    fclose(log);
+    if (!strcmp(mode, "v2") && parser == 1) return 2;
+#endif
+    return 0;
+}
 uint32_t VCursorIdRange(Handle c, uint32_t idx, int64_t *first, uint64_t *count) {
     *first = 42;
     *count = !strcmp(mode, "mixed") ? 9 : 8;
@@ -82,6 +118,9 @@ typedef struct {
 static Blob blobs[6];
 
 uint32_t VCursorGetBlobDirect(Handle c, Handle *out, int64_t row, uint32_t idx) {
+#ifdef TEST_SCHEMA_CONFIG
+    if (parser != 2 || config_refs != 0) return 4;
+#endif
     if (idx < 1 || idx > 5 || (row - 42) % (idx + 1)) return 1;
     if (blobs[idx].live || (idx == 2 && !strcmp(mode, "long"))) return 2;
     if (row > 42 && !strcmp(mode, "load_error")) return 3;

@@ -22,15 +22,17 @@ pub(super) struct Sra {
 
 impl Sra {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut cursor = Cursor::open(path)?;
-        let read = cursor.column(c"(INSDC:dna:text)READ")?;
-        // The schema projects the original per-base qualities for SRA and
-        // the per-read filter as Phred+33 for Lite, including rejected reads.
-        let quality = cursor.column(c"(INSDC:quality:text:phred_33)QUALITY")?;
-        let start = cursor.column(c"READ_START")?;
-        let length = cursor.column(c"READ_LEN")?;
-        let kind = cursor.column(c"READ_TYPE")?;
-        let rows = cursor.rows(&read)?;
+        let (cursor, (read, quality, start, length, kind, rows)) = Cursor::open(path, |cursor| {
+            let read = cursor.column(c"(INSDC:dna:text)READ")?;
+            // The schema projects the original per-base qualities for SRA and
+            // the per-read filter as Phred+33 for Lite, including rejected reads.
+            let quality = cursor.column(c"(INSDC:quality:text:phred_33)QUALITY")?;
+            let start = cursor.column(c"READ_START")?;
+            let length = cursor.column(c"READ_LEN")?;
+            let kind = cursor.column(c"READ_TYPE")?;
+            let rows = cursor.rows(&read)?;
+            Ok((read, quality, start, length, kind, rows))
+        })?;
         Ok(Self {
             emit_ids: true,
             cursor,

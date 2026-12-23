@@ -56,6 +56,14 @@ directly from a standalone table or a database's `SEQUENCE` table. No
 `fasterq-dump` executable or intermediate FASTQ is needed. Avoid `%` in
 archive and cache paths.
 
+To reduce peak memory when opening an archive, MinTx first tries VDB's
+streaming schema parser when the library exposes the configuration API
+and uses parser 2 by default. It restores the in-memory setting before
+reading any spots. If setup fails, MinTx retries with the original parser.
+An explicit `VDB_SCHEMA` setting takes precedence. For example, use
+`VDB_SCHEMA=2 mintx assemble -i run.sra -o catalog.fa` to select parser 2
+for one command. MinTx does not save this setting to disk.
+
 ## Public runs and interrupted transfers
 
 A bare SRR, ERR or DRR run ID followed by digits requests a public run.

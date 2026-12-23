@@ -160,15 +160,72 @@ mod sra {
     }
 
     fn library(dir: &Path) {
+        build_library(dir, false);
+    }
+
+    fn build_library(dir: &Path, config: bool) {
         let reads = fs::read_to_string(dir.join("pairs.fq")).unwrap();
         let mut seqs = reads.lines().skip(1).step_by(4);
         let bases = format!("{}NN{}", seqs.next().unwrap(), seqs.next().unwrap());
         fs::write(dir.join("bases"), bases).unwrap();
-        ok(Command::new("cc")
+        let mut cc = Command::new("cc");
+        if config {
+            cc.arg("-DTEST_SCHEMA_CONFIG");
+        }
+        ok(cc
             .args(["-shared", "-fPIC", "tests/fixtures/vdb.c", "-o"])
             .arg(dir.join("test-vdb"))
             .output()
             .unwrap());
+    }
+
+    #[test]
+    fn schema_parser_is_scoped_to_setup_and_retries_only_before_reading() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        build_library(dir, true);
+        let run = |mode: &str, explicit: bool, expected: &str| {
+            fs::write(dir.join("local.sra"), mode).unwrap();
+            fs::write(dir.join("parsers"), "").unwrap();
+            let mut cmd = mintx(
+                dir,
+                &[
+                    "assemble",
+                    "-i",
+                    "local.sra",
+                    "-o",
+                    "tx.fa",
+                    "--quant-out",
+                    "counts",
+                ],
+            );
+            if explicit {
+                cmd.env("VDB_SCHEMA", "2");
+            } else {
+                cmd.env_remove("VDB_SCHEMA");
+            }
+            let out = cmd.output().unwrap();
+            assert_eq!(
+                fs::read_to_string(dir.join("parsers")).unwrap(),
+                expected,
+                "{out:?}"
+            );
+            out
+        };
+        // Assembly and quantification each open the library once.
+        for (mode, explicit, expected) in [
+            ("flat", false, "11"),
+            ("v2", false, "1212"),
+            ("flat", true, "22"),
+        ] {
+            ok(run(mode, explicit, expected));
+            same(dir, "ref.fa", "tx.fa");
+            same(dir, "ref.tsv", "counts");
+        }
+        let failed = run("late", false, "1");
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains("SRA spot 49"));
     }
 
     #[test]

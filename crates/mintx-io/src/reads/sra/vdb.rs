@@ -1,5 +1,8 @@
 //! The read-only subset of the NCBI VDB C API, loaded only for SRA inputs.
 //! Signatures follow interfaces/vdb/{manager,database,table,cursor,blob}.h.
+mod schema;
+
+use schema::{ConfigApi, SchemaParser};
 use std::{
     env,
     ffi::{c_char, c_void, CStr, CString},
@@ -18,6 +21,7 @@ type Open = unsafe extern "C" fn(Handle, *mut Handle, Handle, *const c_char, ...
 type Cell = unsafe extern "C" fn(Handle, i64, *mut u32, *mut Handle, *mut u32, *mut u32) -> Rc;
 
 struct Api {
+    config: Option<ConfigApi>,
     make: unsafe extern "C" fn(*mut Handle, Handle) -> Rc,
     open_db: Open,
     open_table: Open,
@@ -77,6 +81,7 @@ impl Api {
         // library resident for the lifetime of all symbols and native handles.
         unsafe {
             Ok(Self {
+                config: ConfigApi::load(&lib),
                 make: *lib.get("VDBManagerMakeRead")?,
                 open_db: *lib.get("VDBManagerOpenDBRead")?,
                 open_table: *lib.get("VDBManagerOpenTableRead")?,
@@ -130,7 +135,7 @@ fn check(rc: Rc, operation: &str) -> Result<()> {
 }
 
 impl Cursor {
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open<T>(path: &Path, bind: impl Fn(&mut Self) -> Result<T>) -> Result<(Self, T)> {
         // Absolute paths keep accession resolution in MinTx, even for bare filenames.
         let path = path.canonicalize()?;
         let path = CString::new(path.as_os_str().as_encoded_bytes())?;
@@ -139,22 +144,46 @@ impl Cursor {
             "VDB does not support '%' in paths"
         );
         let api = api()?;
-        let mut this = Self {
-            api,
-            manager: ptr::null(),
-            database: ptr::null(),
-            table: ptr::null(),
-            cursor: ptr::null(),
-        };
-        // Unlock before dropping any partially initialized handles on error.
-        let _guard = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut prefer_streaming = true;
+        loop {
+            let mut cursor = Self {
+                api,
+                manager: ptr::null(),
+                database: ptr::null(),
+                table: ptr::null(),
+                cursor: ptr::null(),
+            };
+            // The lock must drop before any partially initialized cursor.
+            let _guard = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
+            let parser = if prefer_streaming {
+                SchemaParser::streaming(api)
+            } else {
+                None
+            };
+            let result = cursor.initialize(&path).and_then(|()| bind(&mut cursor));
+            if let Some(mut parser) = parser {
+                parser.restore()?;
+                if result.is_err() {
+                    // A newer schema may need parser 2. Retry from a fresh
+                    // manager only during setup, before emitting any rows.
+                    prefer_streaming = false;
+                    continue;
+                }
+            }
+            let bound = result?;
+            return Ok((cursor, bound));
+        }
+    }
+
+    fn initialize(&mut self, path: &CStr) -> Result<()> {
+        let api = self.api;
         // SAFETY: each call writes an owned handle, used only after success.
         // VDB paths are printf-style arguments, never use the path as the format.
         unsafe {
-            check((api.make)(&mut this.manager, ptr::null()), "create manager")?;
+            check((api.make)(&mut self.manager, ptr::null()), "create manager")?;
             let flat = (api.open_table)(
-                this.manager,
-                &mut this.table,
+                self.manager,
+                &mut self.table,
                 ptr::null(),
                 c"%s".as_ptr(),
                 path.as_ptr(),
@@ -162,8 +191,8 @@ impl Cursor {
             if flat != 0 {
                 check(
                     (api.open_db)(
-                        this.manager,
-                        &mut this.database,
+                        self.manager,
+                        &mut self.database,
                         ptr::null(),
                         c"%s".as_ptr(),
                         path.as_ptr(),
@@ -171,18 +200,18 @@ impl Cursor {
                     "open SRA table or database",
                 )?;
                 check(
-                    (api.db_table)(this.database, &mut this.table, c"SEQUENCE".as_ptr()),
+                    (api.db_table)(self.database, &mut self.table, c"SEQUENCE".as_ptr()),
                     "open SEQUENCE",
                 )?;
             }
             // Each column below holds its current blob for forward iteration.
             // Avoid retaining old blobs in a second cursor-wide LRU.
             check(
-                (api.cursor)(this.table, &mut this.cursor, 0),
+                (api.cursor)(self.table, &mut self.cursor, 0),
                 "create cursor",
             )?;
         }
-        Ok(this)
+        Ok(())
     }
 
     pub fn column(&mut self, name: &CStr) -> Result<Column> {
