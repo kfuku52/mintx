@@ -846,7 +846,8 @@ fn sorted_templates_keep_observed_ends_and_break_ties_by_input_order() {
     )
     .unwrap();
     let opts = ["--long-platform", "pacbio", "--long-overlap"];
-    assert!(only(d, &opts).status.success());
+    let unsorted = [opts.as_slice(), &["--long-sort", "off"]].concat();
+    assert!(only(d, &unsorted).status.success());
     assert_eq!(records(d), vec![rc(short).min(short.to_owned())]);
     for threads in ["1", "4"] {
         let args = [opts.as_slice(), &["--long-sort", "-t", threads]].concat();
@@ -877,7 +878,8 @@ fn direct_rna_polishing_corrects_anchored_interiors_without_changing_membership(
     }
     fs::write(d.join("long.fa"), &data).unwrap();
     let opts = ["--long-platform", "ont-drna", "--long-evidence", "ev"];
-    assert!(only(d, &opts).status.success());
+    let before = [opts.as_slice(), &["--long-polish", "off"]].concat();
+    assert!(only(d, &before).status.success());
     let evidence = fs::read(d.join("ev")).unwrap();
     assert_eq!(records(d)[0], rc(&draft).min(draft.clone()));
     for threads in ["1", "4"] {
@@ -951,7 +953,8 @@ fn sorted_overlaps_require_a_tail_and_an_unconfirmed_flank_to_clip() {
         );
     }
     fs::write(d.join("long.fa"), format!(">a\n{core}\n>b\n{left}\n")).unwrap();
-    assert!(only(d, &opts[..4]).status.success());
+    let keep_tail = [&opts[..4], &["--long-trim-polya", "off"]].concat();
+    assert!(only(d, &keep_tail).status.success());
     assert_eq!(records(d), vec![rc(&left).min(left)]);
 }
 
@@ -977,12 +980,114 @@ fn direct_rna_recovers_a_consistent_path_across_split_error_votes() {
         "--long-evidence",
         "evidence.tsv",
     ];
-    assert!(only(d, &opts).status.success());
+    let before = [opts.as_slice(), &["--long-polish", "off"]].concat();
+    assert!(only(d, &before).status.success());
     let original = fs::read(d.join("evidence.tsv")).unwrap();
     assert_eq!(records(d)[0], rc(&first).min(first));
-    let args = [opts.as_slice(), &["--long-polish"]].concat();
-    let run = only(d, &args);
+    let run = only(d, &opts);
     assert!(run.status.success(), "{run:?}");
     assert_eq!(records(d)[0], rc(&truth).min(truth));
     assert_eq!(fs::read(d.join("evidence.tsv")).unwrap(), original);
+}
+
+#[test]
+fn standalone_presets_match_explicit_settings_and_can_be_disabled() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let core = dna(&mut 57, 1800);
+    let tail = "A".repeat(30);
+    fs::write(
+        d.join("long.fa"),
+        format!(">s\n{}\n>l\n{core}{tail}\n>r\n{core}{tail}\n", &core[300..]),
+    )
+    .unwrap();
+    let flags = [
+        "--long-overlap",
+        "--long-trim-polya",
+        "--long-sort",
+        "--long-polish",
+    ];
+    let fields = [
+        "long_partial_voters",
+        "long_trimmed_bases",
+        "long_sort",
+        "long_polished_records",
+    ];
+    for (platform, enabled) in [
+        ("auto", [false; 4]),
+        ("ont-cdna", [false; 4]),
+        ("ont-drna", [true, false, false, true]),
+        ("pacbio", [true, true, true, false]),
+    ] {
+        let base = ["--long-platform", platform, "--long-evidence", "evidence"];
+        let check = |args: &[&str], expected: [bool; 4]| {
+            let result = only(d, args);
+            assert!(result.status.success(), "{result:?}");
+            let report = fs::read_to_string(d.join("report")).unwrap();
+            for (field, active) in fields.iter().zip(expected) {
+                assert_eq!(report.contains(&format!("{field}\t")), active, "{report}");
+            }
+            (
+                fs::read(d.join("out.fa")).unwrap(),
+                fs::read(d.join("evidence")).unwrap(),
+            )
+        };
+        let implicit = check(&base, enabled);
+        for value in ["auto", "explicit", "off"] {
+            let mut args = base.to_vec();
+            for (flag, active) in flags.iter().zip(enabled) {
+                let v = match value {
+                    "explicit" if active => "on",
+                    "explicit" => "off",
+                    other => other,
+                };
+                args.extend([*flag, v]);
+            }
+            if value == "off" {
+                check(&args, [false; 4]);
+            } else {
+                assert_eq!(check(&args, enabled), implicit);
+            }
+        }
+    }
+    assert!(!only(d, &["--long-polish", "invalid"]).status.success());
+}
+
+#[test]
+fn direct_rna_stdin_skips_automatic_but_rejects_forced_polishing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let seq = dna(&mut 399, 850);
+    fs::write(d.join("reads.fa"), format!(">one\n{seq}\n>two\n{seq}\n")).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(d)
+            .args([
+                "assemble",
+                "--long",
+                "-",
+                "--long-platform",
+                "ont-drna",
+                "-o",
+                "out.fa",
+                "--report",
+                "report",
+            ])
+            .args(args)
+            .stdin(fs::File::open(d.join("reads.fa")).unwrap())
+            .output()
+            .unwrap()
+    };
+    let result = run(&[]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("skipping automatic polishing"));
+    assert!(!fs::read_to_string(d.join("report"))
+        .unwrap()
+        .contains("long_polished_records"));
+    assert_eq!(records(d), vec![rc(&seq).min(seq)]);
+    let saved = fs::read(d.join("out.fa")).unwrap();
+    let forced = run(&["--long-polish"]);
+    assert!(!forced.status.success());
+    assert!(String::from_utf8_lossy(&forced.stderr).contains("regular input file"));
+    assert_eq!(fs::read(d.join("out.fa")).unwrap(), saved);
 }

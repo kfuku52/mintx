@@ -5,6 +5,23 @@ use clap::Args;
 use mintx_v3::representatives::{GeneticCode, OrfStarts};
 use mintx_v3::{Config, Correction, FragmentStorage, HighDepth, Organism, RepresentativeOutput};
 
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum LongSetting {
+    Auto,
+    On,
+    Off,
+}
+
+impl LongSetting {
+    fn resolve(self, default: bool) -> bool {
+        match self {
+            Self::Auto => default,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct AssembleArgs {
     #[command(flatten)]
@@ -43,41 +60,53 @@ pub struct AssembleArgs {
     )]
     long_platform: Option<mintx_v3::long::Platform>,
 
-    /// Allow clipped overlaps to vote only on covered bases in standalone consensus.
+    /// Allow clipped votes in standalone consensus. Auto enables this for pacbio and ont-drna.
     #[arg(
         long,
         requires = "long",
         conflicts_with = "left",
+        num_args = 0..=1,
+        default_missing_value = "on",
+        default_value = "auto",
         help_heading = "Long reads"
     )]
-    long_overlap: bool,
+    long_overlap: LongSetting,
 
-    /// Trim terminal poly(A) or reverse-complement poly(T) in standalone consensus.
+    /// Trim terminal poly(A) and reverse-complement poly(T) in standalone consensus. Auto enables this for pacbio.
     #[arg(
         long,
         requires = "long",
         conflicts_with = "left",
+        num_args = 0..=1,
+        default_missing_value = "on",
+        default_value = "auto",
         help_heading = "Long reads"
     )]
-    long_trim_polya: bool,
+    long_trim_polya: LongSetting,
 
-    /// Prefer longer templates in standalone assembly by sorting bounded batches.
+    /// Prefer longer standalone templates in bounded batches. Auto enables this for pacbio.
     #[arg(
         long,
         requires = "long",
         conflicts_with = "left",
+        num_args = 0..=1,
+        default_missing_value = "on",
+        default_value = "auto",
         help_heading = "Long reads"
     )]
-    long_sort: bool,
+    long_sort: LongSetting,
 
-    /// Correct standalone ont-drna drafts with up to two extra passes over a regular file.
+    /// Polish standalone ont-drna drafts in up to two extra passes. Auto enables this for regular files.
     #[arg(
         long,
         requires = "long",
         conflicts_with = "left",
+        num_args = 0..=1,
+        default_missing_value = "on",
+        default_value = "auto",
         help_heading = "Long reads"
     )]
-    long_polish: bool,
+    long_polish: LongSetting,
 
     /// Report long-read evidence without adding new paths.
     #[arg(long, requires_all = ["long","left"], help_heading = "Long reads")]
@@ -269,6 +298,17 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         eprintln!(
             "mintx long: experimental consensus of coextensive inserts. Singletons are excluded."
         );
+        let mut options = mintx_v3::long::ConsensusOptions::for_input(reads);
+        if matches!(args.long_polish, LongSetting::Auto)
+            && reads.platform == mintx_v3::long::Platform::OntDrna
+            && !options.polish
+        {
+            eprintln!("mintx long: skipping automatic polishing because the input is not a re-readable regular file.");
+        }
+        options.polish = args.long_polish.resolve(options.polish);
+        options.sort = args.long_sort.resolve(options.sort);
+        options.ends.overlap = args.long_overlap.resolve(options.ends.overlap);
+        options.ends.trim_polya = args.long_trim_polya.resolve(options.ends.trim_polya);
         let stats = mintx_v3::long::assemble_with_options(
             reads,
             &args.output,
@@ -276,14 +316,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             args.min_len,
             args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
             memory,
-            mintx_v3::long::ConsensusOptions {
-                polish: args.long_polish,
-                sort: args.long_sort,
-                ends: mintx_v3::long::EndOptions {
-                    overlap: args.long_overlap,
-                    trim_polya: args.long_trim_polya,
-                },
-            },
+            options,
         )?;
         eprintln!(
             "mintx long: {} consensus transcripts ({} bases) supported by {} of {} reads",

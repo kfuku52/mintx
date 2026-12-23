@@ -25,11 +25,33 @@ pub struct EndOptions {
     pub overlap: bool,
 }
 
+/// Resolved settings. The all-off default is also used by hybrid supplements.
+/// Use `for_input` to start from the standalone chemistry defaults.
 #[derive(Default, Clone, Copy)]
 pub struct ConsensusOptions {
     pub ends: EndOptions,
     pub polish: bool,
     pub sort: bool,
+}
+
+fn can_reread(path: &Path) -> bool {
+    path != Path::new("-") && path.is_file()
+}
+
+impl ConsensusOptions {
+    /// Standalone presets never attempt a second pass over a stream.
+    pub fn for_input(input: &LongReads) -> Self {
+        let pacbio = input.platform == Platform::PacBio;
+        let drna = input.platform == Platform::OntDrna;
+        Self {
+            ends: EndOptions {
+                overlap: pacbio || drna,
+                trim_polya: pacbio,
+            },
+            sort: pacbio,
+            polish: drna && can_reread(&input.path),
+        }
+    }
 }
 
 // A run of twelve at the very end, allowing one error per ten bases.
@@ -292,14 +314,14 @@ pub fn assemble(
     threads: usize,
     memory: MemoryLimit,
 ) -> Result<ConsensusStats> {
-    assemble_with_ends(
+    assemble_with_options(
         input,
         output,
         report,
         min_len,
         threads,
         memory,
-        EndOptions::default(),
+        ConsensusOptions::for_input(input),
     )
 }
 
@@ -321,7 +343,7 @@ pub fn assemble_with_ends(
         memory,
         ConsensusOptions {
             ends,
-            ..ConsensusOptions::default()
+            ..ConsensusOptions::for_input(input)
         },
     )
 }
@@ -341,7 +363,7 @@ pub fn assemble_with_options(
         "--long-polish requires --long-platform ont-drna"
     );
     ensure!(
-        !options.polish || (input.path != Path::new("-") && input.path.is_file()),
+        !options.polish || can_reread(&input.path),
         "--long-polish requires a re-readable regular input file"
     );
     ensure!(
