@@ -60,7 +60,7 @@ pub struct AssembleArgs {
     )]
     long_platform: Option<mintx_v3::long::Platform>,
 
-    /// Allow clipped votes in standalone consensus. Auto enables this for pacbio and ont-drna.
+    /// Allow clipped votes in standalone consensus. Auto enables this for pacbio.
     #[arg(
         long,
         requires = "long",

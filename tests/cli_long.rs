@@ -1016,7 +1016,7 @@ fn standalone_presets_match_explicit_settings_and_can_be_disabled() {
     for (platform, enabled) in [
         ("auto", [false; 4]),
         ("ont-cdna", [false; 4]),
-        ("ont-drna", [true, false, false, true]),
+        ("ont-drna", [false, false, false, true]),
         ("pacbio", [true, true, true, false]),
     ] {
         let base = ["--long-platform", platform, "--long-evidence", "evidence"];

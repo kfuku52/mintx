@@ -45,7 +45,7 @@ impl ConsensusOptions {
         let drna = input.platform == Platform::OntDrna;
         Self {
             ends: EndOptions {
-                overlap: pacbio || drna,
+                overlap: pacbio,
                 trim_polya: pacbio,
             },
             sort: pacbio,
