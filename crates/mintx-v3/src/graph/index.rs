@@ -9,12 +9,14 @@ const EMPTY: u32 = u32::MAX;
 
 pub(super) struct Index {
     slots: Array<u32>,
+    pub(super) budgeted: bool,
 }
 
 impl Index {
     pub fn new() -> Self {
         Self {
             slots: vec![EMPTY; 1024].into(),
+            budgeted: false,
         }
     }
 
@@ -83,7 +85,15 @@ impl Index {
     fn grow(&mut self, vertices: &[Vertex]) {
         // The tag loses one bit at each growth. Rebuild in vertex order
         // so full keys are read sequentially and IDs remain unchanged.
-        self.slots = vec![EMPTY; self.slots.len() * 2].into();
+        let n = self.slots.len() * 2;
+        if self.budgeted {
+            self.slots = vec![EMPTY; n].into();
+        } else {
+            // The vertices are the source of truth. Release the old slots
+            // before touching any pages of their replacement.
+            self.slots = Array::default();
+            self.slots = Array::resident_slots(n, EMPTY);
+        }
         for (index, vertex) in vertices.iter().enumerate() {
             self.insert(index, vertex.key);
         }
@@ -125,6 +135,29 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retiring_large_indices_preserves_every_id_and_respects_the_budget_mode() {
+        for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
+            let mut builder = crate::graph::Builder::new(25);
+            builder.budget(limit, None);
+            let index = &mut builder.index;
+            let vertices = &mut builder.graph.vertices;
+            // Cross two large resizes, then probe in reverse insertion order.
+            for i in 0..100_000 {
+                assert_eq!(index.intern(vertices, i), Handle::new(i as usize));
+            }
+            assert_eq!(index.disk_bytes(), 0);
+            assert_eq!(
+                index.slots.is_anonymous(),
+                cfg!(unix) && limit.bytes().is_none()
+            );
+            for i in (0..100_000).rev() {
+                assert_eq!(index.intern(vertices, i), Handle::new(i as usize));
+            }
+            assert_eq!(vertices.len(), 100_000);
+        }
+    }
 
     #[test]
     fn fingerprint_matches_are_verified_and_ids_survive_growth() {

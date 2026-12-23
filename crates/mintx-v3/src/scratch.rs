@@ -35,7 +35,7 @@ fn read<T: Plain>(file: &mut File, data: &mut [T]) -> Result<()> {
     file.read_exact(buf).context("reading scratch data")
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Array<T: Plain> {
     ram: Vec<T>,
     mapping: Option<Mapping<T>>,
@@ -67,6 +67,35 @@ impl<T: Plain> DerefMut for Array<T> {
             // SAFETY: unique access to a private mapping, as above.
             Some(m) => unsafe { std::slice::from_raw_parts_mut(m.ptr, m.len) },
         }
+    }
+}
+
+impl Array<u32> {
+    /// Unbudgeted hash tables can return pages at rehash and stage boundaries.
+    /// Anonymous mappings start zeroed. Small tables and unavailable mappings
+    /// use the same vector allocation as budgeted resident tables.
+    pub fn resident_slots(n: usize, empty: u32) -> Self {
+        // With 256 independent power-of-two spectrum tables, the last
+        // generation below this cutoff totals at most 32 MiB.
+        const MIN_SLOTS: usize = 64 * 1024;
+        if n >= MIN_SLOTS {
+            if let Ok(mapping) = Mapping::new(None, n, n) {
+                let mut slots = Self {
+                    ram: Vec::new(),
+                    mapping: Some(mapping),
+                };
+                if empty != 0 {
+                    slots.fill(empty);
+                }
+                return slots;
+            }
+        }
+        vec![empty; n].into()
+    }
+
+    #[cfg(test)]
+    pub fn is_anonymous(&self) -> bool {
+        self.mapping.as_ref().is_some_and(|m| m.file.is_none())
     }
 }
 
@@ -532,6 +561,19 @@ impl<T: Plain + Ord> Sorted<T> {
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resident_slots_initialize_both_sentinels_without_scratch() {
+        for empty in [0, u32::MAX] {
+            for n in [0, 1024, 65536] {
+                let slots = Array::resident_slots(n, empty);
+                assert_eq!(slots.is_anonymous(), n == 65536);
+                assert_eq!(slots.disk_bytes(), 0);
+                assert_eq!(slots.len(), n);
+                assert!(slots.iter().all(|&x| x == empty));
+            }
+        }
+    }
 
     #[test]
     fn optional_resident_storage_grows_and_falls_back_without_spilling() {

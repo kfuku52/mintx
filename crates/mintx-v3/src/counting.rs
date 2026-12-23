@@ -1,21 +1,42 @@
 //! One ordered producer and independent exact-count tables. A table has one
 //! owner for the entire pass. Interleave hot and cold tables across workers
 //! and bound the amount of data in flight, irrespective of input depth.
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 
 use anyhow::Result;
+
+const QUEUE_DEPTH: usize = 4;
 
 pub(crate) trait Table: Default + Send {
     type Key: Send;
     const BATCH: usize;
     fn insert(&mut self, key: Self::Key);
+
+    fn insert_batch(&mut self, keys: impl Iterator<Item = Self::Key>) {
+        for key in keys {
+            self.insert(key);
+        }
+    }
+
+    // Budgeted counters always insert directly, including after a spill.
+    // Let tables keep their original allocation policy on this path.
+    fn insert_bounded(&mut self, key: Self::Key) {
+        self.insert(key);
+    }
 }
 
 pub(crate) struct Counter<T: Table> {
     tables: Vec<T>,
     pending: Vec<Vec<T::Key>>,
     direct: bool,
-    routes: Vec<SyncSender<(usize, Vec<T::Key>)>>,
+    routes: Vec<Route<T::Key>>,
+}
+
+// One allocation per flush can leave many more pages resident than the
+// bounded queue holds, particularly when freed by a different thread.
+struct Route<K> {
+    jobs: SyncSender<(usize, Vec<K>)>,
+    spare: Receiver<Vec<K>>,
 }
 
 impl<T: Table> Counter<T> {
@@ -38,7 +59,7 @@ impl<T: Table> Counter<T> {
     #[inline]
     pub fn push(&mut self, i: usize, key: T::Key) {
         if self.direct {
-            self.tables[i].insert(key);
+            self.tables[i].insert_bounded(key);
             return;
         }
         let batch = &mut self.pending[i];
@@ -54,12 +75,16 @@ impl<T: Table> Counter<T> {
         let local = self.routes.len() == 1 && i.is_multiple_of(Self::LOCAL_STRIDE);
         if self.routes.is_empty() || local {
             let table = &mut self.tables[if local { i / Self::LOCAL_STRIDE } else { i }];
-            for key in batch.drain(..) {
-                table.insert(key);
-            }
+            table.insert_batch(batch.drain(..));
         } else {
-            let keys = std::mem::replace(batch, Vec::with_capacity(T::BATCH));
-            self.routes[i % self.routes.len()]
+            let route = &self.routes[i % self.routes.len()];
+            let spare = route
+                .spare
+                .try_recv()
+                .unwrap_or_else(|_| Vec::with_capacity(T::BATCH));
+            let keys = std::mem::replace(batch, spare);
+            route
+                .jobs
                 .send((i / self.routes.len(), keys))
                 .expect("counter disconnected");
         }
@@ -99,14 +124,16 @@ impl<T: Table> Counter<T> {
                 lanes[i % workers].push(table);
             }
             for mut lane in lanes {
-                let (tx, rx) = sync_channel::<(usize, Vec<T::Key>)>(4);
-                producer.routes.push(tx);
+                let (jobs, rx) = sync_channel(QUEUE_DEPTH);
+                // Allow for the queue, the worker and the producer swapping
+                // out a full batch. Neither side waits for an empty buffer.
+                let (give_back, spare) = sync_channel(QUEUE_DEPTH + 2);
+                producer.routes.push(Route { jobs, spare });
                 std::thread::Builder::new().spawn_scoped(scope, move || {
-                    for (i, keys) in rx {
+                    for (i, mut keys) in rx {
                         let table = &mut lane[i];
-                        for key in keys {
-                            table.insert(key);
-                        }
+                        table.insert_batch(keys.drain(..));
+                        let _ = give_back.try_send(keys);
                     }
                 })?;
             }
@@ -169,6 +196,31 @@ mod tests {
         fn insert(&mut self, k: usize) {
             self.0.push(k);
         }
+    }
+
+    #[test]
+    fn worker_returns_drained_storage_to_the_next_flush() {
+        let tables = Counter::<Trace>::empty(2)
+            .populate(1, |c| {
+                // Send enough work to force the worker past the first batch,
+                // without depending on its speed or waiting for a spare.
+                let first: Vec<usize> = (0..Trace::BATCH).collect();
+                let ptr = first.as_ptr();
+                let jobs = &c.routes[0].jobs;
+                jobs.send((1, first)).unwrap();
+                for _ in 0..=QUEUE_DEPTH {
+                    jobs.send((1, Vec::new())).unwrap();
+                }
+                for i in Trace::BATCH..2 * Trace::BATCH {
+                    c.push(1, i);
+                }
+                assert!(c.pending[1].is_empty());
+                assert_eq!(c.pending[1].as_ptr(), ptr);
+                Ok(())
+            })
+            .unwrap()
+            .into_tables();
+        assert!(tables[1].0.iter().copied().eq(0..2 * Trace::BATCH));
     }
 
     #[test]

@@ -139,6 +139,38 @@ pub(crate) struct Builder {
     pub fragments: Fragments,
 }
 
+/// Return emptied seed buffers to the preparation workers. One buffer can
+/// be in each output queue, one per producer and one with the writer.
+/// Taking before preparing bounds the pool by that same high-water mark.
+pub(crate) struct PreparedPool(Option<std::sync::Mutex<Vec<Prepared>>>);
+
+impl PreparedPool {
+    pub fn new(memory: MemoryLimit) -> Self {
+        Self(memory.bytes().is_none().then(Default::default))
+    }
+
+    pub fn take(&self) -> Prepared {
+        self.0
+            .as_ref()
+            .and_then(|pool| pool.lock().unwrap().pop())
+            .unwrap_or_default()
+    }
+
+    pub fn recycle(&self, mut batch: Prepared) {
+        let Some(pool) = &self.0 else { return };
+        // Do not pin unusually long or seed-dense batches for the whole pass.
+        const MAX_BYTES: usize = 2 << 20;
+        if batch.seeds.capacity() * size_of::<prepare::Seed>()
+            + batch.reads.capacity() * size_of::<prepare::Read>()
+            <= MAX_BYTES
+        {
+            batch.seeds.clear();
+            batch.reads.clear();
+            pool.lock().unwrap().push(batch);
+        }
+    }
+}
+
 impl Builder {
     pub fn new(k: usize) -> Self {
         Self {
@@ -159,11 +191,12 @@ impl Builder {
     pub fn add_read(&mut self, seq: &[u8]) -> Result<()> {
         let mut batch = Prepared::default();
         batch.push(seq, self.graph.k, false);
-        self.consume(batch)
+        self.consume(&batch)
     }
 
     pub fn budget(&mut self, memory: MemoryLimit, dir: Option<&std::path::Path>) {
         self.graph.memory = memory;
+        self.index.budgeted = memory.bytes().is_some();
         self.graph.dir = dir.map(ToOwned::to_owned);
     }
 
@@ -243,7 +276,7 @@ impl Builder {
         self.graph.disk_bytes() + self.index.disk_bytes()
     }
 
-    pub fn consume(&mut self, batch: Prepared) -> Result<()> {
+    pub fn consume(&mut self, batch: &Prepared) -> Result<()> {
         // A seed can add at most one vertex and one link. The final pair of
         // 32-bit handles is reserved for the empty-list sentinel.
         let used = self.graph.vertices.len().max(self.graph.links.len());
@@ -259,7 +292,7 @@ impl Builder {
         }
         let mut start = 0;
         let mut probe = 0;
-        for read in batch.reads {
+        for read in &batch.reads {
             if self.graph.disk_bytes() != 0 && start >= probe {
                 probe = start + 512;
                 if self.graph.memory.pressure(1 << 20)? {
@@ -674,6 +707,30 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prepared_buffers_return_empty_and_keep_capacity_only_for_ordinary_batches() {
+        let pool = PreparedPool::new(MemoryLimit::default());
+        let mut batch = pool.take();
+        batch.push(&[b'A'; 101], 25, true);
+        let capacities = (batch.seeds.capacity(), batch.reads.capacity());
+        assert!(!batch.seeds.is_empty() && !batch.reads.is_empty());
+        pool.recycle(batch);
+        let mut batch = pool.take();
+        assert!(batch.seeds.is_empty() && batch.reads.is_empty());
+        assert_eq!((batch.seeds.capacity(), batch.reads.capacity()), capacities);
+        batch
+            .seeds
+            .reserve_exact((2 << 20) / size_of::<prepare::Seed>() + 1);
+        pool.recycle(batch);
+        assert_eq!(pool.take().seeds.capacity(), 0);
+
+        let budgeted = PreparedPool::new("1G".parse().unwrap());
+        let mut batch = budgeted.take();
+        batch.push(&[b'A'; 101], 25, true);
+        budgeted.recycle(batch);
+        assert_eq!(budgeted.take().seeds.capacity(), 0);
+    }
 
     #[test]
     fn cached_forks_track_both_lists_without_changing_full_width_words() {

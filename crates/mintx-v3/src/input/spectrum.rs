@@ -16,43 +16,53 @@ const BATCH: usize = 4096;
 
 #[derive(Default)]
 pub(super) struct Table {
-    slots: Vec<u32>,
+    slots: Array<u32>,
     len: usize,
 }
 
 impl Table {
     #[inline]
-    fn find(&self, key: u32) -> usize {
+    fn find(slots: &[u32], key: u32) -> usize {
         let hash = (key ^ (key >> 16)).wrapping_mul(0x9e37_79b9);
-        let mask = self.slots.len() - 1;
+        let mask = slots.len() - 1;
         let mut i = (hash ^ (hash >> 16)) as usize & mask;
-        while self.slots[i] != 0 && self.slots[i] >> 2 != key {
+        while slots[i] != 0 && slots[i] >> 2 != key {
             i = (i + 1) & mask;
         }
         i
     }
 
     #[cold]
-    fn grow(&mut self) {
+    fn grow(&mut self, budgeted: bool) {
         let n = (2 * self.slots.len()).max(16);
-        for x in std::mem::replace(&mut self.slots, vec![0; n]) {
+        let next = if budgeted {
+            vec![0; n].into()
+        } else {
+            Array::resident_slots(n, 0)
+        };
+        let old = std::mem::replace(&mut self.slots, next);
+        let slots = &mut self.slots[..];
+        for &x in old.iter() {
             if x != 0 {
-                let i = self.find(x >> 2);
-                self.slots[i] = x;
+                let i = Self::find(slots, x >> 2);
+                slots[i] = x;
             }
         }
     }
 
-    fn add(&mut self, key: u32) {
-        if 4 * self.len >= 3 * self.slots.len() {
-            self.grow();
-        }
-        let i = self.find(key);
-        if self.slots[i] == 0 {
-            self.slots[i] = (key << 2) | 1;
-            self.len += 1;
-        } else {
-            self.slots[i] = (key << 2) | 2;
+    fn add(&mut self, keys: impl Iterator<Item = u32>, budgeted: bool) {
+        // Resolve the backing storage once per batch, refreshing the
+        // slice only when the original per-key growth check fires.
+        let mut slots = &mut self.slots[..];
+        for key in keys {
+            if 4 * self.len >= 3 * slots.len() {
+                self.grow(budgeted);
+                slots = &mut self.slots[..];
+            }
+            let i = Self::find(slots, key);
+            let new = slots[i] == 0;
+            self.len += usize::from(new);
+            slots[i] = (key << 2) | if new { 1 } else { 2 };
         }
     }
 }
@@ -61,7 +71,13 @@ impl crate::counting::Table for Table {
     type Key = u32;
     const BATCH: usize = BATCH;
     fn insert(&mut self, key: u32) {
-        self.add(key);
+        self.add(std::iter::once(key), false);
+    }
+    fn insert_batch(&mut self, keys: impl Iterator<Item = u32>) {
+        self.add(keys, false);
+    }
+    fn insert_bounded(&mut self, key: u32) {
+        self.add(std::iter::once(key), true);
     }
 }
 
@@ -84,7 +100,7 @@ impl Counter {
     pub(super) fn spill(&mut self, runs: &mut Runs<u64>) -> Result<()> {
         let mut values = Vec::with_capacity(32768);
         for (i, table) in self.drain().enumerate() {
-            for slot in table.slots.into_iter().filter(|&slot| slot != 0) {
+            for slot in table.slots.iter().copied().filter(|&slot| slot != 0) {
                 values.push(((i as u64) << (KEY_BITS + 2)) | u64::from(slot));
                 if values.len() == values.capacity() {
                     runs.write(&mut values)?;
@@ -191,37 +207,75 @@ impl Spectrum {
 
     #[inline]
     pub fn count(&self, word: u64) -> u8 {
-        let table = match self {
+        let Self::Tables(tables) = self else {
+            return self.count_merged(word);
+        };
+        let slots = &tables[(word >> KEY_BITS) as usize].slots[..];
+        if slots.is_empty() {
+            return 0;
+        }
+        let key = word as u32 & KEY_MASK;
+        (slots[Table::find(slots, key)] & 3) as u8
+    }
+
+    // Keep the binary search and paged probe buffer out of the resident
+    // lookup loop, which runs once per correction window.
+    #[inline(never)]
+    fn count_merged(&self, word: u64) -> u8 {
+        match self {
             Self::Packed { offsets, entries } => {
                 let prefix = (word >> SUFFIX) as usize;
                 let values = &entries[offsets[prefix]..offsets[prefix + 1]];
                 let key = (word as u32) << 2 & MASK;
                 let pos = values.partition_point(|&v| v < key);
-                return values
+                values
                     .get(pos)
                     .filter(|&&v| v & !3 == key)
-                    .map_or(0, |v| (v & 3) as u8);
+                    .map_or(0, |v| (v & 3) as u8)
             }
-            Self::Paged(disk) => {
-                return disk
-                    .probe(word << 2, &mut [0; Sorted::<u64>::WIDTH + 1])
-                    .first()
-                    .filter(|&&v| v >> 2 == word)
-                    .map_or(0, |v| (v & 3) as u8);
-            }
-            Self::Tables(tables) => &tables[(word >> KEY_BITS) as usize],
-        };
-        if table.slots.is_empty() {
-            return 0;
+            Self::Paged(disk) => disk
+                .probe(word << 2, &mut [0; Sorted::<u64>::WIDTH + 1])
+                .first()
+                .filter(|&&v| v >> 2 == word)
+                .map_or(0, |v| (v & 3) as u8),
+            Self::Tables(_) => unreachable!(),
         }
-        let key = word as u32 & KEY_MASK;
-        (table.slots[table.find(key)] & 3) as u8
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_table_growth_preserves_counts_and_budgeted_storage() {
+        let prefix = 17u64 << KEY_BITS;
+        for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
+            let spectrum = Counter::new()
+                .bounded(limit)
+                .populate(1, |counter| {
+                    for i in 0..100_000 {
+                        counter.add(prefix | i);
+                        if i % 3 == 0 {
+                            counter.add(prefix | i);
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap()
+                .finish();
+            let Spectrum::Tables(tables) = &spectrum else {
+                panic!("unexpected spill");
+            };
+            let slots = &tables[17].slots;
+            assert_eq!(slots.disk_bytes(), 0);
+            assert_eq!(slots.is_anonymous(), cfg!(unix) && limit.bytes().is_none());
+            for i in 0..100_000 {
+                assert_eq!(spectrum.count(prefix | i), 1 + u8::from(i % 3 == 0));
+            }
+            assert_eq!(spectrum.count(prefix | 100_000), 0);
+        }
+    }
 
     #[cfg(unix)]
     #[test]

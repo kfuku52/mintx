@@ -12,7 +12,7 @@ use mintx_io::{
     Record,
 };
 
-use crate::graph::{Builder, Fragments, Graph, Prepared};
+use crate::graph::{Builder, Fragments, Graph, Prepared, PreparedPool};
 use crate::overlap::{self, Overlap};
 use crate::Correction;
 use crate::MemoryLimit;
@@ -332,6 +332,7 @@ pub(crate) fn load(
     builder
         .fragments
         .configure_storage(storage, config.scratch_dir.as_deref())?;
+    let pool = PreparedPool::new(memory);
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
@@ -396,11 +397,13 @@ pub(crate) fn load(
         pipeline(
             Source::Stored,
             || stored.next(),
-            |batch, worker| batch.prepare(worker, &spectrum, k),
+            |batch, worker| batch.prepare(worker, &spectrum, k, pool.take()),
             |(prepared, counts)| {
                 stats.add(counts);
                 spectrum.check()?;
-                builder.consume(prepared)
+                builder.consume(&prepared)?;
+                pool.recycle(prepared);
+                Ok(())
             },
             threads,
         )?;
@@ -409,7 +412,7 @@ pub(crate) fn load(
             Source::Reads,
             batch,
             |records, overlap| {
-                let mut prepared = Prepared::default();
+                let mut prepared = pool.take();
                 let counts = merge(records, overlap, &pairs, |seq, last| {
                     prepared.push(trim_tail(seq), k, last)
                 });
@@ -417,12 +420,15 @@ pub(crate) fn load(
             },
             |(prepared, counts)| {
                 stats.add(counts);
-                builder.consume(prepared)
+                builder.consume(&prepared)?;
+                pool.recycle(prepared);
+                Ok(())
             },
             threads,
         )?;
         stats.finish_input(input);
     }
+    drop(pool);
     stats.overlap = pairs;
     stats.graph_scratch_bytes = builder.scratch_bytes();
 
@@ -466,8 +472,8 @@ impl Stored {
         worker: &mut Corrector,
         spectrum: &Spectrum,
         k: usize,
+        mut prepared: Prepared,
     ) -> (Prepared, InputStats) {
-        let mut prepared = Prepared::default();
         let mut counts = InputStats::default();
         worker.prefetch(&self, spectrum);
         self.visit(|seq, last| {
