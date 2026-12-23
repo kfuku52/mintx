@@ -19,7 +19,8 @@ use crate::MemoryLimit;
 use correct::{Corrector, Sample};
 use inline::InlineTag;
 use spectrum::{Counter, Spectrum};
-use stored::{Replay, Stored};
+use stored::Replay;
+pub(crate) use stored::Stored;
 
 #[derive(Default)]
 pub(crate) struct InputStats {

@@ -1,5 +1,5 @@
-//! Retain one batch between counting 19-mers and correcting reads. The input
-//! reader has already normalized case and replaced U with T. Keep any read
+//! Retain normalized reads for short-read correction and direct RNA polishing.
+//! The reader has already normalized case and replaced U with T. Keep reads
 //! with ambiguous bases verbatim, including the positions of all gaps.
 
 use mintx_kmer::{decode_base, encode_base};
@@ -106,14 +106,18 @@ const LAST: u16 = 2;
 const LONG: usize = (u16::MAX >> 2) as usize;
 
 #[derive(Default)]
-pub(super) struct Stored {
+pub(crate) struct Stored {
     bases: Vec<u8>,
     reads: Vec<u16>,
     long_lengths: Vec<usize>,
 }
 
 impl Stored {
-    pub(super) fn push(&mut self, seq: &[u8], last: bool) {
+    pub(crate) fn read_count(&self) -> usize {
+        self.reads.len()
+    }
+
+    pub(crate) fn push(&mut self, seq: &[u8], last: bool) {
         let start = self.bases.len();
         let packed = pack(seq, &mut self.bases).is_some();
         if !packed {
@@ -136,7 +140,7 @@ impl Stored {
 
     /// The spectrum pass and the correction pass see the same bases. Edits
     /// only affect the scratch buffer, reused across reads in this batch.
-    pub(super) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
+    pub(crate) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
         let mut seq = Vec::new();
         let mut rest = self.bases.as_slice();
         let mut long_lengths = self.long_lengths.iter();

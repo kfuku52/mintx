@@ -1,6 +1,7 @@
 //! Correct short runs of nearby errors that individual column votes miss.
 //! Reuse a dense, forward-only 10-mer table for one draft at a time.
 use super::Aligner;
+use crate::input::Stored;
 
 const K: usize = 10;
 const KEYS: usize = 1 << (2 * K);
@@ -10,7 +11,7 @@ const MAX_READS: usize = 128;
 
 #[derive(Default)]
 pub(super) struct Windows {
-    reads: Vec<Vec<u8>>,
+    reads: Stored,
     bases: usize,
 }
 
@@ -18,9 +19,11 @@ impl Windows {
     pub(super) fn add(&mut self, read: &[u8], length: usize) {
         // Bound both many short matches and long, deep piles. No read can
         // be added twice for one draft, even if it has several blocks.
-        if self.reads.len() < MAX_READS && self.bases + read.len() <= length.saturating_mul(48) {
+        if self.reads.read_count() < MAX_READS
+            && self.bases + read.len() <= length.saturating_mul(48)
+        {
             self.bases += read.len();
-            self.reads.push(read.to_vec());
+            self.reads.push(read, true);
         }
     }
 }
@@ -70,11 +73,12 @@ impl Spectrum {
     }
 
     pub(super) fn revise(&mut self, seq: Vec<u8>, windows: Windows) -> Vec<u8> {
-        if windows.reads.len() < 3 || seq.len() < 2 * K {
+        if windows.reads.read_count() < 3 || seq.len() < 2 * K {
             return seq;
         }
-        for (i, read) in windows.reads.iter().enumerate() {
-            let id = (i + 1) as u8;
+        let mut id = 0u8;
+        windows.reads.visit(|read, _| {
+            id += 1;
             keys(read, |_, key| {
                 let entry = &mut self.table[key];
                 if entry.count == 0 {
@@ -85,7 +89,7 @@ impl Spectrum {
                     entry.last_read = id;
                 }
             });
-        }
+        });
         let mut draft = vec![None; seq.len() - K + 1];
         keys(&seq, |i, key| {
             let entry = &mut self.table[key];
@@ -245,7 +249,7 @@ mod tests {
         for _ in 0..1000 {
             deep.add(&alt, 1000);
         }
-        assert_eq!(deep.reads.len(), MAX_READS);
+        assert_eq!(deep.reads.read_count(), MAX_READS);
         assert_eq!(pool.revise(original.clone(), deep), alt);
         assert_eq!(
             pool.revise(original.clone(), votes(&[LEFT, LEFT, LEFT])),
@@ -253,6 +257,6 @@ mod tests {
         );
         let mut too_long = Windows::default();
         too_long.add(&alt.repeat(100), 10);
-        assert!(too_long.reads.is_empty());
+        assert_eq!(too_long.reads.read_count(), 0);
     }
 }
