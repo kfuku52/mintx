@@ -64,7 +64,7 @@ For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the 
 
 Use [`mintx long-quant`](docs/long_reads.md#long-read-counts-and-partial-transcripts) to count long inserts on a fixed catalog, select a separate FASTA with fewer partial transcripts, or choose representatives by long-read abundance.
 
-On Linux or macOS, `--max-memory 8G` sets a [process RSS budget](docs/v3.md) for `assemble`, `quant` or `long-quant`. Mintx checks memory between batches and stages, so temporary overshoot is possible. For assembly, use `--scratch-dir DIR` to place temporary data on a local disk.
+On Linux or macOS, `--max-memory 8G` sets a [process RSS budget](docs/v3.md) for `assemble`, `quant` or `long-quant`. Short-read assembly and quantification can spill large tables to disk as memory runs low. Use `--scratch-dir DIR` to select an existing directory on a local SSD. The budget is cooperative. Temporary overshoot is possible and the remaining working set must fit in RAM.
 
 For FASTQ with low-quality 3′ ends, [`--trim-quality`](docs/v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default.
 

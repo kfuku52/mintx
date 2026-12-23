@@ -154,7 +154,7 @@ pub struct AssembleArgs {
     #[arg(short, long)]
     threads: Option<usize>,
 
-    /// Process peak RSS budget (e.g. 8G or 512MiB). Checked between batches and stages.
+    /// Process RSS budget (e.g. 8G or 512MiB). Short-read assembly can spill to scratch.
     #[arg(long, value_name = "SIZE", help_heading = "Temporary storage")]
     max_memory: Option<mintx_v3::MemoryLimit>,
 
@@ -191,7 +191,7 @@ pub struct AssembleArgs {
     #[arg(requires = "left")]
     fragment_storage: Option<FragmentStorage>,
 
-    /// Existing temporary directory. Does not change the storage policy.
+    /// Existing directory for temporary graph, read and quantification files.
     #[arg(
         long,
         value_name = "DIR",

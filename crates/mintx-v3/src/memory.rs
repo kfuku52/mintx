@@ -1,5 +1,5 @@
-//! Cooperative, process-wide RSS budget. The OS high-water mark also catches
-//! short peaks between checkpoints, including allocations in worker threads.
+//! Cooperative RSS budget. Use live residency for decisions and the
+//! process high-water mark only for reporting.
 use anyhow::{ensure, Result};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -34,22 +34,106 @@ impl MemoryLimit {
         self.0
     }
 
-    pub(crate) fn check(self, stage: &str) -> Result<()> {
-        self.reserve(stage, 0)
+    pub(crate) fn available(self) -> Result<u64> {
+        if let Some(limit) = self.0 {
+            Ok(limit.saturating_sub(current_rss()?))
+        } else {
+            Ok(u64::MAX)
+        }
     }
 
-    pub(crate) fn reserve(self, stage: &str, additional: u64) -> Result<()> {
+    /// Leave room for concurrent workers and the next input batch.
+    pub(crate) fn pressure(self, additional: u64) -> Result<bool> {
+        let Some(limit) = self.0 else {
+            return Ok(false);
+        };
+        let margin = (limit / 8).min(128 << 20);
+        Ok(self.available()? < margin.saturating_add(additional))
+    }
+
+    pub(crate) fn plan(self, threads: usize) -> Result<(usize, usize)> {
+        const BATCH: usize = 1024;
+        if self.0.is_none() {
+            return Ok((threads, BATCH));
+        }
+        let free = self.available()?;
+        let workers = threads.min((free / (8 << 20)).max(1) as usize);
+        let batch = (free / workers as u64 / 16384).clamp(32, BATCH as u64);
+        Ok((workers, batch as usize))
+    }
+
+    pub(crate) fn check(self, stage: &str) -> Result<()> {
         if let Some(limit) = self.0 {
-            let peak = peak_rss()?;
-            // Allow room for one more batch and for concurrent workers.
-            let margin = (limit / 8).min(128 << 20);
+            let mut rss = current_rss()?;
+            if rss > limit {
+                release_unused();
+                rss = current_rss()?;
+            }
             ensure!(
-                peak.saturating_add(additional) <= limit - margin,
-                "--max-memory budget exhausted during {stage} (peak RSS {peak} bytes, additional {additional}, reserve {margin}, limit {limit}). Increase --max-memory or reduce --threads"
+                rss <= limit,
+                "--max-memory budget exhausted during {stage} (current RSS {rss} bytes, limit {limit}). Increase --max-memory or reduce --threads"
             );
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn current_rss() -> Result<u64> {
+    let stat = std::fs::read_to_string("/proc/self/statm")?;
+    let pages: u64 = stat
+        .split_whitespace()
+        .nth(1)
+        .ok_or_else(|| anyhow::anyhow!("missing resident page count"))?
+        .parse()?;
+    // SAFETY: sysconf takes no pointers and has no preconditions.
+    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    ensure!(size > 0, "cannot determine resident page size");
+    Ok(pages * size as u64)
+}
+
+// The native allocator can retain freed batches after a spill.
+pub(crate) fn release_unused() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
+        }
+        // SAFETY: null selects all zones and zero requests all unused pages.
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: return unused allocator pages, with no retained padding.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(deprecated)] // libc still exposes the system mach_task_self port.
+fn current_rss() -> Result<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::mach_task_basic_info>::uninit();
+    let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+    // SAFETY: the flavor, output structure and word count correspond.
+    let status = unsafe {
+        libc::task_info(
+            libc::mach_task_self(),
+            libc::MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    ensure!(
+        status == libc::KERN_SUCCESS && count == libc::MACH_TASK_BASIC_INFO_COUNT,
+        "cannot measure current RSS (task_info status {status})"
+    );
+    // SAFETY: task_info initialized the complete structure.
+    Ok(unsafe { info.assume_init() }.resident_size)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn current_rss() -> Result<u64> {
+    peak_rss()
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

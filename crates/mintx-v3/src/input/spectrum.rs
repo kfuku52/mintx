@@ -4,6 +4,10 @@
 //! 30 key bits and a two-bit count. Tables grow independently, avoiding a
 //! second full-sized allocation while rehashing a large read set.
 
+use crate::scratch::{Array, Runs, Sorted};
+use anyhow::Result;
+use std::path::Path;
+
 pub(super) const K: usize = 19;
 const KEY_BITS: usize = 30;
 const KEY_MASK: u32 = (1 << KEY_BITS) - 1;
@@ -73,22 +77,140 @@ impl Counter {
         self.push((word >> KEY_BITS) as usize, word as u32 & KEY_MASK);
     }
 
-    pub(super) fn finish(self) -> Spectrum {
-        Spectrum {
-            tables: self.into_tables(),
+    pub(super) fn resident_bytes(&self) -> u64 {
+        self.tables().iter().map(|t| 4 * t.slots.len() as u64).sum()
+    }
+
+    pub(super) fn spill(&mut self, runs: &mut Runs<u64>) -> Result<()> {
+        let mut values = Vec::with_capacity(32768);
+        for (i, table) in self.drain().enumerate() {
+            for slot in table.slots.into_iter().filter(|&slot| slot != 0) {
+                values.push(((i as u64) << (KEY_BITS + 2)) | u64::from(slot));
+                if values.len() == values.capacity() {
+                    runs.write(&mut values)?;
+                    values.clear();
+                }
+            }
         }
+        runs.write(&mut values)
+    }
+
+    pub(super) fn finish(self) -> Spectrum {
+        Spectrum::Tables(self.into_tables())
     }
 }
 
+// Use 14 bits as a directory index in a merged table. Each entry needs
+// only a 24-bit suffix and the two count bits, with no empty hash slots.
+const SUFFIX: usize = 24;
+const PREFIXES: usize = 1 << (2 * K - SUFFIX);
+const MASK: u32 = (1 << (SUFFIX + 2)) - 1;
+
 /// Correction can only query a fully flushed spectrum.
-pub(super) struct Spectrum {
-    tables: Vec<Table>,
+pub(super) enum Spectrum {
+    Tables(Vec<Table>),
+    Packed {
+        offsets: Vec<usize>,
+        entries: Array<u32>,
+    },
+    Paged(Sorted<u64>),
 }
 
 impl Spectrum {
+    pub(super) fn merge(
+        runs: Runs<u64>,
+        dir: Option<&Path>,
+        memory: crate::MemoryLimit,
+    ) -> Result<Self> {
+        // The sum of all run lengths bounds the merged size even when
+        // no key repeats. Leave at least half the free space for replay.
+        let bytes = runs.written() / 2 + ((PREFIXES + 1) * size_of::<usize>()) as u64;
+        if bytes <= memory.available()? / 2 {
+            let mut offsets = Vec::with_capacity(PREFIXES + 1);
+            let mut entries: Array<u32> = Vec::new().into();
+            entries.reserve_batch((runs.written() / 8) as usize)?;
+            let mut previous = None;
+            runs.visit(dir, |v| {
+                let key = v >> 2;
+                if previous == Some(key) {
+                    *entries.last_mut().unwrap() = (v as u32 & MASK & !3) | 2;
+                } else {
+                    offsets.resize((key >> SUFFIX) as usize + 1, entries.len());
+                    entries.push(v as u32 & MASK);
+                    previous = Some(key);
+                }
+                Ok(())
+            })?;
+            offsets.resize(PREFIXES + 1, entries.len());
+            return Ok(Self::Packed { offsets, entries });
+        }
+        let disk = runs.index(dir, |prev, next| {
+            if *prev >> 2 != next >> 2 {
+                return false;
+            }
+            *prev = (next & !3) | 2;
+            true
+        })?;
+        Ok(Self::Paged(disk))
+    }
+
+    pub(super) fn check(&self) -> Result<()> {
+        if let Self::Paged(disk) = self {
+            disk.check()?;
+        }
+        Ok(())
+    }
+
+    /// Sort by full canonical word, with a 16-bit ordinal for scattering
+    /// back into read order. Reuse the same read for all keys in its range.
+    /// A sparse set of requests skips intervening pages via the directory.
+    pub(super) fn lookup_batch(&self, queries: &mut [u64], counts: &mut Vec<u8>) {
+        let Self::Paged(disk) = self else {
+            unreachable!()
+        };
+        queries.sort_unstable();
+        let start = counts.len();
+        counts.resize(start + queries.len(), 0);
+        let mut buffer = [0; 1024];
+        let mut values: &[u64] = &[];
+        for &query in queries.iter() {
+            let word = query >> 16;
+            let key = word << 2;
+            if values.last().is_none_or(|&last| last < key) {
+                values = disk.probe(key, &mut buffer);
+                if values.is_empty() {
+                    break;
+                }
+            }
+            values = &values[values.partition_point(|&v| v < key)..];
+            if values[0] >> 2 == word {
+                counts[start + query as u16 as usize] = (values[0] & 3) as u8;
+            }
+        }
+    }
+
     #[inline]
     pub fn count(&self, word: u64) -> u8 {
-        let table = &self.tables[(word >> KEY_BITS) as usize];
+        let table = match self {
+            Self::Packed { offsets, entries } => {
+                let prefix = (word >> SUFFIX) as usize;
+                let values = &entries[offsets[prefix]..offsets[prefix + 1]];
+                let key = (word as u32) << 2 & MASK;
+                let pos = values.partition_point(|&v| v < key);
+                return values
+                    .get(pos)
+                    .filter(|&&v| v & !3 == key)
+                    .map_or(0, |v| (v & 3) as u8);
+            }
+            Self::Paged(disk) => {
+                return disk
+                    .probe(word << 2, &mut [0; Sorted::<u64>::WIDTH + 1])
+                    .first()
+                    .filter(|&&v| v >> 2 == word)
+                    .map_or(0, |v| (v & 3) as u8);
+            }
+            Self::Tables(tables) => &tables[(word >> KEY_BITS) as usize],
+        };
         if table.slots.is_empty() {
             return 0;
         }
@@ -100,6 +222,30 @@ impl Spectrum {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn spilled_spectrum_saturates_across_tables_pages_and_runs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut runs = Runs::new(Some(dir.path()))?;
+        let mut counter = Counter::new();
+        for pass in 0..4 {
+            for i in 0..5000u64 {
+                if pass <= i % 3 {
+                    counter.add(((i % 256) << KEY_BITS) | i);
+                }
+            }
+            counter.spill(&mut runs)?;
+        }
+        let counts = Spectrum::merge(runs, Some(dir.path()), crate::MemoryLimit::default())?;
+        assert!(matches!(counts, Spectrum::Packed { .. }));
+        for i in 0..5000u64 {
+            let key = ((i % 256) << KEY_BITS) | i;
+            assert_eq!(counts.count(key), (1 + i % 3).min(2) as u8);
+            assert_eq!(counts.count(key + 5000), 0);
+        }
+        counts.check()
+    }
 
     #[test]
     fn exact_counts_survive_collisions_and_per_table_growth() {

@@ -73,6 +73,7 @@ impl Support {
         high_depth: HighDepth,
         memory: crate::MemoryLimit,
         threads: usize,
+        dir: Option<&std::path::Path>,
     ) -> anyhow::Result<Self> {
         let mut support = Self {
             segments: vec![SegmentVotes::default(); segments],
@@ -81,72 +82,90 @@ impl Support {
         };
         let mut path = Vec::new();
         let mut mirrored = Vec::new();
-        let translation = translation.runs();
+        let translated = translation.runs();
+        let mut runs = None;
         // One producer translates fragments. Avoid spawning counting
         // workers for small graphs with too few independent blocks.
         let workers = (threads - 1).min(4).min(segments / 32_768);
-        let links = links::Counter::new(segments).populate(workers, |links| {
-            reads.visit_batches(|batch| {
-                for (i, steps) in batch.runs().enumerate() {
-                    if i % 4096 == 0 {
-                        memory.check("fragment links")?;
-                    }
-                    path.clear();
-                    let mut fold = false;
-                    for segment in steps.flat_map(|(first, n)| translation.segments(first, n)) {
-                        if !path.contains(&segment) {
-                            fold |= path.contains(&segment.rev());
-                            path.push(segment);
+        let mut links =
+            links::Counter::new(segments)
+                .bounded(memory)
+                .populate(workers, |links| {
+                    reads.visit_batches(|batch| {
+                        for (i, steps) in batch.runs().enumerate() {
+                            if i % 256 == 0 && memory.pressure(2 << 20)? {
+                                translation.release()?;
+                                if memory.pressure(2 << 20)? {
+                                    if runs.is_none() {
+                                        runs = Some(crate::scratch::Runs::new(dir)?);
+                                    }
+                                    links.spill(runs.as_mut().unwrap())?;
+                                }
+                                memory.check("fragment links")?;
+                            }
+                            path.clear();
+                            let mut fold = false;
+                            for segment in
+                                steps.flat_map(|(first, n)| translated.segments(first, n))
+                            {
+                                if !path.contains(&segment) {
+                                    fold |= path.contains(&segment.rev());
+                                    path.push(segment);
+                                    if path.len() > MAX_FRAGMENT_SEGMENTS {
+                                        break;
+                                    }
+                                }
+                            }
+                            // Dense repeats are not persuasive linking evidence. Bound both
+                            // runtime and the number of votes any one fragment can cast.
                             if path.len() > MAX_FRAGMENT_SEGMENTS {
-                                break;
+                                support.dense_fragments += 1;
+                                continue;
                             }
-                        }
-                    }
-                    // Dense repeats are not persuasive linking evidence. Bound both
-                    // runtime and the number of votes any one fragment can cast.
-                    if path.len() > MAX_FRAGMENT_SEGMENTS {
-                        support.dense_fragments += 1;
-                        continue;
-                    }
-                    mirrored.clear();
-                    for (i, &a) in path.iter().enumerate() {
-                        if !fold || !path[..i].contains(&a.rev()) {
-                            let votes = &mut support.segments[a.index()];
-                            votes.total = votes.total.saturating_add(1);
-                            // A fragment seen on both strands has no unambiguous
-                            // exit direction. It still contributes to the total.
-                            if !fold && path.len() > 1 {
-                                if i != 0 {
-                                    let n = &mut votes.onward[a.rev().strand()];
-                                    *n = n.saturating_add(1);
+                            mirrored.clear();
+                            for (i, &a) in path.iter().enumerate() {
+                                if !fold || !path[..i].contains(&a.rev()) {
+                                    let votes = &mut support.segments[a.index()];
+                                    votes.total = votes.total.saturating_add(1);
+                                    // A fragment seen on both strands has no unambiguous
+                                    // exit direction. It still contributes to the total.
+                                    if !fold && path.len() > 1 {
+                                        if i != 0 {
+                                            let n = &mut votes.onward[a.rev().strand()];
+                                            *n = n.saturating_add(1);
+                                        }
+                                        if i + 1 < path.len() {
+                                            let n = &mut votes.onward[a.strand()];
+                                            *n = n.saturating_add(1);
+                                        }
+                                    }
                                 }
-                                if i + 1 < path.len() {
-                                    let n = &mut votes.onward[a.strand()];
-                                    *n = n.saturating_add(1);
+                                for &b in &path[i + 1..] {
+                                    let pair = key(a, b);
+                                    if fold {
+                                        mirrored.push(pair);
+                                    } else {
+                                        links.add(pair);
+                                    }
                                 }
                             }
-                        }
-                        for &b in &path[i + 1..] {
-                            let pair = key(a, b);
                             if fold {
-                                mirrored.push(pair);
-                            } else {
-                                links.add(pair);
+                                mirrored.sort_unstable();
+                                mirrored.dedup();
+                                for &pair in &mirrored {
+                                    links.add(pair);
+                                }
                             }
                         }
-                    }
-                    if fold {
-                        mirrored.sort_unstable();
-                        mirrored.dedup();
-                        for &pair in &mirrored {
-                            links.add(pair);
-                        }
-                    }
-                }
-                Ok(())
-            })
-        })?;
-        support.links = links.finish();
+                        Ok(())
+                    })
+                })?;
+        support.links = if let Some(mut runs) = runs {
+            links.spill(&mut runs)?;
+            Links::merge(runs, dir)?
+        } else {
+            links.finish()
+        };
         Ok(support)
     }
 
@@ -186,6 +205,7 @@ pub(crate) struct Assembly {
     pub dense_fragments: usize,
     pub retry_paths: usize,
     pub links: usize,
+    pub link_scratch_bytes: u64,
     pub bridges: Bridges,
 }
 
@@ -741,7 +761,11 @@ impl Extender<'_> {
         }
     }
 
-    fn assemble(mut self, paired_read_len: Option<usize>, config: &crate::Config) -> Assembly {
+    fn assemble(
+        mut self,
+        paired_read_len: Option<usize>,
+        config: &crate::Config,
+    ) -> anyhow::Result<Assembly> {
         let min_len = config.min_len;
         let eukaryote = config.organism == crate::Organism::Eukaryote;
         let prune = config.prune_shallow_fragments && eukaryote;
@@ -861,7 +885,8 @@ impl Extender<'_> {
             high_depth_segments += usize::from(votes.total >= 255);
             saturated_segments += usize::from(votes.total == u32::MAX);
         }
-        Assembly {
+        self.support.links.release()?;
+        Ok(Assembly {
             high_depth_segments,
             deep_incomplete,
             saturated_segments,
@@ -871,8 +896,9 @@ impl Extender<'_> {
             splice_paths,
             transcripts,
             links: self.support.links.len(),
+            link_scratch_bytes: self.support.links.disk_bytes(),
             bridges: self.bridges,
-        }
+        })
     }
 }
 
@@ -889,6 +915,7 @@ pub(crate) fn infer(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from))
         .max(1);
+    let (threads, _) = memory.plan(threads)?;
     let support = Support::build(
         reads,
         translation,
@@ -896,11 +923,13 @@ pub(crate) fn infer(
         config.high_depth,
         memory,
         threads,
+        config.scratch_dir.as_deref(),
     )?;
     memory.check("fragment links")?;
     let bridges = Bridges::build(graph, &support, threads)?;
+    support.links.release()?;
     memory.check("fragment bridges")?;
-    Ok(Extender {
+    Extender {
         audit,
         graph,
         support,
@@ -908,5 +937,5 @@ pub(crate) fn infer(
         on_path: vec![false; graph.segments.len()],
         path: Vec::new(),
     }
-    .assemble(paired_read_len, config))
+    .assemble(paired_read_len, config)
 }

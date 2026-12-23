@@ -10,6 +10,14 @@ pub(crate) struct Runs<'a> {
 
 impl Translation {
     pub fn runs(&self) -> Runs<'_> {
+        // On disk, decode the short run directly. This avoids another
+        // whole-graph scan and a live bit per original edge.
+        if self.disk_bytes() > 0 {
+            return Runs {
+                ids: &self.0,
+                boundaries: Vec::new(),
+            };
+        }
         let boundaries = self
             .0
             .chunks(64)
@@ -45,7 +53,11 @@ impl Runs<'_> {
                 // Bit 0 now marks the transition after this edge, and
                 // bit 63 the transition before it. The fixed boundary
                 // prevents either scan from wrapping around the word.
-                let bits = self.boundaries[index / 64].rotate_right(index as u32);
+                let bits = if self.boundaries.is_empty() {
+                    u64::MAX
+                } else {
+                    self.boundaries[index / 64].rotate_right(index as u32)
+                };
                 let extra = if reverse {
                     bits.leading_zeros()
                 } else {
@@ -77,7 +89,7 @@ mod tests {
         ids[67..72].fill(b.rev());
         ids[125..130].fill(Handle::NONE);
         ids[200] = b;
-        let translation = Translation(ids);
+        let translation = Translation(ids.into());
         let runs = translation.runs();
         for i in 0..translation.0.len() {
             for n in 1..=(translation.0.len() - i).min(127) {

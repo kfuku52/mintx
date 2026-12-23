@@ -1,7 +1,10 @@
 //! Exact counts for canonical pairs of oriented segments. Each block grows
 //! independently, so a resize never copies the entire set of fragment links.
 use super::Handle;
+use crate::scratch::{Runs, Sorted};
+use anyhow::Result;
 use std::collections::HashMap;
+use std::path::Path;
 
 // The block number supplies the high bits of the first segment ID. A slot
 // holds its 10 low bits and strand, the full second handle and a 21-bit
@@ -107,17 +110,73 @@ impl Counter {
     pub(super) fn add(&mut self, (a, b): (Handle, Handle)) {
         self.push(a.index() / SEGMENTS_PER_BLOCK, pack(a, b));
     }
+    pub(super) fn spill(&mut self, runs: &mut Runs<u128>) -> Result<()> {
+        let mut values = Vec::with_capacity(16384);
+        for (i, block) in self.drain().enumerate() {
+            for &slot in block.slots.iter().filter(|&&v| v != 0) {
+                let key = ((i as u128) << (BLOCK_BITS + 1 + 32)) | u128::from(slot >> COUNT_BITS);
+                values.push((key << 32) | u128::from(block.count(slot)));
+                if values.len() == values.capacity() {
+                    runs.write(&mut values)?;
+                    values.clear();
+                }
+            }
+        }
+        runs.write(&mut values)
+    }
+
     pub(super) fn finish(self) -> Links {
-        Links(self.into_tables())
+        Links {
+            blocks: self.into_tables(),
+            disk: None,
+        }
     }
 }
 
 #[derive(Default)]
-pub(super) struct Links(Vec<Block>);
+pub(super) struct Links {
+    blocks: Vec<Block>,
+    disk: Option<Sorted<u128>>,
+}
 
 impl Links {
+    pub(super) fn merge(runs: Runs<u128>, dir: Option<&Path>) -> Result<Self> {
+        let disk = runs.index(dir, |prev, next| {
+            if *prev >> 32 != next >> 32 {
+                return false;
+            }
+            let n = (*prev as u32).saturating_add(next as u32);
+            *prev = (next & !u128::from(u32::MAX)) | u128::from(n);
+            true
+        })?;
+        Ok(Self {
+            blocks: Vec::new(),
+            disk: Some(disk),
+        })
+    }
+
+    pub fn disk_bytes(&self) -> u64 {
+        self.disk.as_ref().map_or(0, |d| d.data.disk_bytes())
+    }
+    pub fn release(&self) -> Result<()> {
+        if let Some(d) = &self.disk {
+            d.check()?;
+            d.data.release()?;
+        }
+        Ok(())
+    }
+
     pub fn get(&self, (a, b): (Handle, Handle)) -> u32 {
-        let block = &self.0[a.index() / SEGMENTS_PER_BLOCK];
+        if let Some(disk) = &self.disk {
+            let key = ((a.index() / SEGMENTS_PER_BLOCK) as u128) << (BLOCK_BITS + 1 + 32)
+                | u128::from(pack(a, b));
+            return disk
+                .probe(key << 32, &mut [0; Sorted::<u128>::WIDTH + 1])
+                .first()
+                .filter(|&&v| v >> 32 == key)
+                .map_or(0, |&v| v as u32);
+        }
+        let block = &self.blocks[a.index() / SEGMENTS_PER_BLOCK];
         if block.size == 0 {
             return 0;
         }
@@ -125,25 +184,35 @@ impl Links {
     }
 
     pub fn len(&self) -> usize {
-        self.0.iter().map(|b| b.size).sum()
+        if let Some(disk) = &self.disk {
+            return disk.data.len();
+        }
+        self.blocks.iter().map(|b| b.size).sum()
     }
 
     pub fn ranges(&self, threads: usize) -> Vec<std::ops::Range<usize>> {
         // Partition consecutive blocks by load, since a few blocks often
         // hold most of the links. Keep small scans on the caller.
         let n = self.len();
+        if self.disk.is_some() {
+            let width = n.div_ceil(threads).max(180_000);
+            return (0..n.max(1))
+                .step_by(width)
+                .map(|i| i..(i + width).min(n))
+                .collect();
+        }
         let width = n.div_ceil(threads).max(180_000);
         let mut parts = Vec::new();
         let (mut start, mut count) = (0, 0);
-        for (i, block) in self.0.iter().enumerate() {
+        for (i, block) in self.blocks.iter().enumerate() {
             count += block.size;
-            if count >= width && i + 1 < self.0.len() && parts.len() + 1 < threads {
+            if count >= width && i + 1 < self.blocks.len() && parts.len() + 1 < threads {
                 parts.push(start..i + 1);
                 start = i + 1;
                 count = 0;
             }
         }
-        parts.push(start..self.0.len());
+        parts.push(start..self.blocks.len());
         parts
     }
 
@@ -151,8 +220,20 @@ impl Links {
         &self,
         range: std::ops::Range<usize>,
     ) -> impl Iterator<Item = (Handle, Handle, u32)> + '_ {
-        range.flat_map(move |i| {
-            let block = &self.0[i];
+        let records = self
+            .disk
+            .as_ref()
+            .map_or(&[][..], |d| &d.data[range.clone()]);
+        let blocks = if self.disk.is_some() { 0..0 } else { range };
+        let mapped = records.iter().map(|&value| {
+            (
+                oriented((value >> 64) as usize),
+                oriented((value >> 32) as u32 as usize),
+                value as u32,
+            )
+        });
+        mapped.chain(blocks.flat_map(move |i| {
+            let block = &self.blocks[i];
             block
                 .slots
                 .iter()
@@ -164,13 +245,48 @@ impl Links {
                     let b = oriented(key as u32 as usize);
                     (a, b, block.count(v))
                 })
-        })
+        }))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn external_counts_keep_strands_saturate_and_allow_empty_scans() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = Some(dir.path());
+        let empty = Links::merge(Runs::new(path)?, path)?;
+        assert_eq!(empty.ranges(4).len(), 1);
+        assert_eq!(empty.scan(empty.ranges(4)[0].clone()).count(), 0);
+        let mut runs = Runs::new(path)?;
+        let mut counter = Counter::new(4000);
+        let mut expected = HashMap::new();
+        for _ in 0..3 {
+            for i in 1..7000 {
+                let pair = (oriented(i), oriented(7700 - i));
+                counter.add(pair);
+                expected.insert(pair, 3);
+            }
+            counter.spill(&mut runs)?;
+        }
+        runs.write(&mut [u32::MAX as u128, 1])?;
+        expected.insert((Handle::new(0), Handle::new(0)), u32::MAX);
+        let links = Links::merge(runs, path)?;
+        let actual = links
+            .ranges(3)
+            .into_iter()
+            .flat_map(|r| links.scan(r))
+            .map(|(a, b, n)| ((a, b), n))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(actual, expected);
+        for (key, count) in expected {
+            assert_eq!(links.get(key), count);
+        }
+        Ok(())
+    }
 
     #[test]
     fn packed_votes_match_full_keys_across_growth_and_partial_batches() {

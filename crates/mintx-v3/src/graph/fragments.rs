@@ -22,6 +22,9 @@ pub(crate) struct Fragments {
     starts: Vec<Handle>,
     lengths: Vec<u8>,
     pub tails: Vec<Overhang>,
+    pub ends: Option<crate::scratch::Runs<Overhang>>,
+    pub end_scratch_bytes: u64,
+    block_runs: Option<usize>,
     spool: Option<Spool>,
     pending: Option<PathBuf>,
 }
@@ -43,6 +46,24 @@ fn offset(start: Handle, n: u8) -> Handle {
 }
 
 impl Fragments {
+    pub fn limit_buffers(&mut self, free: u64) {
+        self.block_runs = Some(((free / 64) as usize).clamp(4096, BLOCK_RUNS));
+    }
+
+    pub fn spill_ends(&mut self, dir: Option<&Path>) -> Result<()> {
+        if self.tails.is_empty() {
+            return Ok(());
+        }
+        if self.ends.is_none() {
+            self.ends = Some(crate::scratch::Runs::new(dir)?);
+        }
+        let ends = self.ends.as_mut().unwrap();
+        ends.write(&mut self.tails)?;
+        self.end_scratch_bytes = ends.written();
+        self.tails = Vec::new();
+        Ok(())
+    }
+
     pub fn configure_storage(&mut self, mode: FragmentStorage, dir: Option<&Path>) -> Result<()> {
         match mode {
             FragmentStorage::Memory => {}
@@ -101,7 +122,7 @@ impl Fragments {
                 return Ok(());
             }
         }
-        if self.spool.is_some() && self.starts.len() >= BLOCK_RUNS {
+        if self.spool.is_some() && self.starts.len() >= self.block_runs.unwrap_or(BLOCK_RUNS) {
             self.spill()?;
         }
         Ok(())
@@ -118,7 +139,7 @@ impl Fragments {
         // the encoding buffer and the replay batch without splitting a vote.
         let mut start = 0;
         while start < self.starts.len() {
-            let mut end = (start + BLOCK_RUNS).min(self.starts.len());
+            let mut end = (start + self.block_runs.unwrap_or(BLOCK_RUNS)).min(self.starts.len());
             while self.lengths[end - 1] & END == 0 {
                 end += 1;
             }

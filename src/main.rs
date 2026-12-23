@@ -41,7 +41,10 @@ enum Command {
         /// Total read processing thread budget.
         #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
         threads: usize,
-        /// Process peak RSS budget, e.g. 8G or 512MiB.
+        /// Existing directory for temporary index files and input buffering.
+        #[arg(long, value_name = "DIR")]
+        scratch_dir: Option<std::path::PathBuf>,
+        /// Process RSS budget, e.g. 8G or 512MiB.
         #[arg(long, value_name = "SIZE")]
         max_memory: Option<mintx_v3::MemoryLimit>,
         /// Trim low-quality FASTQ ends as in assemble --trim-quality.
@@ -236,6 +239,7 @@ fn main() -> Result<()> {
         Command::Quant {
             download,
             interleaved,
+            scratch_dir,
             max_memory,
             transcripts,
             threads,
@@ -251,6 +255,7 @@ fn main() -> Result<()> {
                 &transcripts,
                 mintx_v3::Library {
                     interleaved,
+                    scratch: scratch_dir.as_deref(),
                     ..mintx_v3::Library::new(&left, right.as_deref())
                 },
                 &output,

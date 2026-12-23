@@ -4,6 +4,7 @@
 mod groups;
 
 pub(crate) use groups::Membership;
+use std::borrow::Cow;
 use std::collections::{hash_map::Entry, BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
@@ -15,6 +16,7 @@ use mintx_kmer::{
 };
 
 use crate::abundance::Classes;
+use crate::scratch::{Runs, Sorted};
 use crate::{input::Input, output::atomic};
 use crate::{Library, MemoryLimit};
 
@@ -91,6 +93,7 @@ fn bucket(key: u64) -> usize {
 struct Index<'a> {
     targets: &'a [Vec<u8>],
     catalog: Box<[Bucket]>,
+    disk: Option<Sorted<u128>>,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -102,15 +105,23 @@ struct Placement {
 }
 
 impl<'a> Index<'a> {
-    fn new(targets: &'a [Vec<u8>], memory: MemoryLimit) -> Result<Self> {
+    fn new(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
         ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
+        if memory.bytes().is_some() {
+            let bases = targets.iter().map(|t| t.len() as u64).sum::<u64>();
+            if memory.pressure(bases.saturating_mul(8))? {
+                return Self::external(targets, memory, dir);
+            }
+        }
         let mut index = Self {
             targets,
+            disk: None,
             catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
         };
         for (target, seq) in targets.iter().enumerate() {
-            if target % 128 == 0 {
-                memory.check("quantification index")?;
+            if target % 32 == 0 && memory.pressure(2 << 20)? {
+                drop(index);
+                return Self::external(targets, memory, dir);
             }
             ensure!(
                 seq.len() <= u32::MAX as usize,
@@ -129,32 +140,98 @@ impl<'a> Index<'a> {
         Ok(index)
     }
 
+    fn external(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
+        let mut runs = Runs::new(dir)?;
+        let cap = (memory.available()? / 64).clamp(4096, 1 << 21) as usize;
+        let mut keys = Vec::with_capacity(cap);
+        for (target, seq) in targets.iter().enumerate() {
+            ensure!(
+                seq.len() <= u32::MAX as usize,
+                "transcript exceeds 32-bit positions"
+            );
+            let mut status = Ok(());
+            visit_closed_syncmers_until(seq, SEEDS, |seed, forward| {
+                keys.push(
+                    (seed.key.bits() << 65)
+                        | ((target as u128) << 33)
+                        | ((seed.position as u128) << 1)
+                        | u128::from(forward),
+                );
+                if keys.len() == cap {
+                    status = runs.write(&mut keys);
+                    keys.clear();
+                }
+                status.is_err()
+            });
+            status?;
+        }
+        runs.write(&mut keys)?;
+        drop(keys);
+        let disk = runs.index(dir, |_, _| false)?;
+        Ok(Self {
+            targets,
+            disk: Some(disk),
+            catalog: Box::default(),
+        })
+    }
+
+    fn get(&self, key: u64) -> Option<Cow<'_, [Site]>> {
+        if let Some(disk) = &self.disk {
+            let mut page = [0; Sorted::<u128>::WIDTH + MAX_OCCURRENCES + 1];
+            let sites = disk.probe(u128::from(key) << 65, &mut page);
+            let n = sites
+                .iter()
+                .take(MAX_OCCURRENCES + 1)
+                .take_while(|&&v| v >> 65 == u128::from(key))
+                .count();
+            if n == 0 || n > MAX_OCCURRENCES {
+                return None;
+            }
+            // Retain target/position order within each full 50-bit seed.
+            Some(Cow::Owned(
+                sites[..n]
+                    .iter()
+                    .map(|&v| Site {
+                        target: (v >> 33) as u32,
+                        position: (v >> 1) as u32,
+                        forward: v & 1 != 0,
+                    })
+                    .collect(),
+            ))
+        } else {
+            self.catalog[bucket(key)].get(key).map(Cow::Borrowed)
+        }
+    }
+
     fn place(&self, read: &[u8], hits: &mut Vec<Placement>) {
         hits.clear();
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
-        type Anchor<'a> = (usize, bool, &'a [Site]);
-        let mut anchors: [Option<Anchor>; 2] = [None; 2];
+        type Anchor<'a> = (usize, bool, Cow<'a, [Site]>);
+        let mut anchors: [Option<Anchor>; 2] = [None, None];
         visit_closed_syncmers_until(read, SEEDS, |seed, forward| {
             let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
             // Ties keep the first anchor. A unique hit cannot be improved.
-            let best = anchors[side].map_or(usize::MAX, |(_, _, sites)| sites.len());
+            let best = anchors[side]
+                .as_ref()
+                .map_or(usize::MAX, |(_, _, sites)| sites.len());
             if best == 1 {
                 return false;
             }
             let key = seed.key.bits() as u64;
-            if let Some(sites) = self.catalog[bucket(key)].get(key) {
+            if let Some(sites) = self.get(key) {
                 if sites.len() < best {
+                    let unique = sites.len() == 1;
                     anchors[side] = Some((seed.position, forward, sites));
                     // Once in the second half, no further seed can change
                     // the first half's choice either.
-                    return side == 1 && sites.len() == 1;
+                    return side == 1 && unique;
                 }
             }
             false
         });
         for (pos, forward, sites) in anchors.into_iter().flatten() {
-            for site in sites {
+            for site in sites.iter() {
                 let reverse = site.forward != forward;
                 let offset = if reverse {
                     read.len() - SEEDS.k - pos
@@ -454,6 +531,9 @@ pub(crate) fn run(
         ],
         None,
     )?;
+    if let Some(dir) = library.scratch {
+        ensure!(dir.is_dir(), "invalid scratch directory {}", dir.display());
+    }
     memory.check("quantification startup")?;
     let mut reader = Reader::from_path(fasta)?;
     let mut ids = Vec::new();
@@ -477,7 +557,7 @@ pub(crate) fn run(
         Some((members, path)) => Some((members.resolve(&ids, &targets)?, path)),
         None => None,
     };
-    let index = Index::new(&targets, memory)?;
+    let index = Index::new(&targets, memory, library.scratch)?;
     memory.check("quantification index")?;
     let input = Input::open(library, trim_quality)?;
     let mut classes = Classes::new(ids.len());
@@ -495,6 +575,12 @@ pub(crate) fn run(
     let fragments = input.map_fragments(
         threads,
         memory,
+        || {
+            if let Some(disk) = &index.disk {
+                disk.check()?;
+            }
+            Ok(())
+        },
         |matches: &mut Matches, left, right| {
             let span = matches.assign(&index, left, right);
             match matches.targets.as_slice() {
@@ -582,6 +668,27 @@ pub(crate) fn run(
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn external_catalog_obeys_global_occurrence_cutoff_and_ties() -> Result<()> {
+        let read =
+            b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGAGGTAGTC";
+        let dir = tempfile::tempdir()?;
+        for n in [1, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
+            let targets = vec![read.to_vec(); n];
+            let ram = Index::new(&targets, MemoryLimit::default(), None)?;
+            let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
+            for seq in [read.to_vec(), mintx_kmer::reverse_complement_sequence(read)] {
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                ram.place(&seq, &mut a);
+                disk.place(&seq, &mut b);
+                assert!(a == b);
+                assert_eq!(a.len(), if n > MAX_OCCURRENCES { 0 } else { n });
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn catalog_keeps_all_sites_through_the_limit_then_ignores_the_key() {
         let mut table = Bucket::default();
@@ -617,7 +724,7 @@ mod tests {
         // A target at the threshold is retained, one above it is rejected.
         targets[0][..4].fill(b'N');
         targets[0][read.len() + 3..read.len() + 8].fill(b'N');
-        let index = Index::new(&targets, MemoryLimit::default()).unwrap();
+        let index = Index::new(&targets, MemoryLimit::default(), None).unwrap();
         let mut hits = Vec::new();
         index.place(read, &mut hits);
         assert_eq!(

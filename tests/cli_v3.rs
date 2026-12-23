@@ -1930,3 +1930,42 @@ fn rss_budget_uses_scratch_and_keeps_outputs_intact_on_failure() {
     assert!(String::from_utf8_lossy(&standalone.stderr).contains("--max-memory"));
     assert_eq!(previous("quant.tsv"), quant);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn quant_scratch_validation_precedes_publication() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("tx.fa"), format!(">tx\n{FRAGMENT}\n")).unwrap();
+    fs::write(dir.join("counts.tsv"), "previous\n").unwrap();
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "quant",
+                "--transcripts",
+                "tx.fa",
+                "-i",
+                "tx.fa",
+                "-o",
+                "counts.tsv",
+                "--max-memory",
+                "128MiB",
+                "--scratch-dir",
+                "tmp",
+            ])
+            .output()
+            .unwrap()
+    };
+    let failed = run();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("scratch directory"));
+    assert_eq!(fs::read(dir.join("counts.tsv")).unwrap(), b"previous\n");
+    fs::create_dir(dir.join("tmp")).unwrap();
+    let ok = run();
+    assert!(ok.status.success(), "{ok:?}");
+    assert!(dir.join("tmp").read_dir().unwrap().next().is_none());
+    assert!(fs::read_to_string(dir.join("counts.tsv"))
+        .unwrap()
+        .contains("tx\t"));
+}

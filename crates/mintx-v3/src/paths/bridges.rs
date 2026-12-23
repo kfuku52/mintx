@@ -104,7 +104,7 @@ impl Bridges {
         graph: &Compact,
         support: &Support,
         range: std::ops::Range<usize>,
-    ) -> [Choices; 5] {
+    ) -> anyhow::Result<[Choices; 5]> {
         let mut exact = HashMap::new();
         let mut tentative = HashMap::new();
         let mut indirect = Choices::new();
@@ -116,7 +116,10 @@ impl Bridges {
         // that have outgoing arms but no eligible tip among them. Dead ends
         // must stay eligible for direct overlap, even at low support.
         let mut blocked = vec![[false; 2]; graph.segments.len()];
-        for (a, b, fragments) in support.links.scan(range) {
+        for (i, (a, b, fragments)) in support.links.scan(range).enumerate() {
+            if i > 0 && i % 65536 == 0 {
+                support.links.release()?;
+            }
             if a.index() == b.index()
                 || blocked[a.index()][a.strand()]
                 || blocked[b.index()][b.rev().strand()]
@@ -173,7 +176,7 @@ impl Bridges {
             }
         }
 
-        [exact, tentative, indirect, rescued, extended]
+        Ok([exact, tentative, indirect, rescued, extended])
     }
 
     pub(super) fn build(
@@ -186,11 +189,11 @@ impl Bridges {
             Self::candidates(graph, support, ranges[i].clone())
         })?
         .into_iter();
-        let mut proposals = parts.next().unwrap();
+        let mut proposals = parts.next().unwrap()?;
         // Resolve competing nominations at the same priority across all
         // partitions before considering any lower-priority evidence.
         for part in parts {
-            for (dst, src) in proposals.iter_mut().zip(part) {
+            for (dst, src) in proposals.iter_mut().zip(part?) {
                 for (id, candidate) in src {
                     let old = dst.entry(id).or_insert(candidate);
                     if old.map(|c| c.next) != candidate.map(|c| c.next) {

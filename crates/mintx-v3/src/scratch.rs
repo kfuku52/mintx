@@ -1,0 +1,587 @@
+//! Private scratch storage. A file mapping is created only after writing the
+//! backing bytes, so a full scratch device fails at write time. Preserve
+//! indices on migration and release resident pages between bounded passes.
+use anyhow::{ensure, Context, Result};
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::ops::{Deref, DerefMut};
+use std::path::Path;
+
+pub(crate) fn create(dir: Option<&Path>) -> Result<File> {
+    let path = dir.map_or_else(std::env::temp_dir, Path::to_owned);
+    tempfile::tempfile_in(&path)
+        .with_context(|| format!("creating scratch file in {}", path.display()))
+}
+
+/// # Safety
+/// Fixed-width data without padding, pointers or invalid bit patterns.
+/// Bytes are local to this process and never a persistent interchange format.
+pub(crate) unsafe trait Plain: Copy + Send + Sync {}
+// SAFETY: integers have no padding and all bit patterns are valid.
+unsafe impl Plain for u32 {}
+unsafe impl Plain for u64 {}
+unsafe impl Plain for u128 {}
+
+fn bytes<T: Plain>(data: &[T]) -> &[u8] {
+    // SAFETY: Plain has no uninitialized bytes. Borrow the same extent.
+    unsafe { std::slice::from_raw_parts(data.as_ptr().cast(), std::mem::size_of_val(data)) }
+}
+
+fn read<T: Plain>(file: &mut File, data: &mut [T]) -> Result<()> {
+    // SAFETY: Plain permits arbitrary byte values, including on a short read.
+    let buf = unsafe {
+        std::slice::from_raw_parts_mut(data.as_mut_ptr().cast(), std::mem::size_of_val(data))
+    };
+    file.read_exact(buf).context("reading scratch data")
+}
+
+#[derive(Debug)]
+pub(crate) struct Array<T: Plain> {
+    ram: Vec<T>,
+    mapping: Option<Mapping<T>>,
+}
+
+impl<T: Plain> From<Vec<T>> for Array<T> {
+    fn from(ram: Vec<T>) -> Self {
+        Self { ram, mapping: None }
+    }
+}
+
+impl<T: Plain> Deref for Array<T> {
+    type Target = [T];
+    #[inline]
+    fn deref(&self) -> &[T] {
+        match &self.mapping {
+            None => &self.ram,
+            // SAFETY: Mapping owns len initialized elements until drop.
+            Some(m) => unsafe { std::slice::from_raw_parts(m.ptr, m.len) },
+        }
+    }
+}
+
+impl<T: Plain> DerefMut for Array<T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [T] {
+        match &mut self.mapping {
+            None => &mut self.ram,
+            // SAFETY: unique access to a private mapping, as above.
+            Some(m) => unsafe { std::slice::from_raw_parts_mut(m.ptr, m.len) },
+        }
+    }
+}
+
+impl<T: Plain> Array<T> {
+    pub fn disk_bytes(&self) -> u64 {
+        self.mapping
+            .as_ref()
+            .filter(|m| m.file.is_some())
+            .map_or(0, |m| m.capacity as u64 * size_of::<T>() as u64)
+    }
+
+    fn capacity(&self) -> usize {
+        self.mapping
+            .as_ref()
+            .map_or(self.ram.capacity(), |m| m.capacity)
+    }
+
+    /// Growth temporarily duplicates the live prefix. The caller already
+    /// budgets for the new records. Untouched anonymous pages cost no RSS.
+    pub fn copy_bytes(&self, extra: usize) -> u64 {
+        if extra > self.capacity() - self.len() {
+            std::mem::size_of_val(&self[..]) as u64
+        } else {
+            0
+        }
+    }
+
+    pub fn spill(&mut self, dir: Option<&Path>) -> Result<()> {
+        if self.disk_bytes() == 0 {
+            let mut file = create(dir)?;
+            file.write_all(bytes(self))
+                .context("writing scratch array")?;
+            let len = self.len();
+            self.mapping = Some(Mapping::new(Some(file), len, len.max(1))?);
+            self.ram = Vec::new();
+        }
+        Ok(())
+    }
+
+    pub fn filled(n: usize, value: T, disk: bool, dir: Option<&Path>) -> Result<Self> {
+        if !disk || n == 0 {
+            return Ok(vec![value; n].into());
+        }
+        let mut file = create(dir)?;
+        let chunk = vec![value; n.min(65536 / size_of::<T>())];
+        for start in (0..n).step_by(chunk.len()) {
+            file.write_all(bytes(&chunk[..(n - start).min(chunk.len())]))
+                .context("initializing scratch array")?;
+        }
+        Ok(Self {
+            ram: Vec::new(),
+            mapping: Some(Mapping::new(Some(file), n, n)?),
+        })
+    }
+
+    /// Reserve before each budgeted batch. Use anonymous pages for large
+    /// resident arrays so a resize or spill releases them immediately,
+    /// even on allocators that keep freed buffers resident.
+    pub fn reserve_batch(&mut self, extra: usize) -> Result<()> {
+        let needed = self
+            .len()
+            .checked_add(extra)
+            .context("scratch array too large")?;
+        if needed <= self.capacity() {
+            return Ok(());
+        }
+        if let Some(file) = self.mapping.as_ref().and_then(|m| m.file.as_ref()) {
+            let capacity = needed.max(self.capacity().saturating_mul(2));
+            self.mapping = Some(Mapping::new(Some(file.try_clone()?), self.len(), capacity)?);
+        } else if needed >= (1 << 20) / size_of::<T>() {
+            let capacity = needed
+                .checked_next_power_of_two()
+                .context("graph array too large")?;
+            let mut next = Self {
+                ram: Vec::new(),
+                mapping: Some(Mapping::new(None, self.len(), capacity)?),
+            };
+            next.copy_from_slice(self);
+            *self = next;
+        }
+        Ok(())
+    }
+
+    #[inline]
+    pub fn push(&mut self, value: T) {
+        if let Some(m) = &mut self.mapping {
+            assert!(m.len < m.capacity);
+            // SAFETY: the reserved element is inside this exclusive mapping.
+            unsafe { m.ptr.add(m.len).write(value) };
+            m.len += 1;
+        } else {
+            self.ram.push(value);
+        }
+    }
+
+    /// The insert-only dictionary dirties scattered pages at every
+    /// resize. Release its resident set without a synchronous whole-file
+    /// write for every batch. Both views share the same file contents.
+    pub fn remap(&mut self) -> Result<()> {
+        if let Some(m) = &mut self.mapping {
+            if let Some(file) = &m.file {
+                *m = Mapping::new(Some(file.try_clone()?), m.len, m.capacity)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn release(&self) -> Result<()> {
+        if let Some(m) = &self.mapping {
+            if m.file.is_some() {
+                m.release()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Mapping<T> {
+    ptr: *mut T,
+    file: Option<File>,
+    len: usize,
+    capacity: usize,
+}
+
+// SAFETY: only Array exposes references, with Vec's borrowing rules.
+unsafe impl<T: Plain> Send for Mapping<T> {}
+unsafe impl<T: Plain> Sync for Mapping<T> {}
+
+impl<T: Plain> Mapping<T> {
+    #[cfg(unix)]
+    fn new(mut file: Option<File>, len: usize, capacity: usize) -> Result<Self> {
+        use std::os::fd::AsRawFd;
+        let size = capacity
+            .checked_mul(size_of::<T>())
+            .context("scratch array too large")?;
+        ensure!(
+            size > 0 && size <= isize::MAX as usize && len <= capacity,
+            "invalid scratch size"
+        );
+        let (flags, fd) = if let Some(file) = file.as_mut() {
+            let mut end = file.seek(SeekFrom::End(0))? as usize;
+            const ZEROS: &[u8] = &[0; 65536];
+            while end < size {
+                let n = ZEROS.len().min(size - end);
+                file.write_all(&ZEROS[..n])
+                    .context("growing scratch array")?;
+                end += n;
+            }
+            (libc::MAP_SHARED, file.as_raw_fd())
+        } else {
+            (libc::MAP_ANON | libc::MAP_PRIVATE, -1)
+        };
+        // SAFETY: anonymous zeroed pages or an unlinked, fully written file.
+        // Neither is truncated or writable by an external process.
+        // No reference into the previous mapping survives a resize.
+        let ptr = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                size,
+                libc::PROT_READ | libc::PROT_WRITE,
+                flags,
+                fd,
+                0,
+            )
+        };
+        if ptr == libc::MAP_FAILED {
+            return Err(std::io::Error::last_os_error()).context("mapping scratch array");
+        }
+        if ptr.is_null() || !(ptr as usize).is_multiple_of(align_of::<T>()) {
+            // SAFETY: the successful mapping has no live references.
+            unsafe {
+                libc::munmap(ptr, size);
+            }
+            anyhow::bail!("invalid scratch mapping");
+        }
+        // Avoid sequential readahead for hash probes and graph walks.
+        // SAFETY: this is a hint on the entire live mapping.
+        unsafe {
+            libc::madvise(ptr, size, libc::MADV_RANDOM);
+        }
+        Ok(Self {
+            ptr: ptr.cast(),
+            file,
+            len,
+            capacity,
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn new(_: Option<File>, _: usize, _: usize) -> Result<Self> {
+        anyhow::bail!("scratch mappings require Unix")
+    }
+
+    fn release(&self) -> Result<()> {
+        // SAFETY: MAP_SHARED keeps contents across invalidation. Neither
+        // operation changes the virtual address or the logical contents.
+        #[cfg(target_os = "macos")]
+        let status = unsafe {
+            libc::msync(
+                self.ptr.cast(),
+                self.capacity * size_of::<T>(),
+                libc::MS_SYNC | libc::MS_INVALIDATE,
+            )
+        };
+        #[cfg(target_os = "linux")]
+        let status = unsafe {
+            libc::madvise(
+                self.ptr.cast(),
+                self.capacity * size_of::<T>(),
+                libc::MADV_DONTNEED,
+            )
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let status = 0;
+        if status != 0 {
+            return Err(std::io::Error::last_os_error()).context("releasing scratch pages");
+        }
+        Ok(())
+    }
+}
+
+impl<T> Drop for Mapping<T> {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        // SAFETY: this is the original base and length and all borrows ended.
+        unsafe {
+            libc::munmap(self.ptr.cast(), self.capacity * size_of::<T>());
+        }
+    }
+}
+
+// A single descriptor for all sorted runs. Merge at most FAN_IN buffers
+// at a time, even if input depth exceeds the open-file limit.
+const FAN_IN: usize = 32;
+type Range = std::ops::Range<u64>;
+
+pub(crate) struct Runs<T> {
+    file: File,
+    ranges: Vec<Range>,
+    marker: std::marker::PhantomData<T>,
+}
+
+impl<T: Plain + Ord + Default> Runs<T> {
+    pub fn new(dir: Option<&Path>) -> Result<Self> {
+        Ok(Self {
+            file: create(dir)?,
+            ranges: Vec::new(),
+            marker: std::marker::PhantomData,
+        })
+    }
+
+    pub fn write(&mut self, values: &mut [T]) -> Result<()> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        values.sort_unstable();
+        let start = self.file.stream_position()?;
+        self.file
+            .write_all(bytes(values))
+            .context("writing sorted scratch run")?;
+        self.ranges.push(start..self.file.stream_position()?);
+        Ok(())
+    }
+
+    pub fn written(&self) -> u64 {
+        self.ranges.last().map_or(0, |r| r.end)
+    }
+
+    fn merge(
+        file: &mut File,
+        ranges: &[Range],
+        mut visit: impl FnMut(T) -> Result<()>,
+    ) -> Result<()> {
+        use std::cmp::Reverse;
+        let mut heap = std::collections::BinaryHeap::new();
+        let mut cursors = Vec::new();
+        for (i, range) in ranges.iter().enumerate() {
+            let mut cursor = Cursor {
+                range: range.clone(),
+                buffer: Vec::new(),
+                at: 0,
+            };
+            if let Some(value) = cursor.next(file)? {
+                heap.push(Reverse((value, i)));
+            }
+            cursors.push(cursor);
+        }
+        while let Some(Reverse((value, i))) = heap.pop() {
+            visit(value)?;
+            if let Some(next) = cursors[i].next(file)? {
+                heap.push(Reverse((next, i)));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn visit(mut self, dir: Option<&Path>, visit: impl FnMut(T) -> Result<()>) -> Result<()> {
+        while self.ranges.len() > FAN_IN {
+            let mut next = Self::new(dir)?;
+            for group in self.ranges.chunks(FAN_IN) {
+                let start = next.file.stream_position()?;
+                let mut out = std::io::BufWriter::with_capacity(65536, &mut next.file);
+                Self::merge(&mut self.file, group, |value| {
+                    out.write_all(bytes(&[value]))?;
+                    Ok(())
+                })?;
+                out.flush()?;
+                drop(out);
+                next.ranges.push(start..next.file.stream_position()?);
+            }
+            self = next;
+        }
+        Self::merge(&mut self.file, &self.ranges, visit)
+    }
+
+    /// Reduce adjacent records during the last merge. Keep one key per
+    /// page in RAM so a lookup touches only a small part of the file.
+    pub fn index(
+        self,
+        dir: Option<&Path>,
+        mut combine: impl FnMut(&mut T, T) -> bool,
+    ) -> Result<Sorted<T>> {
+        let mut file = create(dir)?;
+        let mut out = std::io::BufWriter::with_capacity(65536, &mut file);
+        let mut pages = Vec::new();
+        let mut n = 0;
+        let mut emit = |v| -> Result<()> {
+            if n % Sorted::<T>::WIDTH == 0 {
+                pages.push(v);
+            }
+            out.write_all(bytes(&[v]))
+                .context("writing scratch index")?;
+            n += 1;
+            Ok(())
+        };
+        let mut last = None;
+        self.visit(dir, |v| {
+            if let Some(prev) = &mut last {
+                if combine(prev, v) {
+                    return Ok(());
+                }
+                emit(*prev)?;
+            }
+            last = Some(v);
+            Ok(())
+        })?;
+        if let Some(v) = last {
+            emit(v)?;
+        }
+        out.flush()?;
+        drop(out);
+        let data = if n == 0 {
+            Vec::new().into()
+        } else {
+            Array {
+                ram: Vec::new(),
+                mapping: Some(Mapping::new(Some(file), n, n)?),
+            }
+        };
+        Ok(Sorted {
+            data,
+            pages,
+            error: Default::default(),
+        })
+    }
+}
+
+struct Cursor<T> {
+    range: Range,
+    buffer: Vec<T>,
+    at: usize,
+}
+
+impl<T: Plain + Default> Cursor<T> {
+    fn next(&mut self, file: &mut File) -> Result<Option<T>> {
+        if self.at == self.buffer.len() {
+            if self.range.is_empty() {
+                return Ok(None);
+            }
+            let width = size_of::<T>() as u64;
+            let n = (self.range.end - self.range.start).min(16384 / width * width);
+            file.seek(SeekFrom::Start(self.range.start))?;
+            self.buffer
+                .resize(n as usize / size_of::<T>(), T::default());
+            read(file, &mut self.buffer)?;
+            self.range.start += n;
+            self.at = 0;
+        }
+        self.at += 1;
+        Ok(Some(self.buffer[self.at - 1]))
+    }
+}
+
+pub(crate) struct Sorted<T: Plain> {
+    pub data: Array<T>,
+    pages: Vec<T>,
+    error: std::sync::OnceLock<std::io::Error>,
+}
+
+impl<T: Plain + Ord> Sorted<T> {
+    pub const WIDTH: usize = 1024 / size_of::<T>();
+
+    /// One positioned read covers the predecessor page and enough
+    /// following records to resolve a tie even across a page boundary.
+    /// Probes run inside infallible iterator predicates. Latch the first
+    /// I/O error and reject the batch before publishing any results.
+    pub fn probe<'a>(&self, key: T, buffer: &'a mut [T]) -> &'a [T] {
+        debug_assert!(buffer.len() > Self::WIDTH);
+        if self.pages.is_empty() || self.error.get().is_some() {
+            return &[];
+        }
+        let page = self.pages.partition_point(|&v| v < key).saturating_sub(1);
+        let start = page * Self::WIDTH;
+        let n = (self.data.len() - start).min(buffer.len());
+        let values = &mut buffer[..n];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            let file = self.data.mapping.as_ref().unwrap().file.as_ref().unwrap();
+            // SAFETY: Plain permits all bit patterns, including partial reads.
+            let out = unsafe {
+                std::slice::from_raw_parts_mut(
+                    values.as_mut_ptr().cast(),
+                    std::mem::size_of_val(values),
+                )
+            };
+            if let Err(err) = file.read_exact_at(out, (start * size_of::<T>()) as u64) {
+                let _ = self.error.set(err);
+                return &[];
+            }
+        }
+        #[cfg(not(unix))]
+        values.copy_from_slice(&self.data[start..start + n]);
+        &values[values.partition_point(|&v| v < key)..]
+    }
+
+    pub fn check(&self) -> Result<()> {
+        if let Some(err) = self.error.get() {
+            anyhow::bail!("reading scratch index: {err}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resident_growth_then_spill_preserves_all_elements() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut numbers: Array<u32> = vec![0, 1, 2].into();
+        assert_eq!(numbers.copy_bytes(1), 12);
+        numbers.reserve_batch(300_000)?;
+        assert_eq!(numbers.copy_bytes(300_000), 0);
+        for n in 3..300_000 {
+            numbers.push(n);
+        }
+        numbers.reserve_batch(300_000)?;
+        for n in 300_000..600_000 {
+            numbers.push(n);
+        }
+        numbers.remap()?;
+        numbers.release()?;
+        assert_eq!(numbers.disk_bytes(), 0);
+        assert!(numbers.iter().copied().eq(0..600_000));
+        numbers.spill(Some(tmp.path()))?;
+        assert_eq!(numbers.disk_bytes(), 600_000 * 4);
+        numbers[0] = 17;
+        numbers.remap()?;
+        assert_eq!(numbers[0], 17);
+        assert!(numbers[1..].iter().copied().eq(1..600_000));
+        Ok(())
+    }
+
+    #[test]
+    fn mapping_preserves_dirty_data_across_growth_and_release() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut numbers: Array<u32> = vec![4, 5, 6].into();
+        numbers.spill(Some(tmp.path()))?;
+        numbers[1] = 42;
+        numbers.reserve_batch(10000)?;
+        for n in 0..10000 {
+            numbers.push(n);
+        }
+        numbers.remap()?;
+        numbers.release()?;
+        assert_eq!(&numbers[..3], &[4, 42, 6]);
+        assert!(numbers[3..].iter().copied().eq(0..10000));
+        drop(numbers);
+        assert!(tmp.path().read_dir()?.next().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn external_merge_crosses_pages_runs_and_multiple_passes() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = Some(tmp.path());
+        let mut runs = Runs::new(dir)?;
+        for r in 0..70u64 {
+            runs.write(&mut (0..4097).rev().map(|i| i * 70 + r).collect::<Vec<_>>())?;
+        }
+        let sorted = runs.index(dir, |_, _| false)?;
+        for i in 0..70 * 4097 {
+            assert_eq!(sorted.data[i], i as u64);
+            if i % 127 == 0 {
+                assert_eq!(
+                    sorted.probe(i as u64, &mut [0; 129]).first(),
+                    Some(&(i as u64))
+                );
+            }
+        }
+        assert!(sorted.probe(u64::MAX, &mut [0; 129]).is_empty());
+        sorted.check()?;
+        Ok(())
+    }
+}

@@ -129,9 +129,35 @@ pub(super) struct Corrector {
     words: Vec<Word>,
     edits: Vec<(usize, u8)>,
     original: Vec<u8>,
+    queries: Vec<u64>,
+    prefetched: Vec<u8>,
 }
 
 impl Corrector {
+    /// Gather only the first pass over original reads. Substitution
+    /// candidates and edited reads must still query their own keys.
+    pub(super) fn prefetch(&mut self, batch: &super::Stored, spectrum: &Spectrum) {
+        debug_assert!(self.prefetched.is_empty());
+        if !matches!(spectrum, Spectrum::Paged(_)) {
+            return;
+        }
+        batch.visit(|seq, _| {
+            if seq.len() > K {
+                windows::<K>(seq, |_, f, r| {
+                    let ordinal = self.queries.len();
+                    self.queries.push((f.min(r) << 16) | ordinal as u64);
+                    if ordinal == u16::MAX as usize {
+                        spectrum.lookup_batch(&mut self.queries, &mut self.prefetched);
+                        self.queries.clear();
+                    }
+                });
+            }
+        });
+        spectrum.lookup_batch(&mut self.queries, &mut self.prefetched);
+        self.queries.clear();
+        self.prefetched.reverse();
+    }
+
     /// Propose a base only when there is a unique replacement supported
     /// by repeated 19-mers across the next three singleton windows (or
     /// through the end of the read). Never substitute an ambiguous base.
@@ -152,7 +178,7 @@ impl Corrector {
         }
     }
 
-    fn proposals(&mut self, seq: &[u8], spectrum: &Spectrum) {
+    fn proposals(&mut self, seq: &[u8], spectrum: &Spectrum, first: bool) {
         self.words.clear();
         self.edits.clear();
         let n = seq.len() + 1 - K;
@@ -162,7 +188,9 @@ impl Corrector {
                 strands: [f, r],
                 // A changed read can contain novel windows. Treat them as
                 // weak evidence, reserving zero for ambiguous sequence.
-                count: spectrum.count(f.min(r)).max(1),
+                count: if first { self.prefetched.pop() } else { None }
+                    .unwrap_or_else(|| spectrum.count(f.min(r)))
+                    .max(1),
             };
         });
         for i in 1..n {
@@ -254,7 +282,7 @@ impl Corrector {
         if seq.len() <= K {
             return 0;
         }
-        self.proposals(seq, spectrum);
+        self.proposals(seq, spectrum, true);
         if self.edits.is_empty() {
             self.recover_anchor(seq, spectrum);
         }
@@ -266,7 +294,7 @@ impl Corrector {
         self.resolve(seq);
         // One correction can expose a second weak boundary, particularly
         // near a read end. Revisit once and count only net changes.
-        self.proposals(seq, spectrum);
+        self.proposals(seq, spectrum, false);
         self.resolve(seq);
         self.original
             .iter()
@@ -406,6 +434,53 @@ mod tests {
         let mut worker = Corrector::default();
         assert_eq!(worker.apply(&mut error, &spectrum), 2);
         assert_eq!(error, seq);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn batched_counts_keep_read_order_and_requery_edited_windows() -> anyhow::Result<()> {
+        use crate::scratch::Runs;
+        let tmp = tempfile::tempdir()?;
+        let dir = Some(tmp.path());
+        let mut runs = Runs::new(dir)?;
+        let mut counter = Counter::new();
+        let mut stored = super::super::Stored::default();
+        let mut expected = Vec::new();
+        // More than 65,536 queries, with ambiguous and skipped windows.
+        for i in 0..1300 {
+            let seq = read(2268 + i);
+            counter.observe(&seq);
+            counter.observe(&seq);
+            stored.push(&seq, true);
+            expected.push(seq);
+        }
+        let seq = read(2268);
+        let mut error = seq.clone();
+        for i in [1, 10] {
+            error[i] = alternative(seq[i], 1);
+        }
+        counter.observe(&error);
+        stored.push(&error, true);
+        expected.push(seq);
+        for seq in [vec![b'A'; K], vec![b'N'; K + 7], read(9000)] {
+            stored.push(&seq, true);
+            expected.push(seq);
+        }
+        counter.spill(&mut runs)?;
+        let spectrum = Spectrum::merge(runs, dir, "1B".parse().unwrap())?;
+        assert!(matches!(spectrum, Spectrum::Paged(_)));
+        let mut worker = Corrector::default();
+        worker.prefetch(&stored, &spectrum);
+        assert!(worker.prefetched.len() > 65536);
+        let mut reads = expected.iter();
+        let mut edits = 0;
+        stored.visit(|seq, _| {
+            edits += worker.apply(seq, &spectrum);
+            assert_eq!(seq, reads.next().unwrap());
+        });
+        assert!(reads.next().is_none() && worker.prefetched.is_empty());
+        assert_eq!(edits, 2);
+        spectrum.check()
     }
 
     #[test]

@@ -3,17 +3,18 @@
 //! Keep a fingerprint in the remaining high bits and verify every match
 //! against the full key. The 75% load limit leaves the all-ones index free.
 use super::{Handle, Vertex};
+use crate::scratch::Array;
 
 const EMPTY: u32 = u32::MAX;
 
 pub(super) struct Index {
-    slots: Vec<u32>,
+    slots: Array<u32>,
 }
 
 impl Index {
     pub fn new() -> Self {
         Self {
-            slots: vec![EMPTY; 1024],
+            slots: vec![EMPTY; 1024].into(),
         }
     }
 
@@ -23,24 +24,73 @@ impl Index {
         (mixed ^ (mixed >> 32)) as u32
     }
 
+    pub fn growth(&self, count: usize) -> u64 {
+        if count <= self.slots.len() / 4 * 3 || self.disk_bytes() != 0 {
+            return 0;
+        }
+        // A large batch can cross several 75% thresholds.
+        let slots = (count as u64 * 4).div_ceil(3).next_power_of_two();
+        slots * size_of::<u32>() as u64
+    }
+
+    pub fn disk_bytes(&self) -> u64 {
+        self.slots.disk_bytes()
+    }
+    pub fn spill(&mut self, dir: Option<&std::path::Path>) -> anyhow::Result<()> {
+        self.slots.spill(dir)
+    }
+    pub fn release(&mut self) -> anyhow::Result<()> {
+        self.slots.remap()
+    }
+
+    pub fn prepare(
+        &mut self,
+        vertices: &mut Array<Vertex>,
+        upper: usize,
+        dir: Option<&std::path::Path>,
+        memory: crate::MemoryLimit,
+    ) -> anyhow::Result<()> {
+        if self.disk_bytes() != 0 && upper > self.slots.len() / 4 * 3 {
+            let mut n = self.slots.len();
+            while upper > n / 4 * 3 {
+                n *= 2;
+            }
+            self.slots = Array::filled(n, EMPTY, true, dir)?;
+            for i in 0..vertices.len() {
+                if i % 256 == 0 && memory.pressure(2 << 20)? {
+                    if i % 16384 == 0 {
+                        vertices.remap()?;
+                    }
+                    self.release()?;
+                }
+                self.insert(i, vertices[i].key);
+            }
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, index: usize, key: u64) {
+        let mask = (self.slots.len() - 1) as u32;
+        let fingerprint = Self::fingerprint(key);
+        let mut i = fingerprint & mask;
+        while self.slots[i as usize] != EMPTY {
+            i = i.wrapping_add(1) & mask;
+        }
+        self.slots[i as usize] = (fingerprint & !mask) | index as u32;
+    }
+
     #[cold]
     fn grow(&mut self, vertices: &[Vertex]) {
         // The tag loses one bit at each growth. Rebuild in vertex order
         // so full keys are read sequentially and IDs remain unchanged.
-        self.slots = vec![EMPTY; self.slots.len() * 2];
-        let mask = (self.slots.len() - 1) as u32;
+        self.slots = vec![EMPTY; self.slots.len() * 2].into();
         for (index, vertex) in vertices.iter().enumerate() {
-            let fingerprint = Self::fingerprint(vertex.key);
-            let mut i = fingerprint & mask;
-            while self.slots[i as usize] != EMPTY {
-                i = i.wrapping_add(1) & mask;
-            }
-            self.slots[i as usize] = (fingerprint & !mask) | index as u32;
+            self.insert(index, vertex.key);
         }
     }
 
     #[inline]
-    pub fn intern(&mut self, vertices: &mut Vec<Vertex>, key: u64) -> Handle {
+    pub fn intern(&mut self, vertices: &mut Array<Vertex>, key: u64) -> Handle {
         // Graph handles allow fewer than 2^31 vertices. Even at that
         // limit the table needs at most 2^32 slots, with a zero-bit tag.
         if vertices.len() >= self.slots.len() / 4 * 3 {
@@ -78,7 +128,7 @@ mod tests {
 
     #[test]
     fn fingerprint_matches_are_verified_and_ids_survive_growth() {
-        let mut vertices = Vec::new();
+        let mut vertices: Array<Vertex> = Vec::new().into();
         let mut index = Index::new();
         // Simulate a matching fingerprint in the first slot for key 0.
         vertices.push(Vertex {
@@ -107,7 +157,7 @@ mod tests {
     #[test]
     fn colliding_home_slots_wrap_and_rehash_without_renumbering() {
         let mut index = Index::new();
-        let mut vertices = Vec::new();
+        let mut vertices: Array<Vertex> = Vec::new().into();
         let mask = index.slots.len() as u32 - 1;
         let keys: Vec<_> = (0..)
             .filter(|&key| Index::fingerprint(key) & mask == mask)

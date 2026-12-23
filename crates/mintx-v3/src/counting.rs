@@ -14,6 +14,7 @@ pub(crate) trait Table: Default + Send {
 pub(crate) struct Counter<T: Table> {
     tables: Vec<T>,
     pending: Vec<Vec<T::Key>>,
+    direct: bool,
     routes: Vec<SyncSender<(usize, Vec<T::Key>)>>,
 }
 
@@ -22,12 +23,22 @@ impl<T: Table> Counter<T> {
         Self {
             tables: (0..n).map(|_| T::default()).collect(),
             pending: (0..n).map(|_| Vec::new()).collect(),
+            direct: false,
             routes: Vec::new(),
         }
     }
 
+    pub fn bounded(mut self, memory: crate::MemoryLimit) -> Self {
+        self.direct = memory.bytes().is_some();
+        self
+    }
+
     #[inline]
     pub fn push(&mut self, i: usize, key: T::Key) {
+        if self.direct {
+            self.tables[i].insert(key);
+            return;
+        }
         let batch = &mut self.pending[i];
         batch.push(key);
         if batch.len() == T::BATCH {
@@ -50,7 +61,11 @@ impl<T: Table> Counter<T> {
         workers: usize,
         fill: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<Self> {
-        let workers = workers.min(self.tables.len());
+        let workers = if self.direct {
+            0
+        } else {
+            workers.min(self.tables.len())
+        };
         if workers == 0 {
             fill(&mut self)?;
             return Ok(self);
@@ -81,6 +96,26 @@ impl<T: Table> Counter<T> {
         })?;
         counter.tables = tables;
         Ok(counter)
+    }
+
+    pub fn tables(&self) -> &[T] {
+        &self.tables
+    }
+
+    // Budgeted producers own the tables directly so they can drain a
+    // complete prefix at a checkpoint without racing a counting worker.
+    pub fn drain(&mut self) -> impl Iterator<Item = T> + '_ {
+        assert!(self.routes.is_empty());
+        self.tables
+            .iter_mut()
+            .zip(&mut self.pending)
+            .map(|(table, pending)| {
+                let mut t = std::mem::take(table);
+                for key in std::mem::take(pending) {
+                    t.insert(key);
+                }
+                t
+            })
     }
 
     pub fn into_tables(self) -> Vec<T> {

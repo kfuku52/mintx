@@ -1,6 +1,7 @@
 //! Only segment endpoints remain after compaction. Renumber these vertices
 //! and store both orientations' adjacency lists in one flat array.
-use super::{Handle, Overhang, Segment};
+use super::{Handle, Segment};
+use crate::scratch::Array;
 
 pub(super) struct Adjacency {
     offsets: Vec<u32>,
@@ -25,10 +26,16 @@ impl Adjacency {
         &self.edges[self.offsets[i] as usize..self.offsets[i + 1] as usize]
     }
 
-    pub fn build(vertices: usize, segments: &mut [Segment], tails: &mut Vec<Overhang>) -> Self {
-        let mut remap = vec![Handle::NONE; vertices];
+    pub fn build(
+        segments: &mut [Segment],
+        remap: &mut Array<Handle>,
+        memory: crate::MemoryLimit,
+    ) -> anyhow::Result<Self> {
         let mut offsets = Vec::<u32>::new();
-        for segment in segments.iter_mut() {
+        for (i, segment) in segments.iter_mut().enumerate() {
+            if i % 4096 == 0 && remap.disk_bytes() > 0 && memory.pressure(1 << 20)? {
+                remap.remap()?;
+            }
             for end in &mut segment.ends {
                 let id = &mut remap[end.index()];
                 if *id == Handle::NONE {
@@ -59,19 +66,16 @@ impl Adjacency {
                 edges[*p as usize] = edge;
             }
         }
-        let adjacency = Self { offsets, edges };
+        Ok(Self { offsets, edges })
+    }
 
-        // Only dead ends need votes. Discard internal and pruned vertices
-        // before sorting the observations for consensus.
-        tails.retain_mut(|tail| {
-            let id = remap[tail.vertex().index()];
-            if id == Handle::NONE {
-                return false;
-            }
-            tail.set_vertex(orient(id, tail.vertex()));
-            adjacency.get(tail.vertex()).is_empty()
-        });
-        adjacency
+    pub fn dead_end(&self, remap: &[Handle], v: Handle) -> Option<Handle> {
+        let id = remap[v.index()];
+        if id == Handle::NONE {
+            return None;
+        }
+        let end = orient(id, v);
+        self.get(end).is_empty().then_some(end)
     }
 }
 
@@ -95,7 +99,12 @@ mod tests {
             unconfirmed: [0, 0],
         };
         let mut segments = [segment(a, b), segment(a, a.rev()), segment(c, a.rev())];
-        let adj = Adjacency::build(13, &mut segments, &mut Vec::new());
+        let adj = Adjacency::build(
+            &mut segments,
+            &mut vec![Handle::NONE; 13].into(),
+            crate::MemoryLimit::default(),
+        )
+        .unwrap();
         let [first, loop_id, last] = [0, 1, 2].map(Handle::new);
         let [b, rev_a] = segments[0].ends;
         let rev_c = segments[2].ends[1];

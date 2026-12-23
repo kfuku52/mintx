@@ -29,11 +29,14 @@ impl Graph {
     /// In very abundant transcripts even an error can be observed repeatedly.
     /// Compare a branch only to a competing extension at the same position.
     /// Preserve well-supported alternatives regardless of the depth ratio.
-    fn prune_low_fraction(&mut self, forks: &[Handle]) -> usize {
+    fn prune_low_fraction(&mut self, forks: &[Handle]) -> anyhow::Result<usize> {
         const RATIO: u32 = 20;
         const MAX_MINOR: u32 = 15;
         let mut weak = Vec::new();
-        for &v in forks {
+        for (i, &v) in forks.iter().enumerate() {
+            if i % 1024 == 0 {
+                self.checkpoint()?;
+            }
             let highest = self.outgoing(v).map(|e| self.count(e)).max().unwrap();
             let limit = MAX_MINOR.min(highest / RATIO);
             if limit != 0 {
@@ -43,13 +46,16 @@ impl Graph {
         // Decide from the original counts on both strands, then unlink each
         // transition once even if both endpoints nominated it.
         let mut removed = 0;
-        for edge in weak {
+        for (i, edge) in weak.into_iter().enumerate() {
+            if i % 1024 == 0 {
+                self.checkpoint()?;
+            }
             if self.count(edge) != 0 {
                 self.remove(edge);
                 removed += 1;
             }
         }
-        removed
+        Ok(removed)
     }
 
     fn arm(&self, first: Handle, limit: usize) -> Arm {
@@ -267,23 +273,28 @@ impl Graph {
     }
 
     pub fn simplify_parallel(&mut self, threads: usize) -> anyhow::Result<Pruned> {
-        let parts = self.scan(threads, |v, out| {
+        let parts = self.scan(threads, |graph, v, out| {
             for id in [v, v.rev()] {
-                if self.fork(id) {
+                if graph.fork(id) {
                     out.push(id);
                 }
             }
         })?;
         let forks = parts.into_iter().flatten().collect::<Vec<_>>();
         let mut stats = Pruned {
-            low_fraction: self.prune_low_fraction(&forks),
+            low_fraction: self.prune_low_fraction(&forks)?,
             ..Pruned::default()
         };
-        let mut forks = forks
-            .into_iter()
-            .filter(|&v| self.fork(v))
-            .map(Fork::new)
-            .collect::<Vec<_>>();
+        let mut active = Vec::new();
+        for (i, v) in forks.into_iter().enumerate() {
+            if i % 1024 == 0 {
+                self.checkpoint()?;
+            }
+            if self.fork(v) {
+                active.push(Fork::new(v));
+            }
+        }
+        let mut forks = active;
         let mut arms = Vec::new();
         let mut edited = vec![0_u8; self.vertices()];
         // Keep the original vertex order and make edits immediately.
@@ -291,7 +302,10 @@ impl Graph {
         // later in the preceding pass. Pass one always visits every fork.
         for pass in 1..=20 {
             let mut changed = false;
-            for fork in &mut forks {
+            for (i, fork) in forks.iter_mut().enumerate() {
+                if i % 1024 == 0 {
+                    self.checkpoint()?;
+                }
                 if fork.unchanged(&edited, pass) || !self.fork(fork.vertex) {
                     continue;
                 }
@@ -348,7 +362,7 @@ mod tests {
     fn rescan(g: &mut Graph) -> Pruned {
         let forks = g.states().filter(|&v| g.fork(v)).collect::<Vec<_>>();
         let mut stats = Pruned {
-            low_fraction: g.prune_low_fraction(&forks),
+            low_fraction: g.prune_low_fraction(&forks).unwrap(),
             ..Pruned::default()
         };
         let mut edits = vec![0; g.vertices()];

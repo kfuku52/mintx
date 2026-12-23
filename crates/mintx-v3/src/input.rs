@@ -27,6 +27,11 @@ pub(crate) struct InputStats {
     pub counts: Counts,
     pub records: u64,
     pub correction_scratch_bytes: u64,
+    pub graph_scratch_bytes: u64,
+    pub end_scratch_bytes: u64,
+    pub input_threads: usize,
+    pub batch_size: usize,
+    pub spectrum_scratch_bytes: u64,
     pub bases: u64,
     pub merged: u64,
     pub inline_clipped_bases: u64,
@@ -98,6 +103,8 @@ impl Input {
     fn batches(
         &mut self,
         sample: Vec<Fragment>,
+        size: usize,
+        memory: MemoryLimit,
     ) -> impl FnMut() -> Result<Option<Vec<Fragment>>> + '_ {
         let mut stream = sample.into_iter().map(Ok).chain(std::iter::from_fn(|| {
             let mut fragment = self.next().transpose()?;
@@ -106,12 +113,20 @@ impl Input {
             }
             Some(fragment)
         }));
+        // Prepared seeds scale with bases, not just record count. End a
+        // budgeted batch at a whole fragment, including both mates.
+        let base_limit = memory.bytes().map_or(usize::MAX, |_| size * 256);
         move || {
-            let records = stream
-                .by_ref()
-                .take(BATCH_SIZE)
-                .collect::<Result<Vec<_>>>()
-                .context("reading RNA fragments")?;
+            let mut records = Vec::new();
+            let mut bases = 0usize;
+            for result in stream.by_ref().take(size) {
+                let record = result.context("reading RNA fragments")?;
+                bases += record.left.seq.len() + record.right.as_ref().map_or(0, |r| r.seq.len());
+                records.push(record);
+                if bases >= base_limit {
+                    break;
+                }
+            }
             Ok((!records.is_empty()).then_some(records))
         }
     }
@@ -122,6 +137,7 @@ impl Input {
         mut self,
         threads: usize,
         memory: MemoryLimit,
+        checkpoint: impl Fn() -> Result<()> + Sync,
         map: impl Fn(&mut Worker, &[u8], Option<&[u8]>) -> Item + Sync,
         mut visit: impl FnMut(Item) + Send,
     ) -> Result<u64> {
@@ -131,9 +147,10 @@ impl Input {
                 .iter()
                 .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
         );
+        let (threads, size) = memory.plan(threads)?;
         pipeline(
             Source::Mapping,
-            self.batches(sample),
+            self.batches(sample, size, memory),
             |batch, state: &mut (Worker, Overlap, Vec<u8>)| {
                 let (worker, overlap, first) = state;
                 let mut items = Vec::with_capacity(batch.len());
@@ -153,6 +170,7 @@ impl Input {
                 items
             },
             |items| {
+                checkpoint()?;
                 memory.check("read placement")?;
                 for item in items {
                     visit(item);
@@ -298,8 +316,15 @@ pub(crate) fn load(
         config.k
     };
     memory.check("sampling")?;
-    let batch = input.batches(sample);
+    let (threads, size) = memory.plan(threads)?;
+    stats.input_threads = threads;
+    stats.batch_size = size;
+    let batch = input.batches(sample, size, memory);
     let mut builder = Builder::new(k);
+    builder.budget(memory, library.scratch);
+    if memory.bytes().is_some() {
+        builder.fragments.limit_buffers(memory.available()?);
+    }
     let storage = match config.fragment_storage {
         crate::FragmentStorage::Auto if memory.bytes().is_some() => crate::FragmentStorage::Disk,
         mode => mode,
@@ -312,34 +337,68 @@ pub(crate) fn load(
         // the input, decompressing it twice or retaining names and qualities.
         // Keep one slot each for input, merging, and dispatch. Further
         // workers update disjoint tables while batches arrive in order.
-        let count_workers = threads.saturating_sub(3).min(4);
+        let count_workers = if memory.bytes().is_some() {
+            0
+        } else {
+            threads.saturating_sub(3).min(4)
+        };
+        let mut runs = None;
+        // The finished spectrum must coexist with the replay workers
+        // and graph. Reserve extra room for those on small budgets.
+        let free = memory.available()?;
+        let table_budget = (free / 3)
+            .min(free.saturating_sub(16 << 20) / 2)
+            .max(free / 6)
+            .max(256 << 10);
         let mut stored = Replay::new(
             memory.bytes().is_some() && storage == crate::FragmentStorage::Disk,
             config.scratch_dir.as_deref(),
         )?;
-        let counter = Counter::new().populate(count_workers, |counter| {
-            pipeline(
-                Source::Reads,
-                batch,
-                |records, worker| store(records, worker, &pairs),
-                |(batch, counts)| {
-                    stats.add(counts);
-                    batch.visit(|seq, _| counter.observe(seq));
-                    memory.check("correction spectrum")?;
-                    stored.push(batch)
-                },
-                threads - count_workers,
-            )
-        })?;
-        let spectrum = counter.finish();
+        let mut counter = Counter::new()
+            .bounded(memory)
+            .populate(count_workers, |counter| {
+                pipeline(
+                    Source::Reads,
+                    batch,
+                    |records, worker| store(records, worker, &pairs),
+                    |(batch, counts)| {
+                        stats.add(counts);
+                        batch.visit(|seq, _| counter.observe(seq));
+                        if memory.bytes().is_some()
+                            && (counter.resident_bytes() > table_budget
+                                || memory.pressure(1 << 20)?
+                                    && counter.resident_bytes() > 128 << 10)
+                        {
+                            if runs.is_none() {
+                                runs = Some(crate::scratch::Runs::new(library.scratch)?);
+                            }
+                            counter.spill(runs.as_mut().unwrap())?;
+                        }
+                        memory.check("correction spectrum")?;
+                        stored.push(batch)
+                    },
+                    threads - count_workers,
+                )
+            })?;
+        // Close input handles and release VDB/decompression buffers
+        // before replay allocates the graph.
+        stats.finish_input(input);
+        let spectrum = if let Some(mut runs) = runs {
+            counter.spill(&mut runs)?;
+            stats.spectrum_scratch_bytes = runs.written();
+            Spectrum::merge(runs, library.scratch, memory)?
+        } else {
+            counter.finish()
+        };
         stats.correction_scratch_bytes = stored.rewind()?;
+        let (threads, _) = memory.plan(threads)?;
         pipeline(
             Source::Stored,
             || stored.next(),
             |batch, worker| batch.prepare(worker, &spectrum, k),
             |(prepared, counts)| {
                 stats.add(counts);
-                memory.check("graph construction")?;
+                spectrum.check()?;
                 builder.consume(prepared)
             },
             threads,
@@ -357,24 +416,28 @@ pub(crate) fn load(
             },
             |(prepared, counts)| {
                 stats.add(counts);
-                memory.check("graph construction")?;
                 builder.consume(prepared)
             },
             threads,
         )?;
+        stats.finish_input(input);
     }
-    stats.counts = input.reads.counts;
-    stats.inline_clipped_bases = input.tag.clipped;
-    stats.quality_clipped_reads = input.clipped_reads;
-    stats.quality_clipped_bases = input.clipped_bases;
-    stats.bases += input.tag.clipped + input.clipped_bases;
     stats.overlap = pairs;
-    memory.check("building the graph index")?;
-    let (graph, fragments) = builder.finish();
+    stats.graph_scratch_bytes = builder.scratch_bytes();
+
+    let (graph, fragments) = builder.try_finish()?;
     Ok((graph, fragments, stats))
 }
 
 impl InputStats {
+    fn finish_input(&mut self, input: Input) {
+        self.counts = input.reads.counts;
+        self.inline_clipped_bases = input.tag.clipped;
+        self.quality_clipped_reads = input.clipped_reads;
+        self.quality_clipped_bases = input.clipped_bases;
+        self.bases += input.tag.clipped + input.clipped_bases;
+    }
+
     fn add(&mut self, input: Self) {
         self.records += input.records;
         self.bases += input.bases;
@@ -405,6 +468,7 @@ impl Stored {
     ) -> (Prepared, InputStats) {
         let mut prepared = Prepared::default();
         let mut counts = InputStats::default();
+        worker.prefetch(&self, spectrum);
         self.visit(|seq, last| {
             let n = worker.apply(seq, spectrum);
             counts.corrected_bases += n as u64;
@@ -414,8 +478,6 @@ impl Stored {
         (prepared, counts)
     }
 }
-
-const BATCH_SIZE: usize = 1024;
 
 #[derive(Clone, Copy)]
 enum Source {
@@ -600,6 +662,38 @@ mod tests {
                 right: None,
             })
             .collect()
+    }
+
+    #[test]
+    fn budgeted_batches_bound_bases_without_losing_a_mate_or_sample_boundary() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let left = dir.path().join("l.fa");
+        let right = dir.path().join("r.fa");
+        let data: String = (0..5)
+            .map(|i| format!(">r{i}\n{}\n", "ACGT".repeat(75)))
+            .collect();
+        std::fs::write(&left, &data)?;
+        std::fs::write(&right, &data)?;
+        for (memory, expected) in [
+            (MemoryLimit::default(), vec![4, 1]),
+            ("1G".parse().unwrap(), vec![2, 2, 1]),
+        ] {
+            let mut input = Input::open(Library::new(&left, Some(&right)), false)?;
+            let sample = vec![input.next()?.unwrap()];
+            let mut next = input.batches(sample, 4, memory);
+            let mut batches = Vec::new();
+            let mut i = 0;
+            while let Some(batch) = next()? {
+                batches.push(batch.len());
+                for f in batch {
+                    assert_eq!(f.left.id, format!("r{i}"));
+                    assert_eq!(f.right.unwrap().id, f.left.id);
+                    i += 1;
+                }
+            }
+            assert_eq!(batches, expected);
+        }
+        Ok(())
     }
 
     #[test]

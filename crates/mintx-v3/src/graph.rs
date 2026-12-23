@@ -9,6 +9,7 @@ pub(crate) use fragments::Fragments;
 use index::Index;
 pub(crate) use prepare::Prepared;
 
+use crate::{scratch::Array, MemoryLimit};
 use anyhow::{ensure, Result};
 use mintx_kmer::{decode_base, reverse_complement_bits};
 
@@ -23,7 +24,8 @@ const SATURATED_OFFSET: u16 = u16::MAX >> 2;
 const LINKS_PER_BLOCK: usize = 128;
 const NO_ROW: u8 = u8::MAX;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Handle(u32);
 
 impl Handle {
@@ -52,13 +54,15 @@ impl Handle {
     }
 }
 
-#[derive(Debug)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
 struct Vertex {
     key: u64,
     first: [Handle; 2],
 }
 
-#[derive(Debug)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
 struct Link {
     // dest[1] is the reverse of the source of the forward edge.
     dest: [Handle; 2],
@@ -70,11 +74,20 @@ struct Link {
     row: u8,
 }
 
+// SAFETY: transparent integer or C-layout integer fields without padding.
+const _: () = assert!(size_of::<Vertex>() == 16 && size_of::<Link>() == 16);
+unsafe impl crate::scratch::Plain for Vertex {}
+unsafe impl crate::scratch::Plain for Link {}
+unsafe impl crate::scratch::Plain for Handle {}
+unsafe impl crate::scratch::Plain for Overhang {}
+
 #[derive(Debug)]
 pub(crate) struct Graph {
+    memory: MemoryLimit,
+    dir: Option<std::path::PathBuf>,
     pub k: usize,
-    vertices: Vec<Vertex>,
-    links: Vec<Link>,
+    vertices: Array<Vertex>,
+    links: Array<Link>,
     // Allocate the two next pointers only when an edge has a sibling
     // in an incidence list. Both orientations share the same row.
     siblings: Vec<Vec<[Handle; 2]>>,
@@ -85,7 +98,7 @@ pub(crate) struct Graph {
 /// There can be four observations per pair. Avoid two padding bytes per
 /// observation and always copy the vertex by value (it may be unaligned).
 #[repr(C, packed(2))]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Overhang {
     vertex: Handle,
     bases: u16,
@@ -121,8 +134,10 @@ impl Builder {
         Self {
             graph: Graph {
                 k,
-                vertices: Vec::new(),
-                links: Vec::new(),
+                memory: MemoryLimit::default(),
+                dir: None,
+                vertices: Vec::new().into(),
+                links: Vec::new().into(),
                 siblings: Vec::new(),
             },
             index: Index::new(),
@@ -137,6 +152,73 @@ impl Builder {
         self.consume(batch)
     }
 
+    pub fn budget(&mut self, memory: MemoryLimit, dir: Option<&std::path::Path>) {
+        self.graph.memory = memory;
+        self.graph.dir = dir.map(ToOwned::to_owned);
+    }
+
+    fn prepare_batch(&mut self, seeds: usize, reads: usize) -> Result<()> {
+        let graph = &mut self.graph;
+        let dir = graph.dir.as_deref();
+        // Two 16-byte records per seed, fragment runs and a possible
+        // dictionary resize. Repeated observations need no new vertices.
+        let next = graph.vertices.len() + seeds;
+        let on_disk = graph.disk_bytes() != 0;
+        let growth = seeds as u64 * 48
+            + if on_disk {
+                self.index.disk_bytes().min(8 << 20)
+            } else {
+                self.index.growth(next)
+                    + graph.vertices.copy_bytes(seeds)
+                    + graph.links.copy_bytes(seeds)
+            };
+        // Each prepared read can add two overhangs. Flush this sequential
+        // buffer first, then reconsider the more expensive graph switch.
+        let tails = &self.fragments.tails;
+        let copy = if reads * 2 > tails.capacity() - tails.len() {
+            std::mem::size_of_val(tails.as_slice()) as u64
+        } else {
+            0
+        };
+        if graph
+            .memory
+            .pressure(growth + copy + (reads * 2 * size_of::<Overhang>()) as u64)?
+        {
+            self.fragments.spill_ends(dir)?;
+            if !on_disk {
+                crate::memory::release_unused();
+            }
+            if graph.memory.pressure(growth)? {
+                if on_disk {
+                    graph.remap()?;
+                    self.index.release()?;
+                } else {
+                    graph.vertices.spill(dir)?;
+                    graph.links.spill(dir)?;
+                    self.index.spill(dir)?;
+                    crate::memory::release_unused();
+                }
+            }
+        }
+        graph.vertices.reserve_batch(seeds)?;
+        graph.links.reserve_batch(seeds)?;
+        self.index.prepare(
+            &mut graph.vertices,
+            next,
+            graph.dir.as_deref(),
+            graph.memory,
+        )?;
+        if graph.disk_bytes() > 0 && graph.memory.pressure(1 << 20)? {
+            graph.remap()?;
+            self.index.release()?;
+        }
+        graph.memory.check("graph construction")
+    }
+
+    pub fn scratch_bytes(&self) -> u64 {
+        self.graph.disk_bytes() + self.index.disk_bytes()
+    }
+
     pub fn consume(&mut self, batch: Prepared) -> Result<()> {
         // A seed can add at most one vertex and one link. The final pair of
         // 32-bit handles is reserved for the empty-list sentinel.
@@ -145,8 +227,21 @@ impl Builder {
             used.saturating_add(batch.seeds.len()) <= (u32::MAX / 2) as usize,
             "sparse graph exceeds the 32-bit handle limit"
         );
+        if self.graph.memory.bytes().is_some() {
+            self.prepare_batch(batch.seeds.len(), batch.reads.len())?;
+        }
         let mut start = 0;
+        let mut probe = 0;
         for read in batch.reads {
+            if self.graph.disk_bytes() != 0 && start >= probe {
+                probe = start + 512;
+                if self.graph.memory.pressure(1 << 20)? {
+                    self.index.release()?;
+                    if self.graph.memory.pressure(1 << 20)? {
+                        self.graph.remap()?;
+                    }
+                }
+            }
             let mut previous = None;
             for seed in &batch.seeds[start..read.end] {
                 let pos = seed.position;
@@ -204,23 +299,56 @@ impl Builder {
         self.fragments.flush_batch()
     }
 
-    pub fn finish(mut self) -> (Graph, Fragments) {
+    #[cfg(test)]
+    pub fn finish(self) -> (Graph, Fragments) {
+        self.try_finish().unwrap()
+    }
+
+    pub fn try_finish(mut self) -> Result<(Graph, Fragments)> {
         // No more insertions. Free the lookup table before allocating
         // any remaining branch rows.
         drop(self.index);
         // Reconstruct newest-first incidence lists from the original IDs.
         // Downstream tie breaks must not depend on the last read at a fork.
-        for vertex in &mut self.graph.vertices {
-            vertex.first = [Handle::NONE; 2];
+        for i in (0..self.graph.vertices.len()).step_by(65536) {
+            let end = (i + 65536).min(self.graph.vertices.len());
+            for vertex in &mut self.graph.vertices[i..end] {
+                vertex.first = [Handle::NONE; 2];
+            }
+            self.graph.checkpoint()?;
         }
         for i in 0..self.graph.edges() {
+            if i % 16384 == 0 {
+                self.graph.checkpoint()?;
+            }
             self.graph.attach(Handle::new(i));
         }
-        (self.graph, self.fragments)
+        self.graph.remap()?;
+        Ok((self.graph, self.fragments))
     }
 }
 
 impl Graph {
+    pub fn disk_bytes(&self) -> u64 {
+        self.vertices.disk_bytes() + self.links.disk_bytes()
+    }
+
+    // Between walks there are no outstanding borrows. A fresh view
+    // drops this process's resident pages without evicting the cached
+    // graph from the OS or flushing the entire file to storage.
+    pub fn remap(&mut self) -> Result<()> {
+        self.vertices.remap()?;
+        self.links.remap()
+    }
+
+    pub fn checkpoint(&mut self) -> Result<()> {
+        if self.disk_bytes() != 0 && self.memory.pressure(1 << 20)? {
+            self.remap()?;
+            self.memory.check("graph traversal")?;
+        }
+        Ok(())
+    }
+
     pub fn vertices(&self) -> usize {
         self.vertices.len()
     }
@@ -232,21 +360,32 @@ impl Graph {
     /// Each worker scans contiguous vertices. Only the ordered writer
     /// mutates the graph, after all read-only scans have finished.
     pub fn scan(
-        &self,
+        &mut self,
         threads: usize,
-        visit: impl Fn(Handle, &mut Vec<Handle>) + Sync,
+        visit: impl Fn(&Graph, Handle, &mut Vec<Handle>) + Sync,
     ) -> anyhow::Result<Vec<Vec<Handle>>> {
         let n = self.vertices();
+        // File-backed walks must be able to drop resident pages without
+        // invalidating another worker's pointers or flushing the file.
+        if self.disk_bytes() != 0 {
+            let mut out = Vec::new();
+            for i in 0..n {
+                if i % 4096 == 0 {
+                    self.checkpoint()?;
+                }
+                visit(self, Handle::new(i), &mut out);
+            }
+            return Ok(vec![out]);
+        }
         let workers = threads.min(n.div_ceil(128 * 1024)).max(1);
         let width = n.div_ceil(workers);
-        let scan = |i: usize| {
+        crate::parallel::ordered(workers, |i| {
             let mut out = Vec::new();
             for j in i * width..((i + 1) * width).min(n) {
-                visit(Handle::new(j), &mut out);
+                visit(self, Handle::new(j), &mut out);
             }
             out
-        };
-        crate::parallel::ordered(workers, scan)
+        })
     }
 
     pub fn states(&self) -> impl Iterator<Item = Handle> {
@@ -259,7 +398,7 @@ impl Graph {
     }
 
     #[inline]
-    fn next(&self, edge: Handle) -> Handle {
+    pub fn next(&self, edge: Handle) -> Handle {
         let row = self.links[edge.index()].row;
         if row == NO_ROW {
             Handle::NONE
@@ -479,6 +618,60 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn migrating_mid_batch_stream_keeps_graph_ids_counts_and_ends() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let limit = "1TiB".parse::<MemoryLimit>().unwrap();
+        let mut ram = Builder::new(21);
+        let mut disk = Builder::new(21);
+        disk.budget(limit, Some(dir.path()));
+        let mut x = 4711u64;
+        for i in 0..240 {
+            let seq = (0..155)
+                .map(|_| {
+                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    b"ACGT"[(x >> 62) as usize]
+                })
+                .collect::<Vec<_>>();
+            if i == 10 {
+                disk.graph.vertices.spill(Some(dir.path()))?;
+                disk.graph.links.spill(Some(dir.path()))?;
+                disk.index.spill(Some(dir.path()))?;
+                disk.fragments.spill_ends(Some(dir.path()))?;
+            }
+            for b in [&mut ram, &mut disk] {
+                b.add_read(&seq)?;
+                b.add_read(&seq[5..])?;
+            }
+        }
+        let (mut a, mut left) = ram.try_finish()?;
+        let (mut b, mut right) = disk.try_finish()?;
+        assert_eq!((a.vertices(), a.edges()), (b.vertices(), b.edges()));
+        for v in a.states() {
+            assert!(a.outgoing(v).eq(b.outgoing(v)));
+            for e in a.outgoing(v) {
+                assert_eq!(
+                    (a.count(e), a.end(e), a.gap(e)),
+                    (b.count(e), b.end(e), b.gap(e))
+                );
+            }
+        }
+        assert_eq!(a.simplify(), b.simplify());
+        let compact =
+            |g, f| crate::compact::Compact::build_with_limit(g, f, limit, 1, Some(dir.path()));
+        let (a, t1, ends1) = compact(a, &mut left)?;
+        let (b, t2, ends2) = compact(b, &mut right)?;
+        assert!(t1.disk_bytes() == 0 && t2.disk_bytes() > 0);
+        assert!(ends1.0 > 0);
+        assert_eq!(ends1, ends2);
+        assert_eq!(a.segments.len(), b.segments.len());
+        for (x, y) in a.segments.iter().zip(&b.segments) {
+            assert_eq!(a.bases(x), b.bases(y));
+        }
+        Ok(())
+    }
 
     #[test]
     fn duplicate_at_a_busy_fork_respects_direction_gap_and_reverse_origin() {

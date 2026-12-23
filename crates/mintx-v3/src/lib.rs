@@ -9,6 +9,7 @@ mod graph;
 mod input;
 pub mod long;
 mod memory;
+mod scratch;
 pub use memory::MemoryLimit;
 mod output;
 mod overlap;
@@ -312,6 +313,8 @@ pub struct Stats {
     saturated_segments: usize,
     dense_fragments: usize,
     scratch_bytes: usize,
+    translation_scratch_bytes: u64,
+    link_scratch_bytes: u64,
     memory: MemoryLimit,
     retry_paths: usize,
     filtered: filters::Counts,
@@ -464,6 +467,25 @@ impl Stats {
         writeln!(out, "dense_fragments_skipped\t{}", self.dense_fragments)?;
         if let Some(bytes) = self.memory.bytes() {
             writeln!(out, "max_memory_bytes\t{bytes}")?;
+            writeln!(out, "input_threads\t{}", self.input.input_threads)?;
+            writeln!(out, "input_batch_fragments\t{}", self.input.batch_size)?;
+            writeln!(out, "link_scratch_bytes\t{}", self.link_scratch_bytes)?;
+            writeln!(
+                out,
+                "graph_scratch_bytes\t{}",
+                self.input.graph_scratch_bytes
+            )?;
+            writeln!(
+                out,
+                "translation_scratch_bytes\t{}",
+                self.translation_scratch_bytes
+            )?;
+            writeln!(out, "end_scratch_bytes\t{}", self.input.end_scratch_bytes)?;
+            writeln!(
+                out,
+                "spectrum_scratch_bytes\t{}",
+                self.input.spectrum_scratch_bytes
+            )?;
             writeln!(out, "assembly_peak_rss_bytes\t{}", memory::peak_rss()?)?;
             writeln!(
                 out,
@@ -563,7 +585,7 @@ pub fn assemble_with_layout(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, input) = input::load(config, library, threads, memory)?;
+    let (mut graph, mut fragments, mut input) = input::load(config, library, threads, memory)?;
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
@@ -571,12 +593,20 @@ pub fn assemble_with_layout(
     let edges = graph.edges();
     let build_ms = start.elapsed().as_millis();
     let stage = Instant::now();
-    let pruned = graph.simplify_parallel(threads)?;
-    memory.reserve("edge translation", edges as u64 * 4)?;
+    let (graph_threads, _) = memory.plan(threads)?;
+    let pruned = graph.simplify_parallel(graph_threads)?;
+    graph.checkpoint()?;
     let simplify_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let (mut graph, translation, (completed_ends, completed_bases)) =
-        Compact::build_with_limit(graph, std::mem::take(&mut fragments.tails), memory, threads)?;
+    let (mut graph, translation, (completed_ends, completed_bases)) = Compact::build_with_limit(
+        graph,
+        &mut fragments,
+        memory,
+        graph_threads,
+        library.scratch,
+    )?;
+    input.end_scratch_bytes = fragments.end_scratch_bytes;
+    let translation_scratch_bytes = translation.disk_bytes();
     memory.check("graph compaction")?;
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
@@ -624,6 +654,8 @@ pub fn assemble_with_layout(
         retry_paths: assembly.retry_paths,
         filtered,
         scratch_bytes,
+        translation_scratch_bytes,
+        link_scratch_bytes: assembly.link_scratch_bytes,
         representative_records: selection.as_ref().map(|choices| {
             choices
                 .iter()
