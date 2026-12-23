@@ -20,7 +20,9 @@ if short reads are available. For long reads alone, compare the
 The [standalone benchmark](long_polish_2026-12-23.md) compares
 `--long-sort` on seven plant runs and `--long-polish` on direct RNA from
 three human cell lines. It includes recovery, split alignments, runtime,
-memory and plant BUSCO results.
+memory and plant BUSCO results. The [direct RNA follow-up](long_consensus_2026-12-23.md)
+compares the current polishing algorithm with its predecessor, Racon and
+RNA-Bloom2 on the same cell lines and four additional species.
 
 ```sh
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz --long inserts.fq.gz \
@@ -218,19 +220,31 @@ if no draft changes. Keep the input file unchanged throughout the run.
 - A forward read can inform up to four drafts, even if its ends did not
   qualify it for clustering. A block must span at least 90 draft bases,
   include three nonoverlapping exact anchors and have at most 25% edits.
-  A rejected gap breaks the block. No extension past the anchors is allowed.
-- Count at most the first 31 observations per position in input order.
-  A substitution, deletion or exact inserted string requires coverage
-  of at least three and a strict majority. Keep the previous draft if
-  the correction would bring it below `--min-len`.
+  A rejected gap breaks the block. Only bases inside blocks cast column votes.
+- First count at most 31 observations per position in input order.
+  A column substitution, deletion or exact inserted string requires coverage
+  of at least three and a strict majority.
+- Next, resolve nearby errors that split column votes. For each draft, retain
+  one window per recruited read, from its first to last accepted block plus
+  up to 90 bases on each side. Keep at most 128 windows and a total of at
+  most 48 times the draft length in bases. This step requires three windows.
+  Each forward 10-mer counts once per read, including across multiple blocks.
+- A replacement must connect two unique, nonoverlapping 10-mers in the
+  draft. Each step needs at least two supporting reads, twice the runner-up
+  count to leave the draft and a unique winner thereafter. Ties and cycles
+  stop the walk. Allow at most 48 steps including the returning 10-mer,
+  six edits and a length change of up to four bases per replacement.
+  Neither end is extended. If the result falls below `--min-len`, keep the
+  draft from the start of the round.
 - The original cluster sizes, IDs and record count stay fixed. The evidence
   file describes initial cluster membership. Local votes can be shared
   between drafts and must not be interpreted as expression counts.
   `long_polished_records` counts final sequences differing from their drafts.
 
-This option increases runtime and memory use. It can suppress true minor
-alleles in shared regions and leaves errors outside the anchors untouched.
-Use caution with closely related isoforms and rare variants.
+This option increases runtime and memory use. Different reads can support
+successive steps, so a replacement need not occur in full on any single
+read. Use caution with closely related isoforms and rare variants. Local
+correction can suppress minor alleles and cannot restore missing ends.
 
 ## Long-read counts and partial transcripts
 

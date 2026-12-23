@@ -1,0 +1,8 @@
+sample	full_to_full	full_to_partial	full_to_other	partial_to_full	partial_to_partial	partial_to_other	other_to_full	other_to_partial	other_to_other
+MCF7	50	0	0	0	108	2	135	252	1628
+A549	954	0	4	9	1202	10	677	899	4760
+K562	888	0	6	8	1185	11	597	913	5151
+S. cerevisiae	460	0	0	0	363	2	2	3	4096
+C. elegans	2143	0	13	8	939	17	1241	516	7880
+M. musculus	1644	0	1	1	6424	3	1	21	1103
+D. melanogaster	3057	0	10	12	2278	7	255	296	3912

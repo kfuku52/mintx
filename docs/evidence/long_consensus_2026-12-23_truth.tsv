@@ -1,0 +1,3 @@
+sample	records	paired	switched	lost	gained	neither	higher	lower	same	evidence_sha256	previous_pct	previous_aligned	previous_inserted	previous_deleted	new_pct	new_aligned	new_inserted	new_deleted
+92343.rna	106	106	0	0	0	0	106	0	0	0f8fd5b7dc402e0cdde302af7ddeda13d7870a134d7b6d8c94be85ae5d3d04f4	99.0398	198410	386	1177	99.5598	198237	213	547
+32701.rna	216	216	0	0	0	0	201	0	15	30507c3fb30e9e950ba0544d7c54128a743cb2774d504da04a83687a0905940a	99.6263	405064	850	1663	99.945	404877	663	803

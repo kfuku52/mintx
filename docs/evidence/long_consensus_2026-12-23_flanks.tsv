@@ -1,0 +1,8 @@
+sample	partial	two_reads	other_two_reads	median_five_bp	median_three_bp	missing_five	missing_three	other
+MCF7	360	149	1305	46.5	268.0	115	182	63
+A549	2101	859	3839	48	468	619	1186	296
+K562	2098	859	4041	82.5	418.0	688	1054	356
+S. cerevisiae	366	204	2111	528.0	0.0	214	119	33
+C. elegans	1455	517	5481	390	4	1210	143	102
+M. musculus	6445	3248	1262	1496	9	5054	514	877
+D. melanogaster	2574	1370	3612	969.0	3.0	2014	239	321
