@@ -322,29 +322,28 @@ impl Builder {
         pool: &PreparedPool,
         run: impl FnOnce(usize, &mut (dyn FnMut(Prepared) -> Result<()> + Send)) -> Result<()>,
     ) -> Result<()> {
-        // Keep at least five preparation workers when reserving a second
-        // writer. Budgeted builds need the shared pressure and spill path.
-        if threads < 8 || self.graph.budgeted() {
-            // During replay, keep dictionary probes together and reuse the
-            // seed buffer for IDs. The same thread then updates the edges.
-            // Without a replay hint, following the head directly is cheaper.
-            if self.replay && !self.graph.budgeted() {
-                if self.graph.keys.is_empty() {
-                    self.index = Index::for_writer(self.graph.keys.capacity());
-                }
-                return run(threads, &mut |batch| {
-                    // Resolution checks vertex capacity. Check links too
-                    // before inserting the first key of this batch.
-                    check_handles(self.graph.links.len(), batch.seeds.len())?;
-                    let Resolved { batch, vertices } =
-                        self.index.resolve(&mut self.graph.keys, batch)?;
-                    self.consume_batch::<true>(&batch, vertices)?;
-                    pool.recycle(batch);
-                    Ok(())
-                });
-            }
+        if self.graph.budgeted() {
+            // Pressure checks and migration need both arrays together.
             return run(threads, &mut |batch| {
                 self.consume(&batch)?;
+                pool.recycle(batch);
+                Ok(())
+            });
+        }
+
+        // Keep at least five preparation workers when reserving a second
+        // writer. Below that threshold resolve and consume on one thread.
+        if threads < 8 {
+            if self.replay && self.graph.keys.is_empty() {
+                self.index = Index::for_writer(self.graph.keys.capacity());
+            }
+            return run(threads, &mut |batch| {
+                // Resolution checks vertex capacity. Check links too
+                // before inserting the first key of this batch.
+                check_handles(self.graph.links.len(), batch.seeds.len())?;
+                let Resolved { batch, vertices } =
+                    self.index.resolve(&mut self.graph.keys, batch)?;
+                self.consume_batch::<true>(&batch, vertices)?;
                 pool.recycle(batch);
                 Ok(())
             });
@@ -388,6 +387,16 @@ impl Builder {
         self.consume_batch::<false>(batch, 0)
     }
 
+    #[inline]
+    fn seed_vertex<const RESOLVED: bool>(&mut self, seed: &prepare::Seed) -> Handle {
+        if RESOLVED {
+            seed.handle()
+        } else {
+            let base = self.index.intern(&mut self.graph, seed.key());
+            Handle(base.0 | seed.strand() as u32)
+        }
+    }
+
     fn consume_batch<const RESOLVED: bool>(
         &mut self,
         batch: &Prepared,
@@ -423,19 +432,31 @@ impl Builder {
                     }
                 }
             }
-            let mut previous = None;
-            for seed in &batch.seeds[start..read.end] {
-                let pos = seed.position;
-                // A transition always has pos > 0. The low bit is set
-                // once the orientation of an existing edge is known.
-                let offset = pos.min(usize::from(SATURATED_OFFSET)) as u16;
-                let origin = (offset << 2) | (u16::from(read.last) << 1);
-                // Most observed transitions follow an existing chain. Check
-                // the exact destination, strand and distance before skipping
-                // the dictionary lookup.
-                if let Some((v, prev)) = previous {
-                    let edge = self.graph.first(v);
-                    if edge != Handle::NONE && self.graph.gap(edge) == pos - prev {
+            let seeds = &batch.seeds[start..read.end];
+            if let Some(first) = seeds.first() {
+                let mut current = self.seed_vertex::<RESOLVED>(first);
+                if read.prefix != 1 {
+                    self.fragments.tails.push(Overhang {
+                        vertex: current.rev(),
+                        bases: read.prefix,
+                    });
+                }
+                for pair in seeds.windows(2) {
+                    let seed = &pair[1];
+                    // Once IDs are resolved, every source is available
+                    // independently of the preceding edge lookup. The
+                    // one-pass writer carries the last exact match instead.
+                    let from = if RESOLVED { pair[0].handle() } else { current };
+                    let pos = seed.position;
+                    let gap = pos - pair[0].position;
+                    // Positions increase within a read. Leave the low bit
+                    // clear until the orientation of the edge is known.
+                    let offset = pos.min(usize::from(SATURATED_OFFSET)) as u16;
+                    let origin = (offset << 2) | (u16::from(read.last) << 1);
+                    // Follow the head only on an exact destination,
+                    // strand and distance match.
+                    let edge = self.graph.first(from);
+                    if edge != Handle::NONE && self.graph.gap(edge) == gap {
                         let node = self.graph.end(edge);
                         let matches = if RESOLVED {
                             node == seed.handle()
@@ -446,40 +467,21 @@ impl Builder {
                         if matches {
                             self.graph.observe(edge, origin);
                             self.fragments.push(edge);
-                            previous = Some((node, pos));
+                            current = node;
                             continue;
                         }
                     }
-                }
-                let node = if RESOLVED {
-                    seed.handle()
-                } else {
-                    let base = self.index.intern(&mut self.graph, seed.key());
-                    if seed.strand() == 0 {
-                        base
-                    } else {
-                        base.rev()
-                    }
-                };
-                if let Some((v, prev)) = previous {
-                    let gap = pos - prev;
+                    let node = self.seed_vertex::<RESOLVED>(seed);
                     // Longer gaps contain an ambiguity. Never spell across it.
                     if gap <= STEP {
-                        let edge = self.graph.connect(v, node, gap as u8, origin);
+                        let edge = self.graph.connect(from, node, gap as u8, origin);
                         self.fragments.push(edge);
                     }
-                } else if read.prefix != 1 {
-                    self.fragments.tails.push(Overhang {
-                        vertex: node.rev(),
-                        bases: read.prefix,
-                    });
+                    current = node;
                 }
-                previous = Some((node, pos));
-            }
-            if let Some((node, _)) = previous {
                 if read.suffix != 1 {
                     self.fragments.tails.push(Overhang {
-                        vertex: node,
+                        vertex: current,
                         bases: read.suffix,
                     });
                 }
@@ -888,15 +890,56 @@ mod tests {
 
     #[test]
     fn split_writes_match_every_field_before_and_after_restoring_order() -> Result<()> {
-        compare_writers(8)
+        compare_writers(8, false)
     }
 
     #[test]
     fn direct_replay_matches_one_pass_through_growth_and_partial_batches() -> Result<()> {
-        compare_writers(4)
+        compare_writers(4, true)
     }
 
-    fn compare_writers(threads: usize) -> Result<()> {
+    #[test]
+    fn uncorrected_single_writer_matches_one_pass_without_a_replay_hint() -> Result<()> {
+        compare_writers(4, false)
+    }
+
+    #[test]
+    fn repeated_transitions_keep_orientation_and_stop_at_gaps_and_read_ends() -> Result<()> {
+        for (threads, memory) in [
+            (4, MemoryLimit::default()),
+            (8, MemoryLimit::default()),
+            (4, "1GiB".parse().unwrap()),
+        ] {
+            let mut writer = Builder::new(21);
+            writer.budget(memory, None);
+            let pool = PreparedPool::new(memory);
+            writer.write(threads, &pool, |_, consume| {
+                let mut batch = pool.take();
+                batch.push(&[b'A'; 23], 21, false);
+                batch.push(&[b'T'; 22], 21, true);
+                batch.push(b"NNN", 21, true);
+                let gapped = [&[b'C'; 21][..], b"N", &[b'A'; 22]].concat();
+                batch.push(&gapped, 21, true);
+                batch.push(&[b'C'; 22], 21, true);
+                consume(batch)
+            })?;
+            let a = Handle::new(0);
+            let c = Handle::new(1);
+            assert_eq!(writer.graph.vertices(), 2);
+            assert_eq!(writer.graph.edges(), 2);
+            assert_eq!(writer.graph.count(a), 4);
+            assert!(writer.graph.varied_starts(a));
+            assert_eq!(writer.graph.links[c.index()].origin, (1 << 2) | 2);
+            let mut runs = writer.fragments.runs();
+            assert!(runs.next().unwrap().eq([(a, 1), (a, 1), (a.rev(), 1)]));
+            assert!(runs.next().unwrap().eq([(a, 1)]));
+            assert!(runs.next().unwrap().eq([(c, 1)]));
+            assert!(runs.next().is_none());
+        }
+        Ok(())
+    }
+
+    fn compare_writers(threads: usize, replay: bool) -> Result<()> {
         fn assert_graph(a: &Graph, b: &Graph) {
             assert_eq!(a.k, b.k);
             assert_eq!(a.keys.len(), a.vertices());
@@ -934,7 +977,7 @@ mod tests {
                 _ => b'A',
             })
             .collect();
-        if threads == 4 {
+        if replay {
             writer.reserve_replay(1 << 20);
         } else {
             #[cfg(target_os = "macos")]

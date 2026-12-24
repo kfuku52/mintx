@@ -1,6 +1,6 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -688,7 +688,7 @@
+@@ -690,7 +690,7 @@
              && !self.vertices[v.index()].first.contains(&Handle::NONE)
      }
 

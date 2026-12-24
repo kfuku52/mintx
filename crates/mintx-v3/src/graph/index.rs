@@ -38,21 +38,38 @@ impl Index {
     ) -> anyhow::Result<super::Resolved> {
         super::check_handles(keys.len(), batch.seeds.len())?;
         keys.extend_hint(batch.seeds.len());
-        // Consecutive IDs are common in both directions. An exact match
-        // is sufficient even across read boundaries. Adjacency and strand
-        // have no bearing on the identity of a canonical word.
+        // Probe independent home slots together before following any of
+        // their IDs. These are hints only: collisions, insertions and even
+        // a resize can intervene. An ID always names the same key, so an
+        // exact match in the live array is sufficient.
+        const GROUP: usize = 64;
         let mut previous = 0;
-        for seed in &mut batch.seeds {
-            let key = seed.key();
-            let index = if previous + 1 < keys.len() && keys[previous + 1] == key {
-                previous + 1
-            } else if previous > 0 && keys[previous - 1] == key {
-                previous - 1
-            } else {
-                self.intern_key(keys, key).index()
-            };
-            seed.resolve(Handle::new(index));
-            previous = index;
+        for seeds in batch.seeds.chunks_mut(GROUP) {
+            let mut hints = [0; GROUP];
+            let mask = self.slots.len() - 1;
+            for (seed, hint) in seeds.iter().zip(&mut hints) {
+                // XOR away the expected tag. A match leaves just the ID.
+                // Mismatches usually fail the bounds check without an
+                // unrelated key load. Always verify the full key below.
+                let hash = Self::fingerprint(seed.key()) as usize;
+                *hint = self.slots[hash & mask] as usize ^ (hash & !mask);
+            }
+            for (seed, hint) in seeds.iter_mut().zip(hints) {
+                let key = seed.key();
+                // Consecutive IDs are common in both directions. Neither
+                // a hint nor a neighbor match implies an edge.
+                let index = if keys.get(hint) == Some(&key) {
+                    hint
+                } else if previous + 1 < keys.len() && keys[previous + 1] == key {
+                    previous + 1
+                } else if previous > 0 && keys[previous - 1] == key {
+                    previous - 1
+                } else {
+                    self.intern_key(keys, key).index()
+                };
+                seed.resolve(Handle::new(index));
+                previous = index;
+            }
         }
         Ok(super::Resolved {
             batch,
@@ -176,6 +193,40 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_probes_verify_keys_and_keep_ids_across_a_resize() -> anyhow::Result<()> {
+        use crate::graph::Prepared;
+
+        let mut index = Index::new();
+        let mut keys = Array::default();
+        // Occupy zero's home slot, then leave room for just one new ID
+        // before the next lookup needs to double the table.
+        let collision = (1..).find(|&k| Index::fingerprint(k) & 1023 == 0).unwrap();
+        index.intern_key(&mut keys, collision);
+        for k in 1..767 {
+            index.intern_key(&mut keys, (1 << 40) + k);
+        }
+        // Simulate agreement even in the remaining fingerprint bits.
+        // The candidate ID is in bounds but its full key differs.
+        index.slots[0] = 0;
+        let mut batch = Prepared::default();
+        for base in b"ATCG".iter().cycle().take(131) {
+            batch.push(&[*base; 21], 21, true);
+        }
+        assert_eq!(batch.seeds.len(), 131);
+        let resolved = index.resolve(&mut keys, batch)?;
+        assert_eq!(resolved.vertices, 769);
+        assert_eq!(index.slots.len(), 2048);
+        assert_eq!(keys[0], collision);
+        assert_eq!(keys[767], 0);
+        assert_eq!(keys[768], ((1 << 42) - 1) / 3);
+        let a = Handle::new(767);
+        let c = Handle::new(768);
+        let expected = [a, a.rev(), c, c.rev()].into_iter().cycle().take(131);
+        assert!(resolved.batch.seeds.iter().map(|s| s.handle()).eq(expected));
+        Ok(())
+    }
 
     #[test]
     fn direct_replay_uses_the_hint_only_without_a_budget() -> anyhow::Result<()> {
