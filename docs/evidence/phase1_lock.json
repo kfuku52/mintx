@@ -1,0 +1,808 @@
+{
+  "commit": "b539291267ec5f771d1eb2b82a1002069af696c0",
+  "source_sha256": "b7e4a1b267ce32490b2bda0ae1c8197f038603b6b26fe5c46a51e3028c1eef2e",
+  "cargo_lock": "0d57db68082e9afad8eb9906c0af2baf60951432c789d65787dbb9617a9edad4",
+  "tests_sha256": "1026b2fb2a3e90c2995f3472925d048e35872896816a0c4672f8117c8076cfb6",
+  "hashes": {
+    "docs/evidence/v3_low_depth_2026-12-22.json": "8f7c8bd926f9929901dd713a4d50857d9f22a6959b4301583223da29bdf56ac3",
+    "docs/evidence/v3_low_depth_panel_2026-12-22.json": "41adeff38fe1b7b8569573ada49bcdf1373ab69a16b6356bc81eaa978dda4303",
+    "work/next-20261222/cluster/panel.json": "ca058b27bb38c7367f574a462c9ab6744a2f3a9d5efa1f87b97e9bac1fac2c8e",
+    "docs/v3_multispecies_candidates.tsv": "e690a044ce5e5fda436e80b0fc0551767a0e386c22a11e24e6dd1bd6f15999d2",
+    "bench/run_real_rnaseq_assemblers.py": "fe19e0af2318f39bbc9651a24896b63d02827a5850b0e58f890c8acb6ccaf0e4",
+    "bench/sample_nested_pairs.py": "083d537dd9163a2590ba9cc54e52787ee4bbfe52a5130cbac5d3336e2e5b7fb9",
+    "bench/one_to_one_recovery.py": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+    "bench/prokaryotic_recovery.py": "fc832040626244326fc3b40ed5140edb23b6f1ea0e07612f84d0fda5626a52e7",
+    "bench/evaluate_real_rnaseq_assemblies.py": "178ea410fc6c5ae3644b09df2594bed6c91b7adadca1450883490e7640ed8597"
+  },
+  "image_sha256": "9d0ab4221e9a3c1ddeae072f30c983a0a99858e56b9fd250cd73a02ec0e07037",
+  "external": {
+    "rnaspades": {
+      "version": "SPAdes genome assembler v4.3.0 [rnaSPAdes mode]",
+      "sha256": "1e4b04612721e15afe6b9181ffdace2d4950af37ed8b3f6a2719febee29c63d8"
+    },
+    "translig": {
+      "version": "** The current version of TransLiG is v1.3 **",
+      "sha256": "45cdcc7c5f448c61d99371bfe7160b10e5751a1c28676c347a560fb540a480d7"
+    },
+    "rnabloom": {
+      "version": "Picked up JAVA_TOOL_OPTIONS: -Xmx8g -Xms8m -XX:ActiveProcessorCount=4 -XX:MaxDirectMemorySize=6g RNA-Bloom v2.0.1 Ka Ming Nip, Canada's Michael Smith Genome Sciences Centre, BC Cancer Copyright 2018-present",
+      "sha256": "aa3b6c4c2049f47abcf23309f8c560bfd9f5b5eb496f14c37d96b36d451960ce"
+    }
+  },
+  "target": 5000000,
+  "seed": 20261221,
+  "methods": [
+    "mintx-v3",
+    "rnaspades",
+    "translig",
+    "rnabloom"
+  ],
+  "queue": "mjobs.q",
+  "slots": 4,
+  "gb_per_slot": 5,
+  "max_jobs": 1,
+  "job_hours": 17,
+  "tool_minutes": 180,
+  "warmups": 1,
+  "measurements": 3,
+  "prior_pairs": 159667233,
+  "prior_bytes": 21596401979,
+  "samples": [
+    {
+      "position": 1,
+      "run": "SRR12023559",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_034140825.1",
+      "index_sha256": "358fe6a81cff8bfc0fde86c7a636552c380770b466d20e048f5cb18c5c23758a",
+      "raw": [
+        {
+          "md5": "6209a24444a05b227eb983545140c0d2",
+          "sha256": "d695c70d41295518bd750c4bf8eb7527c1047d008466a3e76abb904aefc6e1e7",
+          "bytes": 1204983682
+        },
+        {
+          "md5": "573bb179dfc457744cf39a1bd117b058",
+          "sha256": "3c3d43bfcf522a4c9358ef220a13589d4a4158550bd506d133a8c5c9466815ae",
+          "bytes": 1240169835
+        }
+      ],
+      "prior_qc": {
+        "pairs": 18930413,
+        "lengths": [
+          {
+            "150": 18930413
+          },
+          {
+            "150": 18930413
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "6209a24444a05b227eb983545140c0d2",
+          "573bb179dfc457744cf39a1bd117b058"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "8cbd25e44e465b84b700d09da3aa52a2a245a7b1740fa1333fa41c7fb36e4260",
+              "413761807baf697af8602a4355515e49064a0395fea0c7ffe98c061c02b46c61"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 2,
+      "run": "SRR8306012",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000002595.2",
+      "index_sha256": "89d8a55cf776af52360dd36c7b94c0bdbbfcc291e0238cee9821f24df0529e2b",
+      "raw": [
+        {
+          "md5": "cf74cce3184ddfa16ee49a352676a614",
+          "sha256": "07dcb57f77207a775293adf85b56e08da70d5fe09a2ffd770a96b93ba353522c",
+          "bytes": 878242445
+        },
+        {
+          "md5": "7f209c16d9f976e222a6e277b6a4cc84",
+          "sha256": "88f275a7fa91dd5de258b51d14378df2c63a97802017c9b8b5c246caeaf443dd",
+          "bytes": 973163009
+        }
+      ],
+      "prior_qc": {
+        "pairs": 10669955,
+        "lengths": [
+          {
+            "150": 10669955
+          },
+          {
+            "150": 10669955
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "cf74cce3184ddfa16ee49a352676a614",
+          "7f209c16d9f976e222a6e277b6a4cc84"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "c517340255392c1cd6af8d950b8d4095ef5efd2927ceb947964acc70a3d305c8",
+              "6323427adfce25deb486b030de3eb4faa090f66dbbb2b2cfd149cdfd100e7c81"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 3,
+      "run": "SRR9945457",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000188695.1",
+      "index_sha256": "d75243ed64d08d03d8cc8bc994e4e261fce8ec84aa6b971a7861f5fdf1d98cfd",
+      "raw": [
+        {
+          "md5": "8b6f3048c490cd7080e4c02754abb17c",
+          "sha256": "3ff71c973452cba43f83cfd30c9bfa24001e2b0556cc704226c1c92fa8eb91b8",
+          "bytes": 376482068
+        },
+        {
+          "md5": "03c7bf83443317c781c3620d01501c1d",
+          "sha256": "1e5d868b520f4a619c0103290dd258caf07ad6c318e74aa52603db9b05f8c3d1",
+          "bytes": 397165078
+        }
+      ],
+      "prior_qc": {
+        "pairs": 7815736,
+        "lengths": [
+          {
+            "100": 7815736
+          },
+          {
+            "100": 7815736
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "8b6f3048c490cd7080e4c02754abb17c",
+          "03c7bf83443317c781c3620d01501c1d"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 200000000,
+            "sha256": [
+              "82992f6050bc948272d0e79f9f4989a406d88d8b46a0f45083942ef55f36f713",
+              "e5b1b0508d73de259381068cc9156aaae1e5fcef1817f8d9cf3332eb3f4c1749"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 4,
+      "run": "SRR26924267",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000189635.1",
+      "index_sha256": "04d2a538d1a2baccec93ddfc25324a6f7b998032380b2638aa5b602988cc5a38",
+      "raw": [
+        {
+          "md5": "a273b83946233afe6fb9a582c1c3eb04",
+          "sha256": "c30d96a4b0706d0a656b463dfc166c1f2569c911653d042f5a460c5d4dec1b98",
+          "bytes": 761745197
+        },
+        {
+          "md5": "cddc5905ae58f3064a2a4d5f2b974a91",
+          "sha256": "47b2db081d5d8fe9cb0ff17d5f66acd57ec06e3be9719c8359b7ca6eb9d0e076",
+          "bytes": 826546253
+        }
+      ],
+      "prior_qc": {
+        "pairs": 9692168,
+        "lengths": [
+          {
+            "150": 9692168
+          },
+          {
+            "150": 9692168
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "a273b83946233afe6fb9a582c1c3eb04",
+          "cddc5905ae58f3064a2a4d5f2b974a91"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "e802623dd90164038437403417bfad4474a9378a4c4e7aa2741bf1366894ed7c",
+              "2073ce53a6694047509a37bdaa6cb3dd39badc68d8f28bfa31bef8840745b903"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 5,
+      "run": "SRR31059543",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000004695.1",
+      "index_sha256": "cfedc0df7eb331678ad4fb2a597e8e709321976285ffb75757a45896d4ac7425",
+      "raw": [
+        {
+          "md5": "972912a481e0f77b8d8e2995720ad6a4",
+          "sha256": "683651db1801856f4ffd96d09fe1d9ae2037a44e52881811889c6700879dfb41",
+          "bytes": 909377541
+        },
+        {
+          "md5": "fc96dabe90ca5504d2bbe61f64a42fcd",
+          "sha256": "ca00eb57caaa0888d798148f24ccf1a8697705df76e1c21787cad6b371659474",
+          "bytes": 914559042
+        }
+      ],
+      "prior_qc": {
+        "pairs": 13448221,
+        "lengths": [
+          {
+            "151": 13448221
+          },
+          {
+            "151": 13448221
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "972912a481e0f77b8d8e2995720ad6a4",
+          "fc96dabe90ca5504d2bbe61f64a42fcd"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 302000000,
+            "sha256": [
+              "43e4362c37bd9bef8b8521c2a6ef808b3463bcd8b8735308fc2dbc15bab0c6d3",
+              "5b8d2eabae7d490fe9a6cf29f710e54ca1bf68c14e2053af740923baa127bba0"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 6,
+      "run": "SRR10584696",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000372725.1",
+      "index_sha256": "fcc1ebf671d862f5b59be80d70c31ec4f66d5e330c67d74d8b47b5d8b64f78dd",
+      "raw": [
+        {
+          "md5": "5d235eb98a3bb99a58fe253b021af41f",
+          "sha256": "b5148c3529240457e54c992cfb53f09835e3142cd222f69bd9662a3615974c87",
+          "bytes": 531500464
+        },
+        {
+          "md5": "4e3bab0417a8f2d927084889d942d1f7",
+          "sha256": "d09b449c66d77a7406030d7ae32f0e8a51d7645e9adf582c7235918d4894c025",
+          "bytes": 529767777
+        }
+      ],
+      "prior_qc": {
+        "pairs": 10445290,
+        "lengths": [
+          {
+            "100": 10445290
+          },
+          {
+            "100": 10445290
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "5d235eb98a3bb99a58fe253b021af41f",
+          "4e3bab0417a8f2d927084889d942d1f7"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 200000000,
+            "sha256": [
+              "5f8bb09219f8ed97bc95e122fb54312a1c737cb51ec042ac0e386f681d65a951",
+              "bfa5efd14d96a5563b54786739d4ef60d5e9e6054b0189c1ae7c8de7aaa6177f"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 7,
+      "run": "SRR6475615",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000315625.1",
+      "index_sha256": "8761ee6531bd3bc18e11e57995ded07ddee514474171f8dfe3a05717a91882a2",
+      "raw": [
+        {
+          "md5": "b100a6827b69d2df27f0e7d571479845",
+          "sha256": "33396f78ac540cf37b68da9536b791267f2a5a4d3326152968b34c7418a8cc56",
+          "bytes": 1410687596
+        },
+        {
+          "md5": "f7fbf40888b958f1764a08f8d00bad94",
+          "sha256": "d9876f2943c5e6d08302a66d4129e26beb0fb549640f7275ec953dd3a36e7238",
+          "bytes": 1383801460
+        }
+      ],
+      "prior_qc": {
+        "pairs": 17056967,
+        "lengths": [
+          {
+            "101": 17056967
+          },
+          {
+            "101": 17056967
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "b100a6827b69d2df27f0e7d571479845",
+          "f7fbf40888b958f1764a08f8d00bad94"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 202000000,
+            "sha256": [
+              "7b16296a5d59e65bf5b985f857eee014bc6685ef9297fddfe514e8613326ed0f",
+              "f3cf1d8e4415cfd86c21fd2f6b178b7585fc2ff49741ad3e9629376a43927894"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 8,
+      "run": "SRR32097004",
+      "group": "eukaryote",
+      "organism": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000004985.1",
+      "index_sha256": "3857e48342e4ce53a48f3acdd078c639bfe842bc5964524e540daef4d21106af",
+      "raw": [
+        {
+          "md5": "e63a0ae611603c28d8cce8e5b6bb0767",
+          "sha256": "37c263a993ac6ca7b45902d9dab2d22166128ac884fa404e52a92cc9e4dd427b",
+          "bytes": 641920777
+        },
+        {
+          "md5": "c3f0f76d64ffe6cf22bb053946cfefb4",
+          "sha256": "fc1cd1807176ffec74c785359ddf69beaf8d55efd23a0bb411df20995481b647",
+          "bytes": 650287797
+        }
+      ],
+      "prior_qc": {
+        "pairs": 9185955,
+        "lengths": [
+          {
+            "150": 9185955
+          },
+          {
+            "150": 9185955
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "e63a0ae611603c28d8cce8e5b6bb0767",
+          "c3f0f76d64ffe6cf22bb053946cfefb4"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "0a63194423604e00b6e9919b2bda53550931e5544e2bdb26f275880a84a7f2a4",
+              "9dd8865d3304a1836933847a6f8c81cca1eaddde5deabf9501af951666f4e8ab"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 9,
+      "run": "SRR32251897",
+      "group": "bacterium",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000005845.2",
+      "index_sha256": "8020a32660f87517333b3d88e8f4d575eeb36296d4cdd187ae0c109e9d53ce92",
+      "raw": [
+        {
+          "md5": "89dbc1c503e986b8569d33bf3ccb9f06",
+          "sha256": "305109654fe368a8ec5c081eeb3fa7ccf4d20df4b6835ac2bc33290bcf5cf880",
+          "bytes": 337938242
+        },
+        {
+          "md5": "05ebcb6ec1dcf51d09e50e7ec9b0b7d7",
+          "sha256": "f6679d10ce0de503677f59e555f80a9731db7e28effed86226fb944d427f1578",
+          "bytes": 342171804
+        }
+      ],
+      "prior_qc": {
+        "pairs": 6373054,
+        "lengths": [
+          {
+            "150": 6373054
+          },
+          {
+            "150": 6373054
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "89dbc1c503e986b8569d33bf3ccb9f06",
+          "05ebcb6ec1dcf51d09e50e7ec9b0b7d7"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "afd0b26ef6688a89d77ab1655693b1e9c5b4844d7dcf3519f03563c12757ac5e",
+              "050428a741a6d21ae2875e178318cf1e76e567902bf2e2c39c209586d314d576"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 10,
+      "run": "DRR191208",
+      "group": "bacterium",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009045.1",
+      "index_sha256": "ca68a5768d095fc60c4e46a6e3aacb38317c0a7767ba9be94f8ee00115500d65",
+      "raw": [
+        {
+          "md5": "fb1d3613d65abea54e59a463d39828e5",
+          "sha256": "6e341ba07a667412442657e10953a13d3620c1340d5a84a0135d4760743da415",
+          "bytes": 500294726
+        },
+        {
+          "md5": "664f955fb5149c8dd59d8deeaba8e43a",
+          "sha256": "087a8d1e8301a845198c069933b21adc5e3308d86673b6d942c3c7b38987e95c",
+          "bytes": 504248649
+        }
+      ],
+      "prior_qc": {
+        "pairs": 6491544,
+        "lengths": [
+          {
+            "100": 6491544
+          },
+          {
+            "100": 6491544
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "fb1d3613d65abea54e59a463d39828e5",
+          "664f955fb5149c8dd59d8deeaba8e43a"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 200000000,
+            "sha256": [
+              "1748914591dc8a3be107a3dc6ab5f3432e468211097f4ebd93a7f367364c02b3",
+              "88bcbb5a623654abd69f8dc793581190f95f3472a1b026b8cd84c788f651e9f9"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 11,
+      "run": "SRR14352896",
+      "group": "bacterium",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009725.1",
+      "index_sha256": "ee3c39a473fb2646d972b7c7e17b56dfb245190260710b18d342b0c3cdbf8c60",
+      "raw": [
+        {
+          "md5": "392338ccbf1ce2e4831d78d7d6f7f88b",
+          "sha256": "920e977df95e770c559ec4d9cbdc8e31955c3c76b2472a6eb04a00622bd4d90f",
+          "bytes": 452499804
+        },
+        {
+          "md5": "0f16854879374aea126f9b47f1910421",
+          "sha256": "fb88f7b6a10e01ef744b46f8f4b8868fe33abcb278a01bd8f9c50d8280eb9966",
+          "bytes": 467619551
+        }
+      ],
+      "prior_qc": {
+        "pairs": 7630444,
+        "lengths": [
+          {
+            "150": 7630444
+          },
+          {
+            "150": 7630444
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "392338ccbf1ce2e4831d78d7d6f7f88b",
+          "0f16854879374aea126f9b47f1910421"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "9faac289313bc648037ebcb8f4e1ae09b971e7136ae7c3b15e985bc5e9a2c2a7",
+              "b12b45dcc0f66e53e9ae28458fc16c266d0f668474d8030f47a374a04b335d5e"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 12,
+      "run": "SRR24874357",
+      "group": "bacterium",
+      "organism": "prokaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000203835.1",
+      "index_sha256": "502f0eebc7f8d3981488255a37b449be87f6d8b984a1dda05e6646c908dc393b",
+      "raw": [
+        {
+          "md5": "9dfd6b6113648d329a79ea88f7fbb382",
+          "sha256": "ca779baa53b511c42d15969526498effbae1ade6c203ced3e32c46e0574df85d",
+          "bytes": 456167929
+        },
+        {
+          "md5": "d84095380d6285eb8945568773424ebe",
+          "sha256": "2e4c00f53dabef855f34a58135e9243c219c9ff4bd421429b37889990fa88ed2",
+          "bytes": 457517795
+        }
+      ],
+      "prior_qc": {
+        "pairs": 8592743,
+        "lengths": [
+          {
+            "150": 8592743
+          },
+          {
+            "150": 8592743
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "9dfd6b6113648d329a79ea88f7fbb382",
+          "d84095380d6285eb8945568773424ebe"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "6b382acd1bbd1aa74956fbd564245c5b6b77dbfa6db350341cf31eab24dbf485",
+              "ca8bf13df11e3e7eef821b28bfb8142b9bd8aee2d958ca0a78227369ce2ba3ce"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 13,
+      "run": "SRR5441788",
+      "group": "bacterium",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_020546685.1",
+      "index_sha256": "3c19e0189d6ed0fe23ca0387b062809d31a02932988fcac6663a7e50c0ad3300",
+      "raw": [
+        {
+          "md5": "72e29cda04579e119d404c0793e4461f",
+          "sha256": "ed1797727abd947708c0f43ebf478788e19a889ba6cb4f576815b6e1529ef194",
+          "bytes": 690440646
+        },
+        {
+          "md5": "e2113811916a3147f5495987917d5d8e",
+          "sha256": "3f56b6c7f22241dd2d4c662771b1ebd578b50af2844c7a2b2ba3de6e59f3cb19",
+          "bytes": 850733195
+        }
+      ],
+      "prior_qc": {
+        "pairs": 9461470,
+        "lengths": [
+          {
+            "150": 9461470
+          },
+          {
+            "150": 9461470
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "72e29cda04579e119d404c0793e4461f",
+          "e2113811916a3147f5495987917d5d8e"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "a965db29d148c8ff52311437334c9b57a2ff40917d19c76f0672a42198554c8c",
+              "0e44aae36f83b9589a510e5e344199e24e3d347901d39cae726def46029b9230"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 14,
+      "run": "SRR11747727",
+      "group": "archaeon",
+      "organism": "prokaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000025685.1",
+      "index_sha256": "c203a53bfa2b93b7ebe04aab63e277758eb1708acf4027a45a0eab3e515d9d29",
+      "raw": [
+        {
+          "md5": "e6ef8c82451e4eedeb9dc0602dcc2cc6",
+          "sha256": "fd7a82c8a496221ae0f5f4faa5cea287a83d61c920cd2afa217f2dc906d5786d",
+          "bytes": 402240840
+        },
+        {
+          "md5": "0a7af43845407786e057e5f870c18db7",
+          "sha256": "8fa8458d9c2df7211439da6b862f1ffc38eb67a2f4d4e374b1b556d3118907be",
+          "bytes": 423047751
+        }
+      ],
+      "prior_qc": {
+        "pairs": 7920254,
+        "lengths": [
+          {
+            "150": 7920254
+          },
+          {
+            "150": 7920254
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "e6ef8c82451e4eedeb9dc0602dcc2cc6",
+          "0a7af43845407786e057e5f870c18db7"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "c6392eb912392fc55b14c56c3900f45e6126d44383aec36b744570d394e3fe83",
+              "1412b08fdd3c93c8ce218b614e9ac152b9af299793c40d9881dd3bd340df7185"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 15,
+      "run": "DRR1063495",
+      "group": "archaeon",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000012285.1",
+      "index_sha256": "4e4fd7439ca9514c8f3ea1f4d1c44ea7196a438f87fc7bd7a5a92c5b7fa9fa55",
+      "raw": [
+        {
+          "md5": "62720d3165149c5de7bd873ca61008ba",
+          "sha256": "61b6e8c950742fcaebb0cdf7a18b863d308c345a1f3212c5703327d95cd69ff0",
+          "bytes": 443721536
+        },
+        {
+          "md5": "712b0c16c23ed564c728aa1b4bced8fe",
+          "sha256": "525b01b28d1b4ed92ca50c6292ac4ff464a44089862ee3fca2c0fa123954d527",
+          "bytes": 463316303
+        }
+      ],
+      "prior_qc": {
+        "pairs": 8385893,
+        "lengths": [
+          {
+            "150": 8385893
+          },
+          {
+            "150": 8385893
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "62720d3165149c5de7bd873ca61008ba",
+          "712b0c16c23ed564c728aa1b4bced8fe"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 300000000,
+            "sha256": [
+              "5171a9b6cbf02c3ff952ce4847aa1ee6f973d15f37233d03836ef858686af217",
+              "310e1108938f92525eb7d5bfc61101dce869760379d211c990e51e3065831d94"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    },
+    {
+      "position": 16,
+      "run": "SRR10586505",
+      "group": "archaeon",
+      "organism": "prokaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000011585.1",
+      "index_sha256": "b63f08c06370a0dd9e7ca46af8498f9ea27673bb7466ff8a9ed8d1919dc2d3db",
+      "raw": [
+        {
+          "md5": "3b4ea084ffee30666b92ef77b7efc195",
+          "sha256": "4807e96abb4841886833081f56ae0fc30fa9e9eb3cb688cf43c7416b7ae3522a",
+          "bytes": 544434106
+        },
+        {
+          "md5": "b4eb3ed26c03364f693382075822c0d9",
+          "sha256": "c472bc133f34ffe80410eb2b9d06ea6b1b5d7e9db959bd6da7c74458f5c085fd",
+          "bytes": 629609081
+        }
+      ],
+      "prior_qc": {
+        "pairs": 7567126,
+        "lengths": [
+          {
+            "150": 7567041,
+            "124": 2,
+            "130": 74,
+            "136": 9
+          },
+          {
+            "150": 7567052,
+            "130": 74
+          }
+        ],
+        "seed": 20261221,
+        "md5": [
+          "3b4ea084ffee30666b92ef77b7efc195",
+          "b4eb3ed26c03364f693382075822c0d9"
+        ],
+        "samples": {
+          "1000000": {
+            "bases": 299999480,
+            "sha256": [
+              "1d0fe86720bb68af3ac58722595790248e38f0f7fcb8fa4bd7ed2815194756b0",
+              "e29c6254cf34873ae4824ef1bf3d489cc99e73303c97985b3cfabfcd42f1d8e0"
+            ]
+          }
+        }
+      },
+      "shortfall": 0
+    }
+  ]
+}

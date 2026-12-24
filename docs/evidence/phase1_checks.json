@@ -1,0 +1,95 @@
+{
+  "date": "2026-12-24",
+  "scope": "Frozen snapshot, read-only panel preflight and live launch. See phase1_status.json for dispatch.",
+  "snapshot_commit": "b539291267ec5f771d1eb2b82a1002069af696c0",
+  "source_manifest_sha256": "b7e4a1b267ce32490b2bda0ae1c8197f038603b6b26fe5c46a51e3028c1eef2e",
+  "lock_sha256": "dd5fb7fe02c9908d6addf1b25e0c1fd50e6f4ff3e72dcdd7aba01710b7773151",
+  "package_sha256": "6d03cb02338a00d3ff05da8217b67a13fc630033006a12e52446b87be2e5ea9a",
+  "shirokane_metadata": {
+    "runs": 16,
+    "mates": 32,
+    "compressed_bytes": 21596401979,
+    "prior_pairs": 159667233,
+    "minimum_prior_pairs": 6373054,
+    "prior_qc_sha256": "6f4870c83eeca26c01ad1af218b2699df055f5f00c1d83ddfdf665272fdd788b",
+    "fresh_fastq_verified": false,
+    "prior_shortfalls": 0
+  },
+  "ssh_warning": "The SSH client warned that the negotiated key exchange was not post-quantum.",
+  "local": {
+    "os": "Darwin",
+    "architecture": "arm64",
+    "python": "3.14.7",
+    "rust": "1.94.0",
+    "cargo": "1.94.0",
+    "locked_dependencies": 76,
+    "cargo_commands": [
+      "test --workspace --all-targets --locked --offline -j4",
+      "test --workspace --doc --locked --offline -j4",
+      "build --release --bin mintx --locked --offline -j4"
+    ],
+    "rust_passed": 334,
+    "rust_failed": 0,
+    "rust_ignored": 0,
+    "release_sha256": "89d1cb62c036d0e657f8c6d6de4d093d94c6de32a81d944e1f2de68743f403e5",
+    "python_passed": 23,
+    "python_failed": 0,
+    "shellcheck": "passed",
+    "bash_syntax": "passed",
+    "test_warnings": 0,
+    "synthetic_sampling": {
+      "pairs": 5000101,
+      "length_per_mate": 4,
+      "seed": 20261221,
+      "ordered_unique_per_mate": 5000000,
+      "nested_prior_per_mate": 1000000
+    },
+    "synthetic_assembly": {
+      "tool": "mintx 0.3.11",
+      "transcripts": 12,
+      "paired_fragments": 3000,
+      "threads": 4,
+      "matching_runs": 2,
+      "assembly_sha256": "1785215b66526af3b6d489683fc10783556978e7d1815d4f633678a816b36748",
+      "seed": 1
+    },
+    "simulated_endpoints": "Local ZIP transfer, readback, hash and cleanup tests with scheduler and mount mocked",
+    "python_commands": [
+      "PYTHONPATH=. /opt/benchmark/user/miniforge3-arm64/bin/python3 -B -m unittest discover -s bench -p 'test_phase1*.py'",
+      "python3 -BS -W error -m unittest discover -s bench -p 'test*.py' -v"
+    ]
+  },
+  "status": "launched",
+  "live_qnap_proof": {
+    "unit": "probe",
+    "job": "137114846",
+    "exit": "0",
+    "clean": true,
+    "file": "probe.9936a5dc2f3804e4b2e31fd59c1af35a.zip",
+    "sha256": "374ea3f4c9fd7062c615a250f870d6322f5b3f7beb6507f6e13026537fe8adde",
+    "status": "ok"
+  },
+  "linux_build_verified": true,
+  "public_5m_results": 0,
+  "job_ids": [
+    "137114846",
+    "137114858",
+    "137115000"
+  ],
+  "linux_build": {
+    "unit": "build",
+    "job": "137114858",
+    "exit": "0",
+    "clean": true,
+    "file": "build.ce3565e0e87429ca22c63aebe61c0f1c.zip",
+    "sha256": "2f90e33bb692ef0306583ed8c68bce6e1c0400ebc4fe96753bc0315c20d65c42",
+    "status": "ok",
+    "mintx": "1afc57d938caa03eac2c1c44a32202f16c641b0aabbb48300c4dafb3e2bdc341",
+    "tests_passed": 333,
+    "failed": 0,
+    "ignored": 0,
+    "warnings": 0,
+    "verified_vendor_files": 4330,
+    "platform_difference": "Only macOS runs uncorrected_graph_uses_anonymous_arrays_only_for_handoff. Remaining all-targets names matched."
+  }
+}
