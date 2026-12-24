@@ -92,14 +92,14 @@ impl Array<u32> {
         }
         vec![empty; n].into()
     }
+}
 
+impl<T: Plain> Array<T> {
     #[cfg(test)]
     pub fn is_anonymous(&self) -> bool {
         self.mapping.as_ref().is_some_and(|m| m.file.is_none())
     }
-}
 
-impl<T: Plain> Array<T> {
     pub fn disk_bytes(&self) -> u64 {
         self.mapping
             .as_ref()

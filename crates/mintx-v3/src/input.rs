@@ -55,6 +55,113 @@ pub(crate) struct Input {
     clipped_bases: u64,
 }
 
+// A FASTQ pair owns six allocations on the reader. Moving those records to
+// other threads to grow and free them can serialize the allocator. After
+// mate validation only the bases, qualities and fragment boundaries matter.
+enum Batch {
+    Direct(Vec<Fragment>),
+    Handoff {
+        bytes: Vec<u8>,
+        lengths: Vec<(Lengths, Option<Lengths>)>,
+    },
+}
+
+struct Lengths {
+    seq: usize,
+    qual: Option<usize>,
+}
+
+impl Lengths {
+    fn append(bytes: &mut Vec<u8>, read: &Record) -> Self {
+        bytes.extend_from_slice(&read.seq);
+        let qual = read.qual.as_ref().map(|q| {
+            bytes.extend_from_slice(q);
+            q.len()
+        });
+        Self {
+            seq: read.seq.len(),
+            qual,
+        }
+    }
+
+    fn restore(self, bytes: &mut &[u8], read: &mut Record) {
+        let mut copy = |dest: &mut Vec<u8>, len| {
+            let (part, rest) = bytes.split_at(len);
+            dest.clear();
+            dest.extend_from_slice(part);
+            *bytes = rest;
+        };
+        copy(&mut read.seq, self.seq);
+        if let Some(len) = self.qual {
+            copy(read.qual.get_or_insert_with(Vec::new), len);
+        } else {
+            read.qual = None;
+        }
+    }
+}
+
+impl Batch {
+    fn new(handoff: bool) -> Self {
+        if handoff {
+            Self::Handoff {
+                bytes: Vec::new(),
+                lengths: Vec::new(),
+            }
+        } else {
+            Self::Direct(Vec::new())
+        }
+    }
+
+    fn push(&mut self, fragment: Fragment) {
+        match self {
+            Self::Direct(records) => records.push(fragment),
+            Self::Handoff { bytes, lengths } => {
+                let left = Lengths::append(bytes, &fragment.left);
+                let right = fragment.right.as_ref().map(|r| Lengths::append(bytes, r));
+                lengths.push((left, right));
+            }
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Direct(records) => records.len(),
+            Self::Handoff { lengths, .. } => lengths.len(),
+        }
+    }
+
+    fn visit(self, mut visit: impl FnMut(&mut Record, Option<&mut Record>)) {
+        match self {
+            Self::Direct(records) => {
+                for mut f in records {
+                    visit(&mut f.left, f.right.as_mut());
+                }
+            }
+            Self::Handoff { bytes, lengths } => {
+                // Reuse both records (including space for a merged insert)
+                // within this batch. Don't retain outliers across batches.
+                let empty = || Record {
+                    id: String::new(),
+                    seq: Vec::new(),
+                    qual: None,
+                };
+                let (mut left, mut right) = (empty(), empty());
+                let mut rest = bytes.as_slice();
+                for (a, b) in lengths {
+                    a.restore(&mut rest, &mut left);
+                    if let Some(b) = b {
+                        b.restore(&mut rest, &mut right);
+                        visit(&mut left, Some(&mut right));
+                    } else {
+                        visit(&mut left, None);
+                    }
+                }
+                debug_assert!(rest.is_empty());
+            }
+        }
+    }
+}
+
 impl Input {
     pub fn open(library: Library<'_>, trim_quality: bool) -> Result<Self> {
         ensure!(
@@ -105,7 +212,8 @@ impl Input {
         sample: Vec<Fragment>,
         size: usize,
         memory: MemoryLimit,
-    ) -> impl FnMut() -> Result<Option<Vec<Fragment>>> + '_ {
+        handoff: bool,
+    ) -> impl FnMut() -> Result<Option<Batch>> + '_ {
         let mut stream = sample.into_iter().map(Ok).chain(std::iter::from_fn(|| {
             let mut fragment = self.next().transpose()?;
             if let Ok(f) = &mut fragment {
@@ -117,7 +225,7 @@ impl Input {
         // budgeted batch at a whole fragment, including both mates.
         let base_limit = memory.bytes().map_or(usize::MAX, |_| size * 256);
         move || {
-            let mut records = Vec::new();
+            let mut records = Batch::new(handoff);
             let mut bases = 0usize;
             for result in stream.by_ref().take(size) {
                 let record = result.context("reading RNA fragments")?;
@@ -127,7 +235,7 @@ impl Input {
                     break;
                 }
             }
-            Ok((!records.is_empty()).then_some(records))
+            Ok((records.len() != 0).then_some(records))
         }
     }
 
@@ -150,7 +258,7 @@ impl Input {
         let (threads, size) = memory.plan(threads)?;
         pipeline(
             Source::Mapping,
-            self.batches(sample, size, memory),
+            self.batches(sample, size, memory, false),
             |batch, state: &mut (Worker, Overlap, Vec<u8>)| {
                 let (worker, overlap, first) = state;
                 let mut items = Vec::with_capacity(batch.len());
@@ -319,7 +427,6 @@ pub(crate) fn load(
     let (threads, size) = memory.plan(threads)?;
     stats.input_threads = threads;
     stats.batch_size = size;
-    let batch = input.batches(sample, size, memory);
     let mut builder = Builder::new(k);
     builder.budget(memory, library.scratch);
     if memory.bytes().is_some() {
@@ -360,7 +467,7 @@ pub(crate) fn load(
             .populate(count_workers, |counter| {
                 pipeline(
                     Source::Reads,
-                    batch,
+                    input.batches(sample, size, memory, false),
                     |records, worker| store(records, worker, &pairs),
                     |(batch, counts)| {
                         stats.add(counts);
@@ -409,9 +516,16 @@ pub(crate) fn load(
             threads,
         )?;
     } else {
+        // Skip the copies when preparation stays on the reader. Budgeted
+        // runs keep their original per-fragment release behavior.
+        let handoff = Source::Reads.workers(threads) != 0 && memory.bytes().is_none();
+        #[cfg(target_os = "macos")]
+        if handoff {
+            builder.reserve_handoff();
+        }
         pipeline(
             Source::Reads,
-            batch,
+            input.batches(sample, size, memory, handoff),
             |records, overlap| {
                 let mut prepared = pool.take();
                 let counts = merge(records, overlap, &pairs, |seq, last| {
@@ -457,11 +571,7 @@ impl InputStats {
     }
 }
 
-fn store(
-    records: Vec<Fragment>,
-    overlap: &mut Overlap,
-    pairs: &overlap::Sample,
-) -> (Stored, InputStats) {
+fn store(records: Batch, overlap: &mut Overlap, pairs: &overlap::Sample) -> (Stored, InputStats) {
     let mut batch = Stored::default();
     let counts = merge(records, overlap, pairs, |seq, last| batch.push(seq, last));
     (batch, counts)
@@ -494,6 +604,14 @@ enum Source {
     Mapping,
 }
 
+impl Source {
+    fn workers(self, threads: usize) -> usize {
+        // Reserve the caller and, unless mapping, the ordered writer.
+        let reserved = if matches!(self, Self::Mapping) { 1 } else { 2 };
+        threads.saturating_sub(reserved)
+    }
+}
+
 /// A reader, optional preparation workers and a single ordered graph writer.
 /// Each queue holds one batch. Dispatch and collect in the same round-robin
 /// order so vertex IDs, tie breaks and output order never depend on timing.
@@ -514,7 +632,7 @@ fn pipeline<I: Send, O: Send, State: Default>(
     let prepare = &prepare;
     std::thread::scope(|scope| {
         let mapping = matches!(source, Source::Mapping);
-        let workers = if mapping { threads - 1 } else { threads - 2 };
+        let workers = source.workers(threads);
         // Replaying the stored batches needs no dedicated I/O thread.
         // Give the caller the last preparation slot in each round.
         let local = workers == 0 || matches!(source, Source::Stored);
@@ -589,27 +707,22 @@ fn pipeline<I: Send, O: Send, State: Default>(
 }
 
 fn merge(
-    records: Vec<Fragment>,
+    records: Batch,
     overlap: &mut Overlap,
     pairs: &overlap::Sample,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
     let mut stats = InputStats::default();
     let mode = pairs.mode();
-    for Fragment {
-        mut left,
-        mut right,
-    } in records
-    {
+    records.visit(|left, right| {
         stats.records += 1;
         stats.bases += left.seq.len() as u64;
-        if let Some(b) = &mut right {
+        if let Some(b) = right {
             stats.records += 1;
             stats.bases += b.seq.len() as u64;
             b.reverse_complement_in_place();
-            if overlap.merge(&mut left, b, mode) {
+            if overlap.merge(left, b, mode) {
                 stats.merged += 1;
-                right = None;
             } else if let Some(n) = pairs.adapter_insert(&left.seq, &b.seq) {
                 // The two 5' ends delimit the insert. The right mate is
                 // already reversed. Preserve both observations and their
@@ -622,14 +735,15 @@ fn merge(
                     observe(&left.seq[..end], false);
                     observe(&b.seq[start..], true);
                 }
-                continue;
+                return;
+            } else {
+                observe(&left.seq, false);
+                observe(&b.seq, true);
+                return;
             }
         }
-        observe(&left.seq, right.is_none());
-        if let Some(b) = right {
-            observe(&b.seq, true);
-        }
-    }
+        observe(&left.seq, true);
+    });
     stats
 }
 
@@ -688,10 +802,13 @@ mod tests {
         ] {
             let mut input = Input::open(Library::new(&left, Some(&right)), false)?;
             let sample = vec![input.next()?.unwrap()];
-            let mut next = input.batches(sample, 4, memory);
+            let mut next = input.batches(sample, 4, memory, false);
             let mut batches = Vec::new();
             let mut i = 0;
             while let Some(batch) = next()? {
+                let Batch::Direct(batch) = batch else {
+                    panic!("expected original records")
+                };
                 batches.push(batch.len());
                 for f in batch {
                     assert_eq!(f.left.id, format!("r{i}"));
@@ -745,6 +862,81 @@ mod tests {
     }
 
     #[test]
+    fn handoff_overwrites_merged_records_and_preserves_missing_mates_and_qualities() {
+        let mut batch = Batch::new(true);
+        let mut expected = Vec::new();
+        for (i, n) in [85, 0, 13, 70_001, 1, 39].into_iter().enumerate() {
+            let record = |len, quality: bool| Record {
+                id: String::new(),
+                seq: vec![b"ACNTUG"[i]; len],
+                qual: quality.then(|| vec![b'!' + i as u8; len]),
+            };
+            let left = record(n, i % 2 == 0);
+            let right = (i != 2).then(|| record(7 + i, i % 3 == 0));
+            expected.push((left.clone(), right.clone()));
+            batch.push(Fragment { left, right });
+        }
+        let mut expected = expected.into_iter();
+        batch.visit(|left, right| {
+            let (a, b) = expected.next().unwrap();
+            assert_eq!(*left, a);
+            assert_eq!(right.as_deref(), b.as_ref());
+            if let Some(right) = right {
+                right.reverse_complement_in_place();
+                left.seq.extend_from_slice(&right.seq);
+                if let Some(q) = &mut left.qual {
+                    q.resize(left.seq.len(), b'!');
+                }
+            }
+        });
+        assert!(expected.next().is_none());
+    }
+
+    #[test]
+    fn handoff_drains_every_partial_round_after_a_slow_first_batch() -> Result<()> {
+        let threads = 8;
+        let workers = Source::Reads.workers(threads);
+        for count in 2 * workers..3 * workers {
+            let mut batches = (0..count).map(|i| {
+                let mut batch = Batch::new(true);
+                for f in reads(i + 1) {
+                    batch.push(f);
+                }
+                batch
+            });
+            let (ready, wait) = sync_channel(1);
+            let wait = std::sync::Mutex::new(wait);
+            let mut seen = Vec::new();
+            pipeline(
+                Source::Reads,
+                || Ok(batches.next()),
+                |batch, worker| {
+                    // Make the second worker finish preparation before the first starts.
+                    let n = batch.len();
+                    if n == 1 {
+                        wait.lock()
+                            .unwrap()
+                            .recv_timeout(std::time::Duration::from_secs(10))
+                            .unwrap();
+                    }
+                    let result = store(batch, worker, &overlap::Sample::default());
+                    if n == 2 {
+                        ready.send(()).unwrap();
+                    }
+                    result
+                },
+                |(_, stats)| {
+                    seen.push(stats.records);
+                    Ok(())
+                },
+                threads,
+            )?;
+            assert_eq!(seen, (1..=count as u64).collect::<Vec<_>>());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn pipeline_preserves_order_including_partial_rounds() {
         for source in [Source::Reads, Source::Stored, Source::Mapping] {
             for threads in [1, 2, 3, 4, 7] {
@@ -754,7 +946,9 @@ mod tests {
                     pipeline(
                         source,
                         || Ok(input.next()),
-                        |records, worker| store(records, worker, &overlap::Sample::default()),
+                        |records, worker| {
+                            store(Batch::Direct(records), worker, &overlap::Sample::default())
+                        },
                         |(_, stats)| {
                             seen.push(stats.records);
                             Ok(())
@@ -770,15 +964,27 @@ mod tests {
 
     #[test]
     fn pipeline_propagates_read_and_graph_errors_with_batches_in_flight() {
-        for source in [Source::Reads, Source::Stored, Source::Mapping] {
-            for threads in [1, 2, 3, 5] {
+        for (source, handoff) in [
+            (Source::Reads, false),
+            (Source::Reads, true),
+            (Source::Stored, false),
+            (Source::Mapping, false),
+        ] {
+            for threads in [1, 2, 3, 5, 8] {
+                let batch = || {
+                    let mut batch = Batch::new(handoff);
+                    for f in reads(3) {
+                        batch.push(f);
+                    }
+                    batch
+                };
                 let mut left = 20;
                 let error = pipeline(
                     source,
                     || {
                         ensure!(left > 0, "malformed record");
                         left -= 1;
-                        Ok(Some(reads(3)))
+                        Ok(Some(batch()))
                     },
                     |records, worker| store(records, worker, &overlap::Sample::default()),
                     |_| Ok(()),
@@ -788,7 +994,7 @@ mod tests {
                 assert_eq!(error.to_string(), "malformed record");
                 let error = pipeline(
                     source,
-                    || Ok(Some(reads(3))),
+                    || Ok(Some(batch())),
                     |records, worker| store(records, worker, &overlap::Sample::default()),
                     |_| anyhow::bail!("graph error"),
                     threads,

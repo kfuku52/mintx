@@ -611,7 +611,7 @@ fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
         )
     };
     let mut expected = None;
-    for workers in ["1", "2", "4", "6"] {
+    for workers in ["1", "2", "4", "6", "8"] {
         let output = run(workers);
         assert!(
             output.status.success(),
@@ -632,8 +632,83 @@ fn v3_batch_boundaries_leave_paths_and_evidence_unchanged() {
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("different record counts at pair 4100")
     );
+    // Forced correction samples just 4096 pairs. The error reaches the
+    // pipeline with the spectrum lanes and graph input workers running.
+    let output = assemble(dir, &["-2", "r2.fa", "-t", "8", "--correction", "on"]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("different record counts at pair 4100")
+    );
     let files = ["out.fa", "paths.gfa", "details.tsv"].map(|p| fs::read(dir.join(p)).unwrap());
     assert_eq!(files, expected.unwrap());
+}
+
+#[test]
+fn uncorrected_interleaved_batches_keep_quality_votes_and_reject_a_late_missing_mate() {
+    use std::fmt::Write;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let scratch = dir.join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    // Cross the sampling boundary and finish with one pair in a new batch.
+    // Alternate inserts that grow the left record with non-overlapping mates.
+    let mut input = String::new();
+    let right = reverse(&FRAGMENT[75..]);
+    let mut noisy = FRAGMENT[..120].to_owned();
+    noisy.replace_range(90..91, if &noisy[90..91] == "A" { "C" } else { "A" });
+    for i in 0..7169 {
+        let left = if i % 3 == 0 { &FRAGMENT[..70] } else { &noisy };
+        writeln!(input, "@r{i}/1\n{left}\n+\n{}", "5".repeat(left.len())).unwrap();
+        writeln!(input, "@r{i}/2\n{right}\n+\n{}", "I".repeat(right.len())).unwrap();
+    }
+    let run = |threads| {
+        assemble(
+            dir,
+            &[
+                "--interleaved",
+                "--correction",
+                "off",
+                "-t",
+                threads,
+                "--fragment-storage",
+                "disk",
+                "--scratch-dir",
+                "scratch",
+            ],
+        )
+    };
+    fs::write(dir.join("reads.fa"), &input).unwrap();
+    let mut expected = None;
+    for threads in ["1", "8"] {
+        let output = run(threads);
+        assert!(output.status.success(), "{output:?}");
+        let fasta = fs::read(dir.join("out.fa")).unwrap();
+        assert!(!fasta.is_empty());
+        let report = fs::read_to_string(dir.join("report.tsv")).unwrap();
+        assert!(report.contains("merged_pairs\t4779\n"), "{report}");
+        let counts = report
+            .lines()
+            .filter(|s| !s.starts_with("threads\t") && !s.contains("_ms\t"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let result = (fasta, counts);
+        if let Some(previous) = &expected {
+            assert_eq!(previous, &result);
+        }
+        expected = Some(result);
+    }
+    let saved = fs::read(dir.join("report.tsv")).unwrap();
+    input.push_str("@extra/1\nACGT\n+\nIIII\n");
+    fs::write(dir.join("reads.fa"), input).unwrap();
+    let failed = run("8");
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("missing interleaved mate at pair 7170")
+    );
+    assert_eq!(fs::read(dir.join("out.fa")).unwrap(), expected.unwrap().0);
+    assert_eq!(fs::read(dir.join("report.tsv")).unwrap(), saved);
+    assert!(scratch.read_dir().unwrap().next().is_none());
 }
 
 #[test]
@@ -709,7 +784,7 @@ fn v3_automatic_correction_is_deterministic_across_batches() {
     }
     fs::write(dir.join("reads.fa"), input).unwrap();
     let mut expected = None;
-    for threads in ["1", "2", "4"] {
+    for threads in ["1", "2", "4", "8"] {
         let result = assemble(
             dir,
             &[

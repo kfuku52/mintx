@@ -1,6 +1,6 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -502,7 +502,7 @@
+@@ -556,7 +556,7 @@
          vertex.key & !Vertex::KEY == 0 && !vertex.first.contains(&Handle::NONE)
      }
 
@@ -23,8 +23,8 @@
      let stage = Instant::now();
 --- a/crates/mintx-v3/src/simplify.rs
 +++ b/crates/mintx-v3/src/simplify.rs
-@@ -285,6 +285,7 @@
-             low_fraction: self.prune_low_fraction(&forks)?,
+@@ -368,6 +368,7 @@
+             low_fraction: self.prune_low_fraction(&forks, threads)?,
              ..Pruned::default()
          };
 +        crate::paths::probe::sparse(self, "fraction");

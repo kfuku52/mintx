@@ -2,6 +2,8 @@
 //! singleton observations may be the only evidence for a weakly expressed exon.
 use crate::graph::{Graph, Handle, STEP};
 
+const PARALLEL_FORKS: usize = 16_384;
+
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Pruned {
     pub low_fraction: usize,
@@ -20,6 +22,30 @@ struct Arm {
     count: u32,
 }
 
+#[derive(Clone, Copy)]
+enum Reason {
+    Tip,
+    Bubble,
+    Crossover,
+}
+
+#[derive(Clone, Copy)]
+struct Removal {
+    first: Handle,
+    span: usize,
+    reason: Reason,
+}
+
+impl Removal {
+    fn count(self, stats: &mut Pruned) {
+        match self.reason {
+            Reason::Tip => stats.tips += 1,
+            Reason::Bubble => stats.bubbles += 1,
+            Reason::Crossover => stats.crossovers += 1,
+        }
+    }
+}
+
 impl Arm {
     fn coverage(&self) -> f64 {
         self.mass as f64 / self.span as f64
@@ -30,24 +56,41 @@ impl Graph {
     /// In very abundant transcripts even an error can be observed repeatedly.
     /// Compare a branch only to a competing extension at the same position.
     /// Preserve well-supported alternatives regardless of the depth ratio.
-    fn prune_low_fraction(&mut self, forks: &[Handle]) -> anyhow::Result<usize> {
+    fn nominate(&self, v: Handle, weak: &mut Vec<Handle>) {
         const RATIO: u32 = 20;
         const MAX_MINOR: u32 = 15;
-        let mut weak = Vec::new();
-        for (i, &v) in forks.iter().enumerate() {
-            if i % 1024 == 0 {
-                self.checkpoint()?;
-            }
-            let highest = self.outgoing(v).map(|e| self.count(e)).max().unwrap();
-            let limit = MAX_MINOR.min(highest / RATIO);
-            if limit != 0 {
-                weak.extend(self.outgoing(v).filter(|&e| self.count(e) <= limit));
-            }
+        let highest = self.outgoing(v).map(|e| self.count(e)).max().unwrap();
+        let limit = MAX_MINOR.min(highest / RATIO);
+        if limit != 0 {
+            weak.extend(self.outgoing(v).filter(|&e| self.count(e) <= limit));
         }
+    }
+
+    fn prune_low_fraction(&mut self, forks: &[Handle], threads: usize) -> anyhow::Result<usize> {
+        let parts = if threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS {
+            let workers = threads.min(forks.len().div_ceil(8192));
+            let width = forks.len().div_ceil(workers);
+            crate::parallel::ordered(workers, |i| {
+                let mut weak = Vec::new();
+                for &v in &forks[i * width..((i + 1) * width).min(forks.len())] {
+                    self.nominate(v, &mut weak);
+                }
+                weak
+            })?
+        } else {
+            let mut weak = Vec::new();
+            for (i, &v) in forks.iter().enumerate() {
+                if i % 1024 == 0 {
+                    self.checkpoint()?;
+                }
+                self.nominate(v, &mut weak);
+            }
+            vec![weak]
+        };
         // Decide from the original counts on both strands, then unlink each
         // transition once even if both endpoints nominated it.
         let mut removed = 0;
-        for (i, edge) in weak.into_iter().enumerate() {
+        for (i, edge) in parts.into_iter().flatten().enumerate() {
             if i % 1024 == 0 {
                 self.checkpoint()?;
             }
@@ -102,9 +145,8 @@ impl Fork {
         }
     }
 
-    fn unchanged(&self, edited: &[u8], pass: u8) -> bool {
-        edited[self.vertex.index()] < pass - 1
-            && self.watch.iter().all(|v| edited[v.index()] < pass - 1)
+    fn untouched_since(&self, edited: &[u8], since: u8) -> bool {
+        edited[self.vertex.index()] < since && self.watch.iter().all(|v| edited[v.index()] < since)
     }
 
     /// Starting with the given edge, require min_count on each continuation.
@@ -213,7 +255,7 @@ impl Fork {
         (1..=1 + a.span / 25).contains(&differences)
     }
 
-    fn removable(&mut self, g: &Graph, arms: &mut Vec<Arm>, stats: &mut Pruned) -> Option<Arm> {
+    fn removable(&mut self, g: &Graph, arms: &mut Vec<Arm>) -> Option<Removal> {
         let limit = 3 * g.k + 2 * STEP;
         arms.clear();
         arms.extend(g.outgoing(self.vertex).map(|edge| g.arm(edge, limit)));
@@ -224,37 +266,41 @@ impl Fork {
             if a.span >= limit {
                 continue;
             }
-            if g.first(a.end) == Handle::NONE {
+            let reason = if g.first(a.end) == Handle::NONE {
                 if !self.weak_tip(g, a, main) {
                     continue;
                 }
-                stats.tips += 1;
+                Reason::Tip
             } else if arms[i + 1..]
                 .iter()
                 .any(|&b| self.minor_bubble(g, a, b, limit))
                 || self.nested_bubble(g, a, main)
             {
-                stats.bubbles += 1;
+                Reason::Bubble
             } else if a.span <= g.k + 2 * STEP + 5
                 && a.peak == 1
                 && main.count >= 6
                 && g.outgoing(a.end.rev()).any(|x| g.count(x) >= 6)
             {
-                stats.crossovers += 1;
+                Reason::Crossover
             } else {
                 continue;
-            }
-            return Some(a);
+            };
+            return Some(Removal {
+                first: a.first,
+                span: a.span,
+                reason,
+            });
         }
-        // Only stable forks need a record. Removing an arm already
-        // invalidates this fork by marking its start vertex.
+        // Keep dependencies for the next pass. Committing a removal
+        // already invalidates this fork by marking its start vertex.
         self.watch.extend(arms.iter().map(|a| a.end));
         None
     }
 }
 
 impl Graph {
-    fn remove_arm(&mut self, arm: Arm, edited: &mut [u8], pass: u8) {
+    fn remove_arm(&mut self, arm: Removal, edited: &mut [u8], pass: u8) {
         let mut remaining = arm.span;
         let mut edge = arm.first;
         // A hairpin can meet an already removed mirror edge. Never continue
@@ -267,6 +313,41 @@ impl Graph {
             self.remove(edge);
             edge = next;
         }
+    }
+
+    // Run the expensive walks against one immutable graph, then validate
+    // against earlier edits before committing in the original order.
+    fn predict(
+        &self,
+        forks: &mut [Fork],
+        predictions: &mut [Option<Removal>],
+        edited: &[u8],
+        pass: u8,
+        threads: usize,
+    ) -> anyhow::Result<()> {
+        // Walk lengths and fork degrees vary. Lock only to claim disjoint
+        // slices, so a slow walk cannot delay assignment of the next one.
+        let workers = threads.min(forks.len().div_ceil(2048));
+        let chunks = std::sync::Mutex::new(forks.chunks_mut(512).zip(predictions.chunks_mut(512)));
+        crate::parallel::ordered(workers, |_| {
+            let mut arms = Vec::new();
+            loop {
+                let next = chunks.lock().unwrap().next();
+                let Some((part, out)) = next else { break };
+                for (fork, result) in part.iter_mut().zip(out) {
+                    *result = None;
+                    if !fork.untouched_since(edited, pass - 1) && self.fork(fork.vertex) {
+                        *result = fork.removable(self, &mut arms);
+                        if result.is_some() {
+                            // A successful proposal also needs the endpoints
+                            // until we commit it. Intermediate vertices are linear.
+                            fork.watch.extend(arms.iter().map(|a| a.end));
+                        }
+                    }
+                }
+            }
+        })?;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -284,7 +365,7 @@ impl Graph {
         })?;
         let forks = parts.into_iter().flatten().collect::<Vec<_>>();
         let mut stats = Pruned {
-            low_fraction: self.prune_low_fraction(&forks)?,
+            low_fraction: self.prune_low_fraction(&forks, threads)?,
             ..Pruned::default()
         };
         let mut active = Vec::new();
@@ -299,25 +380,43 @@ impl Graph {
         let mut forks = active;
         let mut arms = Vec::new();
         let mut edited = vec![0_u8; self.vertices()];
-        // Keep the original vertex order and make edits immediately.
-        // A fork can depend on changes both earlier in this pass and
-        // later in the preceding pass. Pass one always visits every fork.
+        let mut parallel = threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS;
+        let mut predictions = Vec::new();
         for pass in 1..=20 {
-            let mut changed = false;
-            for (i, fork) in forks.iter_mut().enumerate() {
-                if i % 1024 == 0 {
-                    self.checkpoint()?;
+            let mut changes = 0;
+            // Bound proposal storage independently of graph size. Budgeted
+            // runs retain the original serial walk and remap checkpoints.
+            for group in forks.chunks_mut(131_072) {
+                if parallel {
+                    predictions.resize(group.len(), None);
+                    self.predict(group, &mut predictions, &edited, pass, threads)?;
                 }
-                if fork.unchanged(&edited, pass) || !self.fork(fork.vertex) {
-                    continue;
-                }
-                if let Some(arm) = fork.removable(self, &mut arms, &mut stats) {
-                    edited[fork.vertex.index()] = pass;
-                    self.remove_arm(arm, &mut edited, pass);
-                    changed = true;
+                for (i, fork) in group.iter_mut().enumerate() {
+                    if i % 1024 == 0 {
+                        self.checkpoint()?;
+                    }
+                    // Only an edit in this pass can invalidate a prediction.
+                    // This also covers a previously stable fork that became
+                    // eligible after the parallel walk. Never apply stale stats.
+                    let removal = if parallel && fork.untouched_since(&edited, pass) {
+                        predictions[i]
+                    } else {
+                        if fork.untouched_since(&edited, pass - 1) || !self.fork(fork.vertex) {
+                            continue;
+                        }
+                        fork.removable(self, &mut arms)
+                    };
+                    if let Some(arm) = removal {
+                        arm.count(&mut stats);
+                        edited[fork.vertex.index()] = pass;
+                        self.remove_arm(arm, &mut edited, pass);
+                        changes += 1;
+                    }
                 }
             }
-            if !changed {
+            // Once edits become sparse, avoid a second scan for validation.
+            parallel &= changes >= 2048;
+            if changes == 0 {
                 break;
             }
             forks.retain(|f| edited[f.vertex.index()] != pass || self.fork(f.vertex));
@@ -364,7 +463,7 @@ mod tests {
     fn rescan(g: &mut Graph) -> Pruned {
         let forks = g.states().filter(|&v| g.fork(v)).collect::<Vec<_>>();
         let mut stats = Pruned {
-            low_fraction: g.prune_low_fraction(&forks).unwrap(),
+            low_fraction: g.prune_low_fraction(&forks, 1).unwrap(),
             ..Pruned::default()
         };
         let mut edits = vec![0; g.vertices()];
@@ -375,7 +474,8 @@ mod tests {
                 if !g.fork(v) {
                     continue;
                 }
-                if let Some(arm) = Fork::new(v).removable(g, &mut arms, &mut stats) {
+                if let Some(arm) = Fork::new(v).removable(g, &mut arms) {
+                    arm.count(&mut stats);
                     g.remove_arm(arm, &mut edits, pass);
                     changed = true;
                 }

@@ -200,6 +200,16 @@ impl Builder {
         self.graph.dir = dir.map(ToOwned::to_owned);
     }
 
+    // After parallel handoff macOS can retain both raw graph vectors past
+    // compaction. Start at the smallest anonymous mapping (1 MiB per array
+    // of 16-byte records) and grow through extend_hint as in corrected replay.
+    #[cfg(target_os = "macos")]
+    pub fn reserve_handoff(&mut self) {
+        const RECORDS: usize = 1 << 16;
+        self.graph.vertices.reserve_hint(RECORDS);
+        self.graph.links.reserve_hint(RECORDS);
+    }
+
     /// Use the correction table size as a rough diversity estimate before
     /// replay. Two of the STEP + 1 submer positions select a closed syncmer.
     /// This is only a capacity hint. Repeats, ties and the different word
@@ -389,6 +399,10 @@ impl Builder {
 }
 
 impl Graph {
+    pub fn budgeted(&self) -> bool {
+        self.memory.bytes().is_some()
+    }
+
     pub fn disk_bytes(&self) -> u64 {
         self.vertices.disk_bytes() + self.links.disk_bytes()
     }
@@ -708,6 +722,33 @@ impl Graph {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn uncorrected_graph_uses_anonymous_arrays_only_for_handoff() -> Result<()> {
+        let reads = tempfile::NamedTempFile::new()?;
+        std::fs::write(
+            reads.path(),
+            b">r\nACGTAGCTATCGATCGAGCTAGCGATTAGCTAGGCTATCGATCGATCG\n",
+        )?;
+        let mut config = crate::Config::new(reads.path(), "out.fa");
+        config.correction = crate::Correction::Off;
+        config.k = 21;
+        let library = crate::Library::new(reads.path(), None);
+        let unlimited = MemoryLimit::default();
+        for (threads, memory, mapped) in [
+            (2, unlimited, false),
+            (3, unlimited, true),
+            (3, "1TiB".parse().unwrap(), false),
+        ] {
+            let (graph, _, _) = crate::input::load(&config, library, threads, memory)?;
+            assert!(graph.edges() > 0);
+            assert_eq!(graph.vertices.is_anonymous(), mapped);
+            assert_eq!(graph.links.is_anonymous(), mapped);
+            assert_eq!(graph.disk_bytes(), 0);
+        }
+        Ok(())
+    }
+
     #[test]
     fn prepared_buffers_return_empty_and_keep_capacity_only_for_ordinary_batches() {
         let pool = PreparedPool::new(MemoryLimit::default());
@@ -730,6 +771,38 @@ mod tests {
         batch.push(&[b'A'; 101], 25, true);
         budgeted.recycle(batch);
         assert_eq!(budgeted.take().seeds.capacity(), 0);
+    }
+
+    #[test]
+    fn earlier_removals_invalidate_reverse_forks_before_commit() -> Result<()> {
+        // Two forks per copy. The first removes the weakest incoming
+        // edge at v, changing which arm the reverse fork should remove.
+        // Leave a partial chunk after the last full worker assignment.
+        const COPIES: usize = 8203;
+        let build = || {
+            let mut b = Builder::new(25);
+            for i in 0..COPIES {
+                let [u, v, tip, a, z] = std::array::from_fn(|j| {
+                    b.index.intern(&mut b.graph.vertices, (5 * i + j) as u64)
+                });
+                for (from, to, count) in [(u, v, 1), (u, tip, 6), (a, v, 2), (z, v, 6)] {
+                    let edge = b.graph.connect(from, to, 3, 12);
+                    b.graph.links[edge.index()].count = count;
+                }
+            }
+            b.finish().0
+        };
+        let mut serial = build();
+        let expected = serial.simplify();
+        assert_eq!(expected.tips, 2 * COPIES);
+        for threads in [3, 8] {
+            let mut graph = build();
+            assert_eq!(graph.simplify_parallel(threads)?, expected);
+            for v in graph.states() {
+                assert!(graph.outgoing(v).eq(serial.outgoing(v)));
+            }
+        }
+        Ok(())
     }
 
     #[test]

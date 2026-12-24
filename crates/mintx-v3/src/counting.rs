@@ -32,11 +32,44 @@ pub(crate) struct Counter<T: Table> {
     routes: Vec<Route<T::Key>>,
 }
 
-// One allocation per flush can leave many more pages resident than the
-// bounded queue holds, particularly when freed by a different thread.
+// Send several small flushes in one message. Each lane keeps one job
+// under construction. A returned job supplies both it and its key buffers.
+type Job<K> = Vec<(usize, Vec<K>)>;
+
 struct Route<K> {
-    jobs: SyncSender<(usize, Vec<K>)>,
-    spare: Receiver<Vec<K>>,
+    jobs: SyncSender<Job<K>>,
+    spare: Receiver<Job<K>>,
+    filling: Job<K>,
+    used: usize,
+}
+
+impl<K> Route<K> {
+    fn push(&mut self, table: usize, batch: &mut Vec<K>, size: usize) {
+        if self.filling.is_empty() {
+            self.filling = self.spare.try_recv().unwrap_or_else(|_| {
+                // Four 4 KiB link batches or one 16 KiB spectrum batch.
+                let group = (16384 / size / size_of::<K>().max(1)).clamp(1, 4);
+                (0..group).map(|_| (0, Vec::with_capacity(size))).collect()
+            });
+        }
+        let (index, keys) = &mut self.filling[self.used];
+        *index = table;
+        std::mem::swap(batch, keys);
+        self.used += 1;
+        if self.used == self.filling.len() {
+            self.send();
+        }
+    }
+
+    fn send(&mut self) {
+        if self.used != 0 {
+            self.filling.truncate(self.used);
+            self.jobs
+                .send(std::mem::take(&mut self.filling))
+                .expect("counter disconnected");
+            self.used = 0;
+        }
+    }
 }
 
 impl<T: Table> Counter<T> {
@@ -77,17 +110,15 @@ impl<T: Table> Counter<T> {
             let table = &mut self.tables[if local { i / Self::LOCAL_STRIDE } else { i }];
             table.insert_batch(batch.drain(..));
         } else {
-            let route = &self.routes[i % self.routes.len()];
-            let spare = route
-                .spare
-                .try_recv()
-                .unwrap_or_else(|_| Vec::with_capacity(T::BATCH));
-            let keys = std::mem::replace(batch, spare);
-            route
-                .jobs
-                .send((i / self.routes.len(), keys))
-                .expect("counter disconnected");
+            let workers = self.routes.len();
+            self.routes[Self::owner(i, workers)].push(i / workers, batch, T::BATCH);
         }
+    }
+
+    // Rotate each row so that periodic prefixes don't all hit one
+    // lane. Each full row still places one table on each worker.
+    fn owner(i: usize, workers: usize) -> usize {
+        (i + i / workers) % workers
     }
 
     pub fn populate(
@@ -121,23 +152,32 @@ impl<T: Table> Counter<T> {
             let mut lanes: Vec<Vec<&mut T>> = (0..workers).map(|_| Vec::new()).collect();
 
             for (i, table) in tables.iter_mut().enumerate() {
-                lanes[i % workers].push(table);
+                lanes[Self::owner(i, workers)].push(table);
             }
             for mut lane in lanes {
                 let (jobs, rx) = sync_channel(QUEUE_DEPTH);
                 // Allow for the queue, the worker and the producer swapping
                 // out a full batch. Neither side waits for an empty buffer.
                 let (give_back, spare) = sync_channel(QUEUE_DEPTH + 2);
-                producer.routes.push(Route { jobs, spare });
+                producer.routes.push(Route {
+                    jobs,
+                    spare,
+                    filling: Vec::new(),
+                    used: 0,
+                });
                 std::thread::Builder::new().spawn_scoped(scope, move || {
-                    for (i, mut keys) in rx {
-                        let table = &mut lane[i];
-                        table.insert_batch(keys.drain(..));
-                        let _ = give_back.try_send(keys);
+                    for mut job in rx {
+                        for (i, keys) in &mut job {
+                            lane[*i].insert_batch(keys.drain(..));
+                        }
+                        let _ = give_back.try_send(job);
                     }
                 })?;
             }
             fill(&mut producer)?;
+            for route in &mut producer.routes {
+                route.send();
+            }
             producer.routes.clear();
             Ok::<_, anyhow::Error>(producer)
         })?;
@@ -207,9 +247,9 @@ mod tests {
                 let first: Vec<usize> = (0..Trace::BATCH).collect();
                 let ptr = first.as_ptr();
                 let jobs = &c.routes[0].jobs;
-                jobs.send((1, first)).unwrap();
+                jobs.send(vec![(1, first)]).unwrap();
                 for _ in 0..=QUEUE_DEPTH {
-                    jobs.send((1, Vec::new())).unwrap();
+                    jobs.send(vec![(1, Vec::new())]).unwrap();
                 }
                 for i in Trace::BATCH..2 * Trace::BATCH {
                     c.push(1, i);
@@ -221,6 +261,26 @@ mod tests {
             .unwrap()
             .into_tables();
         assert!(tables[1].0.iter().copied().eq(0..2 * Trace::BATCH));
+    }
+
+    #[test]
+    fn skewed_lane_drains_every_job_and_key_remainder() {
+        for workers in [1, 2, 4, 8] {
+            for extra in 0..4 * Trace::BATCH {
+                let n = (QUEUE_DEPTH + 2) * 4 * Trace::BATCH + extra;
+                let tables = Counter::<Trace>::empty(9)
+                    .populate(workers, |counter| {
+                        for i in 0..n {
+                            counter.push(1, i);
+                        }
+                        Ok(())
+                    })
+                    .unwrap()
+                    .into_tables();
+                assert!(tables[1].0.iter().copied().eq(0..n));
+                assert_eq!(tables.iter().map(|t| t.0.len()).sum::<usize>(), n);
+            }
+        }
     }
 
     #[test]
