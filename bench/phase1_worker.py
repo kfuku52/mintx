@@ -3,6 +3,7 @@ import collections
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -226,6 +227,19 @@ def assemble(plan, row, ref, tool, trial, mates, qc):
     return record
 
 
+def check_mounts(text):
+    mounts = {}
+    for line in text.splitlines():
+        spec, filesystem = line.split(" - ", 1)
+        kind = filesystem.split()[0]
+        fields = spec.split()
+        require(kind not in ("lustre", "nfs", "nfs4", "cifs", "smb3"), "shared filesystem in container")
+        mounts[fields[4]] = (kind, fields[5].split(","))
+    for dest in ("/bench", "/project", "/localhome"):
+        require(dest in mounts and mounts[dest][0] == "xfs", "missing local mount " + dest)
+    require("ro" in mounts["/project"][1], "project must be read-only")
+
+
 def main():
     phase, run, *args = sys.argv[1:]
     plan = read(ROOT/"plan.json")
@@ -235,7 +249,14 @@ def main():
     if phase == "stage":
         stage(Path(args[0]), row, ref, Path(args[1]))
         return
-    require(" - lustre " not in Path("/proc/self/mountinfo").read_text(), "shared filesystem in container")
+    check_mounts(Path("/proc/self/mountinfo").read_text())
+    require(Path.cwd() == Path("/bench") and os.environ["HOME"] == "/localhome"
+            and os.environ["TMPDIR"] == "/bench/tmp" and
+            Path("/bench/tmp").stat().st_dev == Path("/bench").stat().st_dev, "wrong workspace")
+    if phase == "isolation":
+        tools(plan)
+        print("isolation OK: local XFS, read-only project, no shared mount, tools checked")
+        return
     mates = [Path(f"reads/{TARGET}_{i}.fq") for i in (1, 2)]
     if phase == "prepare":
         qc = prepare([Path("raw1.gz"), Path("raw2.gz")], row, Path("reads"))

@@ -2,21 +2,50 @@
 
 ## Recorded run
 
-**Phase 0 verified, campaign started.** The supplied export identifies commit
+**First fresh QC verified.** Job `137115516` passed 18,930,413 of 18,930,413
+SRR12023559 pairs. The five-million sample contained 1.5 billion bases,
+the nested one-million sample matched the prior hashes and Salmon yielded
+24,854 eligible nuclear transcripts. After QNAP verification and staged ZIP
+cleanup, the relay started SRR8306012 as job `137115940`. The remaining
+15 QC runs and all assembly measurements are pending at this checkpoint.
+
+**Phase 0 verified.** The supplied export identifies commit
 `b539291267ec5f771d1eb2b82a1002069af696c0`. It has no Git database.
 The [freeze](evidence/phase1_lock.json) fixes the 68-file Mintx implementation,
 Cargo.lock, tests, prior panel, reference and index identities, comparison scripts,
 external tool versions and hashes. The [check record](evidence/phase1_checks.json)
 distinguishes local tests and historical SHIROKANE metadata from live results.
 
-See the [launch checkpoint](evidence/phase1_status.json) for IDs, endpoints and
-outstanding work. Proof job `137114846` exited 0. A read-only recheck matched
-the verified QNAP archive and both cleanup records and confirmed the staged
-ZIP was absent. Linux build `137114858` passed 333 tests and the same archive
-and cleanup checks. The 334th local test is macOS-only in
-`crates/mintx-v3/src/graph.rs`. The other test names matched. Job `137115000`
-started the first public QC run. Fresh panel eligibility and performance
-results remain pending. Use this same copy and interpreter for the entire campaign.
+Use the [recovery checkpoint](evidence/phase1_recovery.json) for live IDs,
+paths and verified results. The [initial launch](evidence/phase1_status.json)
+is historical. Its campaign is retired. Leave all owner records, submission
+fences, receipts and failed job evidence intact. Never resume the old package.
+
+Old proof `137114846` and build `137114858` passed archive and cleanup rechecks.
+QC `137115000` exited 1 after 315 seconds. Only three hash checks survived in
+the 43-byte scheduler log. No ready record, ZIP or QC result existed.
+Diagnostic `137115181` reproduced the exception on the same host with the
+original package and image, before opening reads. Strict module loading passed.
+The worker detected four Lustre mounts inside Apptainer. The old shell did
+not inherit the error trap inside the redirected function, so the traceback
+remained in scheduler scratch. The replacement records a phase and exit code
+and hands off failures from the parent shell, including redirected logs.
+
+In diagnostic `137115380`, explicit mount exclusions alone still exposed four
+Lustre filesystems. An allowlisted environment for the Apptainer launcher
+reduced that count to zero. The container used `/bench`, `/localhome` and
+`/bench/tmp` on the same local device and passed tool checks. Both diagnostics
+used the pinned image without public reads and passed QNAP verification and
+cleanup. The pinned node script had to change, so the sole replacement uses
+the `02` campaign prefix and the same source, panel, image and resource limits.
+
+The two packages differ only in four orchestration files and their checksum
+manifest. Build `137115487` reverified all 4,330 vendor files. Its 333 Linux
+tests matched the 334 macOS tests except for the macOS-only graph test.
+The Linux rebuild differs in binary hash from the retired build. Embedded
+vendor paths, symbols and some machine code differ. Byte reproducibility
+across builds is unproven. All replacement jobs require the single new
+binary hash in the recovery checkpoint. No old QC or timing results carry over.
 
 ## Phase 0
 
@@ -102,8 +131,9 @@ references, indices and supporting tools locally at 20 MiB/s. Use contained
 Apptainer with local home, cache and temporary directories. Reject Lustre
 mounts in the container. Assembly commands receive only the paired inputs.
 
-Request `mjobs.q`, one host, four `def_slot` slots, `mem_req=5G,s_vmem=5G` per
-slot and 17 h per job. Require the same CPU model across measurement blocks.
+Request `mjobs.q`, `cpu_arch=xeon`, one host, four `def_slot` slots,
+`mem_req=5G,s_vmem=5G` per slot and 17 h per job. Require the same exact
+CPU model across measurement blocks. The queue also offers EPYC hosts.
 The per-trial timeout here is **180 minutes** to fit four trials plus preparation,
 scoring and archival in that allocation. The earlier single-trial job allowed
 16 h per tool. Report any censoring and avoid cross-depth timing claims.

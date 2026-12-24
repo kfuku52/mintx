@@ -324,8 +324,9 @@ def hgc(action, run, lock, unit, args):
             tag = "." + suffix
         else:
             stage.mkdir(mode=0o700)
+        # mjobs.q also offers EPYC. Keep the exact model gate on each measured block.
         cmd = ["qsub", "-terse", "-cwd", "-S", "/bin/bash", "-l",
-               "mjob,mem_req=5G,s_vmem=5G,h_rt=17:00:00", "-pe", "def_slot", "4",
+               "mjob,cpu_arch=xeon,mem_req=5G,s_vmem=5G,h_rt=17:00:00", "-pe", "def_slot", "4",
                "-q", "mjobs.q", "-N", "mxPhase1", "-j", "y", "-o", f"scheduler{tag}.log"]
         script = sys.stdin.buffer.read()
         check(hashlib.sha256(script).hexdigest() == owner["script"], "changed node script")

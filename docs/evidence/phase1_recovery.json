@@ -1,0 +1,50 @@
+{
+  "files": [
+    "bench/phase1.py",
+    "bench/phase1_node.sh",
+    "bench/phase1_relay.py",
+    "bench/phase1_store.py",
+    "bench/phase1_worker.py",
+    "bench/test_phase1.py",
+    "docs/evidence/phase1_recovery.json",
+    "docs/phase1.md"
+  ],
+  "state": "first fresh QC verified and cleaned, next QC running",
+  "checked_utc": "2026-12-24T13:52:34Z",
+  "blockers": [],
+  "retired": "mintx-phase1-dcfc74757d41b8732d73858e",
+  "failure": "SRR12023559 job 137115000 on mjobs.q, 4 slots. qacct failed=0, exit_status=1, 315.344 s. The 43-byte log had only code.tgz, image.sif and bench/mintx OK. No ZIP, ready record or next job.",
+  "diagnostics": {
+    "137115181": "Same host and old package. Modules passed. Reproduced ValueError: shared filesystem in container before reads. Redirected function lacked inherited ERR handling. Original traceback did not survive.",
+    "137115380": "Four Lustre mounts even with explicit exclusions. Clean launcher environment yielded zero and passed local paths and tool checks.",
+    "archives": "Both exited 0, verified and cleaned. Under retired QNAP folder in diagnostic-a1nzpEps and isolation-a1nzpEps."
+  },
+  "campaign": "mintx-phase1-02e2ce601ec4502842b62776",
+  "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
+  "archive_probe": "probe.3c123ec59858f8418bbac02b459f2249",
+  "jobs": {
+    "probe": "137115479 exit 0, verified and clean",
+    "build": "137115487 exit 0, verified and clean",
+    "qc-SRR12023559": "137115516 exit 0, verified and clean",
+    "qc-SRR8306012": "137115940 running, mjobs.q, cpu_arch=xeon, 4 slots"
+  },
+  "proof": "probe.89dbba6664a46b9cff683122bd2a5bc8.zip",
+  "mintx_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
+  "next_job": "137115940",
+  "public_qc_verified": 1,
+  "first_qc": {
+    "run": "SRR12023559",
+    "accounting": "mjobs.q, 4 slots, failed=0, exit_status=0, 793.937 s",
+    "total": 18930413,
+    "passing": 18930413,
+    "shortfall": 0,
+    "selected_pairs": 5000000,
+    "nested_1m_match": true,
+    "eligible_transcripts": 24854,
+    "archive": "qc-SRR12023559.83ffc17d6e51204a6d7774155a07c7ba.zip",
+    "sha256": "e031cbfc3c6720769b4b1119b0b6facf4f85de705353e8711082b59323ea2e3b",
+    "verified": "Matched destination ZIP, inventory, member hashes, receipt and both cleanup records. Staged ZIP absent."
+  },
+  "assemblies_measured": 0,
+  "checks": "Freeze and preflight matched. Passed 334 macOS and 333 Linux Rust tests, 29 Python tests, ShellCheck, Bash syntax, 5M nested sampling and two identical synthetic assemblies. SSH warned of non-post-quantum key exchange."
+}

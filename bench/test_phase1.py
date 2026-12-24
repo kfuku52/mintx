@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 import shutil
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ import zipfile
 
 import phase1
 import phase1_plan as plan
+import phase1_relay
 import phase1_store as store
 import phase1_worker as worker
 
@@ -310,6 +312,120 @@ class Storage(Temp):
 
 
 
+class Recovery(Temp):
+    def test_container_rejects_even_unrelated_lustre_mount(self):
+        clean = "\n".join(f"{i} 1 8:1 /work {path} {mode} - xfs /dev/local rw"
+                          for i,(path,mode) in enumerate([("/bench","rw"),("/project","ro"),
+                                                        ("/localhome","rw")],2))
+        worker.check_mounts(clean)
+        with self.assertRaisesRegex(ValueError, "shared filesystem"):
+            worker.check_mounts(clean+"\n9 1 1:1 / /other ro - lustre server rw")
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            worker.check_mounts(clean.replace("/project ro","/project rw"))
+        with self.assertRaisesRegex(ValueError, "local mount"):
+            worker.check_mounts(clean.replace("/localhome","/elsewhere"))
+        with self.assertRaises(ValueError):
+            worker.check_mounts("")
+
+    def test_mac_job_is_resume_only_and_does_not_restart(self):
+        run = "mintx-phase1-02"+"1"*22
+        owner = dict(lock=plan.digest(phase1.bundle(plan.audit())))
+        with patch.object(phase1.Relay, "call", return_value=dict(owner=owner)) as call, \
+             patch.object(subprocess, "run") as bootstrap:
+            phase1_relay.launch(run, self.root)
+            call.assert_called_once_with("hgc", "status")
+            job = plistlib.loads((self.root/"job.plist").read_bytes())
+            self.assertIn("resume", job["ProgramArguments"])
+            self.assertNotIn("start", job["ProgramArguments"])
+            self.assertEqual(job["ProgramArguments"][-1],run)
+            self.assertTrue(job["LaunchOnlyOnce"])
+            self.assertFalse(job["KeepAlive"])
+            self.assertEqual(bootstrap.call_args.args[0][1],"bootstrap")
+            with self.assertRaises(FileExistsError):
+                phase1_relay.launch(run, self.root)
+            bootstrap.assert_called_once()
+
+    def test_redirected_shell_failure_archives_once_and_keeps_status(self):
+        # Exercise the node's actual Bash traps and failure handler without SGE.
+        # Stand in for the container and handoff at their process boundaries.
+        node = phase1.NODE.read_text()
+        traps = node[:node.index("[[ $QUEUE")]
+        archive = node[node.index("archive_failure()"):node.index("if [[ $batch == probe")]
+        inside = node[node.index("inside()"):node.index("\n}",node.index("inside()"))+2]
+        root = self.root/("mintx-phase1-"+"b"*24)
+        for phase,command,code in [("prepare",'inside prepare SRR1 > bench/result/prepare.log 2>&1',33),
+                                   ("modules","exit 12",12), ("stage","(exit 41)",41)]:
+            with self.subTest(phase=phase):
+                stage = root/("qc-"+phase)
+                stage.mkdir(parents=True)
+                fixture = """
+work=$PWD/local
+mkdir -p "$work/bench/result"
+cd "$work"
+handoff() { echo sent > "$stage/sent"; }
+export APPTAINER_BIND=/unexpected
+export PATH="$work:$PATH"
+cat > "$work/apptainer" <<'SH'
+#!/bin/bash
+[[ -z ${APPTAINER_BIND+x} && $APPTAINERENV_OMP_NUM_THREADS == 4 ]] || exit 90
+echo container-diagnostic >&2
+exit 33
+SH
+chmod 700 "$work/apptainer"
+"""
+                body = "\n".join([traps,fixture,archive,inside,"phase="+phase,command,"exit 0"])
+                proc = subprocess.run(["bash","-c",body,"test",stage.name,"a"*64,"0"],
+                                      cwd=stage,capture_output=True,text=True)
+                self.assertEqual(proc.returncode,code,proc.stderr)
+                self.assertIn("phase="+phase,proc.stderr)
+                self.assertEqual((stage/"exit").read_text().strip(),str(code))
+                self.assertEqual((stage/"sent").read_text(),"sent\n")
+                result = stage/"local/bench/result"
+                report = store.load(result/"report.json")
+                self.assertEqual(report["status"],"infra_failed")
+                self.assertEqual(report["returncode"],code)
+                self.assertEqual(report["phase"],phase)
+                if phase == "prepare":
+                    self.assertGreater(report["line"],0)
+                    self.assertIn("container-diagnostic",(result/"prepare.log").read_text())
+
+
+class Connections(unittest.TestCase):
+    def setUp(self):
+        self.relay = phase1.Relay("storage", "mintx-phase1-"+"a"*24, b"package")
+        self.dropped = subprocess.CompletedProcess([], 255, stdout=b"partial")
+        self.timeout = subprocess.TimeoutExpired("ssh", 180)
+
+    def test_transient_reads_retry_with_backoff(self):
+        for endpoint, action in sorted(phase1.READS):
+            with self.subTest(action=action), patch.object(phase1.time, "sleep") as sleep, \
+                 patch.object(subprocess, "run", side_effect=[
+                     self.dropped, self.timeout, subprocess.CompletedProcess([], 0, stdout=b'{"ok":1}')
+                 ]) as run:
+                self.assertEqual(self.relay.call(endpoint, action), {"ok":1})
+                self.assertEqual(run.call_count, 3)
+                self.assertEqual([c.args[0] for c in sleep.call_args_list], [5,15])
+
+    def test_poll_stops_after_bounded_retries_or_remote_error(self):
+        for result, count in [(self.dropped, len(phase1.READ_BACKOFF)+1),
+                              (subprocess.CompletedProcess([], 1), 1),
+                              (subprocess.CompletedProcess([], 0, stdout=b"invalid"), 1)]:
+            with patch.object(phase1.time, "sleep"), patch.object(subprocess, "run", return_value=result) as run:
+                with self.assertRaises(ValueError):
+                    list(self.relay.execute("probe", [], "disk"))
+                self.assertEqual(run.call_count, count)
+
+    def test_no_blind_retry_even_on_timeout(self):
+        for endpoint, actions in [("hgc", ["install","submit","release"]),
+                                  ("storage", ["init","health","receive"])]:
+            for action in actions:
+                for result in (self.timeout, self.dropped):
+                    with self.subTest(action=action), patch.object(subprocess, "run", side_effect=[result]) as run:
+                        with self.assertRaisesRegex(ValueError, "Reconcile"):
+                            self.relay.call(endpoint, action)
+                        self.assertEqual(run.call_count, 1)
+
+
 class Integration(Temp):
     def test_mock_scheduler_real_archive_round_trip(self):
         work = self.root/"work"
@@ -371,6 +487,7 @@ class Integration(Temp):
             self.assertEqual(qsub.call_count,1)
             cmd = qsub.call_args.args[0]
             self.assertIn("mjobs.q",cmd)
+            self.assertIn("cpu_arch=xeon",cmd[cmd.index("-l")+1].split(","))
             self.assertIn("def_slot",cmd)
             self.assertNotIn("-t",cmd)
             with self.assertRaises(FileExistsError):
