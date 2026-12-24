@@ -2,12 +2,26 @@
 
 ## Recorded run
 
-**First fresh QC verified.** Job `137115516` passed 18,930,413 of 18,930,413
-SRR12023559 pairs. The five-million sample contained 1.5 billion bases,
-the nested one-million sample matched the prior hashes and Salmon yielded
-24,854 eligible nuclear transcripts. After QNAP verification and staged ZIP
-cleanup, the relay started SRR8306012 as job `137115940`. The remaining
-15 QC runs and all assembly measurements are pending at this checkpoint.
+**Single-trial continuation.** The [checkpoint](evidence/phase1_single.json) records the campaign and verified handoffs.
+All 16 fresh QC archives passed revalidation. Every run has at least five
+million passing pairs and matches the prior nested sample. The first three
+rice jobs finished under the original design. The fourth, RNA-Bloom
+`137131122`, was already running at the switch. It finished with exit 0.
+The relay confirmed all 34 original handoffs before submitting the first
+single, `SRR8306012-rnaspades.3` as job `137132402`. Only trial 3 ran.
+It exited 0 with scores, including partial and chimera counts, on an
+exploratory reference. The QNAP receipt and cleanup matched. The next
+single is `SRR8306012-translig.3`, job `137132974`.
+
+The four rice conditions contribute **trial 1** each, including a failure or
+timeout if that was the first measurement. Keep their warmups and other trials
+separately in the original archives. Each of the 60 remaining conditions runs
+once, without a warmup. The unchanged node starts at 3 and stops after 3, so
+that single scored observation has suffix `.3`. There are no synthetic earlier
+units. The primary comparison has 64 scheduled observations. Runtime is
+preliminary. Rice had a preceding warmup, later runs did not, and there is
+no estimate of repeat variability for the singles. Do not infer a speedup,
+substitute later successes or pool the extra rice trials.
 
 **Phase 0 verified.** The supplied export identifies commit
 `b539291267ec5f771d1eb2b82a1002069af696c0`. It has no Git database.
@@ -16,10 +30,10 @@ Cargo.lock, tests, prior panel, reference and index identities, comparison scrip
 external tool versions and hashes. The [check record](evidence/phase1_checks.json)
 distinguishes local tests and historical SHIROKANE metadata from live results.
 
-Use the [recovery checkpoint](evidence/phase1_recovery.json) for live IDs,
-paths and verified results. The [initial launch](evidence/phase1_status.json)
-is historical. Its campaign is retired. Leave all owner records, submission
-fences, receipts and failed job evidence intact. Never resume the old package.
+The [first QC recovery](evidence/phase1_recovery.json) and
+[initial launch](evidence/phase1_status.json) are historical. The initial
+campaign is retired. Leave owners, fences, receipts and failed job evidence
+intact. Never resume the retired campaign or the four-trial controller.
 
 Old proof `137114846` and build `137114858` passed archive and cleanup rechecks.
 QC `137115000` exited 1 after 315 seconds. Only three hash checks survived in
@@ -107,12 +121,12 @@ Run the local checks from the project root.
 
 ## Phase 1 design
 
-Follow the [main comparison plan](v3_multispecies_plan.md). The normal schedule
-has 82 jobs and 274 archive units, counting the proof, build, 16 QC jobs and
-64 run–method blocks. Each block uses one warmup and three timed repeats in
-fresh directories. Rotate the initial tool across runs and score every measured
-success, including distinct FASTAs. This gives 192 planned measurements.
-The first block is rice with Mintx. The method list is closed.
+Follow the [main comparison plan](v3_multispecies_plan.md) with the sampling
+change above. The frozen package retains the original repeat settings.
+The live schedule has 82 jobs and 94 archive units, counting proof, build,
+16 QC, 16 original rice units and 60 singles. Rotate the initial tool
+across runs, use fresh directories and score every measured success. The
+first block is rice with Mintx. The method list is closed.
 
 | Method | Frozen invocation details |
 |---|---|
@@ -137,9 +151,9 @@ CPU model across measurement blocks. The queue also offers EPYC hosts.
 The per-trial timeout here is **180 minutes** to fit four trials plus preparation,
 scoring and archival in that allocation. The earlier single-trial job allowed
 16 h per tool. Report any censoring and avoid cross-depth timing claims.
-The environment is shared and unpinned. The controller prints per-condition
-JSON with completion statuses, individual FASTA hashes and scores, and median
-and range for available successful measured costs. Warmups are excluded.
+The environment is shared and unpinned. The continuation prints per-condition
+JSON with selected unit, job, status, individual FASTA hash, scores and costs.
+Report failed or censored attempts separately. Warmups are excluded.
 Record wall and CPU seconds, individual-process peak RSS, sampled process-group
 RSS and sampled work-directory bytes. These exclude staging and scoring.
 Group RSS can double-count shared pages and short spikes can be missed.
