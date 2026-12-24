@@ -18,7 +18,7 @@ use crate::Correction;
 use crate::MemoryLimit;
 use correct::{Corrector, Sample};
 use inline::InlineTag;
-use spectrum::{Counter, Spectrum};
+use spectrum::{Counter, Lookup, Spectrum};
 use stored::Replay;
 pub(crate) use stored::Stored;
 
@@ -389,15 +389,16 @@ pub(crate) fn load(
             stats.spectrum_scratch_bytes = runs.written();
             Spectrum::merge(runs, library.scratch, memory)?
         } else {
-            builder.reserve_replay(counter.resident_bytes() / size_of::<u32>() as u64);
+            builder.reserve_replay(counter.replay_slots());
             counter.finish()
         };
+        let lookup = spectrum.lookup();
         stats.correction_scratch_bytes = stored.rewind()?;
         let (threads, _) = memory.plan(threads)?;
         pipeline(
             Source::Stored,
             || stored.next(),
-            |batch, worker| batch.prepare(worker, &spectrum, k, pool.take()),
+            |batch, worker| batch.prepare(worker, &lookup, k, pool.take()),
             |(prepared, counts)| {
                 stats.add(counts);
                 spectrum.check()?;
@@ -470,14 +471,14 @@ impl Stored {
     fn prepare(
         self,
         worker: &mut Corrector,
-        spectrum: &Spectrum,
+        lookup: &Lookup<'_>,
         k: usize,
         mut prepared: Prepared,
     ) -> (Prepared, InputStats) {
         let mut counts = InputStats::default();
-        worker.prefetch(&self, spectrum);
+        worker.prefetch(&self, lookup.spectrum);
         self.visit(|seq, last| {
-            let n = worker.apply(seq, spectrum);
+            let n = worker.apply(seq, lookup);
             counts.corrected_bases += n as u64;
             counts.corrected_reads += u64::from(n > 0);
             prepared.push(trim_tail(seq), k, last);

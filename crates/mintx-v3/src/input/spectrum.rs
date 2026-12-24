@@ -22,10 +22,15 @@ pub(super) struct Table {
 
 impl Table {
     #[inline]
-    fn find(slots: &[u32], key: u32) -> usize {
+    fn home(mask: usize, key: u32) -> usize {
         let hash = (key ^ (key >> 16)).wrapping_mul(0x9e37_79b9);
+        (hash ^ (hash >> 16)) as usize & mask
+    }
+
+    #[inline]
+    fn find(slots: &[u32], key: u32) -> usize {
         let mask = slots.len() - 1;
-        let mut i = (hash ^ (hash >> 16)) as usize & mask;
+        let mut i = Self::home(mask, key);
         while slots[i] != 0 && slots[i] >> 2 != key {
             i = (i + 1) & mask;
         }
@@ -44,18 +49,23 @@ impl Table {
         let slots = &mut self.slots[..];
         for &x in old.iter() {
             if x != 0 {
-                let i = Self::find(slots, x >> 2);
+                // Old slots already have distinct keys. Only look for a hole.
+                let mut i = Self::home(n - 1, x >> 2);
+                while slots[i] != 0 {
+                    i = (i + 1) & (n - 1);
+                }
                 slots[i] = x;
             }
         }
     }
 
     fn add(&mut self, keys: impl Iterator<Item = u32>, budgeted: bool) {
-        // Resolve the backing storage once per batch, refreshing the
-        // slice only when the original per-key growth check fires.
+        // Defer the last doubling for moderately dense tables. Preserve
+        // the 3/4 threshold for direct insertion and spill checkpoints.
+        let load = if budgeted { 12 } else { 13 };
         let mut slots = &mut self.slots[..];
         for key in keys {
-            if 4 * self.len >= 3 * slots.len() {
+            if self.len >= slots.len() / 16 * load {
                 self.grow(budgeted);
                 slots = &mut self.slots[..];
             }
@@ -95,6 +105,23 @@ impl Counter {
 
     pub(super) fn resident_bytes(&self) -> u64 {
         self.tables().iter().map(|t| 4 * t.slots.len() as u64).sum()
+    }
+
+    // Keep the graph reservation independent of the denser count tables.
+    // At 3/4 full the previous policy doubled on the next observation,
+    // even a duplicate. Round up on equality to avoid under-reserving.
+    pub(super) fn replay_slots(&self) -> u64 {
+        self.tables()
+            .iter()
+            .map(|t| {
+                let n = t.slots.len();
+                if t.len >= n / 4 * 3 {
+                    2 * n as u64
+                } else {
+                    n as u64
+                }
+            })
+            .sum()
     }
 
     pub(super) fn spill(&mut self, runs: &mut Runs<u64>) -> Result<()> {
@@ -205,17 +232,15 @@ impl Spectrum {
         }
     }
 
-    #[inline]
-    pub fn count(&self, word: u64) -> u8 {
-        let Self::Tables(tables) = self else {
-            return self.count_merged(word);
+    pub(super) fn lookup(&self) -> Lookup<'_> {
+        let tables = match self {
+            Self::Tables(tables) => tables.iter().map(|t| &t.slots[..]).collect(),
+            _ => Vec::new(),
         };
-        let slots = &tables[(word >> KEY_BITS) as usize].slots[..];
-        if slots.is_empty() {
-            return 0;
+        Lookup {
+            tables,
+            spectrum: self,
         }
-        let key = word as u32 & KEY_MASK;
-        (slots[Table::find(slots, key)] & 3) as u8
     }
 
     // Keep the binary search and paged probe buffer out of the resident
@@ -243,9 +268,122 @@ impl Spectrum {
     }
 }
 
+/// Resolve vector versus mapped storage once per replay. Workers share
+/// a small directory of slices and borrow the immutable slots in place.
+pub(super) struct Lookup<'a> {
+    tables: Vec<&'a [u32]>,
+    pub(super) spectrum: &'a Spectrum,
+}
+
+impl Lookup<'_> {
+    #[inline]
+    pub fn count(&self, word: u64) -> u8 {
+        if self.tables.is_empty() {
+            return self.spectrum.count_merged(word);
+        }
+        let slots = self.tables[(word >> KEY_BITS) as usize];
+        if slots.is_empty() {
+            return 0;
+        }
+        let key = word as u32 & KEY_MASK;
+        (slots[Table::find(slots, key)] & 3) as u8
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_table_defers_growth_without_shrinking_the_graph_hint() -> Result<()> {
+        let n = 16 * BATCH;
+        for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
+            let counter = Counter::new().bounded(limit).populate(1, |counter| {
+                for key in 0..13 * BATCH {
+                    counter.add(key as u64);
+                }
+                Ok(())
+            })?;
+            let slots = if limit.bytes().is_some() { 2 * n } else { n };
+            assert_eq!(counter.resident_bytes(), (4 * slots) as u64);
+            assert_eq!(counter.replay_slots(), (2 * n) as u64);
+            let mut table = counter.into_tables().remove(0);
+            table.add(std::iter::once(0), limit.bytes().is_some());
+            assert_eq!(table.slots.len(), 2 * n);
+            assert_eq!(table.len, 13 * BATCH);
+            assert_eq!(table.slots[Table::find(&table.slots, 0)], 2);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn lookup_matches_full_word_frequencies_across_modes() -> Result<()> {
+        use std::collections::HashMap;
+
+        let prefix = 37u64 << KEY_BITS;
+        let last = (1u64 << (2 * K)) - 1;
+        let mut words = vec![0, 0, 0, last, last - 1, last - 1, u64::from(KEY_MASK)];
+        // One dense shard with both full batches and a partial tail. Put
+        // identical suffixes in another shard with different frequencies.
+        for i in 0..52_001u64 {
+            let key = (i * 1_000_003) & u64::from(KEY_MASK);
+            words.push(prefix | key);
+            if i % 5 == 0 {
+                words.extend([prefix | key, prefix | key, key]);
+            }
+        }
+        let mut reference = HashMap::new();
+        for &word in &words {
+            *reference.entry(word).or_insert(0usize) += 1;
+        }
+        let check = |spectrum: Spectrum| -> Result<()> {
+            let lookup = spectrum.lookup();
+            for word in words
+                .iter()
+                .copied()
+                .chain((0..60_000).map(|k| prefix | k))
+                .chain([1 << KEY_BITS, last - 2, last ^ (1 << KEY_BITS)])
+            {
+                let expected = reference.get(&word).copied().unwrap_or(0).min(2);
+                assert_eq!(usize::from(lookup.count(word)), expected, "{word}");
+            }
+            spectrum.check()
+        };
+        assert_eq!(Counter::new().finish().lookup().count(0), 0);
+        for (workers, limit) in [(0, None), (1, None), (4, None), (4, Some("1GiB"))] {
+            let mut counter = Counter::new();
+            if let Some(limit) = limit {
+                counter = counter.bounded(limit.parse().unwrap());
+            }
+            let counter = counter.populate(workers, |c| {
+                for &word in &words {
+                    c.add(word);
+                }
+                Ok(())
+            })?;
+            check(counter.finish())?;
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        for limit in [crate::MemoryLimit::default(), "1B".parse().unwrap()] {
+            let dir = tempfile::tempdir()?;
+            let path = Some(dir.path());
+            let mut runs = Runs::new(path)?;
+            let mut counter = Counter::new().bounded("1GiB".parse().unwrap());
+            for batch in words.chunks(10_001) {
+                for &word in batch {
+                    counter.add(word);
+                }
+                counter.spill(&mut runs)?;
+            }
+            let spectrum = Spectrum::merge(runs, path, limit)?;
+            assert_eq!(
+                matches!(spectrum, Spectrum::Paged(_)),
+                limit.bytes().is_some()
+            );
+            check(spectrum)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn large_table_growth_preserves_counts_and_budgeted_storage() {
@@ -270,6 +408,7 @@ mod tests {
             let slots = &tables[17].slots;
             assert_eq!(slots.disk_bytes(), 0);
             assert_eq!(slots.is_anonymous(), cfg!(unix) && limit.bytes().is_none());
+            let spectrum = spectrum.lookup();
             for i in 0..100_000 {
                 assert_eq!(spectrum.count(prefix | i), 1 + u8::from(i % 3 == 0));
             }
@@ -293,10 +432,11 @@ mod tests {
         }
         let counts = Spectrum::merge(runs, Some(dir.path()), crate::MemoryLimit::default())?;
         assert!(matches!(counts, Spectrum::Packed { .. }));
+        let lookup = counts.lookup();
         for i in 0..5000u64 {
             let key = ((i % 256) << KEY_BITS) | i;
-            assert_eq!(counts.count(key), (1 + i % 3).min(2) as u8);
-            assert_eq!(counts.count(key + 5000), 0);
+            assert_eq!(lookup.count(key), (1 + i % 3).min(2) as u8);
+            assert_eq!(lookup.count(key + 5000), 0);
         }
         counts.check()
     }
@@ -311,6 +451,7 @@ mod tests {
             }
         }
         let spectrum = counter.finish();
+        let spectrum = spectrum.lookup();
         for i in 0..5000_u64 {
             assert_eq!(spectrum.count(prefix | i), (i % 4).min(2) as u8);
             assert_eq!(spectrum.count(i), 0);
@@ -329,6 +470,7 @@ mod tests {
             counter.add(prefix | (i % (BATCH + 1)) as u64);
         }
         let spectrum = counter.finish();
+        let spectrum = spectrum.lookup();
         for key in keys {
             assert_eq!(spectrum.count(key), 1);
         }

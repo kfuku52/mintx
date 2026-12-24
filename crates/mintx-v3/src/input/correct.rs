@@ -5,7 +5,7 @@
 
 use mintx_kmer::{decode_base, encode_base};
 
-use super::spectrum::{Counter, Spectrum, K};
+use super::spectrum::{Counter, Lookup, Spectrum, K};
 use super::Fragment;
 
 fn windows<const N: usize>(seq: &[u8], mut visit: impl FnMut(usize, u64, u64)) {
@@ -118,7 +118,7 @@ fn substitute([f, r]: [u64; 2], offset: usize, change: u8) -> [u64; 2] {
 }
 
 impl Word {
-    fn restored(self, spectrum: &Spectrum, offset: usize, change: u8) -> bool {
+    fn restored(self, spectrum: &Lookup<'_>, offset: usize, change: u8) -> bool {
         let [f, r] = substitute(self.strands, offset, change);
         spectrum.count(f.min(r)) == 2
     }
@@ -161,7 +161,14 @@ impl Corrector {
     /// Propose a base only when there is a unique replacement supported
     /// by repeated 19-mers across the next three singleton windows (or
     /// through the end of the read). Never substitute an ambiguous base.
-    fn propose(&mut self, seq: &[u8], spectrum: &Spectrum, pos: usize, left: usize, right: usize) {
+    fn propose(
+        &mut self,
+        seq: &[u8],
+        spectrum: &Lookup<'_>,
+        pos: usize,
+        left: usize,
+        right: usize,
+    ) {
         let affected = &self.words[left..right];
         if affected.iter().any(|w| w.count != 1) {
             return;
@@ -178,21 +185,37 @@ impl Corrector {
         }
     }
 
-    fn proposals(&mut self, seq: &[u8], spectrum: &Spectrum, first: bool) {
-        self.words.clear();
+    fn proposals(&mut self, seq: &[u8], spectrum: &Lookup<'_>, first: bool) {
         self.edits.clear();
         let n = seq.len() + 1 - K;
-        self.words.resize(n, Word::default());
-        windows::<K>(seq, |i, f, r| {
-            self.words[i] = Word {
-                strands: [f, r],
-                // A changed read can contain novel windows. Treat them as
-                // weak evidence, reserving zero for ambiguous sequence.
-                count: if first { self.prefetched.pop() } else { None }
-                    .unwrap_or_else(|| spectrum.count(f.min(r)))
-                    .max(1),
-            };
-        });
+        if first {
+            self.words.clear();
+            self.words.resize(n, Word::default());
+            windows::<K>(seq, |i, f, r| {
+                self.words[i] = Word {
+                    strands: [f, r],
+                    count: self
+                        .prefetched
+                        .pop()
+                        .unwrap_or_else(|| spectrum.count(f.min(r)))
+                        .max(1),
+                };
+            });
+        } else {
+            // Substitutions preserve the positions of ambiguous bases. A
+            // concrete window with identical strands still has its original
+            // count. Query every changed word, including newly absent ones.
+            windows::<K>(seq, |i, f, r| {
+                let word = &mut self.words[i];
+                if word.strands != [f, r] {
+                    // A novel concrete word is weak evidence. Zero marks gaps.
+                    *word = Word {
+                        strands: [f, r],
+                        count: spectrum.count(f.min(r)).max(1),
+                    };
+                }
+            });
+        }
         for i in 1..n {
             match (self.words[i - 1].count, self.words[i].count) {
                 (2, 1) => self.propose(seq, spectrum, i + K - 1, i, n.min(i + 3)),
@@ -204,7 +227,7 @@ impl Corrector {
 
     /// Two individually supported repairs can imply an unsupported
     /// combination. Check every word, including those spanning both edits.
-    fn joint_support(&self, spectrum: &Spectrum, edits: [(usize, u8); 2]) -> bool {
+    fn joint_support(&self, spectrum: &Lookup<'_>, edits: [(usize, u8); 2]) -> bool {
         edits[0].0 != edits[1].0
             && self.words.iter().enumerate().all(|(i, w)| {
                 let mut strands = w.strands;
@@ -220,7 +243,7 @@ impl Corrector {
 
     /// Two substitutions can affect at most 2*K words. Only a read
     /// shorter than 3*K can lose all of its anchors this way.
-    fn recover_anchor(&mut self, seq: &[u8], spectrum: &Spectrum) {
+    fn recover_anchor(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
         const RUN: usize = 8;
         if seq.len() >= 3 * K || !self.words.iter().all(|w| w.count == 1) {
             return;
@@ -278,7 +301,7 @@ impl Corrector {
         }
     }
 
-    pub fn apply(&mut self, seq: &mut [u8], spectrum: &Spectrum) -> usize {
+    pub fn apply(&mut self, seq: &mut [u8], spectrum: &Lookup<'_>) -> usize {
         if seq.len() <= K {
             return 0;
         }
@@ -408,6 +431,7 @@ mod tests {
             let mut error = seq.clone();
             error[p] = alternative(seq[p], 1);
             let spectrum = observed_spectrum(&[&seq, &seq, &error]);
+            let spectrum = spectrum.lookup();
             let mut worker = Corrector::default();
             for reverse in [false, true] {
                 let mut f = fragment(error.clone());
@@ -431,9 +455,38 @@ mod tests {
             error[i] = alternative(seq[i], 1);
         }
         let spectrum = observed_spectrum(&[&seq, &seq, &error]);
+        let spectrum = spectrum.lookup();
         let mut worker = Corrector::default();
         assert_eq!(worker.apply(&mut error, &spectrum), 2);
         assert_eq!(error, seq);
+    }
+
+    #[test]
+    fn revisiting_edits_matches_a_fresh_scan_with_gaps_and_novel_words() {
+        let mut original = read(203);
+        original[35] = b'N';
+        let spectrum = observed_spectrum(&[&original, &original]);
+        let lookup = spectrum.lookup();
+        let mut worker = Corrector::default();
+        for positions in [&[0, 1][..], &[34, 36], &[55, 74]] {
+            let mut changed = original.clone();
+            for &i in positions {
+                changed[i] = alternative(changed[i], 2);
+            }
+            worker.proposals(&original, &lookup, true);
+            worker.proposals(&changed, &lookup, false);
+            let mut fresh = Corrector::default();
+            fresh.proposals(&changed, &lookup, true);
+            assert_eq!(worker.edits, fresh.edits);
+            assert_eq!(worker.words.len(), fresh.words.len());
+            for (cached, expected) in worker.words.iter().zip(fresh.words) {
+                assert_eq!(cached.strands, expected.strands);
+                assert_eq!(cached.count, expected.count);
+            }
+            for count in 0..=2 {
+                assert!(worker.words.iter().any(|w| w.count == count));
+            }
+        }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -472,10 +525,11 @@ mod tests {
         let mut worker = Corrector::default();
         worker.prefetch(&stored, &spectrum);
         assert!(worker.prefetched.len() > 65536);
+        let lookup = spectrum.lookup();
         let mut reads = expected.iter();
         let mut edits = 0;
         stored.visit(|seq, _| {
-            edits += worker.apply(seq, &spectrum);
+            edits += worker.apply(seq, &lookup);
             assert_eq!(seq, reads.next().unwrap());
         });
         assert!(reads.next().is_none() && worker.prefetched.is_empty());
@@ -497,6 +551,7 @@ mod tests {
                 error[i] = alternative(seq[i], 1);
             }
             let spectrum = observed_spectrum(&[seq, seq, &error]);
+            let spectrum = spectrum.lookup();
             windows::<K>(&error, |_, f, r| assert_eq!(spectrum.count(f.min(r)), 1));
             for reverse in [false, true] {
                 let mut record = fragment(error.clone()).left;
@@ -523,6 +578,7 @@ mod tests {
             }
             counter.observe(observed);
             let spectrum = counter.finish();
+            let spectrum = spectrum.lookup();
             let mut result = observed.to_vec();
             assert_eq!(Corrector::default().apply(&mut result, &spectrum), 0);
             assert_eq!(result, observed);
@@ -570,6 +626,7 @@ mod tests {
                 counter.observe(&error);
             }
             let spectrum = counter.finish();
+            let spectrum = spectrum.lookup();
             let mut observed = error.clone();
             assert_eq!(Corrector::default().apply(&mut observed, &spectrum), 0);
             assert_eq!(observed, error);
