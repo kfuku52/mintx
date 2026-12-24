@@ -1,8 +1,8 @@
 //! Insert-only dictionary for the raw graph. Store the 64-bit syncmer once,
-//! in its vertex. For 2^p slots an unoriented vertex index fits in p bits.
+//! in vertex ID order. For 2^p slots an unoriented vertex index fits in p bits.
 //! Keep a fingerprint in the remaining high bits and verify every match
 //! against the full key. The 75% load limit leaves the all-ones index free.
-use super::{Handle, Vertex};
+use super::{Graph, Handle, Vertex};
 use crate::scratch::Array;
 
 const EMPTY: u32 = u32::MAX;
@@ -10,36 +10,6 @@ const EMPTY: u32 = u32::MAX;
 pub(super) struct Index {
     slots: Array<u32>,
     pub(super) budgeted: bool,
-}
-
-// The direct writer keeps keys beside the adjacency heads. The two
-// writers own these fields separately until the last batch has drained.
-pub(super) trait Entry: crate::scratch::Plain {
-    fn new(key: u64) -> Self;
-    fn key(&self) -> u64;
-}
-
-impl Entry for Vertex {
-    fn new(key: u64) -> Self {
-        Self {
-            key,
-            first: [Handle::NONE; 2],
-        }
-    }
-
-    fn key(&self) -> u64 {
-        self.key
-    }
-}
-
-impl Entry for u64 {
-    fn new(key: u64) -> Self {
-        key
-    }
-
-    fn key(&self) -> u64 {
-        *self
-    }
 }
 
 impl Index {
@@ -50,10 +20,11 @@ impl Index {
         }
     }
 
-    // Use the same replay estimate as the graph arrays. Cap the initial
-    // allocation at 128 MiB since the slot array must be filled eagerly.
+    // Correction can collapse many distinct words. Unlike the graph
+    // arrays, slots must be filled eagerly. Start one doubling below
+    // the key reservation, capped at 64 MiB, then grow on demand.
     pub fn for_writer(capacity: usize) -> Self {
-        let n = capacity.clamp(1024, 1 << 25).next_power_of_two();
+        let n = (capacity / 2).clamp(1024, 1 << 24).next_power_of_two();
         Self {
             slots: Array::resident_slots(n, EMPTY),
             budgeted: false,
@@ -78,7 +49,7 @@ impl Index {
             } else if previous > 0 && keys[previous - 1] == key {
                 previous - 1
             } else {
-                self.intern(keys, key).index()
+                self.intern_key(keys, key).index()
             };
             seed.resolve(Handle::new(index));
             previous = index;
@@ -114,27 +85,22 @@ impl Index {
         self.slots.remap()
     }
 
-    pub fn prepare(
-        &mut self,
-        vertices: &mut Array<Vertex>,
-        upper: usize,
-        dir: Option<&std::path::Path>,
-        memory: crate::MemoryLimit,
-    ) -> anyhow::Result<()> {
+    pub fn prepare(&mut self, graph: &mut Graph, upper: usize) -> anyhow::Result<()> {
         if self.disk_bytes() != 0 && upper > self.slots.len() / 4 * 3 {
             let mut n = self.slots.len();
             while upper > n / 4 * 3 {
                 n *= 2;
             }
-            self.slots = Array::filled(n, EMPTY, true, dir)?;
-            for i in 0..vertices.len() {
-                if i % 256 == 0 && memory.pressure(2 << 20)? {
+            self.slots = Array::filled(n, EMPTY, true, graph.dir.as_deref())?;
+            for i in 0..graph.keys.len() {
+                if i % 256 == 0 && graph.memory.pressure(2 << 20)? {
                     if i % 16384 == 0 {
-                        vertices.remap()?;
+                        graph.keys.remap()?;
+                        graph.vertices.remap()?;
                     }
                     self.release()?;
                 }
-                self.insert(i, vertices[i].key);
+                self.insert(i, graph.keys[i]);
             }
         }
         Ok(())
@@ -151,7 +117,7 @@ impl Index {
     }
 
     #[cold]
-    fn grow(&mut self, vertices: &[impl Entry]) {
+    fn grow(&mut self, keys: &[u64]) {
         // The tag loses one bit at each growth. Rebuild in vertex order
         // so full keys are read sequentially and IDs remain unchanged.
         let n = self.slots.len() * 2;
@@ -163,17 +129,26 @@ impl Index {
             self.slots = Array::default();
             self.slots = Array::resident_slots(n, EMPTY);
         }
-        for (index, vertex) in vertices.iter().enumerate() {
-            self.insert(index, vertex.key());
+        for (index, &key) in keys.iter().enumerate() {
+            self.insert(index, key);
         }
     }
 
     #[inline]
-    pub fn intern<T: Entry>(&mut self, vertices: &mut Array<T>, key: u64) -> Handle {
+    pub fn intern(&mut self, graph: &mut Graph, key: u64) -> Handle {
+        let id = self.intern_key(&mut graph.keys, key);
+        if id.index() == graph.vertices.len() {
+            graph.vertices.push(Vertex::EMPTY);
+        }
+        id
+    }
+
+    #[inline]
+    fn intern_key(&mut self, keys: &mut Array<u64>, key: u64) -> Handle {
         // Graph handles allow fewer than 2^31 vertices. Even at that
         // limit the table needs at most 2^32 slots, with a zero-bit tag.
-        if vertices.len() >= self.slots.len() / 4 * 3 {
-            self.grow(vertices);
+        if keys.len() >= self.slots.len() / 4 * 3 {
+            self.grow(keys);
         }
         let mask = (self.slots.len() - 1) as u32;
         let fingerprint = Self::fingerprint(key);
@@ -182,14 +157,14 @@ impl Index {
         loop {
             let slot = &mut self.slots[i as usize];
             if *slot == EMPTY {
-                let index = vertices.len();
-                vertices.push(T::new(key));
+                let index = keys.len();
+                keys.push(key);
                 *slot = tag | index as u32;
                 return Handle::new(index);
             }
             if *slot & !mask == tag {
                 let index = (*slot & mask) as usize;
-                if vertices[index].key() == key {
+                if keys[index] == key {
                     return Handle::new(index);
                 }
             }
@@ -208,10 +183,10 @@ mod tests {
             let mut builder = crate::graph::Builder::new(25);
             builder.budget(limit, None);
             let index = &mut builder.index;
-            let vertices = &mut builder.graph.vertices;
+            let graph = &mut builder.graph;
             // Cross two large resizes, then probe in reverse insertion order.
             for i in 0..100_000 {
-                assert_eq!(index.intern(vertices, i), Handle::new(i as usize));
+                assert_eq!(index.intern(graph, i), Handle::new(i as usize));
             }
             assert_eq!(index.disk_bytes(), 0);
             assert_eq!(
@@ -219,60 +194,58 @@ mod tests {
                 cfg!(unix) && limit.bytes().is_none()
             );
             for i in (0..100_000).rev() {
-                assert_eq!(index.intern(vertices, i), Handle::new(i as usize));
+                assert_eq!(index.intern(graph, i), Handle::new(i as usize));
             }
-            assert_eq!(vertices.len(), 100_000);
+            assert_eq!(graph.vertices(), 100_000);
+            assert_eq!(graph.keys.len(), graph.vertices());
         }
     }
 
     #[test]
     fn fingerprint_matches_are_verified_and_ids_survive_growth() {
-        let mut vertices: Array<Vertex> = Vec::new().into();
+        let mut keys = Array::default();
         let mut index = Index::new();
         // Simulate a matching fingerprint in the first slot for key 0.
-        vertices.push(Vertex {
-            key: 123,
-            first: [Handle::NONE; 2],
-        });
+        keys.push(123);
         index.slots[0] = 0; // zero tag, vertex zero
-        let zero = index.intern(&mut vertices, 0);
+        let zero = index.intern_key(&mut keys, 0);
         assert_eq!(zero, Handle::new(1));
-        assert_eq!(index.intern(&mut vertices, 0), zero);
+        assert_eq!(index.intern_key(&mut keys, 0), zero);
         for i in 1..5000 {
             assert_eq!(
-                index.intern(&mut vertices, i << 32),
+                index.intern_key(&mut keys, i << 32),
                 Handle::new(i as usize + 1)
             );
         }
         for i in (0..5000).rev() {
             assert_eq!(
-                index.intern(&mut vertices, i << 32),
+                index.intern_key(&mut keys, i << 32),
                 Handle::new(i as usize + 1)
             );
         }
-        assert_eq!(vertices.len(), 5001);
+        assert_eq!(keys.len(), 5001);
     }
 
     #[test]
     fn colliding_home_slots_wrap_and_rehash_without_renumbering() {
         let mut index = Index::new();
-        let mut vertices: Array<Vertex> = Vec::new().into();
+        let mut keys = Array::default();
         let mask = index.slots.len() as u32 - 1;
-        let keys: Vec<_> = (0..)
+        let collisions: Vec<_> = (0..)
             .filter(|&key| Index::fingerprint(key) & mask == mask)
             .take(8)
             .collect();
-        for (i, &key) in keys.iter().enumerate() {
-            assert_eq!(index.intern(&mut vertices, key), Handle::new(i));
+        for (i, &key) in collisions.iter().enumerate() {
+            assert_eq!(index.intern_key(&mut keys, key), Handle::new(i));
         }
         assert_eq!(index.slots[0] & mask, 1);
         // Insert unrelated keys through several changes in the tag width.
         for key in 0..20_000 {
-            index.intern(&mut vertices, (1 << 62) | key);
+            index.intern_key(&mut keys, (1 << 62) | key);
         }
-        for (i, &key) in keys.iter().enumerate() {
-            assert_eq!(index.intern(&mut vertices, key), Handle::new(i));
+        for (i, &key) in collisions.iter().enumerate() {
+            assert_eq!(index.intern_key(&mut keys, key), Handle::new(i));
         }
-        assert_eq!(vertices.len(), keys.len() + 20_000);
+        assert_eq!(keys.len(), collisions.len() + 20_000);
     }
 }

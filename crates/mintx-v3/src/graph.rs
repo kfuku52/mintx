@@ -57,13 +57,16 @@ impl Handle {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Vertex {
-    // Validated graph words use at most 62 bits. Only after dropping
-    // the dictionary, cache the two fork flags in the vacant bits.
-    key: u64,
     first: [Handle; 2],
 }
 
 impl Vertex {
+    const EMPTY: Self = Self {
+        first: [Handle::NONE; 2],
+    };
+
+    // Validated graph words use at most 62 bits. Only after dropping
+    // the dictionary, cache the two fork flags in the vacant bits.
     const KEY: u64 = (1 << 62) - 1;
 
     fn fork_bit(v: Handle) -> u64 {
@@ -85,7 +88,7 @@ struct Link {
 }
 
 // SAFETY: transparent integer or C-layout integer fields without padding.
-const _: () = assert!(size_of::<Vertex>() == 16 && size_of::<Link>() == 16);
+const _: () = assert!(size_of::<Vertex>() == 8 && size_of::<Link>() == 16);
 unsafe impl crate::scratch::Plain for Vertex {}
 unsafe impl crate::scratch::Plain for Link {}
 unsafe impl crate::scratch::Plain for Handle {}
@@ -96,6 +99,9 @@ pub(crate) struct Graph {
     memory: MemoryLimit,
     dir: Option<std::path::PathBuf>,
     pub k: usize,
+    // Same ID in both arrays. During a split the dictionary owns keys
+    // and the edge writer only needs the two incidence heads per ID.
+    keys: Array<u64>,
     vertices: Array<Vertex>,
     links: Array<Link>,
     // Allocate the two next pointers only when an edge has a sibling
@@ -197,6 +203,7 @@ impl Builder {
                 k,
                 memory: MemoryLimit::default(),
                 dir: None,
+                keys: Array::default(),
                 vertices: Vec::new().into(),
                 links: Vec::new().into(),
                 siblings: Vec::new(),
@@ -219,14 +226,14 @@ impl Builder {
         self.graph.dir = dir.map(ToOwned::to_owned);
     }
 
-    // After parallel handoff macOS can retain both raw graph vectors past
-    // compaction. Start at the smallest anonymous mapping (1 MiB per array
-    // of 16-byte records) and grow through extend_hint as in corrected replay.
+    // After parallel handoff macOS can retain raw graph vectors past
+    // compaction. Start each at the smallest anonymous mapping (1 MiB)
+    // and grow through extend_hint as in corrected replay.
     #[cfg(target_os = "macos")]
     pub fn reserve_handoff(&mut self) {
-        const RECORDS: usize = 1 << 16;
-        self.graph.vertices.reserve_hint(RECORDS);
-        self.graph.links.reserve_hint(RECORDS);
+        self.graph.keys.reserve_hint(1 << 17);
+        self.graph.vertices.reserve_hint(1 << 17);
+        self.graph.links.reserve_hint(1 << 16);
     }
 
     /// Use the correction table size as a rough diversity estimate before
@@ -239,6 +246,7 @@ impl Builder {
         }
         let seeds = spectrum_slots.saturating_mul(2) / (STEP + 1) as u64;
         let capacity = seeds.min(u64::from(u32::MAX / 2)) as usize;
+        self.graph.keys.reserve_hint(capacity);
         self.graph.vertices.reserve_hint(capacity);
         self.graph.links.reserve_hint(capacity);
     }
@@ -246,8 +254,8 @@ impl Builder {
     fn prepare_batch(&mut self, seeds: usize, reads: usize) -> Result<()> {
         let graph = &mut self.graph;
         let dir = graph.dir.as_deref();
-        // Two 16-byte records per seed, fragment runs and a possible
-        // dictionary resize. Repeated observations need no new vertices.
+        // Per seed allow 8 bytes each for key and heads, 16 for a link
+        // and 16 for fragment runs. Count growth copies independently.
         let next = graph.vertices.len() + seeds;
         let on_disk = graph.disk_bytes() != 0;
         let growth = seeds as u64 * 48
@@ -255,6 +263,7 @@ impl Builder {
                 self.index.disk_bytes().min(8 << 20)
             } else {
                 self.index.growth(next)
+                    + graph.keys.copy_bytes(seeds)
                     + graph.vertices.copy_bytes(seeds)
                     + graph.links.copy_bytes(seeds)
             };
@@ -279,6 +288,7 @@ impl Builder {
                     graph.remap()?;
                     self.index.release()?;
                 } else {
+                    graph.keys.spill(dir)?;
                     graph.vertices.spill(dir)?;
                     graph.links.spill(dir)?;
                     self.index.spill(dir)?;
@@ -286,14 +296,10 @@ impl Builder {
                 }
             }
         }
+        graph.keys.reserve_batch(seeds)?;
         graph.vertices.reserve_batch(seeds)?;
         graph.links.reserve_batch(seeds)?;
-        self.index.prepare(
-            &mut graph.vertices,
-            next,
-            graph.dir.as_deref(),
-            graph.memory,
-        )?;
+        self.index.prepare(graph, next)?;
         if graph.disk_bytes() > 0 && graph.memory.pressure(1 << 20)? {
             graph.remap()?;
             self.index.release()?;
@@ -324,10 +330,11 @@ impl Builder {
         }
 
         debug_assert!(self.graph.vertices.is_empty());
-        let capacity = self.graph.vertices.capacity();
-        let mut keys = Array::<u64>::default();
-        keys.reserve_hint(capacity.max(1 << 17));
-        let mut index = Index::for_writer(capacity);
+        let mut keys = std::mem::take(&mut self.graph.keys);
+        let mut index = Index::for_writer(keys.capacity());
+        if keys.capacity() == 0 {
+            keys.reserve_hint(1 << 17);
+        }
         std::thread::scope(|scope| {
             let (send, tasks) = std::sync::mpsc::sync_channel::<Resolved>(1);
             let builder = &mut *self;
@@ -351,12 +358,8 @@ impl Builder {
             result
         })?;
         self.index = index;
-        // Only the dictionary needed keys. Install them before any graph
-        // traversal, leaving the two incidence lists in their original order.
         debug_assert_eq!(self.graph.vertices.len(), keys.len());
-        for (vertex, &key) in self.graph.vertices.iter_mut().zip(keys.iter()) {
-            vertex.key = key;
-        }
+        self.graph.keys = keys;
         Ok(())
     }
 
@@ -371,19 +374,21 @@ impl Builder {
     ) -> Result<()> {
         let used = self.graph.vertices.len().max(self.graph.links.len());
         check_handles(used, batch.seeds.len())?;
-        if !RESOLVED && self.graph.memory.bytes().is_some() {
+        if RESOLVED {
+            // This batch already has exact IDs, even for repeated seeds.
+            self.graph
+                .vertices
+                .extend_hint(vertices - self.graph.vertices.len());
+            self.graph.links.extend_hint(batch.seeds.len());
+            while self.graph.vertices.len() < vertices {
+                self.graph.vertices.push(Vertex::EMPTY);
+            }
+        } else if self.graph.budgeted() {
             self.prepare_batch(batch.seeds.len(), batch.reads.len())?;
         } else {
+            self.graph.keys.extend_hint(batch.seeds.len());
             self.graph.vertices.extend_hint(batch.seeds.len());
             self.graph.links.extend_hint(batch.seeds.len());
-        }
-        if RESOLVED {
-            while self.graph.vertices.len() < vertices {
-                self.graph.vertices.push(Vertex {
-                    key: 0,
-                    first: [Handle::NONE; 2],
-                });
-            }
         }
         let mut start = 0;
         let mut probe = 0;
@@ -415,7 +420,7 @@ impl Builder {
                             node == seed.handle()
                         } else {
                             node.strand() == seed.strand()
-                                && self.graph.vertices[node.index()].key == seed.key()
+                                && self.graph.keys[node.index()] == seed.key()
                         };
                         if matches {
                             self.graph.observe(edge, origin);
@@ -428,7 +433,7 @@ impl Builder {
                 let node = if RESOLVED {
                     seed.handle()
                 } else {
-                    let base = self.index.intern(&mut self.graph.vertices, seed.key());
+                    let base = self.index.intern(&mut self.graph, seed.key());
                     if seed.strand() == 0 {
                         base
                     } else {
@@ -479,9 +484,7 @@ impl Builder {
         // Downstream tie breaks must not depend on the last read at a fork.
         for i in (0..self.graph.vertices.len()).step_by(65536) {
             let end = (i + 65536).min(self.graph.vertices.len());
-            for vertex in &mut self.graph.vertices[i..end] {
-                vertex.first = [Handle::NONE; 2];
-            }
+            self.graph.vertices[i..end].fill(Vertex::EMPTY);
             self.graph.checkpoint()?;
         }
         for i in 0..self.graph.edges() {
@@ -501,13 +504,14 @@ impl Graph {
     }
 
     pub fn disk_bytes(&self) -> u64 {
-        self.vertices.disk_bytes() + self.links.disk_bytes()
+        self.keys.disk_bytes() + self.vertices.disk_bytes() + self.links.disk_bytes()
     }
 
     // Between walks there are no outstanding borrows. A fresh view
     // drops this process's resident pages without evicting the cached
     // graph from the OS or flushing the entire file to storage.
     pub fn remap(&mut self) -> Result<()> {
+        self.keys.remap()?;
         self.vertices.remap()?;
         self.links.remap()
     }
@@ -654,17 +658,17 @@ impl Graph {
 
     #[inline]
     pub fn fork(&self, v: Handle) -> bool {
-        self.vertices[v.index()].key & Vertex::fork_bit(v) != 0
+        self.keys[v.index()] & Vertex::fork_bit(v) != 0
     }
 
     #[inline]
     pub fn linear(&self, v: Handle) -> bool {
-        let vertex = &self.vertices[v.index()];
-        vertex.key & !Vertex::KEY == 0 && !vertex.first.contains(&Handle::NONE)
+        self.keys[v.index()] & !Vertex::KEY == 0
+            && !self.vertices[v.index()].first.contains(&Handle::NONE)
     }
 
     fn bits(&self, v: Handle) -> u128 {
-        let forward = (self.vertices[v.index()].key & Vertex::KEY) as u128;
+        let forward = (self.keys[v.index()] & Vertex::KEY) as u128;
         if v.strand() == 0 {
             forward
         } else {
@@ -775,7 +779,7 @@ impl Graph {
             if restoring {
                 for (v, sibling) in [from, reverse].into_iter().zip(next) {
                     if sibling != Handle::NONE {
-                        self.vertices[v.index()].key |= Vertex::fork_bit(v);
+                        self.keys[v.index()] |= Vertex::fork_bit(v);
                     }
                 }
             }
@@ -800,7 +804,7 @@ impl Graph {
         }
         // Only the transition from two incidences to one clears a flag.
         if self.fork(source) && self.next(self.first(source)) == Handle::NONE {
-            self.vertices[source.index()].key &= !Vertex::fork_bit(source);
+            self.keys[source.index()] &= !Vertex::fork_bit(source);
         }
     }
 
@@ -838,9 +842,35 @@ mod tests {
     }
 
     #[test]
+    fn split_reuses_replay_arrays_and_keeps_isolated_ids_after_join() -> Result<()> {
+        let mut builder = Builder::new(21);
+        builder.reserve_replay(1 << 20);
+        let keys = builder.graph.keys.as_ptr();
+        let heads = builder.graph.vertices.as_ptr();
+        let pool = PreparedPool::new(MemoryLimit::default());
+        let read = b"AAAAAAAAAAAAAAAAAAAAA";
+        builder.write(8, &pool, |_, consume| {
+            let mut batch = pool.take();
+            batch.push(read, 21, true);
+            consume(batch)
+        })?;
+        if cfg!(unix) {
+            assert_eq!(builder.graph.keys.as_ptr(), keys);
+            assert_eq!(builder.graph.vertices.as_ptr(), heads);
+        }
+        builder.add_read(read)?;
+        assert_eq!(&builder.graph.keys[..], &[0]);
+        assert_eq!(&builder.graph.vertices[..], &[Vertex::EMPTY]);
+        assert_eq!(builder.try_finish()?.0.edges(), 0);
+        Ok(())
+    }
+
+    #[test]
     fn split_writes_match_every_field_before_and_after_restoring_order() -> Result<()> {
         fn assert_graph(a: &Graph, b: &Graph) {
             assert_eq!(a.k, b.k);
+            assert_eq!(a.keys.len(), a.vertices());
+            assert_eq!(&a.keys[..], &b.keys[..]);
             assert_eq!(&a.vertices[..], &b.vertices[..]);
             assert_eq!(&a.links[..], &b.links[..]);
             assert_eq!(a.siblings, b.siblings);
@@ -930,6 +960,7 @@ mod tests {
         ] {
             let (graph, _, _) = crate::input::load(&config, library, threads, memory)?;
             assert!(graph.edges() > 0);
+            assert_eq!(graph.keys.is_anonymous(), mapped);
             assert_eq!(graph.vertices.is_anonymous(), mapped);
             assert_eq!(graph.links.is_anonymous(), mapped);
             assert_eq!(graph.disk_bytes(), 0);
@@ -970,9 +1001,8 @@ mod tests {
         let build = || {
             let mut b = Builder::new(25);
             for i in 0..COPIES {
-                let [u, v, tip, a, z] = std::array::from_fn(|j| {
-                    b.index.intern(&mut b.graph.vertices, (5 * i + j) as u64)
-                });
+                let [u, v, tip, a, z] =
+                    std::array::from_fn(|j| b.index.intern(&mut b.graph, (5 * i + j) as u64));
                 for (from, to, count) in [(u, v, 1), (u, tip, 6), (a, v, 2), (z, v, 6)] {
                     let edge = b.graph.connect(from, to, 3, 12);
                     b.graph.links[edge.index()].count = count;
@@ -997,7 +1027,7 @@ mod tests {
     fn cached_forks_track_both_lists_without_changing_full_width_words() {
         let mut builder = Builder::new(31);
         let keys = [0x3123_4567_89ab_cdef, 0x2543_210f_edcb_a987, 3];
-        let [v, a, b] = keys.map(|key| builder.index.intern(&mut builder.graph.vertices, key));
+        let [v, a, b] = keys.map(|key| builder.index.intern(&mut builder.graph, key));
         let g = &mut builder.graph;
         let mut edges = Vec::new();
         for gap in 1..=STEP {
@@ -1052,6 +1082,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             if i == 10 {
+                disk.graph.keys.spill(Some(dir.path()))?;
                 disk.graph.vertices.spill(Some(dir.path()))?;
                 disk.graph.links.spill(Some(dir.path()))?;
                 disk.index.spill(Some(dir.path()))?;
@@ -1065,6 +1096,13 @@ mod tests {
         let (mut a, mut left) = ram.try_finish()?;
         let (mut b, mut right) = disk.try_finish()?;
         assert_eq!((a.vertices(), a.edges()), (b.vertices(), b.edges()));
+        assert_eq!(&a.keys[..], &b.keys[..]);
+        assert_eq!(&a.vertices[..], &b.vertices[..]);
+        assert!(b.keys.disk_bytes() > 0 && b.vertices.disk_bytes() > 0);
+        assert_eq!(
+            b.disk_bytes(),
+            b.keys.disk_bytes() + b.vertices.disk_bytes() + b.links.disk_bytes()
+        );
         for v in a.states() {
             assert!(a.outgoing(v).eq(b.outgoing(v)));
             for e in a.outgoing(v) {
@@ -1093,11 +1131,11 @@ mod tests {
     fn duplicate_at_a_busy_fork_respects_direction_gap_and_reverse_origin() {
         let mut b = Builder::new(21);
         let g = &mut b.graph;
-        let source = b.index.intern(&mut g.vertices, 0);
-        let end = b.index.intern(&mut g.vertices, 1);
+        let source = b.index.intern(g, 0);
+        let end = b.index.intern(g, 1);
         let edge = g.connect(source, end, 3, 12);
         for i in 2..35 {
-            let v = b.index.intern(&mut g.vertices, i);
+            let v = b.index.intern(g, i);
             g.connect(source, v, 4, 16);
         }
         assert_eq!(g.connect(source, end, 3, 12), edge);
@@ -1113,12 +1151,12 @@ mod tests {
     fn dense_forks_keep_both_incidence_lists_across_storage_blocks() {
         let mut builder = Builder::new(21);
         let g = &mut builder.graph;
-        let from = builder.index.intern(&mut g.vertices, 0);
-        let to = builder.index.intern(&mut g.vertices, 1);
+        let from = builder.index.intern(g, 0);
+        let to = builder.index.intern(g, 1);
         let mut exits = Vec::new();
         let mut entries = Vec::new();
         for i in 2..302 {
-            let via = builder.index.intern(&mut g.vertices, i);
+            let via = builder.index.intern(g, i);
             exits.push(g.connect(from, via, 3, 12));
             entries.push(g.connect(via, to, 4, 16).rev());
         }
@@ -1148,7 +1186,7 @@ mod tests {
     fn returning_to_either_side_of_a_fork_preserves_final_edge_order() {
         let mut builder = Builder::new(21);
         let g = &mut builder.graph;
-        let [from, a, b, c] = [1, 2, 3, 4].map(|key| builder.index.intern(&mut g.vertices, key));
+        let [from, a, b, c] = [1, 2, 3, 4].map(|key| builder.index.intern(g, key));
         let main = g.connect(from, a, 3, 12);
         let alt = g.connect(from, b, 4, 16);
         let other = g.connect(c, a, 3, 12);

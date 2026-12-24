@@ -1,12 +1,12 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -663,7 +663,7 @@
-         vertex.key & !Vertex::KEY == 0 && !vertex.first.contains(&Handle::NONE)
+@@ -667,7 +667,7 @@
+             && !self.vertices[v.index()].first.contains(&Handle::NONE)
      }
 
 -    fn bits(&self, v: Handle) -> u128 {
 +    pub(crate) fn bits(&self, v: Handle) -> u128 {
-         let forward = (self.vertices[v.index()].key & Vertex::KEY) as u128;
+         let forward = (self.keys[v.index()] & Vertex::KEY) as u128;
          if v.strand() == 0 {
              forward
 --- a/crates/mintx-v3/src/lib.rs
