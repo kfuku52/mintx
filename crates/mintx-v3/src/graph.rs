@@ -142,6 +142,7 @@ impl Overhang {
 pub(crate) struct Builder {
     graph: Graph,
     index: Index,
+    replay: bool,
     pub fragments: Fragments,
 }
 
@@ -209,6 +210,7 @@ impl Builder {
                 siblings: Vec::new(),
             },
             index: Index::new(),
+            replay: false,
             fragments: Fragments::default(),
         }
     }
@@ -246,6 +248,7 @@ impl Builder {
         }
         let seeds = spectrum_slots.saturating_mul(2) / (STEP + 1) as u64;
         let capacity = seeds.min(u64::from(u32::MAX / 2)) as usize;
+        self.replay = true;
         self.graph.keys.reserve_hint(capacity);
         self.graph.vertices.reserve_hint(capacity);
         self.graph.links.reserve_hint(capacity);
@@ -322,6 +325,24 @@ impl Builder {
         // Keep at least five preparation workers when reserving a second
         // writer. Budgeted builds need the shared pressure and spill path.
         if threads < 8 || self.graph.budgeted() {
+            // During replay, keep dictionary probes together and reuse the
+            // seed buffer for IDs. The same thread then updates the edges.
+            // Without a replay hint, following the head directly is cheaper.
+            if self.replay && !self.graph.budgeted() {
+                if self.graph.keys.is_empty() {
+                    self.index = Index::for_writer(self.graph.keys.capacity());
+                }
+                return run(threads, &mut |batch| {
+                    // Resolution checks vertex capacity. Check links too
+                    // before inserting the first key of this batch.
+                    check_handles(self.graph.links.len(), batch.seeds.len())?;
+                    let Resolved { batch, vertices } =
+                        self.index.resolve(&mut self.graph.keys, batch)?;
+                    self.consume_batch::<true>(&batch, vertices)?;
+                    pool.recycle(batch);
+                    Ok(())
+                });
+            }
             return run(threads, &mut |batch| {
                 self.consume(&batch)?;
                 pool.recycle(batch);
@@ -867,6 +888,15 @@ mod tests {
 
     #[test]
     fn split_writes_match_every_field_before_and_after_restoring_order() -> Result<()> {
+        compare_writers(8)
+    }
+
+    #[test]
+    fn direct_replay_matches_one_pass_through_growth_and_partial_batches() -> Result<()> {
+        compare_writers(4)
+    }
+
+    fn compare_writers(threads: usize) -> Result<()> {
         fn assert_graph(a: &Graph, b: &Graph) {
             assert_eq!(a.k, b.k);
             assert_eq!(a.keys.len(), a.vertices());
@@ -882,7 +912,7 @@ mod tests {
             f.runs().map(Iterator::collect).collect()
         }
         let mut direct = Builder::new(21);
-        let mut split = Builder::new(21);
+        let mut writer = Builder::new(21);
         let pool = PreparedPool::new(MemoryLimit::default());
         let mut x = 91u64;
         let mut random = || {
@@ -904,10 +934,14 @@ mod tests {
                 _ => b'A',
             })
             .collect();
-        #[cfg(target_os = "macos")]
-        split.reserve_handoff();
-        split.write(8, &pool, |threads, consume| {
-            assert_eq!(threads, 7);
+        if threads == 4 {
+            writer.reserve_replay(1 << 20);
+        } else {
+            #[cfg(target_os = "macos")]
+            writer.reserve_handoff();
+        }
+        writer.write(threads, &pool, |remaining, consume| {
+            assert_eq!(remaining, if threads == 4 { 4 } else { 7 });
             for n in [0, 1, 127].into_iter().chain([1024; 9]).chain([7]) {
                 let mut batch = pool.take();
                 for i in 0..n {
@@ -933,10 +967,10 @@ mod tests {
         assert!(direct.graph.vertices() > 1 << 17);
         assert!(direct.graph.links.iter().any(|e| e.count > 1000));
         assert!(!direct.fragments.tails.is_empty());
-        assert_eq!(runs(&direct.fragments), runs(&split.fragments));
-        assert_eq!(direct.fragments.tails, split.fragments.tails);
-        assert_graph(&direct.graph, &split.graph);
-        assert_graph(&direct.try_finish()?.0, &split.try_finish()?.0);
+        assert_eq!(runs(&direct.fragments), runs(&writer.fragments));
+        assert_eq!(direct.fragments.tails, writer.fragments.tails);
+        assert_graph(&direct.graph, &writer.graph);
+        assert_graph(&direct.try_finish()?.0, &writer.try_finish()?.0);
         Ok(())
     }
 

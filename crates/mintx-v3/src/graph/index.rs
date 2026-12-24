@@ -178,6 +178,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn direct_replay_uses_the_hint_only_without_a_budget() -> anyhow::Result<()> {
+        use crate::graph::{Builder, PreparedPool};
+
+        for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
+            let mut builder = Builder::new(21);
+            builder.budget(limit, None);
+            builder.reserve_replay(1 << 20);
+            let pool = PreparedPool::new(limit);
+            for _ in 0..2 {
+                builder.write(4, &pool, |_, consume| {
+                    let mut batch = pool.take();
+                    batch.push(&[b'A'; 32], 21, true);
+                    consume(batch)
+                })?;
+                assert_eq!(builder.graph.vertices(), 1);
+                // 2^20 spectrum slots reserve 2^18 keys when mapped.
+                let expected = if limit.bytes().is_none() && builder.graph.keys.is_anonymous() {
+                    1 << 17
+                } else {
+                    1024
+                };
+                assert_eq!(builder.index.slots.len(), expected);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn retiring_large_indices_preserves_every_id_and_respects_the_budget_mode() {
         for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
             let mut builder = crate::graph::Builder::new(25);
