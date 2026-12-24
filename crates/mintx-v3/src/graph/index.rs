@@ -12,12 +12,81 @@ pub(super) struct Index {
     pub(super) budgeted: bool,
 }
 
+// The direct writer keeps keys beside the adjacency heads. The two
+// writers own these fields separately until the last batch has drained.
+pub(super) trait Entry: crate::scratch::Plain {
+    fn new(key: u64) -> Self;
+    fn key(&self) -> u64;
+}
+
+impl Entry for Vertex {
+    fn new(key: u64) -> Self {
+        Self {
+            key,
+            first: [Handle::NONE; 2],
+        }
+    }
+
+    fn key(&self) -> u64 {
+        self.key
+    }
+}
+
+impl Entry for u64 {
+    fn new(key: u64) -> Self {
+        key
+    }
+
+    fn key(&self) -> u64 {
+        *self
+    }
+}
+
 impl Index {
     pub fn new() -> Self {
         Self {
             slots: vec![EMPTY; 1024].into(),
             budgeted: false,
         }
+    }
+
+    // Use the same replay estimate as the graph arrays. Cap the initial
+    // allocation at 128 MiB since the slot array must be filled eagerly.
+    pub fn for_writer(capacity: usize) -> Self {
+        let n = capacity.clamp(1024, 1 << 25).next_power_of_two();
+        Self {
+            slots: Array::resident_slots(n, EMPTY),
+            budgeted: false,
+        }
+    }
+
+    pub fn resolve(
+        &mut self,
+        keys: &mut Array<u64>,
+        mut batch: super::Prepared,
+    ) -> anyhow::Result<super::Resolved> {
+        super::check_handles(keys.len(), batch.seeds.len())?;
+        keys.extend_hint(batch.seeds.len());
+        // Consecutive IDs are common in both directions. An exact match
+        // is sufficient even across read boundaries. Adjacency and strand
+        // have no bearing on the identity of a canonical word.
+        let mut previous = 0;
+        for seed in &mut batch.seeds {
+            let key = seed.key();
+            let index = if previous + 1 < keys.len() && keys[previous + 1] == key {
+                previous + 1
+            } else if previous > 0 && keys[previous - 1] == key {
+                previous - 1
+            } else {
+                self.intern(keys, key).index()
+            };
+            seed.resolve(Handle::new(index));
+            previous = index;
+        }
+        Ok(super::Resolved {
+            batch,
+            vertices: keys.len(),
+        })
     }
 
     fn fingerprint(key: u64) -> u32 {
@@ -82,7 +151,7 @@ impl Index {
     }
 
     #[cold]
-    fn grow(&mut self, vertices: &[Vertex]) {
+    fn grow(&mut self, vertices: &[impl Entry]) {
         // The tag loses one bit at each growth. Rebuild in vertex order
         // so full keys are read sequentially and IDs remain unchanged.
         let n = self.slots.len() * 2;
@@ -95,12 +164,12 @@ impl Index {
             self.slots = Array::resident_slots(n, EMPTY);
         }
         for (index, vertex) in vertices.iter().enumerate() {
-            self.insert(index, vertex.key);
+            self.insert(index, vertex.key());
         }
     }
 
     #[inline]
-    pub fn intern(&mut self, vertices: &mut Array<Vertex>, key: u64) -> Handle {
+    pub fn intern<T: Entry>(&mut self, vertices: &mut Array<T>, key: u64) -> Handle {
         // Graph handles allow fewer than 2^31 vertices. Even at that
         // limit the table needs at most 2^32 slots, with a zero-bit tag.
         if vertices.len() >= self.slots.len() / 4 * 3 {
@@ -114,16 +183,13 @@ impl Index {
             let slot = &mut self.slots[i as usize];
             if *slot == EMPTY {
                 let index = vertices.len();
-                vertices.push(Vertex {
-                    key,
-                    first: [Handle::NONE; 2],
-                });
+                vertices.push(T::new(key));
                 *slot = tag | index as u32;
                 return Handle::new(index);
             }
             if *slot & !mask == tag {
                 let index = (*slot & mask) as usize;
-                if vertices[index].key == key {
+                if vertices[index].key() == key {
                     return Handle::new(index);
                 }
             }

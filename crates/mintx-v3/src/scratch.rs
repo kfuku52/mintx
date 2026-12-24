@@ -107,7 +107,7 @@ impl<T: Plain> Array<T> {
             .map_or(0, |m| m.capacity as u64 * size_of::<T>() as u64)
     }
 
-    fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.mapping
             .as_ref()
             .map_or(self.ram.capacity(), |m| m.capacity)

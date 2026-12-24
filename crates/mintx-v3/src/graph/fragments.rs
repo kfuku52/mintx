@@ -84,6 +84,16 @@ impl Fragments {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(crate) fn fail_writes(&mut self, read_only: std::fs::File) {
+        self.spool = Some(Spool {
+            file: read_only,
+            blocks: Vec::new(),
+            buffer: Vec::new(),
+        });
+        self.block_runs = Some(1);
+    }
+
     fn use_scratch(&mut self, dir: &Path) -> Result<()> {
         self.spool = Some(Spool {
             file: tempfile::tempfile_in(dir)

@@ -55,7 +55,7 @@ impl Handle {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Vertex {
     // Validated graph words use at most 62 bits. Only after dropping
     // the dictionary, cache the two fork flags in the vacant bits.
@@ -72,7 +72,7 @@ impl Vertex {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Link {
     // dest[1] is the reverse of the source of the forward edge.
     dest: [Handle; 2],
@@ -140,7 +140,9 @@ pub(crate) struct Builder {
 }
 
 /// Return emptied seed buffers to the preparation workers. One buffer can
-/// be in each output queue, one per producer and one with the writer.
+/// be in each output queue, one per producer and one with each writer.
+/// Splitting the writer trades a producer and output slot for the extra
+/// writer and the one slot between writers.
 /// Taking before preparing bounds the pool by that same high-water mark.
 pub(crate) struct PreparedPool(Option<std::sync::Mutex<Vec<Prepared>>>);
 
@@ -169,6 +171,23 @@ impl PreparedPool {
             pool.lock().unwrap().push(batch);
         }
     }
+}
+
+fn check_handles(used: usize, seeds: usize) -> Result<()> {
+    // A seed can add at most one vertex and one link. The final pair of
+    // 32-bit handles is reserved for the empty-list sentinel.
+    ensure!(
+        used.saturating_add(seeds) <= (u32::MAX / 2) as usize,
+        "sparse graph exceeds the 32-bit handle limit"
+    );
+    Ok(())
+}
+
+// The key word of every seed now contains its oriented handle. The
+// vertex count includes this batch and no later one.
+struct Resolved {
+    batch: Prepared,
+    vertices: usize,
 }
 
 impl Builder {
@@ -286,24 +305,90 @@ impl Builder {
         self.graph.disk_bytes() + self.index.disk_bytes()
     }
 
+    /// Drive the input pipeline with the remaining thread budget and its
+    /// ordered consumer. The caller is included in both budgets.
+    pub fn write(
+        &mut self,
+        threads: usize,
+        pool: &PreparedPool,
+        run: impl FnOnce(usize, &mut (dyn FnMut(Prepared) -> Result<()> + Send)) -> Result<()>,
+    ) -> Result<()> {
+        // Keep at least five preparation workers when reserving a second
+        // writer. Budgeted builds need the shared pressure and spill path.
+        if threads < 8 || self.graph.budgeted() {
+            return run(threads, &mut |batch| {
+                self.consume(&batch)?;
+                pool.recycle(batch);
+                Ok(())
+            });
+        }
+
+        debug_assert!(self.graph.vertices.is_empty());
+        let capacity = self.graph.vertices.capacity();
+        let mut keys = Array::<u64>::default();
+        keys.reserve_hint(capacity.max(1 << 17));
+        let mut index = Index::for_writer(capacity);
+        std::thread::scope(|scope| {
+            let (send, tasks) = std::sync::mpsc::sync_channel::<Resolved>(1);
+            let builder = &mut *self;
+            let edges =
+                std::thread::Builder::new().spawn_scoped(scope, move || -> Result<()> {
+                    for Resolved { batch, vertices } in tasks {
+                        builder.consume_batch::<true>(&batch, vertices)?;
+                        pool.recycle(batch);
+                    }
+                    Ok(())
+                })?;
+            // The existing ordered consumer now owns the dictionary.
+            // Disconnecting it unblocks dispatch if the edge writer fails.
+            let result = run(threads - 1, &mut |batch| {
+                let resolved = index.resolve(&mut keys, batch)?;
+                send.send(resolved)
+                    .map_err(|_| anyhow::anyhow!("edge writer disconnected"))
+            });
+            drop(send);
+            edges.join().expect("edge writer panicked")?;
+            result
+        })?;
+        self.index = index;
+        // Only the dictionary needed keys. Install them before any graph
+        // traversal, leaving the two incidence lists in their original order.
+        debug_assert_eq!(self.graph.vertices.len(), keys.len());
+        for (vertex, &key) in self.graph.vertices.iter_mut().zip(keys.iter()) {
+            vertex.key = key;
+        }
+        Ok(())
+    }
+
     pub fn consume(&mut self, batch: &Prepared) -> Result<()> {
-        // A seed can add at most one vertex and one link. The final pair of
-        // 32-bit handles is reserved for the empty-list sentinel.
+        self.consume_batch::<false>(batch, 0)
+    }
+
+    fn consume_batch<const RESOLVED: bool>(
+        &mut self,
+        batch: &Prepared,
+        vertices: usize,
+    ) -> Result<()> {
         let used = self.graph.vertices.len().max(self.graph.links.len());
-        ensure!(
-            used.saturating_add(batch.seeds.len()) <= (u32::MAX / 2) as usize,
-            "sparse graph exceeds the 32-bit handle limit"
-        );
-        if self.graph.memory.bytes().is_some() {
+        check_handles(used, batch.seeds.len())?;
+        if !RESOLVED && self.graph.memory.bytes().is_some() {
             self.prepare_batch(batch.seeds.len(), batch.reads.len())?;
         } else {
             self.graph.vertices.extend_hint(batch.seeds.len());
             self.graph.links.extend_hint(batch.seeds.len());
         }
+        if RESOLVED {
+            while self.graph.vertices.len() < vertices {
+                self.graph.vertices.push(Vertex {
+                    key: 0,
+                    first: [Handle::NONE; 2],
+                });
+            }
+        }
         let mut start = 0;
         let mut probe = 0;
         for read in &batch.reads {
-            if self.graph.disk_bytes() != 0 && start >= probe {
+            if !RESOLVED && self.graph.disk_bytes() != 0 && start >= probe {
                 probe = start + 512;
                 if self.graph.memory.pressure(1 << 20)? {
                     self.index.release()?;
@@ -326,9 +411,13 @@ impl Builder {
                     let edge = self.graph.first(v);
                     if edge != Handle::NONE && self.graph.gap(edge) == pos - prev {
                         let node = self.graph.end(edge);
-                        if node.strand() == seed.strand()
-                            && self.graph.vertices[node.index()].key == seed.key()
-                        {
+                        let matches = if RESOLVED {
+                            node == seed.handle()
+                        } else {
+                            node.strand() == seed.strand()
+                                && self.graph.vertices[node.index()].key == seed.key()
+                        };
+                        if matches {
                             self.graph.observe(edge, origin);
                             self.fragments.push(edge);
                             previous = Some((node, pos));
@@ -336,8 +425,16 @@ impl Builder {
                         }
                     }
                 }
-                let base = self.index.intern(&mut self.graph.vertices, seed.key());
-                let node = if seed.strand() == 0 { base } else { base.rev() };
+                let node = if RESOLVED {
+                    seed.handle()
+                } else {
+                    let base = self.index.intern(&mut self.graph.vertices, seed.key());
+                    if seed.strand() == 0 {
+                        base
+                    } else {
+                        base.rev()
+                    }
+                };
                 if let Some((v, prev)) = previous {
                     let gap = pos - prev;
                     // Longer gaps contain an ambiguity. Never spell across it.
@@ -721,6 +818,97 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_writer_respects_the_thread_and_memory_plan() -> Result<()> {
+        for memory in [MemoryLimit::default(), "1TiB".parse().unwrap()] {
+            for threads in [1, 2, 3, 4, 6, 7, 8, 12] {
+                let mut builder = Builder::new(21);
+                builder.budget(memory, None);
+                let pool = PreparedPool::new(memory);
+                builder.write(threads, &pool, |remaining, consume| {
+                    let split = threads >= 8 && memory.bytes().is_none();
+                    assert_eq!(remaining + usize::from(split), threads);
+                    consume(Prepared::default())
+                })?;
+                assert_eq!(builder.try_finish()?.0.vertices(), 0);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn split_writes_match_every_field_before_and_after_restoring_order() -> Result<()> {
+        fn assert_graph(a: &Graph, b: &Graph) {
+            assert_eq!(a.k, b.k);
+            assert_eq!(&a.vertices[..], &b.vertices[..]);
+            assert_eq!(&a.links[..], &b.links[..]);
+            assert_eq!(a.siblings, b.siblings);
+            for v in a.states() {
+                assert!(a.outgoing(v).eq(b.outgoing(v)));
+            }
+        }
+        fn runs(f: &Fragments) -> Vec<Vec<(Handle, u8)>> {
+            f.runs().map(Iterator::collect).collect()
+        }
+        let mut direct = Builder::new(21);
+        let mut split = Builder::new(21);
+        let pool = PreparedPool::new(MemoryLimit::default());
+        let mut x = 91u64;
+        let mut random = || {
+            (0..143)
+                .map(|_| {
+                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    b"ACGT"[(x >> 62) as usize]
+                })
+                .collect::<Vec<_>>()
+        };
+        let common = random();
+        let reverse: Vec<_> = common
+            .iter()
+            .rev()
+            .map(|&b| match b {
+                b'A' => b'T',
+                b'C' => b'G',
+                b'G' => b'C',
+                _ => b'A',
+            })
+            .collect();
+        #[cfg(target_os = "macos")]
+        split.reserve_handoff();
+        split.write(8, &pool, |threads, consume| {
+            assert_eq!(threads, 7);
+            for n in [0, 1, 127].into_iter().chain([1024; 9]).chain([7]) {
+                let mut batch = pool.take();
+                for i in 0..n {
+                    let mut seq = random();
+                    seq[..55].copy_from_slice(&common[..55]);
+                    if i % 7 == 0 {
+                        seq[64] = b'N';
+                    }
+                    batch.push(&seq, 21, false);
+                    let mate = match i % 5 {
+                        0 => &reverse[..],
+                        1 => b"NNN",
+                        2 => &common[7..],
+                        _ => &common,
+                    };
+                    batch.push(mate, 21, true);
+                }
+                direct.consume(&batch)?;
+                consume(batch)?;
+            }
+            Ok(())
+        })?;
+        assert!(direct.graph.vertices() > 1 << 17);
+        assert!(direct.graph.links.iter().any(|e| e.count > 1000));
+        assert!(!direct.fragments.tails.is_empty());
+        assert_eq!(runs(&direct.fragments), runs(&split.fragments));
+        assert_eq!(direct.fragments.tails, split.fragments.tails);
+        assert_graph(&direct.graph, &split.graph);
+        assert_graph(&direct.try_finish()?.0, &split.try_finish()?.0);
+        Ok(())
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

@@ -502,19 +502,19 @@ pub(crate) fn load(
         let lookup = spectrum.lookup();
         stats.correction_scratch_bytes = stored.rewind()?;
         let (threads, _) = memory.plan(threads)?;
-        pipeline(
-            Source::Stored,
-            || stored.next(),
-            |batch, worker| batch.prepare(worker, &lookup, k, pool.take()),
-            |(prepared, counts)| {
-                stats.add(counts);
-                spectrum.check()?;
-                builder.consume(&prepared)?;
-                pool.recycle(prepared);
-                Ok(())
-            },
-            threads,
-        )?;
+        builder.write(threads, &pool, |threads, consume| {
+            pipeline(
+                Source::Stored,
+                || stored.next(),
+                |batch, worker| batch.prepare(worker, &lookup, k, pool.take()),
+                |(prepared, counts)| {
+                    stats.add(counts);
+                    spectrum.check()?;
+                    consume(prepared)
+                },
+                threads,
+            )
+        })?;
     } else {
         // Skip the copies when preparation stays on the reader. Budgeted
         // runs keep their original per-fragment release behavior.
@@ -523,24 +523,24 @@ pub(crate) fn load(
         if handoff {
             builder.reserve_handoff();
         }
-        pipeline(
-            Source::Reads,
-            input.batches(sample, size, memory, handoff),
-            |records, overlap| {
-                let mut prepared = pool.take();
-                let counts = merge(records, overlap, &pairs, |seq, last| {
-                    prepared.push(trim_tail(seq), k, last)
-                });
-                (prepared, counts)
-            },
-            |(prepared, counts)| {
-                stats.add(counts);
-                builder.consume(&prepared)?;
-                pool.recycle(prepared);
-                Ok(())
-            },
-            threads,
-        )?;
+        builder.write(threads, &pool, |threads, consume| {
+            pipeline(
+                Source::Reads,
+                input.batches(sample, size, memory, handoff),
+                |records, overlap| {
+                    let mut prepared = pool.take();
+                    let counts = merge(records, overlap, &pairs, |seq, last| {
+                        prepared.push(trim_tail(seq), k, last)
+                    });
+                    (prepared, counts)
+                },
+                |(prepared, counts)| {
+                    stats.add(counts);
+                    consume(prepared)
+                },
+                threads,
+            )
+        })?;
         stats.finish_input(input);
     }
     drop(pool);
@@ -612,7 +612,7 @@ impl Source {
     }
 }
 
-/// A reader, optional preparation workers and a single ordered graph writer.
+/// A reader, optional preparation workers and an ordered consumer.
 /// Each queue holds one batch. Dispatch and collect in the same round-robin
 /// order so vertex IDs, tie breaks and output order never depend on timing.
 fn pipeline<I: Send, O: Send, State: Default>(
@@ -932,6 +932,56 @@ mod tests {
                 threads,
             )?;
             assert_eq!(seen, (1..=count as u64).collect::<Vec<_>>());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn split_writer_drains_partial_rounds_and_preserves_io_errors() -> Result<()> {
+        for source in [Source::Stored, Source::Reads] {
+            for failure in [None, Some("reader"), Some("writer")] {
+                let pool = PreparedPool::new(MemoryLimit::default());
+                let mut builder = Builder::new(21);
+                let tmp = tempfile::NamedTempFile::new()?;
+                if failure == Some("writer") {
+                    builder
+                        .fragments
+                        .fail_writes(std::fs::File::open(tmp.path())?);
+                }
+                let mut left = 57;
+                let result = builder.write(8, &pool, |threads, consume| {
+                    assert_eq!(threads, 7);
+                    pipeline(
+                        source,
+                        || {
+                            if left == 0 {
+                                ensure!(failure != Some("reader"), "reader failed");
+                                return Ok(None);
+                            }
+                            left -= 1;
+                            Ok(Some(left))
+                        },
+                        |_, _: &mut ()| {
+                            let mut batch = pool.take();
+                            batch.push(&[b'A'; 64], 21, true);
+                            batch
+                        },
+                        consume,
+                        threads,
+                    )
+                });
+                match failure {
+                    Some("reader") => assert_eq!(result.unwrap_err().to_string(), "reader failed"),
+                    Some("writer") => {
+                        assert_eq!(result.unwrap_err().to_string(), "writing fragment starts");
+                        assert!(left > 0);
+                    }
+                    _ => {
+                        result?;
+                        assert_eq!(builder.fragments.runs().count(), 57);
+                    }
+                }
+            }
         }
         Ok(())
     }

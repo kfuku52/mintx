@@ -1,6 +1,6 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -556,7 +556,7 @@
+@@ -663,7 +663,7 @@
          vertex.key & !Vertex::KEY == 0 && !vertex.first.contains(&Handle::NONE)
      }
 

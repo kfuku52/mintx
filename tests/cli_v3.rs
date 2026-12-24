@@ -680,7 +680,7 @@ fn uncorrected_interleaved_batches_keep_quality_votes_and_reject_a_late_missing_
     };
     fs::write(dir.join("reads.fa"), &input).unwrap();
     let mut expected = None;
-    for threads in ["1", "8"] {
+    for threads in ["1", "4", "6", "8", "8"] {
         let output = run(threads);
         assert!(output.status.success(), "{output:?}");
         let fasta = fs::read(dir.join("out.fa")).unwrap();

@@ -26,6 +26,16 @@ impl Seed {
     // At k <= 31 the high bit is free for orientation.
     const REVERSE: u64 = 1 << 63;
 
+    // Resolution consumes the canonical key in place. The edge writer
+    // needs only the oriented ID and the original full-width position.
+    pub fn resolve(&mut self, base: super::Handle) {
+        self.oriented = u64::from(base.0) | self.strand() as u64;
+    }
+
+    pub fn handle(&self) -> super::Handle {
+        super::Handle(self.oriented as u32)
+    }
+
     pub fn key(&self) -> u64 {
         self.oriented & !Self::REVERSE
     }
