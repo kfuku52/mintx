@@ -3,6 +3,8 @@
 [`mintx select --coding-map`](v3.md#protein-filtering) now filters proteins by default.
 At 5 million pairs per species with standard groups, filtering reduced duplicated markers from 107 to 37 but cost 1,369 matches relative to the original coding selection. Adding fragment counts gave 201 more matches than filtering alone.
 
+These runs used no `--recovery` flag. The [recovery comparison](selection_recovery.md) tests `balanced` and `sensitive` against the same protein filtering defaults. To replay either protein mode below with a matching v3 report, replace both translation flags with [`--assembly-report report.tsv`](v3.md#protein-filtering). Keep `--fragment-counts` explicit for `supported` and omit the report for `--no-protein-filter`.
+
 ## Recovery and selection time
 
 The [earlier comparison](representative_selection.md) describes the inputs, scoring and limitations.

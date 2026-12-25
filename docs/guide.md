@@ -100,11 +100,22 @@ For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks tran
 
 Use [`--representative-grouping distinct`](v3.md#distinct-grouping) during assembly to keep some coding paths separate. For a smaller catalog that can retain several members per group, pass the assembly's map to [`mintx select --coding-map`](v3.md#coding-enriched-catalogs). Use the same full FASTA and pass its `--component-confidence` table as `--support`.
 
-[`--coding-map` filters redundant proteins by default](v3.md#protein-filtering). Explicit `--protein-filter` gives the same result. Match `--genetic-code` and `--orf-starts` to the assembly report, including any inferred code. Selection defaults to code 1 and uses `atg` for code 1 or `table` for other codes.
+[`--coding-map` filters redundant proteins by default](v3.md#protein-filtering). Explicit `--protein-filter` gives the same result. Pass `--assembly-report report.tsv` to inherit the genetic code and ORF starts from the matching v3 `assemble --report` file. MinTx needs the explicit path. Without it, match both settings with `--genetic-code` and `--orf-starts`. The report conflicts with either flag.
 
-For fragment-aware filtering, add `--fragment-counts counts.tsv` from a full short-read fit on that FASTA. Without this option, selection uses no counts. It never looks for a counts file or reruns quantification.
+Counts and [recovery](v3.md#optional-recovery) are both optional and off by default. This example uses both on the same full assembly.
 
-Both protein modes append `protein_witness` to the coding ranking. To reproduce the [earlier coding results](representative_selection.md) and seven-column ranking, use `--coding-map groups.tsv --no-protein-filter` without counts or translation flags. Keep the full FASTA for short transcripts and alternative isoforms. The [six-species protein comparison](protein_selection.md) shows the trade-off between reducing duplication and recovering RNA matches.
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa \
+  --representatives reps.fa --representative-map groups.tsv \
+  --component-confidence confidence.tsv --report report.tsv --quant-out counts.tsv
+mintx select --transcripts full.fa --support confidence.tsv \
+  --coding-map groups.tsv --assembly-report report.tsv \
+  --fragment-counts counts.tsv --recovery balanced --ranking ranks.tsv -o balanced.fa
+```
+
+- `--fragment-counts` takes a full MinTx short-read fit. Selection never searches for counts or reruns quantification. Graph depth still determines rank.
+- `--recovery balanced` can remove weak partial transcripts as well as recover candidates. `--recovery sensitive` keeps the original survivors and can increase duplication. See the [recovery results](selection_recovery.md) and [six-species protein comparison](protein_selection.md). Keep the full FASTA for short transcripts and alternative isoforms.
+- Protein filtering appends `protein_witness` to the ranking. To reproduce the [earlier coding results](representative_selection.md) and seven-column ranking, use `--coding-map groups.tsv --no-protein-filter` and omit the report, translation, count and recovery options.
 
 ## Quantification
 
