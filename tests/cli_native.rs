@@ -235,6 +235,56 @@ fn common_seeds_need_diagonal_support_and_significant_alignment() {
 }
 
 #[test]
+fn isolated_seed_support_cutoffs_include_the_last_posting() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let tail = "APVHSNQEILRGTDCMFKAYSQELDTRPNAVIHGMFSKPQRNLSIYCTDEAG";
+    let short = dna(&format!("GFPIRKTXWCAWDFHKW{}", &tail[..8]));
+    let long = dna(&format!("GFPIRKTXWCAWDFHKW{tail}"));
+    fs::write(
+        dir.join("tx.fa"),
+        format!(">short\n{short}\n>long\n{long}\n"),
+    )
+    .unwrap();
+
+    // Only the nine residues between Xs can seed. All subjects have the
+    // same key and enough flanking matches to pass significance. The four
+    // support positions score 3 in the controls and 4, 5, 6 in the tail.
+    for count in [16, 17, 128, 129] {
+        let mut db: String = (0..count - 3)
+            .map(|i| format!(">d{i:03}\nGFPIRKTXWCGWDLHCWXAPVHSNQ\n"))
+            .collect();
+        for (id, word) in [
+            ("four", "WCSWDLHCW"),
+            ("five", "WCSWDLHGW"),
+            ("six", "WCSWDLHAW"),
+        ] {
+            db.push_str(&format!(">{id}\nGFPIRKTX{word}XAPVHSNQ\n"));
+        }
+        fs::write(dir.join("db.fa"), db).unwrap();
+        let output = run(dir, "db.fa", &["--threads", "2"]);
+        let hits: Vec<_> = output
+            .lines()
+            .map(|line| {
+                let mut fields = line.split('\t');
+                (fields.next().unwrap(), fields.next().unwrap())
+            })
+            .collect();
+        let mut expected = Vec::new();
+        for query in ["short", "long"] {
+            let ids: &[&str] = match count {
+                16 => &["six", "five", "four", "d000", "d001"],
+                129 if query == "short" => &[],
+                129 => &["six"],
+                _ => &["six", "five", "four"],
+            };
+            expected.extend(ids.iter().map(|&id| (query, id)));
+        }
+        assert_eq!(hits, expected, "{count} postings");
+    }
+}
+
+#[test]
 fn composition_bias_discounts_a_shuffle_but_keeps_short_and_gapped_matches() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

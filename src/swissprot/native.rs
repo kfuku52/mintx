@@ -386,11 +386,69 @@ const DIAGONAL_BINS: usize = 1 << 17;
 const SHORTLIST: usize = 32;
 const TARGETS: usize = 5;
 
-#[derive(Clone, Copy, Default)]
-struct Diagonal {
+// The slot already identifies bits 4..21 of the diagonal. Reuse those bits
+// in the tag for a coverage flag and a nonzero frame number. Keep the other
+// bits, including the sign, even for queries longer than a u32.
+const BIN_MASK: usize = (DIAGONAL_BINS - 1) << 4;
+const COVERED: usize = 1 << 4;
+const FRAME_STEP: usize = 2 * COVERED;
+
+struct Diagonals {
+    tags: Vec<usize>,
+    covered: Vec<usize>,
     epoch: usize,
-    delta: isize,
-    covered: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Support {
+    Covered,
+    Paired,
+    Isolated,
+}
+
+impl Diagonals {
+    fn new() -> Self {
+        Self {
+            tags: vec![0; DIAGONAL_BINS],
+            covered: vec![0; DIAGONAL_BINS],
+            epoch: 0,
+        }
+    }
+
+    fn next_frame(&mut self) {
+        self.epoch += FRAME_STEP;
+        if self.epoch > BIN_MASK {
+            self.tags.fill(0);
+            self.epoch = FRAME_STEP;
+        }
+    }
+
+    #[inline]
+    fn visit(&mut self, q: usize, s: usize) -> Support {
+        let delta = s.wrapping_sub(q);
+        let slot = (delta & BIN_MASK) >> 4;
+        let tag = (delta & !BIN_MASK) | self.epoch;
+        let previous = self.tags[slot];
+        if previous == (tag | COVERED) && q < self.covered[slot] {
+            return Support::Covered;
+        }
+        // Even rejected seeds replace the previous vote. After stripping
+        // the flag, distinct frames or high bits differ by at least 32-15,
+        // so only shifts within this same bin and frame can pass.
+        self.tags[slot] = tag;
+        if (previous & !COVERED).abs_diff(tag) <= 8 {
+            Support::Paired
+        } else {
+            Support::Isolated
+        }
+    }
+
+    #[inline]
+    fn cover(&mut self, q: usize, s: usize, end: usize) {
+        let slot = (s.wrapping_sub(q) & BIN_MASK) >> 4;
+        self.tags[slot] |= COVERED;
+        self.covered[slot] = end;
+    }
 }
 
 struct Candidate {
@@ -402,16 +460,14 @@ struct Candidate {
 }
 
 struct Scratch {
-    last: Vec<Diagonal>,
-    epoch: usize,
+    diagonals: Diagonals,
     trace: Vec<u8>,
 }
 
 impl Scratch {
     fn new() -> Self {
         Self {
-            last: vec![Diagonal::default(); DIAGONAL_BINS],
-            epoch: 0,
+            diagonals: Diagonals::new(),
             trace: Vec::new(),
         }
     }
@@ -482,7 +538,7 @@ impl Scratch {
         minimum: i32,
         best: &mut Vec<Candidate>,
     ) {
-        self.epoch += 1;
+        self.diagonals.next_frame();
         for (q, word, sensitive) in seeds(query) {
             if mask[q..q + SPAN].contains(&true) {
                 continue;
@@ -493,61 +549,67 @@ impl Scratch {
                 continue;
             }
             let postings = db.postings(word, sensitive);
-            for &position in postings {
-                let s = position as usize;
-                // An epoch avoids clearing the cache for each frame. Allow
-                // small diagonal shifts to retain support across indels.
-                let delta = s as isize - q as isize;
-                let last = &mut self.last[(delta as usize >> 4) & (DIAGONAL_BINS - 1)];
-                let paired = last.epoch == self.epoch && last.delta.abs_diff(delta) <= 8;
-                if paired && last.delta == delta && q < last.covered {
-                    continue;
-                }
-                *last = Diagonal {
-                    epoch: self.epoch,
-                    delta,
-                    covered: 0,
-                };
-                // Rescue isolated seeds with support at the other positions.
-                // In short stretches require a second hit for common words.
-                if !paired && postings.len() > 16 {
-                    if !sensitive && postings.len() > 128 {
-                        continue;
-                    }
-                    let support = score(word[2], db.residues[s + 2])
-                        + score(word[4], db.residues[s + 4])
-                        + score(word[5], db.residues[s + 5])
-                        + score(word[7], db.residues[s + 7]);
-                    let required = if postings.len() > 128 { 6 } else { 4 };
-                    if support < required {
-                        continue;
+            let common = postings.len() > 128;
+            let rescue = postings.len() > 16 && (sensitive || !common);
+            // Issue independent residue loads together. Only the first eight
+            // bytes are needed for support. Consume votes in posting order,
+            // including collisions within the batch.
+            const BATCH: usize = 32;
+            let mut words = [[0; 8]; BATCH];
+            for chunk in postings.chunks(BATCH) {
+                if rescue {
+                    for (&pos, w) in chunk.iter().zip(&mut words) {
+                        let start = pos as usize;
+                        w.copy_from_slice(&db.residues[start..start + 8]);
                     }
                 }
-                let center = q + SPAN / 2;
-                let anchor = s + SPAN / 2;
-                let (left, _) = extend(
-                    query[..center]
-                        .iter()
-                        .rev()
-                        .zip(db.residues[..anchor].iter().rev()),
-                );
-                let (right, span) = extend(query[center..].iter().zip(&db.residues[anchor..]));
-                last.covered = center + span;
-                let raw = left + right;
-                if raw < minimum.min(42)
-                    || (best.len() == SHORTLIST && raw < best[SHORTLIST - 1].score)
-                {
-                    continue;
+                for (&position, w) in chunk.iter().zip(&words) {
+                    let s = position as usize;
+                    let support = self.diagonals.visit(q, s);
+                    if matches!(support, Support::Covered) {
+                        continue;
+                    }
+                    // Rescue isolated seeds with support at the other positions.
+                    // In short stretches require a second hit for common words.
+                    if matches!(support, Support::Isolated) && postings.len() > 16 {
+                        if !rescue {
+                            continue;
+                        }
+                        let support = score(word[2], w[2])
+                            + score(word[4], w[4])
+                            + score(word[5], w[5])
+                            + score(word[7], w[7]);
+                        let required = if common { 6 } else { 4 };
+                        if support < required {
+                            continue;
+                        }
+                    }
+                    let center = q + SPAN / 2;
+                    let anchor = s + SPAN / 2;
+                    let (left, _) = extend(
+                        query[..center]
+                            .iter()
+                            .rev()
+                            .zip(db.residues[..anchor].iter().rev()),
+                    );
+                    let (right, span) = extend(query[center..].iter().zip(&db.residues[anchor..]));
+                    self.diagonals.cover(q, s, center + span);
+                    let raw = left + right;
+                    if raw < minimum.min(42)
+                        || (best.len() == SHORTLIST && raw < best[SHORTLIST - 1].score)
+                    {
+                        continue;
+                    }
+                    let subject = db.proteins.partition_point(|p| p.start <= s) - 1;
+                    let candidate = Candidate {
+                        subject,
+                        frame,
+                        q: center,
+                        s: anchor - db.proteins[subject].start,
+                        score: raw,
+                    };
+                    insert_candidate(best, candidate, db);
                 }
-                let subject = db.proteins.partition_point(|p| p.start <= s) - 1;
-                let candidate = Candidate {
-                    subject,
-                    frame,
-                    q: center,
-                    s: anchor - db.proteins[subject].start,
-                    score: raw,
-                };
-                insert_candidate(best, candidate, db);
             }
         }
     }
@@ -629,8 +691,9 @@ const EXTEND: i32 = 1;
 const PAIR: u8 = 1;
 const UP: u8 = 2;
 const LEFT: u8 = 3;
-const CONTINUE_UP: u8 = 4;
-const CONTINUE_LEFT: u8 = 8;
+const POSITIVE: u8 = 4;
+const CONTINUE_UP: u8 = 8;
+const CONTINUE_LEFT: u8 = 16;
 
 // One rolling score row and one byte of traceback per visited band cell.
 // At column k the old row holds the diagonal predecessor, k+1 the cell
@@ -660,22 +723,16 @@ fn align(
             let pair = row[k].0 + score(aa, subject[j]);
             let (above, gap) = row[k + 1];
             let vertical = gap.max(above - OPEN) - EXTEND;
-            let mut flags = if gap > above - OPEN { CONTINUE_UP } else { 0 };
-            if horizontal > previous - OPEN {
-                flags |= CONTINUE_LEFT;
-            }
+            let continue_left = horizontal > previous - OPEN;
             horizontal = horizontal.max(previous - OPEN) - EXTEND;
             let h = 0.max(pair).max(vertical).max(horizontal);
-            let direction = if h == 0 {
-                0
-            } else if h == pair {
-                PAIR
-            } else if h == vertical {
-                UP
-            } else {
-                LEFT
-            };
-            dirs[k] = flags | direction;
+            // Record comparisons without branching on the winning direction
+            // in every cell. Resolve ties only along the traceback path.
+            dirs[k] = u8::from(h == pair)
+                | (u8::from(h == vertical) * UP)
+                | (u8::from(h > 0) * POSITIVE)
+                | (u8::from(gap > above - OPEN) * CONTINUE_UP)
+                | (u8::from(continue_left) * CONTINUE_LEFT);
             row[k] = (h, vertical);
             previous = h;
             if h > aln.score {
@@ -692,7 +749,16 @@ fn align(
     while i > lo && j > 0 {
         let flags = trace[(i - 1 - lo) * WIDTH + column];
         if state == 0 {
-            state = flags & 3;
+            if flags & POSITIVE == 0 {
+                break;
+            }
+            state = if flags & PAIR != 0 {
+                PAIR
+            } else if flags & UP != 0 {
+                UP
+            } else {
+                LEFT
+            };
         }
         match state {
             PAIR => {
@@ -780,6 +846,68 @@ mod tests {
 
     fn encode(peptide: &[u8]) -> Vec<u8> {
         peptide.iter().map(|&aa| ENCODE[aa as usize]).collect()
+    }
+
+    #[test]
+    fn diagonal_votes_preserve_bin_boundaries_and_full_signed_distances() {
+        let mut d = Diagonals::new();
+        let stride = 16 * DIAGONAL_BINS;
+        let q = stride + 32;
+        // Compare to full signed diagonals, including distinct diagonals
+        // mapped to the same slot and shifts on either side of eight.
+        for base in [0, stride, q - 16, q, q + stride, u32::MAX as usize - 15] {
+            for a in 0..16 {
+                for b in 0..16 {
+                    d.next_frame();
+                    let s = base + a;
+                    assert_eq!(d.visit(q, s), Support::Isolated);
+                    d.cover(q, s, q + 5);
+                    let next = base + b;
+                    let expected = match s.abs_diff(next) {
+                        0 => Support::Covered,
+                        1..=8 => Support::Paired,
+                        _ => Support::Isolated,
+                    };
+                    assert_eq!(d.visit(q, next), expected);
+                }
+            }
+        }
+
+        d.next_frame();
+        assert_eq!(d.visit(0, 15), Support::Isolated);
+        assert_eq!(d.visit(0, 16), Support::Isolated);
+        d.cover(0, 16, 100);
+        assert_eq!(d.visit(0, 16 + stride), Support::Isolated);
+        assert_eq!(d.visit(1, 17), Support::Isolated);
+        assert_eq!(d.visit(2, 18), Support::Paired);
+    }
+
+    #[test]
+    fn covered_ranges_are_half_open_and_do_not_survive_frame_wrap() {
+        let mut d = Diagonals::new();
+        d.next_frame();
+        assert_eq!(d.visit(16, 0), Support::Isolated);
+        d.cover(16, 0, 40);
+        assert_eq!(d.visit(39, 23), Support::Covered);
+        assert_eq!(d.visit(40, 24), Support::Paired);
+        d.cover(40, 24, 60);
+        for _ in 0..u16::MAX {
+            d.next_frame();
+        }
+        assert_eq!(d.visit(16, 0), Support::Isolated);
+    }
+
+    #[test]
+    fn traceback_stops_at_zero_and_prefers_a_pair_to_an_equally_good_gap() {
+        // A/C scores zero. Either central A can be skipped for the same
+        // score, but taking the pair first in traceback aligns the masked A.
+        let q = encode(b"AWWWAAWWW");
+        let s = encode(b"CWWWAWWW");
+        let mut mask = vec![false; q.len()];
+        mask[5] = true;
+        let a = align(&q, &mask, &s, 4, 4, &mut Vec::new());
+        assert_eq!((a.score, a.masked_score, a.gap_opens), (58, 4, 1));
+        assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (1, 9, 1, 8));
     }
 
     #[test]
