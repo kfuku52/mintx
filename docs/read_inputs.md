@@ -199,10 +199,15 @@ run's cache subdirectory when no process is using it.
 
 **After an interruption, rerun the same command with the same cache.**
 MinTx resumes each download from a hidden `.part` file keyed by file name,
-expected size and MD5. It makes up to four attempts per file with backoff,
-rotating through available mirrors. If the server refuses byte ranges or
-the final size or MD5 is wrong, MinTx restarts that transfer. Only verified
-files receive their final names. Assembly restarts from the beginning.
+expected size and MD5. It rotates through available mirrors and waits up
+to four seconds between requests. An attempt counts as progress if it leaves
+the partial file at least 1 MiB larger than its previous maximum. MinTx stops
+after four consecutive attempts without progress or 32 requests per file,
+whichever comes first.
+
+If the server refuses byte ranges or the final size or MD5 is wrong, MinTx
+restarts that transfer. Only verified files receive their final names.
+Assembly restarts from the beginning.
 
 ### Nuclear genetic code for public runs
 

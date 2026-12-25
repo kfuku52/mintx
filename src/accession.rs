@@ -369,7 +369,25 @@ impl Archive {
     }
 
     fn download(&self, path: &Path, name: &str) -> Result<()> {
-        for attempt in 0..4 {
+        self.download_with(path, name, http::append, thread::sleep)
+    }
+
+    fn download_with(
+        &self,
+        path: &Path,
+        name: &str,
+        mut append: impl FnMut(&str, &mut File, u64, u64) -> Result<http::Transfer>,
+        mut sleep: impl FnMut(Duration),
+    ) -> Result<()> {
+        const MAX_REQUESTS: usize = 32;
+        const MAX_STALLS: usize = 4;
+        const MIN_PROGRESS: u64 = 1 << 20;
+        // Seconds before retrying, indexed by consecutive attempts without progress.
+        const BACKOFF: [u64; MAX_STALLS] = [1, 1, 2, 4];
+
+        let mut high_water = 0;
+        let mut stalled = 0;
+        for attempt in 0..MAX_REQUESTS {
             let mut offset = regular_size(path)?.unwrap_or(0);
             if offset >= self.size {
                 if self.matches(path)? {
@@ -379,43 +397,162 @@ impl Archive {
                 fs::remove_file(path)?;
                 offset = 0;
             }
+            // Include any cached prefix and never credit the same bytes after a restart.
+            high_water = high_water.max(offset);
             if attempt > 0 {
-                thread::sleep(Duration::from_secs(1 << (attempt - 1)));
+                sleep(Duration::from_secs(BACKOFF[stalled]));
             }
             eprintln!(
-                "mintx: fetching {name} from byte {offset}/{} (attempt {}/4)",
+                "mintx: fetching {name} from byte {offset}/{} (request {}/{MAX_REQUESTS})",
                 self.size,
                 attempt + 1
             );
             let mut file = OpenOptions::new().append(true).create(true).open(path)?;
             let url = &self.urls[attempt % self.urls.len()];
-            let result = http::append(url, &mut file, offset, self.size);
+            let result = append(url, &mut file, offset, self.size);
             let len = file.metadata()?.len();
-            if matches!(result, Ok(http::Transfer::Restart)) {
-                eprintln!("mintx: server refused resume, restarting {name}");
-            } else if len >= self.size {
-                if self.matches(path)? {
+            let restart = matches!(result, Ok(http::Transfer::Restart));
+            if restart || len >= self.size {
+                if restart {
+                    eprintln!("mintx: server refused resume, restarting {name}");
+                } else if self.matches(path)? {
                     file.sync_all()?;
                     return Ok(());
+                } else {
+                    eprintln!("mintx: size or MD5 mismatch for {name}, restarting");
                 }
-                eprintln!("mintx: size or MD5 mismatch for {name}, restarting");
+                drop(file);
+                fs::remove_file(path)?;
             } else {
                 if let Err(e) = result {
                     eprintln!("mintx: download of {name} failed: {e:#}");
                 }
                 eprintln!("mintx: incomplete {name} ({len}/{} bytes)", self.size);
-                continue;
+                if len.saturating_sub(high_water) >= MIN_PROGRESS {
+                    stalled = 0;
+                    continue;
+                }
             }
-            drop(file);
-            fs::remove_file(path)?;
+            stalled += 1;
+            if stalled == MAX_STALLS {
+                break;
+            }
         }
-        bail!("could not verify {name} after four attempts. Rerun to resume any retained partial download")
+        let reason = if stalled == MAX_STALLS {
+            format!("{MAX_STALLS} consecutive attempts without retaining 1 MiB of new data")
+        } else {
+            format!("{MAX_REQUESTS} requests")
+        };
+        bail!(
+            "could not verify {name} after {reason}. Rerun to resume any retained partial download"
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn interrupted_download_resumes_past_four_requests_and_rotates_mirrors() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        let chunk = vec![b'a'; MIB as usize];
+        let archive = Archive {
+            size: 5 * MIB,
+            md5: format!("{:x}", md5::compute(chunk.repeat(5))),
+            urls: vec!["first".into(), "second".into()],
+        };
+        let mut requests = 0;
+        archive.download_with(
+            &path,
+            "reads",
+            |url, file, offset, size| {
+                assert_eq!(url, archive.urls[requests % 2]);
+                assert_eq!(offset, (requests / 2) as u64 * MIB);
+                requests += 1;
+                if url == "first" {
+                    bail!("timed out");
+                }
+                file.write_all(&chunk)?;
+                if offset + MIB < size {
+                    bail!("connection lost");
+                }
+                Ok(http::Transfer::Received)
+            },
+            |delay| assert_eq!(delay, Duration::from_secs(1)),
+        )?;
+        assert_eq!(requests, 10);
+        assert!(archive.matches(&path)?);
+        Ok(())
+    }
+
+    #[test]
+    fn download_stops_after_four_stalls_even_across_a_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        File::create(&path)?.set_len(2 * MIB)?;
+        let archive = Archive {
+            size: 5 * MIB,
+            md5: String::new(),
+            urls: vec!["mirror".into()],
+        };
+        let mut requests = 0;
+        let mut delays = Vec::new();
+        let error = archive
+            .download_with(
+                &path,
+                "reads",
+                |_, file, offset, _| {
+                    requests += 1;
+                    match requests {
+                        1 => file.set_len(offset + 1)?,
+                        2 => return Ok(http::Transfer::Restart),
+                        3 => {
+                            assert_eq!(offset, 0);
+                            file.set_len(2 * MIB)?;
+                        }
+                        4 => file.set_len(offset + MIB - 1)?,
+                        _ => panic!("retried after four stalls"),
+                    }
+                    bail!("connection lost")
+                },
+                |delay| delays.push(delay.as_secs()),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("4 consecutive attempts"));
+        assert_eq!(requests, 4);
+        assert_eq!(delays, [1, 2, 4]);
+        assert_eq!(fs::metadata(path)?.len(), 3 * MIB - 1);
+        Ok(())
+    }
+
+    #[test]
+    fn download_caps_requests_even_with_progress() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        let archive = Archive {
+            size: 33 * MIB,
+            md5: String::new(),
+            urls: vec!["mirror".into()],
+        };
+        let error = archive
+            .download_with(
+                &path,
+                "reads",
+                |_, file, offset, _| {
+                    file.set_len(offset + MIB)?;
+                    bail!("connection lost")
+                },
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("32 requests"));
+        assert_eq!(fs::metadata(path)?.len(), 32 * MIB);
+        Ok(())
+    }
 
     #[test]
     fn only_literal_run_accessions_trigger_lookup() {
