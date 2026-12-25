@@ -1,7 +1,11 @@
 use std::num::NonZeroU64;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::accession::Resolved;
 use crate::completeness::{Database, Selection, Settings};
+use crate::swissprot::{
+    self, SwissProtAnnotationOptions, SwissProtEnsureOptions, SwissProtGuideMode,
+};
 use anyhow::{bail, ensure, Result};
 use clap::Args;
 use mintx_v3::completeness::Assessment;
@@ -25,6 +29,14 @@ impl LongSetting {
             Self::Off => false,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum AnnotationMode {
+    /// Search in process using six-frame translation and gapped alignment.
+    Native,
+    /// Run DIAMOND BLASTX (requires the diamond executable).
+    Diamond,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -63,7 +75,8 @@ fn pass_limit(
                   Choose one override per pass to change units, set a new limit or remove it.\n\
                   Quantification options require --quant-out or --representative-quant.\n\
                   Integrated quantification buffers non-seekable FASTX in scratch for replay.\n\
-                  Result paths ending in .gz are gzip-compressed."
+                  Annotation runs after assembly and does not affect transcript selection.\n\
+                  Result paths ending in .gz are gzip-compressed except --annotation-out, which requires plain TSV."
 )]
 pub struct AssembleArgs {
     #[command(flatten)]
@@ -352,10 +365,45 @@ pub struct AssembleArgs {
     #[arg(long, requires = "completeness_out", help_heading = "Completeness")]
     marker_out: Option<PathBuf>,
 
-    #[command(flatten, next_help_heading = "Completeness")]
+    /// Write Swiss-Prot hits as plain TSV for --representatives when supplied, otherwise for --output.
+    #[arg(long, value_name = "PATH", help_heading = "Swiss-Prot annotation")]
+    annotation_out: Option<PathBuf>,
+
+    /// Search with the assembly genetic code and -t thread budget.
+    #[arg(
+        long,
+        requires = "annotation_out",
+        value_name = "native|diamond",
+        default_value = "diamond",
+        help_heading = "Swiss-Prot annotation"
+    )]
+    annotation_mode: AnnotationMode,
+
+    /// Local Swiss-Prot FASTA[.gz] in place of the shared download.
+    #[arg(
+        long,
+        requires = "annotation_out",
+        value_name = "PATH",
+        help_heading = "Swiss-Prot annotation"
+    )]
+    swissprot_fasta: Option<PathBuf>,
+
+    /// DIAMOND executable for --annotation-mode diamond (default diamond on PATH).
+    #[arg(
+        long,
+        requires = "annotation_out",
+        value_name = "PATH",
+        help_heading = "Swiss-Prot annotation"
+    )]
+    diamond_bin: Option<PathBuf>,
+
+    #[command(
+        flatten,
+        next_help_heading = "Databases for --lineage or --annotation-out"
+    )]
     database: Database,
 
-    /// Override the NCBI code for ORFs and completeness (1-6, 9-16, 21-33, default public run's nuclear code or 1).
+    /// Override the NCBI code for ORFs, completeness and annotation (1-6, 9-16, 21-33, default public run's nuclear code or 1).
     #[arg(long, value_name = "ID", help_heading = "ORF settings")]
     genetic_code: Option<GeneticCode>,
 
@@ -402,7 +450,102 @@ pub struct AssembleArgs {
     filtered: Option<PathBuf>,
 }
 
+impl AssembleArgs {
+    // The library checks its own paths, but cannot see binary-only annotation
+    // inputs or outputs. Check them together before either assembly entry point.
+    fn plan_annotation(
+        &self,
+        short: Option<&Resolved>,
+        long: Option<&Resolved>,
+        completeness: Option<&crate::completeness::Plan<'_>>,
+        genetic_code: GeneticCode,
+        threads: usize,
+    ) -> Result<Option<(SwissProtGuideMode, SwissProtAnnotationOptions)>> {
+        let Some(out) = &self.annotation_out else {
+            return Ok(None);
+        };
+        let mode = match self.annotation_mode {
+            AnnotationMode::Native => SwissProtGuideMode::Native,
+            AnnotationMode::Diamond => SwissProtGuideMode::Annotate,
+        };
+        let options = SwissProtAnnotationOptions {
+            genetic_code,
+            ensure: SwissProtEnsureOptions::from_annotation_args(
+                self.database.db_dir.as_deref(),
+                self.swissprot_fasta.as_deref(),
+                swissprot::DEFAULT_SWISSPROT_RELEASE,
+                swissprot::DEFAULT_SWISSPROT_URL,
+                self.database.no_auto_download_db,
+                swissprot::DEFAULT_LOCK_TIMEOUT_SECS,
+                swissprot::DEFAULT_LOCK_POLL_MS,
+            ),
+            diamond_bin: self.diamond_bin.clone().unwrap_or_else(|| "diamond".into()),
+            diamond_threads: threads,
+            evidence_out: Some(out.clone()),
+            candidate_queries: Vec::new(),
+            candidate_summary_out: None,
+            top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+            sketch_max_query_fanout: 0,
+        };
+        let mut inputs = Vec::new();
+        for (label, requested, resolved) in [
+            ("left", self.left.as_ref(), short),
+            ("long", self.long.as_ref(), long),
+        ] {
+            if let Some(run) = resolved {
+                inputs.push((label, Some(run.path.as_path())));
+                inputs.push(("right", run.right.as_deref()));
+                if requested != Some(&run.path) {
+                    // Public runs resolve to an archive or one or two FASTQs.
+                    // Their directory also holds the verification data and lock.
+                    inputs.push(("accession", requested.map(PathBuf::as_path)));
+                    inputs.push(("run cache", run.path.parent()));
+                }
+            }
+        }
+        let mut outputs = vec![
+            ("output", Some(self.output.as_path())),
+            ("representatives", self.representatives.as_deref()),
+            ("representative-map", self.representative_map.as_deref()),
+            ("representative-quant", self.representative_quant.as_deref()),
+            ("quant-out", self.quant_out.as_deref()),
+            ("bootstrap-out", self.quant.bootstrap_out.as_deref()),
+            ("long-evidence", self.long_evidence.as_deref()),
+            ("long-resolved", self.long_resolved.as_deref()),
+            ("long-combined", self.long_combined.as_deref()),
+            ("report", self.report.as_deref()),
+            ("gfa", self.gfa.as_deref()),
+            ("component-confidence", self.component_confidence.as_deref()),
+            ("filtered", self.filtered.as_deref()),
+        ];
+        if let Some(plan) = completeness {
+            inputs.extend(plan.inputs());
+            outputs.extend(plan.outputs());
+        }
+        outputs.push(("annotation-out", Some(out.as_path())));
+        options.validate_paths(mode, &inputs, &outputs)?;
+        Ok(Some((mode, options)))
+    }
+}
+
 pub fn run(args: AssembleArgs) -> Result<()> {
+    let annotating = args.annotation_out.is_some();
+    ensure!(
+        annotating
+            || args.lineage.is_some()
+            || (args.database.db_dir.is_none() && !args.database.no_auto_download_db),
+        "--db-dir and --no-auto-download-db require --lineage or --annotation-out"
+    );
+    ensure!(
+        args.diamond_bin.is_none() || matches!(args.annotation_mode, AnnotationMode::Diamond),
+        "--diamond-bin requires --annotation-mode diamond"
+    );
+    if let Some(path) = &args.annotation_out {
+        ensure!(
+            path != Path::new("-") && !mintx_io::is_gzip(path),
+            "--annotation-out requires a plain TSV file path (no .gz)"
+        );
+    }
     let quantifying = args.quant_out.is_some() || args.representative_quant.is_some();
     let features = args.quant.features(quantifying);
     ensure!(
@@ -414,10 +557,10 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
     // An implicit branch pass also consumes translation settings.
     let uses_orfs = orf_branches || args.extend_orfs || args.representatives.is_some();
-    let uses_code = uses_orfs || args.lineage.is_some();
+    let uses_code = uses_orfs || args.lineage.is_some() || annotating;
     ensure!(
         uses_code || args.genetic_code.is_none(),
-        "--genetic-code requires ORF scoring, --representatives or --lineage"
+        "--genetic-code requires ORF scoring, --representatives, --lineage or --annotation-out"
     );
     ensure!(
         uses_orfs || args.orf_starts.is_none(),
@@ -430,30 +573,69 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     );
     let memory = args.max_memory.unwrap_or_default();
     let threads = args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS);
-    let plan = |code| {
-        args.lineage
-            .as_deref()
-            .zip(args.completeness_out.as_deref())
-            .map(|(lineage, output)| {
-                args.database.plan(
-                    lineage,
-                    output,
-                    args.marker_out.as_deref(),
-                    Settings {
-                        code,
-                        threads,
-                        memory,
-                        aware,
-                    },
-                )
-            })
-            .transpose()
-    };
     let long = args
         .long
+        .clone()
         .map(|path| args.download.common.resolve_with_code(path))
         .transpose()?;
-    let long_code = long.as_ref().and_then(|input| input.genetic_code);
+    let short = args
+        .left
+        .clone()
+        .map(|left| {
+            args.download.resolve(
+                left,
+                args.right.clone(),
+                args.interleaved,
+                args.trim_quality,
+            )
+        })
+        .transpose()?;
+    let short_code = short.as_ref().and_then(|r| r.genetic_code);
+    let long_code = long.as_ref().and_then(|r| r.genetic_code);
+    let genetic_code = match (args.genetic_code, short_code, long_code) {
+        (Some(code), _, _) => code,
+        _ if !uses_code => GeneticCode::default(),
+        (_, Some(short), Some(long)) if short != long => {
+            bail!(
+                "conflicting genetic codes for short ({}) and long ({}) runs, specify --genetic-code",
+                short.number(),
+                long.number()
+            )
+        }
+        (_, short, long) => short.or(long).unwrap_or_default(),
+    };
+    let plan = args
+        .lineage
+        .as_deref()
+        .zip(args.completeness_out.as_deref())
+        .map(|(lineage, output)| {
+            args.database.plan(
+                lineage,
+                output,
+                args.marker_out.as_deref(),
+                Settings {
+                    code: genetic_code,
+                    threads,
+                    memory,
+                    aware,
+                },
+            )
+        })
+        .transpose()?;
+    let annotation = args.plan_annotation(
+        short.as_ref(),
+        long.as_ref(),
+        plan.as_ref(),
+        genetic_code,
+        threads,
+    )?;
+    let annotate = |query: &Path| -> Result<()> {
+        if let Some((mode, options)) = annotation {
+            swissprot::annotate_output_with_swissprot(query, mode, options)?;
+            eprintln!("mintx: Swiss-Prot annotation of {}", query.display());
+        }
+        Ok(())
+    };
     let reads = long.map(|input| mintx_v3::long::LongReads {
         path: input.path,
         platform: args.long_platform.unwrap_or_default(),
@@ -468,7 +650,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     {
         eprintln!("mintx long: auto uses a conservative preset. Specify --long-platform for known chemistry.");
     }
-    let Some(left) = args.left else {
+    let Some(short) = short else {
         let reads = reads
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("provide -1 or --long"))?;
@@ -486,7 +668,6 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         options.sort = args.long_sort.resolve(options.sort);
         options.ends.overlap = args.long_overlap.resolve(options.ends.overlap);
         options.ends.trim_polya = args.long_trim_polya.resolve(options.ends.trim_polya);
-        let plan = plan(args.genetic_code.or(long_code).unwrap_or_default())?;
         let stats = mintx_v3::long::assemble_with_assessment(
             reads,
             mintx_v3::long::ConsensusOutput {
@@ -503,28 +684,13 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             "mintx long: {} consensus transcripts ({} bases) supported by {} of {} reads",
             stats.output_records, stats.output_bases, stats.supported_reads, stats.input_records
         );
-        return Ok(());
+        return annotate(&args.output);
     };
     let representatives = args.representatives.map(|fasta| RepresentativeOutput {
         fasta,
         map: args.representative_map,
     });
-    let short = args
-        .download
-        .resolve(left, args.right, args.interleaved, args.trim_quality)?;
     let defaults = Config::new(short.path, args.output);
-    let genetic_code = match (args.genetic_code, short.genetic_code, long_code) {
-        (Some(code), _, _) => code,
-        _ if !uses_code => defaults.genetic_code,
-        (_, Some(short), Some(long)) if short != long => {
-            bail!(
-                "conflicting genetic codes for short ({}) and long ({}) runs, specify --genetic-code",
-                short.number(),
-                long.number()
-            )
-        }
-        (_, short, long) => short.or(long).unwrap_or(defaults.genetic_code),
-    };
     let config = Config {
         right: short.right,
         report: args.report,
@@ -550,7 +716,6 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
-    let plan = plan(genetic_code)?;
     let stats = mintx_v3::assemble_with_assessment(
         &config,
         mintx_v3::AssemblyOptions {
@@ -575,5 +740,10 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     if let Some(q) = &stats.quantification {
         crate::report_quant(q);
     }
-    Ok(())
+    annotate(
+        config
+            .representatives
+            .as_ref()
+            .map_or(&config.output, |r| &r.fasta),
+    )
 }

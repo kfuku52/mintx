@@ -20,8 +20,8 @@ pub const DEFAULT_SWISSPROT_URL: &str =
     "https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/complete/uniprot_sprot.fasta.gz";
 const SWISSPROT_FASTA_NAME: &str = "uniprot_sprot.fasta.gz";
 const SWISSPROT_DB_PREFIX_NAME: &str = "uniprot_sprot";
-const DEFAULT_LOCK_TIMEOUT_SECS: u64 = 600;
-const DEFAULT_LOCK_POLL_MS: u64 = 500;
+pub(crate) const DEFAULT_LOCK_TIMEOUT_SECS: u64 = 600;
+pub(crate) const DEFAULT_LOCK_POLL_MS: u64 = 500;
 const DEFAULT_LOCK_STALE_SECS: u64 = 21_600;
 pub const DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN: f64 = 5.0;
 
@@ -181,7 +181,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value = "1", value_name = "ID")]
     genetic_code: GeneticCode,
 
-    /// Optional DIAMOND outfmt6 TSV path for the primary query.
+    /// Optional plain DIAMOND outfmt6 TSV path for the primary query.
     #[arg(long)]
     evidence_out: Option<PathBuf>,
 
@@ -331,6 +331,87 @@ pub struct SwissProtAnnotationOptions {
     pub candidate_summary_out: Option<PathBuf>,
     pub top_hit_min_bitscore_margin: f64,
     pub sketch_max_query_fanout: usize,
+}
+
+impl SwissProtAnnotationOptions {
+    /// Check the entire operation before creating any cache files. Include the
+    /// files themselves as well as directories to catch hard links and symlinks
+    /// leading out of the cache.
+    pub(crate) fn validate_paths(
+        &self,
+        mode: SwissProtGuideMode,
+        inputs: &[(&str, Option<&Path>)],
+        outputs: &[(&str, Option<&Path>)],
+    ) -> Result<()> {
+        let mut inputs = inputs.to_vec();
+        let mut reserved = Vec::new();
+        let mut managed = Vec::new();
+        let source = &self.ensure;
+        let (root, fasta) = if let Some(path) = &source.fasta {
+            (
+                path.parent().unwrap_or(Path::new(".")).to_owned(),
+                path.clone(),
+            )
+        } else {
+            let paths = resolve_swissprot_paths(source.db_dir.as_deref(), &source.release)?;
+            inputs.push(("Swiss-Prot mirror", local_source(&source.url)));
+            reserved.extend([
+                ("Swiss-Prot release", paths.release_dir),
+                ("Swiss-Prot lock", paths.lock_path.with_extension("flock")),
+                ("legacy Swiss-Prot lock", paths.lock_path),
+            ]);
+            managed.extend([
+                ("Swiss-Prot manifest", paths.manifest_path),
+                ("Swiss-Prot verification", paths.stamp_path),
+            ]);
+            (paths.db_root, paths.fasta_path)
+        };
+        inputs.push(("Swiss-Prot FASTA", Some(&fasta)));
+        let cache = source
+            .db_dir
+            .as_ref()
+            .or(source.fasta.is_none().then_some(&root));
+        if let Some(cache) = cache {
+            reserved.extend([
+                ("Swiss-Prot cache", cache.join("swissprot")),
+                ("completeness cache", cache.join("completeness")),
+                ("DB locks", cache.join("locks")),
+            ]);
+        }
+        if mode == SwissProtGuideMode::Annotate {
+            let lock = diamond_lock(&root, &source.release);
+            managed.push(("DIAMOND database", diamond_index(&fasta)));
+            inputs.push(("diamond-bin", Some(&self.diamond_bin)));
+            reserved.extend([
+                ("DIAMOND locks", root.join("locks")),
+                ("DIAMOND lock", lock.with_extension("flock")),
+                ("legacy DIAMOND lock", lock),
+            ]);
+            if let Some(path) =
+                std::env::var_os("PATH").filter(|_| self.diamond_bin.components().count() == 1)
+            {
+                reserved.extend(
+                    std::env::split_paths(&path)
+                        .map(|dir| dir.join(&self.diamond_bin))
+                        .filter(|bin| bin.is_file())
+                        .map(|bin| ("diamond-bin", bin)),
+                );
+            }
+        }
+        // Cache installation can itself replace files supplied as reads.
+        let cache_files: Vec<_> = managed
+            .iter()
+            .map(|(label, path)| (*label, Some(path.as_path())))
+            .collect();
+        mintx_io::paths::validate_paths(&inputs, &cache_files, None)?;
+        inputs.extend(cache_files);
+        inputs.extend(
+            reserved
+                .iter()
+                .map(|(label, path)| (*label, Some(path.as_path()))),
+        );
+        mintx_io::paths::validate_paths(&inputs, outputs, None)
+    }
 }
 
 pub fn run(args: SwissProtArgs) -> Result<()> {
@@ -534,13 +615,13 @@ fn ensure_cached_fasta(
     paths: &SwissProtPaths,
     options: &SwissProtEnsureOptions,
 ) -> Result<(u64, bool, u128)> {
-    let stamp_path = paths.release_dir.join("gzip-verified-v1");
+    let stamp_path = &paths.stamp_path;
     let verified_bytes = || -> Result<Option<u64>> {
         if !paths.fasta_path.try_exists()? {
             return Ok(None);
         }
         let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
-        Ok((std::fs::read_to_string(&stamp_path).ok().as_deref() == Some(&stamp)).then_some(bytes))
+        Ok((std::fs::read_to_string(stamp_path).ok().as_deref() == Some(&stamp)).then_some(bytes))
     };
     if let Some(bytes) = verified_bytes()? {
         return Ok((bytes, false, 0));
@@ -605,7 +686,7 @@ fn ensure_cached_fasta(
                 .as_file()
                 .set_permissions(std::fs::Permissions::from_mode(0o600 | read_bits))?;
         }
-        marker.persist(&stamp_path)?;
+        marker.persist(stamp_path)?;
         Ok(())
     };
     if let Err(error) = record() {
@@ -619,7 +700,7 @@ fn ensure_cached_fasta(
 pub fn annotate_output_with_swissprot(
     query_fasta: &Path,
     mode: SwissProtGuideMode,
-    options: SwissProtAnnotationOptions,
+    mut options: SwissProtAnnotationOptions,
 ) -> Result<Option<SwissProtAnnotationStats>> {
     if mode == SwissProtGuideMode::Off {
         return Ok(None);
@@ -633,12 +714,16 @@ pub fn annotate_output_with_swissprot(
 
     let lock_timeout = options.ensure.lock_timeout;
     let lock_poll = options.ensure.lock_poll;
-    let resource = ensure_swissprot(options.ensure)?;
     let evidence_path = options
         .evidence_out
+        .take()
         .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
+    ensure!(
+        !mintx_io::is_gzip(&evidence_path),
+        "Swiss-Prot evidence requires a plain TSV file path (no .gz)"
+    );
     let mut queries = Vec::new();
-    for candidate in options.candidate_queries {
+    for candidate in options.candidate_queries.drain(..) {
         if existing_nonempty_file_size(&candidate.fasta_path)?.is_some() {
             let evidence = candidate
                 .evidence_path
@@ -646,13 +731,10 @@ pub fn annotate_output_with_swissprot(
             queries.push((candidate.label, candidate.fasta_path, evidence));
         }
     }
-    let summary_path = options.candidate_summary_out.or_else(|| {
+    let summary_path = options.candidate_summary_out.take().or_else(|| {
         (!queries.is_empty()).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
     });
-    let mut inputs = vec![
-        ("query FASTA", Some(query_fasta)),
-        ("Swiss-Prot FASTA", Some(resource.fasta_path.as_path())),
-    ];
+    let mut inputs = vec![("query FASTA", Some(query_fasta))];
     inputs.extend(
         queries
             .iter()
@@ -667,7 +749,8 @@ pub fn annotate_output_with_swissprot(
             .iter()
             .map(|(_, _, evidence)| ("candidate evidence", Some(evidence.as_path()))),
     );
-    mintx_io::paths::validate_paths(&inputs, &outputs, None)?;
+    options.validate_paths(mode, &inputs, &outputs)?;
+    let resource = ensure_swissprot(options.ensure)?;
     let mut annotations = vec![AnnotationInput {
         label: "primary_output".to_string(),
         query_fasta: query_fasta.to_path_buf(),
@@ -682,6 +765,23 @@ pub fn annotate_output_with_swissprot(
                 evidence_path,
             }),
     );
+    // A search can leave a partial TSV or exit successfully without producing
+    // a file. Start with absent paths and publish only after parsing the hits.
+    let mut destinations = Vec::new();
+    for input in &mut annotations {
+        let parent = input
+            .evidence_path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        create_dir_all(parent)?;
+        let staging = tempfile::tempdir_in(parent)?;
+        let path = std::mem::replace(
+            &mut input.evidence_path,
+            staging.path().join("evidence.tsv"),
+        );
+        destinations.push((staging, path));
+    }
     if mode == SwissProtGuideMode::Native {
         native::search(
             &annotations,
@@ -724,8 +824,19 @@ pub fn annotate_output_with_swissprot(
     )?;
     let candidates = &annotations[1..];
     let candidate_summary = summary_path
-        .map(|path| write_candidate_summary(&path, candidates, options.top_hit_min_bitscore_margin))
+        .map(|path| {
+            let final_paths = destinations[1..].iter().map(|(_, path)| path.as_path());
+            write_candidate_summary(
+                &path,
+                candidates.iter().zip(final_paths),
+                options.top_hit_min_bitscore_margin,
+            )
+        })
         .transpose()?;
+    for (input, (_staging, path)) in annotations.iter().zip(destinations).rev() {
+        rename(&input.evidence_path, &path)
+            .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
+    }
     Ok(Some(SwissProtAnnotationStats {
         candidates: candidates.len(),
         candidate_summary,
@@ -739,6 +850,7 @@ struct SwissProtPaths {
     lock_dir: PathBuf,
     fasta_path: PathBuf,
     manifest_path: PathBuf,
+    stamp_path: PathBuf,
     lock_path: PathBuf,
 }
 
@@ -754,6 +866,7 @@ fn resolve_swissprot_paths(db_dir: Option<&Path>, release: &str) -> Result<Swiss
         db_root,
         fasta_path: release_dir.join(SWISSPROT_FASTA_NAME),
         manifest_path: release_dir.join("manifest.tsv"),
+        stamp_path: release_dir.join("gzip-verified-v1"),
         lock_path: lock_dir.join(format!("swissprot_{release}.lock")),
         release_dir,
         lock_dir,
@@ -811,59 +924,25 @@ fn existing_nonempty_file_size(path: &Path) -> Result<Option<u64>> {
     }
 }
 
+fn local_source(url: &str) -> Option<&Path> {
+    url.strip_prefix("file://")
+        .or_else(|| (!url.contains("://")).then_some(url))
+        .map(Path::new)
+}
+
 fn download_to_path(url: &str, output: &Path) -> Result<()> {
-    if let Some(path) = url.strip_prefix("file://") {
-        copy(Path::new(path), output).with_context(|| {
+    if let Some(path) = local_source(url) {
+        copy(path, output).with_context(|| {
             format!(
                 "failed to copy local DB file {} to {}",
-                path,
+                path.display(),
                 output.display()
             )
         })?;
-        return Ok(());
+        Ok(())
+    } else {
+        crate::http::download_to_path(url, output).context("downloading Swiss-Prot FASTA")
     }
-    let local_path = Path::new(url);
-    if !url.contains("://") && local_path.exists() {
-        copy(local_path, output).with_context(|| {
-            format!(
-                "failed to copy local DB file {} to {}",
-                local_path.display(),
-                output.display()
-            )
-        })?;
-        return Ok(());
-    }
-
-    if command_available("curl") {
-        let status = Command::new("curl")
-            .arg("-fL")
-            .arg("--retry")
-            .arg("3")
-            .arg("--connect-timeout")
-            .arg("30")
-            .arg("-o")
-            .arg(output)
-            .arg(url)
-            .status()
-            .context("failed to launch curl")?;
-        if status.success() {
-            return Ok(());
-        }
-    }
-
-    if command_available("wget") {
-        let status = Command::new("wget")
-            .arg("-O")
-            .arg(output)
-            .arg(url)
-            .status()
-            .context("failed to launch wget")?;
-        if status.success() {
-            return Ok(());
-        }
-    }
-
-    bail!("neither curl nor wget could download {url}");
 }
 
 fn validate_gzip_nonempty(path: &Path) -> Result<()> {
@@ -904,6 +983,17 @@ struct DiamondDbBuild {
     created: bool,
 }
 
+fn diamond_index(fasta: &Path) -> PathBuf {
+    fasta.with_file_name(format!("{SWISSPROT_DB_PREFIX_NAME}.dmnd"))
+}
+
+fn diamond_lock(root: &Path, release: &str) -> PathBuf {
+    root.join("locks").join(format!(
+        "swissprot_{}_diamond.lock",
+        sanitize_path_component(release)
+    ))
+}
+
 fn ensure_diamond_db(
     resource: &SwissProtResource,
     diamond_bin: &Path,
@@ -917,7 +1007,7 @@ fn ensure_diamond_db(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| resource.db_root.join("swissprot").join(&resource.release));
     let prefix_path = release_dir.join(SWISSPROT_DB_PREFIX_NAME);
-    let db_path = release_dir.join(format!("{SWISSPROT_DB_PREFIX_NAME}.dmnd"));
+    let db_path = diamond_index(&resource.fasta_path);
     if db_path.exists() && db_path.metadata()?.len() > 0 {
         return Ok(DiamondDbBuild {
             db_prefix_path: prefix_path,
@@ -929,10 +1019,7 @@ fn ensure_diamond_db(
     let lock_dir = resource.db_root.join("locks");
     create_dir_all(&lock_dir)
         .with_context(|| format!("failed to create {}", lock_dir.display()))?;
-    let lock_path = lock_dir.join(format!(
-        "swissprot_{}_diamond.lock",
-        sanitize_path_component(&resource.release)
-    ));
+    let lock_path = diamond_lock(&resource.db_root, &resource.release);
     let _lock = acquire_cache_lock(&lock_path, lock_timeout, lock_poll)?;
     if db_path.exists() && db_path.metadata()?.len() > 0 {
         return Ok(DiamondDbBuild {
@@ -2002,20 +2089,12 @@ fn summarize_query_annotation_guidance(
     Ok(stats)
 }
 
-fn write_candidate_summary(
+fn write_candidate_summary<'a>(
     path: &Path,
-    annotations: &[AnnotationInput],
+    annotations: impl IntoIterator<Item = (&'a AnnotationInput, &'a Path)>,
     top_hit_min_bitscore_margin: f64,
 ) -> Result<SwissProtCandidateSummaryStats> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            create_dir_all(parent)
-                .with_context(|| format!("failed to create {}", parent.display()))?;
-        }
-    }
-    let file =
-        File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
-    let mut writer = std::io::BufWriter::new(file);
+    let mut writer = mintx_io::output::Output::new(path)?;
     writeln!(
         writer,
         "label\tquery_id\tquery_len\tevidence_path\thits\taccessions\ttop_accession\ttop_subject\ttop_bitscore\tsecond_bitscore\ttop_bitscore_margin\ttop_hit_ambiguous\ttop_hsps\ttop_query_span_nt\ttop_query_cover_fraction\ttop_subject_span_aa\ttop_subject_start\ttop_subject_end\ttop_subject_monotonic\ttop_frame\ttop_frame_consistent\tprotein_guidance_class"
@@ -2030,7 +2109,7 @@ fn write_candidate_summary(
         no_hit_records: 0,
         monotonic_records: 0,
     };
-    for annotation in annotations {
+    for (annotation, final_path) in annotations {
         let lengths = fasta_query_lengths(&annotation.query_fasta)?;
         let hits = read_diamond_hits(&annotation.evidence_path)?;
         for (query_id, query_len) in lengths {
@@ -2062,7 +2141,7 @@ fn write_candidate_summary(
                 sanitize_tsv(&annotation.label),
                 sanitize_tsv(&query_id),
                 query_len,
-                annotation.evidence_path.display(),
+                final_path.display(),
                 summary.hits,
                 sanitize_tsv(&summary.accessions.join(",")),
                 sanitize_tsv(&summary.top_accession),
@@ -2084,7 +2163,7 @@ fn write_candidate_summary(
             )?;
         }
     }
-    writer.flush()?;
+    writer.finish()?;
     Ok(stats)
 }
 
@@ -2411,14 +2490,6 @@ fn sanitize_tsv(value: &str) -> String {
 
 fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     mintx_io::paths::append_suffix(path, &format!(".{suffix}"))
-}
-
-fn command_available(command: &str) -> bool {
-    Command::new(command)
-        .arg("--version")
-        .output()
-        .map(|output| output.status.success())
-        .unwrap_or(false)
 }
 
 /// Keep the file inode stable. Closing the handle (including on process exit)
@@ -2909,7 +2980,7 @@ mod tests {
 
         let stats = write_candidate_summary(
             &summary_path,
-            &[annotation],
+            [(&annotation, evidence_path.as_path())],
             DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
         )
         .unwrap();

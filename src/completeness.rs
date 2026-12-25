@@ -72,12 +72,12 @@ pub enum Selection {
 
 #[derive(clap::Args, Debug)]
 pub struct Database {
-    /// Shared MinTx DB directory.
-    #[arg(long, requires = "lineage")]
-    db_dir: Option<PathBuf>,
-    /// Use only local lineage sources or cached indexes.
-    #[arg(long, requires = "lineage")]
-    no_auto_download_db: bool,
+    /// Shared MinTx DB directory (default MINTX_DB_DIR, XDG cache or ~/.cache/mintx/db).
+    #[arg(long)]
+    pub db_dir: Option<PathBuf>,
+    /// Use only local or cached databases.
+    #[arg(long)]
+    pub no_auto_download_db: bool,
 }
 
 pub struct Plan<'a> {

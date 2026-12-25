@@ -1,0 +1,467 @@
+//! Exercise the CLI with no tools on PATH or network access.
+use flate2::{write::GzEncoder, Compression};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+    process::Command,
+};
+
+const PROTEINS: &str = ">sp|P12345|TEST Synthetic protein\nACDEFGHIKLMNPQRSTVWY\n";
+// TAA is glutamine in code 6. Both alternatives contain this coding segment.
+const CODING: &str = "GCTTGTGATGAGTTCGGCCATATTAAATTGATGAACCCTTAACGAAGCACAGTGTGGTAT";
+const SHORT: &str = "assemble -i reads.fa -o full.fa.gz -k 25 --no-orf-branches -t 2";
+const NATIVE: &str = "--annotation-out results/hits.tsv --annotation-mode native \
+                      --no-auto-download-db --genetic-code 6";
+const LOCAL: &str = "--swissprot-fasta proteins.fa.gz";
+
+fn run(dir: &Path, args: &[&str], ok: bool) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .env("PATH", "")
+        .env("MINTX_DB_DIR", dir.join("default-db"))
+        .env("MINTX_CURL", dir.join("transport"))
+        .args(args.iter().flat_map(|s| s.split_ascii_whitespace()))
+        .output()
+        .unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.success(), ok, "{args:?}\n{err}");
+    err
+}
+
+fn gzip(path: &Path, data: &[u8]) {
+    let mut gz = GzEncoder::new(fs::File::create(path).unwrap(), Compression::fast());
+    gz.write_all(data).unwrap();
+    gz.finish().unwrap();
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    let mut s = String::new();
+    mintx_io::open_text(&dir.join(name))
+        .unwrap()
+        .read_to_string(&mut s)
+        .unwrap();
+    s
+}
+
+fn fixture() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let mut seed = 856u64;
+    let mut dna = |n| {
+        (0..n)
+            .map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(seed >> 62) as usize] as char
+            })
+            .collect::<String>()
+    };
+    let shared = format!("{}{CODING}{}", dna(110), dna(110));
+    let a = format!("{shared}{}", dna(170));
+    let b = format!("{shared}{}", dna(140));
+    let reads: String = (0..8)
+        .map(|i| format!(">a{i}\n{a}\n>b{i}\n{b}\n"))
+        .collect();
+    fs::write(dir.path().join("reads.fa"), reads).unwrap();
+    gzip(&dir.path().join("proteins.fa.gz"), PROTEINS.as_bytes());
+    dir
+}
+
+fn check_hits(dir: &Path, query: &str) {
+    let hits = read(dir, "results/hits.tsv");
+    let fasta = read(dir, query);
+    let ids: Vec<_> = fasta
+        .lines()
+        .filter_map(|l| l.strip_prefix('>'))
+        .map(|h| h.split_whitespace().next().unwrap())
+        .collect();
+    assert!(!ids.is_empty());
+    assert_eq!(hits.lines().count(), ids.len(), "{hits}");
+    for (row, id) in hits.lines().zip(ids) {
+        let fields: Vec<_> = row.split('\t').collect();
+        assert_eq!(fields.len(), 14);
+        assert_eq!(&fields[..4], &[id, "sp|P12345|TEST", "100.000", "20"]);
+    }
+}
+
+#[test]
+fn native_matches_standalone_on_final_representatives_without_changing_assembly() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let reps = "--representatives rep.fa.gz --representative-map groups.tsv --quant-out quant.tsv";
+    run(dir, &[SHORT, reps, "--genetic-code 6"], true);
+    let files = || {
+        ["full.fa.gz", "rep.fa.gz", "groups.tsv", "quant.tsv"]
+            .map(|f| fs::read(dir.join(f)).unwrap())
+    };
+    let before = files();
+    assert_eq!(read(dir, "full.fa.gz").matches('>').count(), 2);
+    assert_eq!(read(dir, "rep.fa.gz").matches('>').count(), 1);
+    assert!(!dir.join("results").exists());
+    run(dir, &[SHORT, reps, NATIVE, LOCAL], true);
+    assert_eq!(files(), before);
+    check_hits(dir, "rep.fa.gz");
+    run(
+        dir,
+        &[
+            "swissprot annotate --mode native --query rep.fa.gz --genetic-code 6",
+            "--threads 2 --evidence-out standalone.tsv --no-auto-download-db",
+            "--candidate-fasta all=full.fa.gz --candidate-summary summary.tsv",
+            LOCAL,
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "results/hits.tsv"), read(dir, "standalone.tsv"));
+    let summary = read(dir, "summary.tsv");
+    assert_eq!(summary.lines().count(), 3);
+    for row in summary.lines().skip(1) {
+        assert_eq!(row.split('\t').nth(3), Some("full.fa.gz.swissprot.tsv"));
+    }
+    assert_eq!(read(dir, "full.fa.gz.swissprot.tsv").lines().count(), 2);
+    assert!(!dir.join("default-db").exists());
+}
+
+#[test]
+fn local_mirrors_populate_a_shared_offline_cache_for_all_assembly_inputs() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    for (cache, source) in [
+        ("cache", "proteins.fa.gz"),
+        ("mirror", "file://proteins.fa.gz"),
+    ] {
+        run(
+            dir,
+            &[
+                "db ensure swissprot --db-dir",
+                cache,
+                "--swissprot-url",
+                source,
+            ],
+            true,
+        );
+        assert_eq!(
+            read(
+                dir,
+                &format!("{cache}/swissprot/current/uniprot_sprot.fasta.gz")
+            ),
+            PROTEINS
+        );
+    }
+    fs::remove_file(dir.join("proteins.fa.gz")).unwrap();
+    for base in [
+        &[SHORT][..],
+        &[SHORT, "--long reads.fa --long-combined extra.fa"],
+        &["assemble --long reads.fa -o full.fa.gz -t 2"],
+    ] {
+        run(dir, &[base, &[NATIVE, "--db-dir cache"]].concat(), true);
+        check_hits(dir, "full.fa.gz");
+    }
+    assert!(!dir.join("default-db").exists());
+}
+
+#[test]
+fn reject_unused_options_and_unavailable_sources() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("full.fa.gz"), "previous").unwrap();
+    for (flags, message) in [
+        ("--annotation-mode native", "--annotation-out"),
+        (LOCAL, "--annotation-out"),
+        ("--diamond-bin diamond", "--annotation-out"),
+        ("--db-dir db", "--lineage"),
+        ("--no-auto-download-db", "--annotation-out"),
+        ("--annotation-out hits.TSV.GZ", ".gz"),
+        (
+            "--annotation-out hits --annotation-mode sketch",
+            "invalid value",
+        ),
+        (
+            "--annotation-out hits --annotation-mode native --diamond-bin tool",
+            "--diamond-bin",
+        ),
+    ] {
+        let err = run(dir, &[SHORT, flags], false);
+        assert!(err.contains(message), "{err}");
+        assert_eq!(fs::read(dir.join("full.fa.gz")).unwrap(), b"previous");
+    }
+    let err = run(dir, &[SHORT, NATIVE, "--db-dir missing"], false);
+    assert!(err.contains("automatic DB download is disabled"), "{err}");
+    let err = run(dir, &[SHORT, NATIVE, "--swissprot-fasta absent"], false);
+    assert!(err.contains("absent"), "{err}");
+    assert!(!dir.join("results/hits.tsv").exists());
+}
+
+#[test]
+fn explicit_native_fasta_bypasses_a_corrupt_cache_and_never_falls_back() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("uniprot_sprot.fasta.gz"), "invalid").unwrap();
+    let flags = "--db-dir db --swissprot-fasta proteins.fa";
+    fs::write(dir.join("proteins.fa"), PROTEINS).unwrap();
+    run(dir, &[SHORT, NATIVE, flags], true);
+    check_hits(dir, "full.fa.gz");
+    let before = read(dir, "results/hits.tsv");
+    let err = run(dir, &[SHORT, NATIVE, "--db-dir db"], false);
+    assert!(err.contains("invalid cached Swiss-Prot"), "{err}");
+    assert_eq!(read(dir, "results/hits.tsv"), before);
+    fs::write(dir.join("proteins.fa"), "malformed").unwrap();
+    let err = run(dir, &[SHORT, NATIVE, flags], false);
+    assert!(err.contains("no protein records"), "{err}");
+    assert_eq!(read(dir, "results/hits.tsv"), before);
+}
+
+#[test]
+fn evidence_and_database_aliases_are_rejected_before_assembly_writes() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("full.fa.gz"), "previous").unwrap();
+    fs::create_dir(dir.join("lineage")).unwrap();
+    fs::hard_link(dir.join("proteins.fa.gz"), dir.join("alias")).unwrap();
+    let fail = |flags: &[&str]| {
+        let err = run(
+            dir,
+            &[&[SHORT, "--no-auto-download-db"][..], flags].concat(),
+            false,
+        );
+        assert!(
+            err.contains("aliases") || err.contains("overlaps"),
+            "{flags:?}: {err}"
+        );
+        assert_eq!(fs::read(dir.join("full.fa.gz")).unwrap(), b"previous");
+    };
+    for flags in [
+        "--annotation-out reads.fa",
+        "--annotation-out alias",
+        "--annotation-out ./rep --representatives rep",
+        "--annotation-out groups --representatives rep --representative-map groups",
+        "--annotation-out boots --quant-out q --bootstraps 2 --bootstrap-out boots",
+        "--annotation-out long.fa --long long.fa",
+        "--annotation-out support --long reads.fa --long-evidence support",
+        "--annotation-out resolved --long reads.fa --long-resolved resolved",
+        "--annotation-out combined --long reads.fa --long-combined combined",
+        "--annotation-out lineage/data --lineage lineage --completeness-out sum",
+        "--annotation-out sum --lineage lineage --completeness-out sum",
+        "--annotation-out markers --lineage lineage --completeness-out sum --marker-out markers",
+        "--annotation-out uniprot_sprot.dmnd",
+        "--annotation-out tool --diamond-bin ./tool",
+        "--annotation-out hits --filtered alias",
+        "--annotation-out hits --gfa uniprot_sprot.dmnd",
+        "--annotation-out hits --long uniprot_sprot.dmnd",
+    ] {
+        fail(&[LOCAL, flags]);
+    }
+    for path in [
+        "db/swissprot/current/uniprot_sprot.fasta.gz",
+        "db/swissprot/current/manifest.tsv",
+        "db/swissprot/current/gzip-verified-v1",
+        "db/locks/swissprot_current.flock",
+    ] {
+        fail(&["--annotation-out hits --db-dir db --report", path]);
+    }
+    assert!(!dir.join("db").exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("full.fa.gz", dir.join("symlink")).unwrap();
+        fail(&["--annotation-out", "symlink"]);
+        std::os::unix::fs::symlink("db/swissprot/current/manifest.tsv", dir.join("dangling"))
+            .unwrap();
+        fail(&["--annotation-out", "dangling", "--db-dir", "db"]);
+    }
+    let err = run(
+        dir,
+        &[
+            "assemble --long reads.fa -o full.fa.gz --long-evidence long.tsv",
+            "--annotation-out ./long.tsv --no-auto-download-db",
+        ],
+        false,
+    );
+    assert!(err.contains("aliases"), "{err}");
+    assert_eq!(fs::read(dir.join("full.fa.gz")).unwrap(), b"previous");
+}
+
+#[test]
+fn cached_run_supplies_the_translation_table_and_protects_resolved_reads() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let cache = dir.join("sra/ena/ERR42");
+    fs::create_dir_all(&cache).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for path in [&cache, &dir.join("sra/ena")] {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    let path = cache.join("ERR42.fastq.gz");
+    let fastq: String = read(dir, "reads.fa")
+        .lines()
+        .filter(|line| !line.starts_with('>'))
+        .enumerate()
+        .map(|(i, seq)| format!("@r{i}\n{seq}\n+\n{}\n", "I".repeat(seq.len())))
+        .collect();
+    gzip(&path, fastq.as_bytes());
+    let data = fs::read(&path).unwrap();
+    let report = serde_json::json!([{
+        "run_accession": "ERR42", "library_layout": "SINGLE", "tax_id": 5911,
+        "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/ERR/ERR42/ERR42.fastq.gz",
+        "fastq_md5": format!("{:x}", md5::compute(&data)), "fastq_bytes": data.len().to_string(),
+    }]);
+    fs::write(cache.join("filereport.json"), report.to_string()).unwrap();
+    fs::write(
+        cache.join("ena-taxonomy.json"),
+        r#"{"run_accession":"ERR42","tax_id":5911,"geneticCode":6}"#,
+    )
+    .unwrap();
+    let base = "assemble -i ERR42 --read-source ena --sra-cache sra --no-orf-branches \
+               -o full.fa.gz --annotation-mode native --no-auto-download-db --annotation-out";
+    let err = run(dir, &[base, "sra/ena/ERR42/filereport.json", LOCAL], false);
+    assert!(err.contains("overlaps"), "{err}");
+    assert!(!dir.join("full.fa.gz").exists());
+    // Use a name without .gz so the extension check cannot mask an alias.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&path, dir.join("alias")).unwrap();
+        let err = run(dir, &[base, "alias", LOCAL], false);
+        assert!(err.contains("aliases"), "{err}");
+        assert!(!dir.join("full.fa.gz").exists());
+        assert_eq!(fs::read(&path).unwrap(), data);
+    }
+    let err = run(dir, &[base, "results/hits.tsv", LOCAL], true);
+    assert!(err.contains("nuclear genetic code 6"), "{err}");
+    check_hits(dir, "full.fa.gz");
+}
+
+#[cfg(unix)]
+fn executable(path: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_https_override_and_local_lineage_use_the_same_database_directory() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    executable(
+        &dir.join("transport"),
+        r#"
+        for url do :; done
+        case "$url" in
+          https://*/uniprot_sprot.fasta.gz) /bin/cat proteins.fa.gz ;;
+          *) exit 1 ;;
+        esac
+    "#,
+    );
+    run(
+        dir,
+        &["db", "ensure", "swissprot", "--db-dir", "shared"],
+        true,
+    );
+    fs::remove_file(dir.join("transport")).unwrap();
+    let source = dir.join("lineage");
+    fs::create_dir_all(source.join("hmms")).unwrap();
+    fs::write(
+        source.join("dataset.cfg"),
+        "name=toy_odb12\ncreation_date=2026-01-21\nnumber_of_BUSCOs=1\n",
+    )
+    .unwrap();
+    fs::write(source.join("ancestral"), ">1at99\nACDEFGHIKLMNPQRSTVWY\n").unwrap();
+    fs::write(source.join("scores_cutoff"), "1at99 10\n").unwrap();
+    let mut hmm = String::from(
+        "HMMER3/f\nNAME 1\nLENG 20\nALPH amino\nHMM A C D E F G H I K L M N P Q R S T V W Y\n",
+    );
+    for n in 1..=20 {
+        hmm.push_str(&format!(
+            "{n}{} 0.01{}\n",
+            " *".repeat(n - 1),
+            " *".repeat(20 - n)
+        ));
+    }
+    hmm.push_str("//\n");
+    fs::write(source.join("hmms/1at99.hmm"), hmm).unwrap();
+    run(
+        dir,
+        &[
+            SHORT,
+            NATIVE,
+            "--db-dir shared --lineage lineage --completeness-out summary",
+            "--representatives rep.fa --representative-selection marker-aware",
+        ],
+        true,
+    );
+    check_hits(dir, "rep.fa");
+    assert!(read(dir, "summary").contains("representatives\t"));
+    assert!(dir.join("shared/completeness").is_dir());
+    assert!(!dir.join("default-db").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_is_default_and_publishes_only_validated_evidence() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    executable(
+        &dir.join("tool"),
+        r#"
+        mode=$1
+        shift
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --db) db=$2 ;;
+                --threads) threads=$2 ;;
+                --query-gencode) code=$2 ;;
+                --query) query=$2 ;;
+                --out) out=$2 ;;
+            esac
+            shift
+        done
+        test "$threads" = 2
+        if [ "$mode" = makedb ]; then
+            echo index > "$db.dmnd"
+            exit 0
+        fi
+        test "$mode" = blastx
+        test "$code" = 6
+        test "$query" = rep.fa
+        test -s "$query"
+        if [ -e fail ]; then echo partial > "$out"; exit 1; fi
+        if [ -e invalid ]; then echo invalid > "$out"; exit 0; fi
+        if [ -e missing ]; then exit 0; fi
+        printf 'tx1\tP1\t100\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tTest\n' > "$out"
+    "#,
+    );
+    let diamond = "--diamond-bin ./tool --genetic-code 6 --no-auto-download-db";
+    let args = [
+        SHORT,
+        LOCAL,
+        diamond,
+        "--representatives rep.fa --annotation-out hits",
+    ];
+    fs::write(dir.join("hits"), "previous").unwrap();
+    for (file, message) in [
+        ("fail", "diamond blastx failed"),
+        ("invalid", "failed to parse"),
+        ("missing", "failed to open"),
+    ] {
+        fs::write(dir.join(file), "").unwrap();
+        let err = run(dir, &args, false);
+        assert!(err.contains(message), "{err}");
+        assert_eq!(read(dir, "hits"), "previous");
+        fs::remove_file(dir.join(file)).unwrap();
+    }
+    run(dir, &args, true);
+    assert!(read(dir, "hits").starts_with("tx1\tP1\t"));
+    run(
+        dir,
+        &[
+            "swissprot annotate --mode annotate --query rep.fa --evidence-out control",
+            LOCAL,
+            diamond,
+            "--threads 2",
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "hits"), read(dir, "control"));
+}
