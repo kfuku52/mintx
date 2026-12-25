@@ -45,13 +45,11 @@ fn lineage(dir: &Path, modern: bool) -> PathBuf {
     let version = if modern { "12.2" } else { "12" };
     fs::write(path.join("dataset.cfg"),format!("name=toy_odb{version}\ncreation_date=2026-01-21\nnumber_of_BUSCOs=4\nOrthoDB_version={version}\n")).unwrap();
     let mut ancestral = String::new();
-    let mut scores = String::new();
     let mut lengths = String::new();
     for (i, aa) in [A, B, C, D].into_iter().enumerate() {
         let id = format!("{i}at99");
         fs::write(path.join(format!("hmms/{id}.hmm")), hmm(&i.to_string(), aa)).unwrap();
         ancestral.push_str(&format!(">{id}\n{aa}\n"));
-        scores.push_str(&format!("{id} 99999\n"));
         if modern {
             lengths.push_str(&format!("{id} {} 2.0\n", aa.len()));
         } else {
@@ -61,8 +59,18 @@ fn lineage(dir: &Path, modern: bool) -> PathBuf {
     fs::write(path.join("ancestral"), ancestral).unwrap();
     fs::write(path.join("ancestral_variants"), format!(">0at99_0\n{A}\n")).unwrap();
     fs::write(path.join("lengths_cutoff"), lengths).unwrap();
-    fs::write(path.join("scores_cutoff"), scores).unwrap();
+    // Complete hits, including codon rescues, must survive impossible fragment floors.
+    score_cutoffs(&path, ["99999"; 4]);
     path
+}
+
+fn score_cutoffs(path: &Path, cutoffs: [&str; 4]) {
+    let scores = cutoffs
+        .into_iter()
+        .enumerate()
+        .map(|(i, score)| format!("{i}at99 {score}\n"))
+        .collect::<String>();
+    fs::write(path.join("scores_cutoff"), scores).unwrap();
 }
 
 fn command(dir: &Path) -> Command {
@@ -100,7 +108,8 @@ fn gzip(path: &Path, contents: &str) {
 fn six_frames_distinct_copies_and_independent_subset() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    lineage(dir, true);
+    let src = lineage(dir, true);
+    score_cutoffs(&src, ["99999", "99999", "80", "99999"]);
     let rev = String::from_utf8(
         dna(A)
             .bytes()
@@ -177,6 +186,91 @@ fn six_frames_distinct_copies_and_independent_subset() {
     for (i, line) in independent.lines().skip(1).enumerate() {
         assert_eq!(&line.split('\t').collect::<Vec<_>>()[1..5], &rows[i][5..9]);
     }
+}
+
+#[test]
+fn fragment_floors_are_profile_specific_and_survive_cache_reload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = lineage(dir, true);
+    let subset = format!(">weak\n{}\n>below\n{}\n", dna(&A[..23]), dna(&B[..25]));
+    let input = format!(
+        "{subset}>equal\n{}\n>strong\n{}\n>exact\n{}\n>copy\n{}\n>single\n{}\n",
+        dna(&A[..24]),
+        dna(&A[..25]),
+        dna(C),
+        dna(C),
+        dna(D)
+    );
+    fs::write(dir.join("full"), input).unwrap();
+    fs::write(dir.join("reps"), subset).unwrap();
+    let args = [
+        "completeness",
+        "-i",
+        "full",
+        "--representatives",
+        "reps",
+        "--lineage",
+        "source",
+        "-o",
+        "summary",
+        "--marker-out",
+        "hits",
+    ];
+    score_cutoffs(&src, ["80"; 4]);
+    run(dir, &args, true);
+    let before = read(dir, "hits");
+    assert!(before.contains("0at99\tF\tstrong;equal;weak\t"), "{before}");
+    assert!(before.contains("1at99\tF\tbelow\t0.54348\t110.125\tF\tbelow\t"));
+
+    // 95 * 1.10 is exactly 836 eighths. 100.12 * 1.10 is just above 881.
+    score_cutoffs(&src, ["95", "100.12", "99999", "99999"]);
+    assert!(run(dir, &args, true).contains("installed"));
+    let after = read(dir, "hits");
+    let summary = read(dir, "summary");
+    let rows: Vec<_> = after.lines().skip(1).collect();
+    assert!(rows[0].starts_with("0at99\tF\tstrong;equal\t0.54348;0.52174\t109.125;104.500\tM\t"));
+    assert!(rows[1].starts_with("1at99\tM\t\t\t\tM\t\t\t\t"));
+    assert!(rows[2].starts_with("2at99\tD\tcopy;exact\t"));
+    assert!(rows[3].starts_with("3at99\tS\tsingle\t"));
+    assert!(after.lines().skip(3).eq(before.lines().skip(3)));
+    assert!(rows
+        .iter()
+        .all(|row| row.ends_with("mintx-completeness-v2-estimate")));
+    assert!(summary.contains("full\tmintx-completeness-v2-estimate\t"));
+    assert!(!run(dir, &args, true).contains("installed"));
+    assert_eq!(read(dir, "hits"), after);
+    assert_eq!(read(dir, "summary"), summary);
+}
+
+#[test]
+fn reject_invalid_fragment_cutoffs_before_installing_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = lineage(dir, false);
+    let args = ["db", "ensure", "completeness", "--lineage", "source"];
+    for bad in [
+        "",
+        "1 2",
+        "bad",
+        "NaN",
+        "inf",
+        "0",
+        "-1",
+        "250000000",
+        "1e308",
+    ] {
+        score_cutoffs(&src, ["80", bad, "80", "80"]);
+        let err = run(dir, &args, false);
+        assert!(
+            err.contains("cutoff") && err.contains("1at99"),
+            "{bad}: {err}"
+        );
+    }
+    let cache = dir
+        .join("db/completeness")
+        .join(mintx_v3::completeness::FORMAT);
+    assert_eq!(fs::read_dir(cache).unwrap().count(), 0);
 }
 
 #[test]
@@ -265,6 +359,14 @@ fn legacy_archive_cache_reuse_corruption_and_validation() {
         .join(mintx_v3::completeness::FORMAT);
     let path = fs::read_dir(cache).unwrap().next().unwrap().unwrap().path();
     let bytes = fs::read(&path).unwrap();
+    // Even a readable index in the old namespace must be left alone.
+    let old = dir.join("db/completeness/mintx-completeness-v1");
+    fs::create_dir_all(&old).unwrap();
+    let old = old.join(path.file_name().unwrap());
+    fs::rename(&path, &old).unwrap();
+    assert!(run(dir, &ensure, true).contains("installed toy_odb12 "));
+    assert_eq!(fs::read(&old).unwrap(), bytes);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
     let mut bad = bytes.clone();
     bad[2] ^= 1;
     fs::write(&path, bad).unwrap();
@@ -409,7 +511,7 @@ fn retained_hits_can_be_relabeled_and_reclassified() {
             "name=single_odb12.2\ncreation_date=2026-05-01\nnumber_of_BUSCOs=1\n".to_owned(),
         ),
         ("lengths_cutoff", format!("m {} 1\n", A.len())),
-        ("scores_cutoff", "m 7000\n".to_owned()),
+        ("scores_cutoff", "m 90\n".to_owned()),
         ("hmms/m.hmm", hmm("m", A)),
         ("ancestral", format!(">m\n{A}\n")),
     ] {
@@ -536,6 +638,7 @@ fn length_tables_by_release_in_directory_and_archive() {
     };
     for modern in [false, true] {
         let src = lineage(dir, modern);
+        score_cutoffs(&src, ["99999", "100", "99999", "99999"]);
         check(true);
         fs::remove_file(src.join("lengths_cutoff")).unwrap();
         check(!modern);
@@ -754,7 +857,8 @@ fn assembly_reranks_before_publication_and_quantification() {
 fn replay_protects_last_copies_and_requires_new_credible_complete_support() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    lineage(dir, true);
+    let src = lineage(dir, true);
+    score_cutoffs(&src, ["99999", "99999", "99999", "80"]);
     let mut input = String::new();
     let mut rows = Vec::new();
     // Initially x and y both cover A. Choosing b frees one copy. Choosing c

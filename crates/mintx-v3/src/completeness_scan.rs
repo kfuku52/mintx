@@ -68,6 +68,9 @@ impl Scratch {
         }
         hits.sort_unstable_by_key(|h| (h.marker, !h.complete, -h.score));
         hits.dedup_by_key(|h| h.marker);
+        // Even a weak partial can seed a complete codon rescue. Apply the
+        // calibrated floor only to fragments that survive both strands.
+        hits.retain(|h| h.complete || h.score >= index.markers[h.marker].fragment_floor);
         hits
     }
 

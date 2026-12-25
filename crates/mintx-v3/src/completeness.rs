@@ -62,6 +62,8 @@ struct Marker {
     id: String,
     matrix: Vec<[i8; 20]>,
     minimum: usize,
+    /// Minimum score for a final incomplete hit, in eighths of a log2 unit.
+    fragment_floor: i32,
 }
 
 /// Immutable, shareable profile matrices and seed lookup table.

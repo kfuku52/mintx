@@ -110,8 +110,6 @@ impl Builder {
         } else {
             None
         };
-        // Validate the official thresholds and inventory, but these bit
-        // cutoffs are specific to HMMER and never enter native scoring.
         let cutoffs = rows(get("scores_cutoff")?)?;
         ensure!(
             lengths.as_ref().is_none_or(|rows| rows.len() == count) && cutoffs.len() == count,
@@ -119,11 +117,18 @@ impl Builder {
         );
         let mut markers = Vec::with_capacity(count);
         for (id, matrix) in std::mem::take(&mut self.profiles) {
-            let score = cutoffs
+            let &[cutoff] = cutoffs
                 .get(id.as_str())
-                .with_context(|| format!("missing score for {id}"))?;
+                .with_context(|| format!("missing score for {id}"))?
+                .as_slice()
+            else {
+                bail!("invalid score cutoff for {id}");
+            };
+            // Empirical fragment threshold. Scale by 1.10 * 8 as 44/5
+            // so exact eighth-unit boundaries stay exact before rounding up.
+            let fragment_floor = (cutoff * 44.0 / 5.0).ceil();
             ensure!(
-                score.len() == 1 && score[0] > 0.0,
+                (1.0..=f64::from(i32::MAX)).contains(&fragment_floor),
                 "invalid score cutoff for {id}"
             );
             let minimum = if let Some(lengths) = &lengths {
@@ -154,6 +159,7 @@ impl Builder {
                 id,
                 matrix,
                 minimum,
+                fragment_floor: fragment_floor as i32,
             });
         }
         let mut seeds = Vec::new();
@@ -182,7 +188,10 @@ fn rows(text: &str) -> Result<BTreeMap<&str, Vec<f64>>> {
     for line in text.lines().filter(|s| !s.trim().is_empty()) {
         let mut fields = line.split_whitespace();
         let id = fields.next().unwrap();
-        let values = fields.map(str::parse).collect::<Result<Vec<f64>, _>>()?;
+        let values = fields
+            .map(str::parse)
+            .collect::<Result<Vec<f64>, _>>()
+            .with_context(|| format!("invalid cutoff row {id}"))?;
         ensure!(
             values.iter().all(|x| x.is_finite()) && out.insert(id, values).is_none(),
             "invalid or duplicate cutoff row {id}"

@@ -2,7 +2,7 @@ use super::{profile, Index, Marker};
 use anyhow::{ensure, Context, Result};
 use std::io::{Read, Write};
 
-pub const FORMAT: &str = "mintx-completeness-v1";
+pub const FORMAT: &str = "mintx-completeness-v2";
 pub(super) const K: usize = 6;
 const SPACE: u32 = 20u32.pow(K as u32);
 
@@ -121,6 +121,7 @@ impl Index {
         for m in &self.markers {
             string(&mut w, &m.id)?;
             w.write_all(&(m.minimum as u16).to_le_bytes())?;
+            w.write_all(&m.fragment_floor.to_le_bytes())?;
             w.write_all(&(m.matrix.len() as u16).to_le_bytes())?;
             for row in &m.matrix {
                 w.write_all(&row.map(|x| x as u8))?;
@@ -161,11 +162,15 @@ impl Index {
         for _ in 0..count {
             let id = string(&mut data)?;
             let minimum = number(&mut data)?;
+            let mut floor = [0; 4];
+            data.read_exact(&mut floor)?;
+            let fragment_floor = i32::from_le_bytes(floor);
             let length = number(&mut data)?;
             ensure!(
                 profile::valid_id(&id)
                     && length > 0
                     && minimum > 0
+                    && fragment_floor > 0
                     && markers.last().is_none_or(|m: &Marker| m.id < id),
                 "invalid marker metadata"
             );
@@ -181,6 +186,7 @@ impl Index {
                 id,
                 matrix,
                 minimum,
+                fragment_floor,
             });
         }
         let mut n = [0; 4];
@@ -210,5 +216,38 @@ impl Index {
             seeds.push(seed);
         }
         Self::new(name, date, markers, seeds)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reject_old_tag_and_invalid_encoded_fragment_floors() {
+        let marker = Marker {
+            id: "m".into(),
+            minimum: 5,
+            matrix: vec![[1; 20]; K],
+            fragment_floor: 792,
+        };
+        let mut seeds = Vec::new();
+        Seed::append(&mut seeds, 0, K, &[0, 1, 2, 3, 4, 5]);
+        let mut index =
+            Index::new("toy_odb12".into(), "2026-01-01".into(), vec![marker], seeds).unwrap();
+        let mut bytes = Vec::new();
+        index.write(&mut bytes).unwrap();
+        assert_eq!(
+            Index::decode(&bytes).unwrap().markers[0].fragment_floor,
+            792
+        );
+        bytes[2..2 + FORMAT.len()].copy_from_slice(b"mintx-completeness-v1");
+        assert!(Index::decode(&bytes).is_err());
+        for invalid in [0, -1] {
+            index.markers[0].fragment_floor = invalid;
+            bytes.clear();
+            index.write(&mut bytes).unwrap();
+            assert!(Index::decode(&bytes).is_err());
+        }
     }
 }

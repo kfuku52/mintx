@@ -2,6 +2,8 @@
 
 `mintx completeness` estimates how many conserved markers a transcript FASTA contains and how representative selection changes the result. You can also request the same estimates during assembly. The estimates use BUSCO lineage data and a MinTx alignment model. Use the official BUSCO workflow when a comparison requires BUSCO scores.
 
+Both reports identify the current estimator as `mintx-completeness-v2-estimate`. Version 2 adds a [profile-specific score floor for fragments](#fragment-calibration). With the same inputs and lineage, weak fragments can become missing. Complete evidence and representative choices stay the same as in v1.
+
 ## Run an estimate
 
 Choose a versioned lineage appropriate for the organism. The first command below prepares the cache for offline use. It is optional when the analysis can download a missing lineage.
@@ -71,7 +73,7 @@ The summary contains a `full` row and, when requested, a `representatives` row. 
 | C | Complete markers, S + D |
 | S | One credible complete transcript |
 | D | Two or more distinct transcript IDs with credible complete hits |
-| F | Fragment evidence without a complete hit |
+| F | At least one fragment passes the score floor and no complete hit is present |
 | M | No accepted evidence |
 
 S + D + F + M equals n. Several transcripts can reflect isoforms, alleles or assembly redundancy. D alone cannot establish genomic duplication. Each row records the estimator, MinTx version, lineage name, creation date, source SHA-256, translation table and number of transcripts.
@@ -82,7 +84,9 @@ The optional marker table has one row per `marker_id`, sorted by ID. Each set ha
 
 ## Lineages and cache
 
-The shared root follows `--db-dir`, then `MINTX_DB_DIR`, then the MinTx XDG or home cache. The index lives under `completeness/mintx-completeness-v1/`. A valid cached named lineage is reused without a network check. To evaluate a newer release under the same name, use a fresh cache root or specify the new archive. Local sources have separate content keys. Keep passing the directory or archive path so MinTx can check it for changes.
+The shared root follows `--db-dir`, then `MINTX_DB_DIR`, then the MinTx XDG or home cache. Indexes under `completeness/mintx-completeness-v2/` store the validated fragment floor for each marker. MinTx checks the embedded `mintx-completeness-v2` tag on load. It leaves v1 caches intact and builds a separate v2 index. For offline use, supply the local lineage directory or archive if you have only a v1 index.
+
+A valid cached named lineage is reused without a network check. To evaluate a newer release under the same name, use a fresh cache root or specify the new archive. Local sources have separate content keys. Keep passing the directory or archive path so MinTx can check it for changes.
 
 On a named cache miss, MinTx uses curl over HTTPS to read [file_versions.tsv](https://busco-data.ezlab.org/v5/data/file_versions.tsv) and the corresponding `lineages/NAME.DATE.tar.gz` under the same base URL. It verifies the published MD5, name and date. `--no-auto-download-db` prohibits both requests. Evaluation uses Rust and requires no BUSCO, HMMER or DIAMOND executable.
 
@@ -93,49 +97,44 @@ The source digest covers the compressed bytes for archives and the sorted releva
 ## How MinTx estimates a hit
 
 1. Index six-residue words from ancestral proteins, available variants and profile consensus. Exclude low-diversity words and ignore very frequent postings. Vote for marker and diagonal using at most one vote per marker per query position.
-2. For each stop-delimited peptide, align up to six candidates with banded affine-gap Smith–Waterman. Match emissions come from the profile's negative log probabilities and background amino acid frequencies. The native score uses eighth-unit precision internally. MinTx checks `scores_cutoff` for inventory consistency only.
+2. For each stop-delimited peptide, align up to six candidates with banded affine-gap Smith–Waterman. Match emissions come from the profile's negative log probabilities and background amino acid frequencies. MinTx scores alignments in eighths of a log2 unit and reports the score divided by eight.
 3. A partial hit on a long enough transcript can trigger a single banded codon alignment on the same strand. The path can pay for up to two one-base frame changes. Gap positions, ambiguous residues and stop codons do not contribute to aligned length. Separate fragments are never pooled.
 4. Require at least 20 paired residues, a score of 28 and 18% of the profile's maximum emission sum. Complete calls require at least 36% of that sum and sufficient length. For odb12 without a length table, use 80% of the HMM length rounded up for both aligned pairs and the DNA length check before codon rescue (three bases per residue). For legacy four-column odb12 tables, use the mean minus twice the standard deviation. The custom MinTx estimate for three-column odb12.2 tables uses the central length minus three times the reported spread. For either table, floor the result at 60% of the central length and round up. Use this minimum for the rescue length check and cap required aligned pairs at 80% of the model length rounded up.
-5. Keep the strongest candidate per peptide, then at most one hit per marker per transcript, preferring complete hits. Within each set, prefer complete evidence and retain hits scoring at least 80% of the best in that class. The retained per-transcript evidence remains available before this comparison, so removing a stronger hit can expose a weaker one in a subset.
+5. Keep the strongest candidate per peptide. After codon rescue and deduplication across strands, keep at most one hit per marker per transcript, preferring complete hits. Apply the fragment floor only if that final hit is incomplete. A weak partial match can still seed a complete rescue.
+6. Within each set, prefer complete evidence and retain hits scoring at least 80% of the best in that class. Removing a stronger hit can expose a weaker one in a subset. The fragment floor applies equally to both sets.
+
+### Fragment calibration
+
+For a marker with published `scores_cutoff` value `c`, a fragment must score **at least 1.10 × c** in native log2 units. The integer threshold is `ceil(44 × c / 5)` eighths. For example, a cutoff of 95 admits a score of 104.500 and excludes 104.375. Each profile must have one positive, finite cutoff whose scaled threshold fits a positive signed 32-bit integer.
+
+The factor is an empirical approximation. It assumes that a profile's published cutoff helps distinguish weak local matches from real fragments. Native alignment scores and HMMER bit scores use different models and are not interchangeable. Four public Arabidopsis transcriptomes informed the factor. It may exclude genuine short fragments, and its accuracy on other lineages is uncertain.
 
 This is a fast heuristic. Divergence, very short coding regions, stops, large indels and repetitive sequence can hide matches. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
 
-## Calibration on DRR186133
+## Historical measurements with the original v1 estimator
 
-This plant transcriptome informed calibration. Agreement on this sample does not measure accuracy on unseen organisms. The reference was the existing BUSCO `busco/comparison/markers.tsv`. The estimator only used FASTA inputs and the `embryophyta_odb12.2` archive dated 2026-05-13. All 1,658 marker IDs were matched once, including missing calls.
+On SRR11214545, v1 called 617 fragments compared with 385 in official BUSCO. Of those 617, BUSCO classified 235 as missing. The median ratio of native log2 score to published cutoff was 0.83 for BUSCO missing calls and 1.71 for BUSCO fragments.
+
+The following v1 results for DRR186133 cover all 1,658 markers in `embryophyta_odb12.2` dated 2026-05-13, including missing calls. This sample informed calibration, so the agreement rates describe that sample alone.
 
 | Set | Transcripts | MinTx C | BUSCO C | MinTx D | BUSCO D | Exact S/D/F/M agreement |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Full | 67,886 | 96.26% | 97.47% | 63.51% | 62.67% | 1,528 / 1,658 (92.16%) |
 | Representatives | 34,846 | 95.24% | 96.68% | 2.96% | 3.08% | 1,611 / 1,658 (97.17%) |
 
-In the native estimates 994 markers changed from D to S and 17 lost complete support. A separate scan of the representatives agreed exactly with all subset statuses, hit lists, scores and coverages.
+In v1, 994 markers changed from D to S and 17 lost complete support. A separate scan of the representatives matched all subset statuses, hit lists, scores and coverages. Marker-aware replay changed 17 of 34,846 winners. Complete calls rose from 1,579 to 1,596, recovering 12 fragments and five missing markers. D remained 49. These figures are subject to the selection bias described above.
 
-To reproduce the workload, set `P` to the DRR186133 directory, `A` to the supplied `embryophyta.tar.gz` and `DB` to a fresh cache. Use the binary from `cargo build --release --locked`.
+On macOS arm64 with Rust 1.94.0 and four workers, v1 index preparation took 4.2 s. Two warm runs took 22.0 and 15.4 s with peak RSS up to 261 MiB and byte-identical reports. A separate comparison with intermediate v1 scoring settings measured 19.2 and 16.5 s without the 8 MiB seed bitmap and 15.0 and 15.4 s with it. Reports matched, but timing variation limits conclusions about speed.
 
-```bash
-mintx db ensure completeness --lineage "$A" --db-dir "$DB" \
-  --no-auto-download-db --max-memory 2G
-mintx completeness -i "$P/transcripts.fa.gz" \
-  --representatives "$P/busco/representatives.fa.gz" \
-  --lineage "$A" --db-dir "$DB" --no-auto-download-db -t 4 --max-memory 2G \
-  -o summary.tsv --marker-out markers.tsv
-```
-
-On macOS arm64 with Rust 1.94.0, index preparation took 4.2 s. After one warmup, two runs took 22.0 and 15.4 s with peak RSS up to 261 MiB. Timings include source and index validation, gzip input and both reports. Repeated outputs were byte-identical. Wall times vary with system load.
-
-During optimization, an exact bitmap for seed membership reduced CPU time spent looking up absent words. With the same intermediate scoring settings, runs before and after adding it took 19.2 and 16.5 s versus 15.0 and 15.4 s. Both reports stayed byte-identical. The bitmap costs about 8 MiB. Timing variation limits conclusions about the size of the speedup.
-
-Replaying the saved groups with marker-aware selection changed 17 of 34,846 winners on this catalog. Native complete calls rose from 1,579 to 1,596, including 12 previous fragments and five missing markers. D remained 49. These are within-lineage estimates subject to the selection bias above.
-
-## Implementation map
+## Source map
 
 | Area | Files |
 | --- | --- |
 | Assembly options and run translation tables | `src/assembler.rs`, `src/main.rs`, `src/accession.rs` |
-| Shared assessment, reports and map replay | `src/completeness.rs`, `src/completeness_replay.rs` |
+| Lineage cache, reports and map replay | `src/db.rs`, `src/completeness.rs`, `src/completeness_replay.rs` |
 | Sequence normalization for replay | `crates/mintx-io/src/lib.rs` |
-| Profile import, evidence and ranking | `crates/mintx-v3/src/completeness_profile.rs`, `crates/mintx-v3/src/completeness.rs` |
+| Profile import and index format | `crates/mintx-v3/src/completeness_profile.rs`, `crates/mintx-v3/src/completeness_index.rs` |
+| Alignment, fragment filtering and ranking | `crates/mintx-v3/src/completeness_scan.rs`, `crates/mintx-v3/src/completeness.rs` |
 | Short and hybrid assembly and representative choices | `crates/mintx-v3/src/lib.rs`, `crates/mintx-v3/src/representatives.rs` |
 | Long-only consensus | `crates/mintx-v3/src/long.rs`, `crates/mintx-v3/src/long/denovo.rs` |
 | Integration tests | `tests/cli_completeness.rs`, `tests/cli_reads.rs` |
