@@ -125,7 +125,7 @@ marks a substitution. Short reads above each transcript and bars beside it illus
 against the full catalogue.</desc>
 <rect width="900" height="430" fill="white"/>""")
     for x, title, subtitle, diagram in [
-        (140, "RNA-seq reads", "SRA or local files", reads),
+        (140, "RNA-seq reads", "Run accession or local files", reads),
         (450, "De novo assembly", "Closed syncmer graph", graph),
         (760, "Transcript FASTA", "Full catalogue", catalogue),
     ]:
@@ -146,7 +146,7 @@ against the full catalogue.</desc>
         (344, "Completeness", markers,
          ["Check the full catalogue", "and representatives for", "conserved lineage markers"]),
         (560, "Swiss-Prot annotation", alignment,
-         ["Use DIAMOND to match", "translated transcripts", "to Swiss-Prot proteins"]),
+         ["Match translated", "transcripts to", "Swiss-Prot proteins"]),
         (778, "Quantification", abundance,
          ["Map reads to the full", "catalogue to estimate", "fragment counts and TPM"]),
     ]:
