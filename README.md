@@ -7,7 +7,19 @@
 [![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome. Read pairs help distinguish transcripts that share segments.
+**MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
+
+MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
+
+## Key features
+
+- **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip-compressed files. MinTx also accepts BAM, SRA, SRA Lite and public run accessions.
+- **Automatic settings.** MinTx chooses the k-mer length, detects overlaps between mates and decides when to correct substitution errors.
+- **[Optional memory budget](docs/guide.md#memory-and-temporary-files).** Set `--max-memory` on Linux or macOS to let short-read assembly and quantification spill large tables to disk.
+- **[Assembly outputs](docs/guide.md#outputs).** Export the graph and transcript paths in GFA format and save one representative transcript per inferred isoform group.
+- **[Experimental long reads](docs/long_reads.md).** Use long reads to resolve branches in a hybrid assembly or assemble long reads on their own.
+- **[Experimental quantification](docs/quantification.md).** Estimate fragment counts and transcripts per million (TPM) across samples using a shared transcript catalog.
+- **[Optional Swiss-Prot annotation](docs/guide.md#optional-swiss-prot-annotation).** Use DIAMOND to report protein matches in a separate table.
 
 ## Install
 
