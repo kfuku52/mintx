@@ -54,11 +54,48 @@ impl Classes {
         }
     }
 
-    /// For paired placements which imply different insert lengths.
+    /// Relative placement likelihoods, before dividing by effective length.
     pub fn add_weighted(&mut self, weights: Vec<(usize, f64)>, count: u64) {
         debug_assert!(weights.windows(2).all(|w| w[0].0 < w[1].0));
         debug_assert!(weights.len() >= 2 && weights.iter().all(|&(_, w)| w > 0.0 && w.is_finite()));
         self.weighted.push((weights, count));
+    }
+
+    /// Stable order for resampling. Skip unsupported targets, which can
+    /// greatly outnumber the observed classes on a sparse catalog.
+    pub fn multiplicities(&self) -> impl Iterator<Item = u64> + '_ {
+        self.unique
+            .iter()
+            .copied()
+            .filter(|&n| n != 0)
+            .chain(self.shared.values().copied())
+            .chain(self.weighted.iter().map(|c| c.1))
+    }
+
+    /// Preserve the original relative weights. Omit absent classes so that
+    /// the replicate can split into smaller, independently solved components.
+    pub fn resampled(&self, counts: &[u64]) -> Self {
+        let mut draws = counts.iter().copied();
+        let mut sample = Self::new(self.unique.len());
+        for (i, &n) in self.unique.iter().enumerate() {
+            if n != 0 {
+                sample.unique[i] = draws.next().unwrap();
+            }
+        }
+        for ids in self.shared.keys() {
+            let n = draws.next().unwrap();
+            if n != 0 {
+                sample.add(ids, n);
+            }
+        }
+        for (weights, _) in &self.weighted {
+            let n = draws.next().unwrap();
+            if n != 0 {
+                sample.add_weighted(weights.clone(), n);
+            }
+        }
+        debug_assert!(draws.next().is_none());
+        sample
     }
 
     pub fn fit(self, effective: &[f64]) -> Estimate {

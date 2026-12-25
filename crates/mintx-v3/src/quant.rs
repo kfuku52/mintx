@@ -1,7 +1,10 @@
 //! Experimental, unstranded quantification against a fixed transcript catalog.
 //! Exact seeds propose ungapped placements. Count a pair once, splitting tied
 //! best transcripts with EM rather than counting all alignments as fragments.
+mod bias;
+mod bootstrap;
 mod groups;
+mod quality;
 
 pub(crate) use groups::Membership;
 use std::borrow::Cow;
@@ -18,7 +21,7 @@ use mintx_kmer::{
 use crate::abundance::Classes;
 use crate::scratch::{Runs, Sorted};
 use crate::{
-    input::{Input, Pass},
+    input::{Input, Pass, Read},
     output::atomic,
 };
 use crate::{Library, MemoryLimit, ReadLimit};
@@ -29,6 +32,26 @@ pub(crate) const QUANT_HEADER: &str =
 const SEEDS: ClosedSyncmerConfig = ClosedSyncmerConfig { k: 25, s: 11 };
 const MAX_OCCURRENCES: usize = 64;
 const MAX_INSERT: usize = 2000;
+
+// SplitMix64. Training and bootstrap streams use independent state.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: u64) -> u64 {
+        // Multiply-high with rejection avoids modulo bias.
+        loop {
+            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+            let mut x = self.0;
+            x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+            let product = u128::from(x ^ (x >> 31)) * u128::from(n);
+            let low = product as u64;
+            if low >= n || low >= n.wrapping_neg() % n {
+                return (product >> 64) as u64;
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Site {
@@ -105,6 +128,7 @@ struct Placement {
     reverse: bool,
     start: usize,
     errors: usize,
+    penalty: u32,
 }
 
 impl<'a> Index<'a> {
@@ -206,29 +230,31 @@ impl<'a> Index<'a> {
         }
     }
 
-    fn place(&self, read: &[u8], hits: &mut Vec<Placement>) {
+    fn place(&self, read: &[u8], qual: Option<&[u8]>, hits: &mut Vec<Placement>) {
         hits.clear();
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
         type Anchor<'a> = (usize, bool, Cow<'a, [Site]>);
-        let mut anchors: [Option<Anchor>; 2] = [None, None];
+        // In quality mode, an exact hit can hide a plausible alternative
+        // at a low-quality base. Keep a rare shared seed per half as well.
+        let mut anchors: [Option<Anchor>; 4] = [None, None, None, None];
         visit_closed_syncmers_until(read, SEEDS, |seed, forward| {
             let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
-            // Ties keep the first anchor. A unique hit cannot be improved.
-            let best = anchors[side]
-                .as_ref()
-                .map_or(usize::MAX, |(_, _, sites)| sites.len());
-            if best == 1 {
+            let size = |i: usize| anchors[i].as_ref().map_or(usize::MAX, |a| a.2.len());
+            if size(side) == 1 && (qual.is_none() || size(side + 2) == 2) {
                 return false;
             }
             let key = seed.key.bits() as u64;
             if let Some(sites) = self.get(key) {
-                if sites.len() < best {
+                let slot = if qual.is_some() && sites.len() > 1 {
+                    side + 2
+                } else {
+                    side
+                };
+                if sites.len() < size(slot) {
                     let unique = sites.len() == 1;
-                    anchors[side] = Some((seed.position, forward, sites));
-                    // Once in the second half, no further seed can change
-                    // the first half's choice either.
-                    return side == 1 && unique;
+                    anchors[slot] = Some((seed.position, forward, sites));
+                    return qual.is_none() && side == 1 && unique;
                 }
             }
             false
@@ -250,6 +276,7 @@ impl<'a> Index<'a> {
                     reverse,
                     start,
                     errors: 0,
+                    penalty: 0,
                 });
             }
         }
@@ -274,48 +301,87 @@ impl<'a> Index<'a> {
                     .map(|(&base, &call)| usize::from(base != call || call == b'N'))
                     .sum()
             };
-            hit.errors <= read.len() / 20
+            if hit.errors > read.len() / 20 {
+                return false;
+            }
+            if let Some(q) = qual.filter(|_| hit.errors != 0) {
+                hit.penalty = quality::penalty(seq, read, q, hit.reverse);
+            }
+            true
         });
     }
+}
+
+#[derive(Clone, Copy)]
+struct Hit {
+    target: usize,
+    span: usize,
+    start: usize,
+    reverse: bool,
+    cost: u32,
+}
+
+/// Only relative likelihoods matter. Omit coordinates and common factors
+/// from the key so that ambiguous reads can collapse before fitting.
+#[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
+struct Evidence {
+    target: usize,
+    span: usize,
+    delta: u32,
+    context: bias::Context,
+}
+
+enum Assignment {
+    None,
+    One(usize, Option<usize>, Option<Hit>),
+    Shared(Vec<usize>, usize),
+    Weighted(Vec<Evidence>, Option<usize>),
 }
 
 #[derive(Default)]
 struct Matches {
     left: Vec<Placement>,
     right: Vec<Placement>,
-    targets: Vec<usize>,
-    placements: Vec<(usize, usize)>,
+    hits: Vec<Hit>,
 }
 
 impl Matches {
-    /// Return a length observation only when all best placements agree.
-    fn assign(&mut self, index: &Index<'_>, left: &[u8], right: Option<&[u8]>) -> Option<usize> {
-        index.place(left, &mut self.left);
-        self.targets.clear();
-        self.placements.clear();
+    fn assign(
+        &mut self,
+        index: &Index<'_>,
+        left: Read<'_>,
+        right: Option<Read<'_>>,
+        features: Features<'_>,
+    ) -> Assignment {
+        let quality =
+            features.quality_aware && left.qual.is_some() && right.is_none_or(|r| r.qual.is_some());
+        let scores = |q| if quality { q } else { None };
+        index.place(left.seq, scores(left.qual), &mut self.left);
         if self.left.is_empty() {
-            return None;
+            return Assignment::None;
         }
         if let Some(mate) = right {
-            index.place(mate, &mut self.right);
+            index.place(mate.seq, scores(mate.qual), &mut self.right);
         }
-        let mut best = usize::MAX;
-        let mut length = None;
-        let mut vote = |target, errors, span| {
-            if errors < best {
-                best = errors;
-                self.targets.clear();
-                self.placements.clear();
-                length = Some(span);
+        let left = left.seq;
+        let right = right.map(|r| r.seq);
+        let cost = |p: &Placement| if quality { p.penalty } else { p.errors as u32 };
+        let tolerance = if quality { quality::MAX_DELTA } else { 0 };
+        self.hits.clear();
+        let mut best = u32::MAX;
+        let mut vote = |a: &Placement, cost: u32, start, span| {
+            if cost.saturating_add(tolerance) < best {
+                self.hits.clear();
             }
-            if errors == best {
-                self.placements.push((target, span));
-                if self.targets.last() != Some(&target) {
-                    self.targets.push(target);
-                }
-                if length != Some(span) {
-                    length = None;
-                }
+            best = best.min(cost);
+            if cost - best <= tolerance {
+                self.hits.push(Hit {
+                    target: a.target,
+                    start,
+                    span,
+                    reverse: a.reverse,
+                    cost,
+                });
             }
         };
         for a in &self.left {
@@ -335,24 +401,73 @@ impl Matches {
                     };
                     let span = end.saturating_sub(start);
                     if (left.len().max(mate.len())..=MAX_INSERT).contains(&span) {
-                        vote(a.target, a.errors + b.errors, span);
+                        vote(a, cost(a).saturating_add(cost(b)), start, span);
                     }
                 }
             } else {
-                vote(a.target, a.errors, left.len());
+                vote(a, cost(a), a.start, left.len());
             }
         }
-        length
+        if quality {
+            self.hits.retain(|h| h.cost - best <= tolerance);
+        }
+        let Some(&first) = self.hits.first() else {
+            return Assignment::None;
+        };
+        let span = self
+            .hits
+            .iter()
+            .all(|h| h.span == first.span)
+            .then_some(first.span);
+        if self.hits.last().unwrap().target == first.target {
+            let train = self.hits.len() == 1 && (features.seq_bias || features.gc_bias);
+            return Assignment::One(first.target, span, train.then_some(first));
+        }
+
+        let evidence = |h: &Hit| Evidence {
+            target: h.target,
+            span: if span.is_some() { 0 } else { h.span },
+            delta: h.cost - best,
+            context: bias::Context::at(&index.targets[h.target], *h, features),
+        };
+        if let Some(n) = span {
+            let common = evidence(&first).context;
+            if self
+                .hits
+                .iter()
+                .all(|h| h.cost == best && evidence(h).context == common)
+            {
+                let mut ids: Vec<_> = self.hits.iter().map(|h| h.target).collect();
+                ids.dedup();
+                return Assignment::Shared(ids, n);
+            }
+        }
+        Assignment::Weighted(self.hits.iter().map(evidence).collect(), span)
     }
 }
 
-/// Learn insert probabilities only from pairs with an unambiguous span.
 /// Use the most likely placement for a repeated hit to the same transcript.
-fn span_weights(placements: &[(usize, usize)], hist: &[u64]) -> Vec<(usize, f64)> {
+/// Spans common to every candidate were already factored out.
+fn placement_weights(
+    placements: &[Evidence],
+    hist: &[u64],
+    model: &bias::Model,
+) -> Vec<(usize, f64)> {
     let mut weights: Vec<(usize, f64)> = Vec::new();
-    for &(target, span) in placements {
-        let bin = &hist[span.saturating_sub(5)..(span + 6).min(hist.len())];
-        let w = 1.0 + bin.iter().sum::<u64>() as f64;
+    for &Evidence {
+        target,
+        span,
+        delta,
+        context,
+    } in placements
+    {
+        let insert = if span == 0 {
+            1.0
+        } else {
+            let bin = &hist[span.saturating_sub(5)..(span + 6).min(hist.len())];
+            1.0 + bin.iter().sum::<u64>() as f64
+        };
+        let w = insert * quality::likelihood(delta) * model.weight(context);
         if let Some((prev, weight)) = weights.last_mut() {
             if *prev == target {
                 *weight = weight.max(w);
@@ -444,6 +559,54 @@ pub struct Options {
     pub trim_quality: bool,
 }
 
+/// Optional, transcript-level nonparametric replicates.
+#[derive(Clone, Copy, Debug)]
+pub struct Bootstrap<'a> {
+    pub replicates: std::num::NonZeroUsize,
+    pub out: &'a Path,
+    pub seed: u64,
+}
+
+/// Additional fit settings shared by standalone and integrated quantification.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Features<'a> {
+    pub seq_bias: bool,
+    pub gc_bias: bool,
+    pub quality_aware: bool,
+    pub bootstrap: Option<Bootstrap<'a>>,
+}
+
+impl Features<'_> {
+    pub fn enabled(self) -> bool {
+        self.seq_bias || self.gc_bias || self.quality_aware || self.bootstrap.is_some()
+    }
+
+    pub(crate) fn validate(self) -> Result<()> {
+        if let Some(b) = self.bootstrap {
+            // Path::file_name alone accepts a trailing directory separator
+            // on a missing path, which would fail only at publication.
+            let raw = b.out.as_os_str().as_encoded_bytes();
+            ensure!(
+                b.out
+                    .file_name()
+                    .is_some_and(|name| raw.ends_with(name.as_encoded_bytes()))
+                    && b.out != Path::new("-")
+                    && (!b.out.try_exists()? || b.out.is_file()),
+                "--bootstrap-out requires a file path"
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Standalone quantification with an explicit read policy and optional models.
+pub struct Settings<'a> {
+    pub options: Options,
+    pub features: Features<'a>,
+    pub memory: MemoryLimit,
+    pub limit: Option<ReadLimit>,
+}
+
 /// Quantify with the same optional quality policy used to build the catalog.
 pub fn quantify_with_options(
     fasta: &Path,
@@ -506,17 +669,35 @@ pub fn quantify_library_with_read_limit(
     memory: MemoryLimit,
     limit: Option<ReadLimit>,
 ) -> Result<QuantStats> {
+    quantify_with_settings(
+        fasta,
+        library,
+        out,
+        Settings {
+            options,
+            features: Features::default(),
+            memory,
+            limit,
+        },
+        groups,
+    )
+}
+
+/// Fit a library using the same settings as integrated quantification.
+pub fn quantify_with_settings(
+    fasta: &Path,
+    library: Library<'_>,
+    out: &Path,
+    settings: Settings<'_>,
+    groups: Option<(&Path, &Path)>,
+) -> Result<QuantStats> {
     run(
         fasta,
         library,
         Some(out),
-        options,
+        settings,
         groups.map(|(path, out)| (Membership::File(path), out)),
-        memory,
-        Pass {
-            limit,
-            replay: None,
-        },
+        None,
     )
 }
 
@@ -524,15 +705,28 @@ pub(crate) fn run(
     fasta: &Path,
     library: Library<'_>,
     out: Option<&Path>,
-    options: Options,
+    settings: Settings<'_>,
     groups: Option<(Membership<'_>, &Path)>,
-    memory: MemoryLimit,
-    pass: Pass,
+    replay: Option<mintx_io::reads::Reads>,
 ) -> Result<QuantStats> {
-    let Options {
-        threads,
-        trim_quality,
-    } = options;
+    let Settings {
+        options: Options {
+            threads,
+            trim_quality,
+        },
+        mut features,
+        memory,
+        limit,
+    } = settings;
+    features.validate()?;
+    // SRA Lite supplies a spot-level score repeated across bases.
+    if library
+        .left
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("sralite"))
+    {
+        features.quality_aware = false;
+    }
     let map = match &groups {
         Some((Membership::File(path), _)) => Some(*path),
         _ => None,
@@ -548,6 +742,7 @@ pub(crate) fn run(
         ],
         &[
             ("quant-out", out),
+            ("bootstrap-out", features.bootstrap.map(|b| b.out)),
             ("representative-quant", groups.as_ref().map(|g| g.1)),
         ],
         None,
@@ -580,43 +775,30 @@ pub(crate) fn run(
     };
     let index = Index::new(&targets, memory, library.scratch)?;
     memory.check("quantification index")?;
-    let input = Input::open(library, trim_quality, pass, false)?;
+    let input = Input::open(library, trim_quality, Pass { limit, replay }, false)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();
     let mut assigned = 0;
-    // Most fragments have just one target. Batch only a compact assignment,
-    // never the reads, placements or transcript sequences.
-    enum Assignment {
-        None,
-        One(usize, Option<usize>),
-        Shared(Vec<usize>, usize),
-        Variable(Vec<(usize, usize)>),
-    }
+    let mut training = bias::Training::new(features, ids.len());
     let fragments = input.map_fragments(
         threads,
         memory,
+        features.quality_aware,
         || {
             if let Some(disk) = &index.disk {
                 disk.check()?;
             }
             Ok(())
         },
-        |matches: &mut Matches, left, right| {
-            let span = matches.assign(&index, left, right);
-            match matches.targets.as_slice() {
-                [] => Assignment::None,
-                &[id] => Assignment::One(id, span),
-                ids => match span {
-                    Some(n) => Assignment::Shared(ids.to_vec(), n),
-                    None => Assignment::Variable(matches.placements.clone()),
-                },
-            }
-        },
+        |matches: &mut Matches, left, right| matches.assign(&index, left, right, features),
         |item| {
             let span = match item {
                 Assignment::None => return,
-                Assignment::One(id, span) => {
+                Assignment::One(id, span, hit) => {
+                    if let Some(hit) = hit {
+                        training.observe(hit);
+                    }
                     classes.add(&[id], 1);
                     span
                 }
@@ -624,9 +806,9 @@ pub(crate) fn run(
                     classes.add(&ids, 1);
                     Some(span)
                 }
-                Assignment::Variable(placements) => {
+                Assignment::Weighted(placements, span) => {
                     *deferred.entry(placements).or_insert(0u64) += 1;
-                    None
+                    span
                 }
             };
             assigned += 1;
@@ -640,21 +822,26 @@ pub(crate) fn run(
     )?;
     drop(index);
     memory.check("read placement")?;
-    for (placements, count) in deferred {
-        classes.add_weighted(span_weights(&placements, &hist), count);
+    let mut effective = effective_lengths(&targets, &hist);
+    let model = training.fit(&targets, &hist, &mut effective, memory)?;
+    for (i, (placements, count)) in deferred.into_iter().enumerate() {
+        if i % 4096 == 0 {
+            memory.check("placement weights")?;
+        }
+        let weights = placement_weights(&placements, &hist, &model);
+        if placements[0].span == 0 && weights.iter().all(|w| w.1 == weights[0].1) {
+            let ids: Vec<_> = weights.iter().map(|w| w.0).collect();
+            classes.add(&ids, count);
+        } else {
+            classes.add_weighted(weights, count);
+        }
     }
-    let effective = effective_lengths(&targets, &hist);
+    if let Some(request) = features.bootstrap {
+        bootstrap::write(request, &classes, &ids, &effective, memory)?;
+    }
     let est = classes.fit(&effective);
     memory.check("abundance estimation")?;
-    let total: f64 = est.counts.iter().zip(&effective).map(|(n, l)| n / l).sum();
-    let tpm = |i: usize| {
-        let rate = est.counts[i] / effective[i];
-        if total > 0.0 {
-            1e6 * rate / total
-        } else {
-            0.0
-        }
-    };
+    let tpm = tpm_rates(&est.counts, &effective);
     if let Some(out) = out {
         atomic(out, |w| {
             writeln!(w, "{QUANT_HEADER}")?;
@@ -685,6 +872,18 @@ pub(crate) fn run(
     })
 }
 
+fn tpm_rates<'a>(counts: &'a [f64], effective: &'a [f64]) -> impl Fn(usize) -> f64 + 'a {
+    let total: f64 = counts.iter().zip(effective).map(|(n, l)| n / l).sum();
+    move |i| {
+        let rate = counts[i] / effective[i];
+        if total > 0.0 {
+            1e6 * rate / total
+        } else {
+            0.0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -701,8 +900,8 @@ mod tests {
             let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
             for seq in [read.to_vec(), mintx_kmer::reverse_complement_sequence(read)] {
                 let (mut a, mut b) = (Vec::new(), Vec::new());
-                ram.place(&seq, &mut a);
-                disk.place(&seq, &mut b);
+                ram.place(&seq, None, &mut a);
+                disk.place(&seq, None, &mut b);
                 assert!(a == b);
                 assert_eq!(a.len(), if n > MAX_OCCURRENCES { 0 } else { n });
             }
@@ -747,14 +946,14 @@ mod tests {
         targets[0][read.len() + 3..read.len() + 8].fill(b'N');
         let index = Index::new(&targets, MemoryLimit::default(), None).unwrap();
         let mut hits = Vec::new();
-        index.place(read, &mut hits);
+        index.place(read, None, &mut hits);
         assert_eq!(
             hits.iter()
                 .map(|h| (h.target, h.reverse, h.start, h.errors))
                 .collect::<Vec<_>>(),
             [(0, false, 0, 4), (1, true, 0, 0)]
         );
-        index.place(&read[..20], &mut hits);
+        index.place(&read[..20], None, &mut hits);
         assert!(hits.is_empty());
     }
 
@@ -762,7 +961,12 @@ mod tests {
     fn repeated_placements_are_not_extra_votes() {
         let mut hist = vec![0; MAX_INSERT + 1];
         hist[230] = 100;
-        let weights = span_weights(&[(0, 400), (0, 230), (1, 450)], &hist);
+        let placements = [(0, 400), (0, 230), (1, 450)].map(|(target, span)| Evidence {
+            target,
+            span,
+            ..Default::default()
+        });
+        let weights = placement_weights(&placements, &hist, &bias::Model::default());
         assert_eq!(weights, [(0, 101.0), (1, 1.0)]);
         let mut c = Classes::new(2);
         c.add_weighted(weights, 100);

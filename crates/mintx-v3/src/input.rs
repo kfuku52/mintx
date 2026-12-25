@@ -79,9 +79,9 @@ struct Lengths {
 }
 
 impl Lengths {
-    fn append(bytes: &mut Vec<u8>, read: &Record, consensus: bool) -> Self {
+    fn append(bytes: &mut Vec<u8>, read: &Record, keep_quality: bool) -> Self {
         bytes.extend_from_slice(&read.seq);
-        let qual = read.qual.as_ref().filter(|_| consensus).map(|q| {
+        let qual = read.qual.as_ref().filter(|_| keep_quality).map(|q| {
             bytes.extend_from_slice(q);
             q.len()
         });
@@ -108,16 +108,13 @@ impl Lengths {
 }
 
 impl Batch {
-    fn pack(&mut self, fragment: &Fragment, mode: overlap::Mode) {
+    fn pack(&mut self, fragment: &Fragment, keep_quality: bool) {
         debug_assert!(self.direct.is_empty());
-        // Quality trimming has already run. Only overlapping pairs can
-        // still need qualities for consensus.
-        let consensus = mode != overlap::Mode::Separate;
-        let left = Lengths::append(&mut self.bytes, &fragment.left, consensus);
+        let left = Lengths::append(&mut self.bytes, &fragment.left, keep_quality);
         let right = fragment
             .right
             .as_ref()
-            .map(|r| Lengths::append(&mut self.bytes, r, consensus));
+            .map(|r| Lengths::append(&mut self.bytes, r, keep_quality));
         self.lengths.push((left, right));
     }
 
@@ -142,6 +139,23 @@ impl Batch {
         debug_assert!(rest.is_empty());
         for mut f in self.direct {
             visit(&mut f.left, f.right.as_mut());
+        }
+    }
+}
+
+/// A prepared read in fragment orientation. Clipping always slices the
+/// corresponding qualities, including at the beginning of a reversed R2.
+#[derive(Clone, Copy)]
+pub(crate) struct Read<'a> {
+    pub seq: &'a [u8],
+    pub qual: Option<&'a [u8]>,
+}
+
+impl<'a> Read<'a> {
+    fn slice(record: &'a Record, range: std::ops::Range<usize>) -> Self {
+        Self {
+            seq: &record.seq[range.clone()],
+            qual: record.qual.as_ref().map(|q| &q[range]),
         }
     }
 }
@@ -212,7 +226,7 @@ impl Input {
         sample: Vec<Fragment>,
         size: usize,
         memory: MemoryLimit,
-        handoff: Option<overlap::Mode>,
+        pack_qualities: Option<bool>,
     ) -> impl FnMut() -> Result<Option<Batch>> + '_ {
         debug_assert!(self.first.is_none());
         let mut sample = sample.into_iter();
@@ -249,8 +263,8 @@ impl Input {
                     records.direct.push(record);
                     break;
                 }
-                if let Some(mode) = handoff {
-                    records.pack(&record, mode);
+                if let Some(keep) = pack_qualities {
+                    records.pack(&record, keep);
                 } else {
                     records.direct.push(std::mem::take(&mut record));
                 }
@@ -265,8 +279,9 @@ impl Input {
         mut self,
         threads: usize,
         memory: MemoryLimit,
+        keep_quality: bool,
         checkpoint: impl Fn() -> Result<()> + Sync,
-        map: impl Fn(&mut Worker, &[u8], Option<&[u8]>) -> Item + Sync,
+        map: impl Fn(&mut Worker, Read<'_>, Option<Read<'_>>) -> Item + Sync,
         mut visit: impl FnMut(Item) + Send,
     ) -> Result<u64> {
         let (sample, _) = self.sample(Correction::Off)?;
@@ -276,25 +291,17 @@ impl Input {
                 .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
         );
         let (threads, size) = memory.plan(threads)?;
-        let handoff = (threads > 1 || memory.bytes().is_none()).then(|| pairs.mode());
+        // Keep qualities even when the sample rules out overlap consensus.
+        let handoff = (threads > 1 || memory.bytes().is_none())
+            .then(|| keep_quality || pairs.mode() != overlap::Mode::Separate);
         pipeline(
             Source::Mapping,
             self.batches(sample, size, memory, handoff),
-            |batch, state: &mut (Worker, Overlap, Vec<u8>)| {
-                let (worker, overlap, first) = state;
+            |batch, state: &mut (Worker, Overlap)| {
+                let (worker, overlap) = state;
                 let mut items = Vec::with_capacity(batch.len());
-                let mut paired = false;
-                merge(batch, overlap, &pairs, |seq, last| {
-                    if !last {
-                        first.extend_from_slice(seq);
-                        paired = true;
-                    } else if !paired {
-                        items.push(map(worker, seq, None));
-                    } else {
-                        items.push(map(worker, first, Some(seq)));
-                        first.clear();
-                        paired = false;
-                    }
+                merge_fragments(batch, overlap, &pairs, |left, right| {
+                    items.push(map(worker, left, right));
                 });
                 items
             },
@@ -474,8 +481,8 @@ pub(crate) fn load(
         .fragments
         .configure_storage(storage, config.scratch_dir.as_deref())?;
     let pool = PreparedPool::new(memory);
-    let handoff =
-        (Source::Reads.workers(threads) != 0 || memory.bytes().is_none()).then(|| pairs.mode());
+    let handoff = (Source::Reads.workers(threads) != 0 || memory.bytes().is_none())
+        .then(|| pairs.mode() != overlap::Mode::Separate);
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
@@ -746,6 +753,20 @@ fn merge(
     pairs: &overlap::Sample,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
+    merge_fragments(records, overlap, pairs, |left, right| {
+        observe(left.seq, right.is_none());
+        if let Some(right) = right {
+            observe(right.seq, true);
+        }
+    })
+}
+
+fn merge_fragments(
+    records: Batch,
+    overlap: &mut Overlap,
+    pairs: &overlap::Sample,
+    mut observe: impl FnMut(Read<'_>, Option<Read<'_>>),
+) -> InputStats {
     let mut stats = InputStats::default();
     let mode = pairs.mode();
     records.visit(|left, right| {
@@ -757,6 +778,11 @@ fn merge(
             b.reverse_complement_in_place();
             if overlap.merge(left, b, mode) {
                 stats.merged += 1;
+                // Consensus can fill in missing mate scores. Do not interpret
+                // these synthetic scores as measured placement evidence.
+                if b.qual.is_none() {
+                    left.qual = None;
+                }
             } else if let Some(n) = pairs.adapter_insert(&left.seq, &b.seq) {
                 // The two 5' ends delimit the insert. The right mate is
                 // already reversed. Preserve both observations and their
@@ -766,17 +792,21 @@ fn merge(
                 stats.adapter_clipped_pairs += 1;
                 stats.adapter_clipped_bases += (left.seq.len() - end + start) as u64;
                 if n > 0 {
-                    observe(&left.seq[..end], false);
-                    observe(&b.seq[start..], true);
+                    observe(
+                        Read::slice(left, 0..end),
+                        Some(Read::slice(b, start..b.seq.len())),
+                    );
                 }
                 return;
             } else {
-                observe(&left.seq, false);
-                observe(&b.seq, true);
+                observe(
+                    Read::slice(left, 0..left.seq.len()),
+                    Some(Read::slice(b, 0..b.seq.len())),
+                );
                 return;
             }
         }
-        observe(&left.seq, true);
+        observe(Read::slice(left, 0..left.seq.len()), None);
     });
     stats
 }
@@ -875,12 +905,7 @@ mod tests {
         library.interleaved = true;
         let mut input = Input::open(library, false, Pass::default(), false)?;
         let sample = vec![input.next()?.unwrap()];
-        let mut next = input.batches(
-            sample,
-            3,
-            "1G".parse().unwrap(),
-            Some(overlap::Mode::Separate),
-        );
+        let mut next = input.batches(sample, 3, "1G".parse().unwrap(), Some(false));
         let first = next()?.unwrap();
         assert_eq!(first.bytes.len(), 64);
         assert_eq!(first.len(), 2);
@@ -957,7 +982,7 @@ mod tests {
             let left = record(n, i % 2 == 0);
             let right = (i != 2).then(|| record(7 + i, i % 3 == 0));
             expected.push((left.clone(), right.clone()));
-            batch.pack(&Fragment { left, right }, overlap::Mode::Standard);
+            batch.pack(&Fragment { left, right }, true);
         }
         let mut expected = expected.into_iter();
         batch.visit(|left, right| {
@@ -983,7 +1008,7 @@ mod tests {
             let mut batches = (0..count).map(|i| {
                 let mut batch = Batch::default();
                 for f in reads(i + 1) {
-                    batch.pack(&f, overlap::Mode::Standard);
+                    batch.pack(&f, true);
                 }
                 batch
             });
@@ -1115,7 +1140,7 @@ mod tests {
                     let mut batch = Batch::default();
                     if handoff {
                         for f in reads(3) {
-                            batch.pack(&f, overlap::Mode::Standard);
+                            batch.pack(&f, true);
                         }
                     } else {
                         batch.direct = reads(3);

@@ -27,6 +27,65 @@ order. The other threads place reads. At the default budget this gives three
 mapping workers when four CPUs are available. One thread runs serially.
 See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
 
+## Optional short-read models and bootstraps
+
+```bash
+mintx quant --transcripts catalog.fa -1 R1.fq.gz -2 R2.fq.gz -o fit.tsv.gz \
+  --seq-bias --gc-bias --quality-aware \
+  --bootstraps 30 --bootstrap-out draws.tsv.gz --bootstrap-seed 42
+```
+
+Use any of the three model flags independently or together. The same options
+work on `assemble` with `--quant-out` or `--representative-quant`. They affect
+only the quantification pass. Repeat them on replay.
+
+* `--seq-bias` learns separate preferences for the first three bases at
+  each end, read inward in fragment orientation. For a singleton, the
+  aligned read defines both ends. Similar prefixes share information.
+* `--gc-bias` learns a smooth curve over GC percentage in the entire
+  aligned span, including the reference sequence between unmerged mates.
+* `--quality-aware` uses Phred+33 scores after trimming, mate reversal and
+  overlap consensus. It also tries a shared seed per read half. Within
+  the usual mismatch limit, a substitution contributes odds
+  `(e/3)/(1-e)` relative to a match, with error probability `e` bounded
+  between 0.000001 and 0.75. Scores add across mates in log space, rounded
+  to 1/16 natural-log unit per mismatch. A called N is uninformative.
+  Placements within 14 log units of the best compete, so a low-quality
+  error can matter less than a high-quality one. Missing qualities on
+  either mate or a `.sralite` input use the default minimum-error rule.
+  Consensus uses the selected base's score. The model assumes independent
+  errors and does not recalibrate scores.
+
+Bias fitting samples up to 65,536 uniquely placed fragments per library.
+For each, four uniform legal starts on the **same transcript, strand and
+span** serve as controls. Comparing these positions by regularized logistic
+regression keeps differences in transcript abundance out of the odds.
+Fewer than 128 usable fragments or 32 distinct loci leave the fit unchanged.
+Each factor must also predict preferences on a held-out fifth of the sample.
+Weak variation within targets, repeats and uneven mappability limit what
+the fit can learn.
+
+The fitted preferences multiply placement likelihoods in EM. Effective
+lengths use the same weights summed over legal starts, averaged over
+fitting spans and floored at one. Large grids use 8,192 sampled windows
+per target. Strand-specific rates are combined using observed strand
+fractions smoothed toward the library mix. This changes TPM even for
+uniquely assigned reads.
+
+Supply a positive `--bootstraps N` and a distinct `--bootstrap-out PATH`
+together. The optional unsigned 64-bit `--bootstrap-seed` defaults to zero.
+Each replicate draws as many fragments as were assigned, with replacement
+from weighted and unweighted equivalence classes in proportion to their
+counts. EM runs again with placements, features and effective lengths fixed.
+The main estimates stay unchanged. Replicates measure fragment sampling
+variation conditional on the catalog and fit, excluding assembly and
+model-fitting uncertainty.
+
+The atomic TSV has columns `Replicate`, `Name`, `NumReads`, `TPM` in that
+order. Replicates stream one at a time starting at 1. Each includes every
+transcript in FASTA order, with zeros for unsupported rows. A `.gz` suffix
+selects gzip. Both models and draws are deterministic across thread counts.
+
 ## Choosing the read prefix
 
 `--max-reads N` counts one biological read per singleton and two per pair.
@@ -123,11 +182,11 @@ Count one fragment per pair or single read.
 |---|---|
 | Name | Transcript ID |
 | Length | Transcript length in bases |
-| EffectiveLength | Mean number of possible starts for observed insert lengths that fit the target. Falls back to target length if there are none. |
+| EffectiveLength | Mean number of possible starts for observed insert lengths that fit the target, weighted when bias correction is active. Falls back to target length if there are none. |
 | TPM | Estimated fragments divided by effective length and scaled to a sum of one million. All zero if nothing maps. |
 | NumReads | Estimated fragment count, including fractional assignments |
-| UniqueFragments | Fragments with this single best target among the placements found |
-| AmbiguousFragments | Fragments with multiple tied best targets including this one, counted in full for each target |
+| UniqueFragments | Fragments with only this target retained |
+| AmbiguousFragments | Fragments with multiple retained targets including this one, counted in full for each target |
 
 Only NumReads sums to assigned fragments, up to decimal rounding. Standard
 error gives the assigned and total fragment counts and warns if the iterative
@@ -141,9 +200,9 @@ estimates even when only one isoform was present.
 2. Index closed syncmers (k = 25, s = 11). Try a rare matching seed from each
    half of the read, skipping keys with more than 64 occurrences. Verify full
    ungapped placements with at most 5% mismatches. For unmerged pairs require
-   inward-facing placements with a span up to 2,000 bases. Retain minimum-error
-   ties and count repeated placements to one target only once.
-3. Learn an insert histogram where all best placements agree on the span.
+   inward-facing placements with a span up to 2,000 bases. By default
+   retain minimum-error ties. Count repeated placements to one target only once.
+3. Learn an insert histogram where all retained placements agree on the span.
    When spans disagree across targets, weight the best-supported placement
    on each target by the observations within five bases plus one. Collapse
    equivalent assignments. Fit counts by expectation maximization with
@@ -157,10 +216,9 @@ estimates even when only one isoform was present.
 
 This is a short-read estimator. Reads shorter than 25 bases cannot seed.
 Errors, repeats, indels, incomplete assemblies, ambiguous orientations and
-read-through can affect assignment. The model omits sequence and GC bias,
-quality-dependent placement probabilities and bootstrap uncertainty. Avoid
-interpreting agreement on known catalogs as validation for differential
-expression. No external index or Salmon installation is needed to run MinTx.
+read-through can affect assignment. Avoid interpreting agreement on known
+catalogs as validation for differential expression. No external index or
+Salmon installation is needed to run MinTx.
 
 The [historical refinement experiment](abundance_refinement_2026-12-22.md)
 include synthetic count errors, real library comparisons, and losses in

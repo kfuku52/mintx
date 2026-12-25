@@ -341,6 +341,9 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "TSV", requires = "left")]
     quant_out: Option<PathBuf>,
 
+    #[command(flatten, next_help_heading = "Quantification")]
+    quant: crate::QuantArgs,
+
     /// Key/value report.
     #[arg(long, help_heading = "Diagnostics")]
     report: Option<PathBuf>,
@@ -364,6 +367,11 @@ pub struct AssembleArgs {
 }
 
 pub fn run(args: AssembleArgs) -> Result<()> {
+    let features = args.quant.features();
+    ensure!(
+        !features.enabled() || args.quant_out.is_some() || args.representative_quant.is_some(),
+        "quantification options require --quant-out or --representative-quant"
+    );
     let organism = args.organism.unwrap_or_default();
     let orf_branches = args.orf_branches
         || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
@@ -464,7 +472,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
-    let stats = mintx_v3::assemble_with_read_limits(
+    let stats = mintx_v3::assemble_with_quantification(
         &config,
         mintx_v3::AssemblyOptions {
             memory,
@@ -475,6 +483,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         },
         pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
         pass_limit(common, args.quant_max_reads, args.quant_max_bases),
+        features,
     )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",

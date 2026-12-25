@@ -221,7 +221,7 @@ impl Config {
         }
     }
 
-    fn validate(&self, options: &AssemblyOptions) -> Result<()> {
+    fn validate(&self, options: &AssemblyOptions, features: quant::Features<'_>) -> Result<()> {
         let long = options.long;
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
@@ -266,6 +266,11 @@ impl Config {
             self.representative_quant.is_none() || representatives.is_some(),
             "--representative-quant requires --representatives"
         );
+        ensure!(
+            !features.enabled() || self.quant_out.is_some() || self.representative_quant.is_some(),
+            "quantification options require --quant-out or --representative-quant"
+        );
+        features.validate()?;
         if self.quant_out.is_some() || self.representative_quant.is_some() {
             ensure!(
                 !mintx_io::reads::is_archive(&self.left) || self.left.is_file(),
@@ -285,6 +290,7 @@ impl Config {
                 ("long-combined", long.and_then(|r| r.combined.as_deref())),
                 ("report", self.report.as_deref()),
                 ("quant-out", self.quant_out.as_deref()),
+                ("bootstrap-out", features.bootstrap.map(|b| b.out)),
                 ("representative-quant", self.representative_quant.as_deref()),
                 ("filtered", self.filtered.as_deref()),
                 ("component-confidence", self.confidence.as_deref()),
@@ -623,6 +629,23 @@ pub fn assemble_with_read_limits(
     assembly_limit: Option<ReadLimit>,
     quant_limit: Option<ReadLimit>,
 ) -> Result<Stats> {
+    assemble_with_quantification(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        quant::Features::default(),
+    )
+}
+
+/// Assemble and apply optional models only to the subsequent short-read fit.
+pub fn assemble_with_quantification(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+) -> Result<Stats> {
     let AssemblyOptions {
         memory,
         long,
@@ -641,7 +664,7 @@ pub fn assemble_with_read_limits(
             && (library.left == Path::new("-") || library.right == Some(Path::new("-")))),
         "only one input can use stdin"
     );
-    config.validate(&options)?;
+    config.validate(&options, features)?;
     ensure!(
         !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
         "--long-map-only conflicts with --long-resolved and --long-combined"
@@ -792,16 +815,17 @@ pub fn assemble_with_read_limits(
             &config.output,
             library,
             config.quant_out.as_deref(),
-            quant::Options {
-                threads,
-                trim_quality: config.trim_quality,
+            quant::Settings {
+                options: quant::Options {
+                    threads,
+                    trim_quality: config.trim_quality,
+                },
+                features,
+                memory,
+                limit: quant_limit,
             },
             groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
-            memory,
-            input::Pass {
-                limit: quant_limit,
-                replay,
-            },
+            replay,
         )?);
     }
     Ok(stats)

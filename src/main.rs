@@ -3,7 +3,8 @@ mod assembler;
 mod simulate;
 mod swissprot;
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
+use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -34,6 +35,45 @@ impl ReadLimitArgs {
         self.max_reads
             .map(|n| ReadLimit::Reads(n.get()))
             .or_else(|| self.max_bases.map(|n| ReadLimit::Bases(n.get())))
+    }
+}
+
+#[derive(clap::Args, Debug)]
+struct QuantArgs {
+    /// Learn fragment-end sequence preferences from this library.
+    #[arg(long)]
+    seq_bias: bool,
+    /// Learn fragment GC preferences from this library.
+    #[arg(long)]
+    gc_bias: bool,
+    /// Weight alternative placements by per-base Phred quality when available.
+    #[arg(long)]
+    quality_aware: bool,
+    /// Refit this many fragment bootstrap replicates.
+    #[arg(long, requires = "bootstrap_out", value_name = "N")]
+    bootstraps: Option<NonZeroUsize>,
+    /// Long transcript bootstrap TSV[.gz].
+    #[arg(long, requires = "bootstraps", value_name = "PATH")]
+    bootstrap_out: Option<PathBuf>,
+    /// Reproducible bootstrap seed (default 0).
+    #[arg(long, requires = "bootstraps", value_name = "SEED")]
+    bootstrap_seed: Option<u64>,
+}
+
+impl QuantArgs {
+    fn features(&self) -> mintx_v3::quant::Features<'_> {
+        mintx_v3::quant::Features {
+            seq_bias: self.seq_bias,
+            gc_bias: self.gc_bias,
+            quality_aware: self.quality_aware,
+            bootstrap: self.bootstraps.zip(self.bootstrap_out.as_deref()).map(
+                |(replicates, out)| mintx_v3::quant::Bootstrap {
+                    replicates,
+                    out,
+                    seed: self.bootstrap_seed.unwrap_or(0),
+                },
+            ),
+        }
     }
 }
 
@@ -84,6 +124,8 @@ enum Command {
         /// Trim low-quality FASTQ ends as in assemble --trim-quality.
         #[arg(long)]
         trim_quality: bool,
+        #[command(flatten)]
+        quant: QuantArgs,
         /// Output abundance TSV.
         #[arg(short, long)]
         output: std::path::PathBuf,
@@ -282,6 +324,7 @@ fn main() -> Result<()> {
             threads,
             trim_quality,
             prefix,
+            quant,
             left,
             right,
             output,
@@ -289,7 +332,7 @@ fn main() -> Result<()> {
             representative_quant,
         } => {
             let left = download.resolve_short(left, right.as_deref(), interleaved, trim_quality)?;
-            let stats = mintx_v3::quant::quantify_library_with_read_limit(
+            let stats = mintx_v3::quant::quantify_with_settings(
                 &transcripts,
                 mintx_v3::Library {
                     interleaved,
@@ -297,15 +340,18 @@ fn main() -> Result<()> {
                     ..mintx_v3::Library::new(&left, right.as_deref())
                 },
                 &output,
-                mintx_v3::quant::Options {
-                    threads,
-                    trim_quality,
+                mintx_v3::quant::Settings {
+                    options: mintx_v3::quant::Options {
+                        threads,
+                        trim_quality,
+                    },
+                    features: quant.features(),
+                    memory: max_memory.unwrap_or_default(),
+                    limit: prefix.limit(),
                 },
                 representative_map
                     .as_deref()
                     .zip(representative_quant.as_deref()),
-                max_memory.unwrap_or_default(),
-                prefix.limit(),
             )?;
             report_quant(&stats);
             Ok(())
