@@ -26,7 +26,8 @@ mintx completeness -i transcripts.fa --lineage ./embryophyta.tar.gz \
 * Use nucleotide FASTA, plain or gzip. The first whitespace-delimited token is the ID. Each file must be nonempty and have unique IDs and nonempty sequences. IUPAC ambiguity codes are allowed. Bases are uppercased and U is read as T.
 * Omit `--representatives` for a single catalog. Otherwise every representative must have the same ID and normalized sequence as a full transcript. Order and header descriptions can differ. MinTx compares SHA-256 sequence digests, scans the full input once and reclassifies the labeled subset. A separate run on that FASTA should give the same marker calls.
 * Choose one [NCBI genetic code](v3.md#genetic-codes) for the input. The default is table 1. All six reading frames are considered. Ambiguous codons break exact seeds.
-* `-t` sets a positive worker budget, default 4. The input is batched by record and base count. `--max-memory` uses cooperative RSS checks during index preparation and analysis and can reduce worker and batch counts. The index, per-ID evidence, subset digests and largest record must fit. Loading an index also needs temporary space in memory for its serialized bytes. RSS can exceed the budget between checks.
+* `-t` sets a positive worker budget, default 4. The input is batched by record and base count. Workers reuse translation and alignment buffers within each batch. Each alignment keeps two rows sized to the active band.
+* `--max-memory` uses cooperative RSS checks during index preparation and analysis and can reduce worker and batch counts. The decoded index, lookup tables, per-ID evidence, subset digests, input batch and worker buffers must fit. RSS can exceed the budget between checks.
 * Both outputs are TSV. A final `.gz` selects gzip. MinTx finishes each output in a temporary file before replacing that destination.
 
 ## During assembly
@@ -94,6 +95,10 @@ A directory contains `dataset.cfg`, `scores_cutoff`, `ancestral`, optional `ance
 
 The source digest covers the compressed bytes for archives and the sorted relevant files with names and lengths for directories. A kernel lock serializes builders. Each installation uses a temporary file in the cache and atomic replacement. MinTx checks the index format, SHA-256 checksum and structural bounds on load. A damaged index can be rebuilt from a local source or downloaded again when permitted.
 
+Starting with MinTx 0.5.1, reads and writes stream the same v2 cache format through a 64 KiB buffer. MinTx computes the checksum as the bytes pass through the buffer, so it no longer holds a second copy of the whole index in encoded form.
+
+Before reading a cached index, MinTx compares the remaining `--max-memory` budget with a conservative estimate based on file size. It allows for decoded IDs, profile matrices, seeds, marker headers and read buffers. It also reserves room for the larger of two costs that occur at different times. Growing the seed array can temporarily keep the old allocation alive. Building the lookup tables then needs prefix offsets and, for large indexes, a membership bitmap. A budget failure stops the run without rebuilding or downloading the index. Building from the original lineage can require more memory than loading its cache. RSS checks continue during analysis.
+
 ## How MinTx estimates a hit
 
 1. Index six-residue words from ancestral proteins, available variants and profile consensus. Exclude low-diversity words and ignore very frequent postings. Vote for marker and diagonal using at most one vote per marker per query position.
@@ -139,7 +144,7 @@ Across 12 additional assemblies of the last three runs by four other assemblers,
 
 ### Runtime and memory
 
-**Standalone scan on macOS arm64.** MinTx was built with Rust 1.94.0 (`cargo build --release --locked`). Building the v2 index from a local `.tar.gz` took 4.93 s, excluded from scan times. The cached scan used four threads to process the full catalog and standard representatives together and wrote both reports as gzip files.
+**Standalone scan on macOS arm64.** MinTx 0.4.4 (`93f0630b`) was built with Rust 1.94.0 (`cargo build --release --locked`). Building the v2 index from a local `.tar.gz` took 4.93 s, excluded from scan times. The cached scan used four threads to process the full catalog and standard representatives together and wrote both reports as gzip files.
 
 ```bash
 mintx completeness -i full.fa.gz --representatives reps.fa.gz \

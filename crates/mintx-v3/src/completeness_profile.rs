@@ -155,12 +155,7 @@ impl Builder {
                 // aligned pairs and the DNA length gate on codon rescue.
                 (matrix.len() * 4).div_ceil(5)
             };
-            markers.push(Marker {
-                id,
-                matrix,
-                minimum,
-                fragment_floor: fragment_floor as i32,
-            });
+            markers.push(Marker::new(id, matrix, minimum, fragment_floor as i32));
         }
         let mut seeds = Vec::new();
         for (i, marker) in markers.iter().enumerate() {

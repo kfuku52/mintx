@@ -4,14 +4,15 @@ use anyhow::{ensure, Context, Result};
 use flate2::read::MultiGzDecoder;
 use mintx_v3::{
     completeness::{
-        check_index_size, check_memory, valid_date, valid_name, Builder, Index, FORMAT,
+        check_index_size, check_memory, valid_date, valid_name, Builder, Index, CACHE_BUFFER_BYTES,
+        FORMAT,
     },
     MemoryLimit,
 };
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{self, BufReader, Read, Write},
+    io::{self, BufReader, BufWriter, Read, Write},
     path::{Component, Path, PathBuf},
     process::Command,
     time::Duration,
@@ -73,7 +74,7 @@ pub fn ensure(
         );
         // A budget failure should never trigger a download.
         check_index_size(memory, meta.len())?;
-        match read_cache(&path, &key) {
+        match read_cache(&path, &key, meta.len()) {
             Ok(resource) => {
                 check_memory(memory, "loading completeness index")?;
                 Ok(Some(resource))
@@ -121,14 +122,15 @@ pub fn ensure(
         download(lineage, &cache, memory)?
     };
     let mut temp = NamedTempFile::new_in(&cache)?;
-    let mut bytes = source.as_bytes().to_vec();
-    index.write(&mut bytes)?;
+    let mut body = Hashed::new(&mut temp, &key);
+    {
+        let mut writer = BufWriter::with_capacity(CACHE_BUFFER_BYTES, &mut body);
+        writer.write_all(source.as_bytes())?;
+        index.write(&mut writer)?;
+        writer.flush()?;
+    }
     check_memory(memory, "serializing completeness index")?;
-    let checksum = Sha256::new()
-        .chain_update(key.as_bytes())
-        .chain_update(&bytes)
-        .finalize();
-    temp.write_all(&bytes)?;
+    let checksum = body.sha.finalize();
     temp.write_all(&checksum)?;
     temp.as_file().sync_all()?;
     temp.persist(&path)?;
@@ -142,29 +144,73 @@ pub fn ensure(
     Ok(Resource { index, source })
 }
 
-fn read_cache(path: &Path, key: &str) -> Result<Resource> {
-    let bytes = fs::read(path)?;
+// Place the digest inside the buffer so SHA-256 sees whole blocks of
+// encoded data, including the source fingerprint but excluding the trailer.
+struct Hashed<T> {
+    inner: T,
+    sha: Sha256,
+}
 
+impl<T> Hashed<T> {
+    fn new(inner: T, key: &str) -> Self {
+        Self {
+            inner,
+            sha: Sha256::new().chain_update(key.as_bytes()),
+        }
+    }
+}
+
+impl<T: Write> Write for Hashed<T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(bytes)?;
+        self.sha.update(&bytes[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl<T: Read> Read for Hashed<T> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let n = self.inner.read(bytes)?;
+        self.sha.update(&bytes[..n]);
+        Ok(n)
+    }
+}
+
+fn read_cache(path: &Path, key: &str, bytes: u64) -> Result<Resource> {
+    let mut file = File::open(path)?;
     let split = bytes
-        .len()
         .checked_sub(32)
         .context("truncated completeness index")?;
-    let (data, checksum) = bytes.split_at(split);
-    let digest = Sha256::new()
-        .chain_update(key.as_bytes())
-        .chain_update(data)
-        .finalize();
+    let body = Hashed::new((&mut file).take(split), key);
+    let mut reader = BufReader::with_capacity(CACHE_BUFFER_BYTES, body);
+    let resource = read_body(&mut reader, key, split);
+    // Finish hashing even on a structural error so damage still reports
+    // a checksum failure first. Never return unverified evidence.
+    io::copy(&mut reader, &mut io::sink())?;
+    let digest = reader.into_inner().sha.finalize();
+    let mut checksum = [0; 32];
+    file.read_exact(&mut checksum)?;
     ensure!(
-        digest[..] == *checksum,
+        digest[..] == checksum && file.read(&mut [0])? == 0,
         "completeness index checksum mismatch"
     );
-    let (source, payload) = data.split_at_checked(64).context("missing source digest")?;
-    let source = std::str::from_utf8(source)?.to_string();
+    resource
+}
+
+fn read_body(mut data: impl Read, key: &str, bytes: u64) -> Result<Resource> {
+    let payload = bytes.checked_sub(64).context("missing source digest")?;
+    let mut source = [0; 64];
+    data.read_exact(&mut source)?;
+    let source = std::str::from_utf8(&source)?.to_string();
     ensure!(
         source.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid source digest"
     );
-    let index = Index::decode(payload)?;
+    let index = Index::read(data, payload)?;
     ensure!(
         key == index.name() || key == format!("local-{source}"),
         "wrong cached lineage"

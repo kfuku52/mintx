@@ -12,6 +12,7 @@ use crate::{genetic_code::GeneticCode, parallel, MemoryLimit};
 use anyhow::{ensure, Result};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Additional files and analysis for the final in-memory assembly. The caller
 /// can defer loading a lineage until after graph inference and release it
@@ -41,7 +42,7 @@ pub(crate) fn validate_paths(
     mintx_io::paths::validate_paths(&inputs, &outputs, None)
 }
 
-pub use index::FORMAT;
+pub use index::{CACHE_BUFFER_BYTES, FORMAT};
 pub use profile::{valid_date, valid_name, Builder};
 
 const ALPHABET: &[u8; 20] = b"ACDEFGHIKLMNPQRSTVWY";
@@ -62,8 +63,26 @@ struct Marker {
     id: String,
     matrix: Vec<[i8; 20]>,
     minimum: usize,
+    /// Sum over the entire profile, including rows outside an alignment's band.
+    maximum: i32,
     /// Minimum score for a final incomplete hit, in eighths of a log2 unit.
     fragment_floor: i32,
+}
+
+impl Marker {
+    fn new(id: String, matrix: Vec<[i8; 20]>, minimum: usize, fragment_floor: i32) -> Self {
+        let maximum = matrix
+            .iter()
+            .map(|row| i32::from(*row.iter().max().unwrap()))
+            .sum();
+        Self {
+            id,
+            matrix,
+            minimum,
+            maximum,
+            fragment_floor,
+        }
+    }
 }
 
 /// Immutable, shareable profile matrices and seed lookup table.
@@ -188,28 +207,32 @@ impl<'a> Evidence<'a> {
                 );
             }
             let n = workers.min(chunk.len());
-            let results = parallel::ordered(n, |worker| {
-                let mut scratch = scan::Scratch::default();
-                chunk
-                    .iter()
-                    .skip(worker)
-                    .step_by(n)
-                    .map(|tx| {
-                        let hits = scratch.scan(index, code, tx.sequence);
-                        (
-                            tx.id,
-                            Record {
-                                representative: tx.representative,
-                                hits,
-                            },
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })?;
-            for (id, record) in results.into_iter().flatten() {
+            // A codon rescue can cost much more than other transcripts
+            // of the same length. Claim work as each worker becomes free.
+            let next = AtomicUsize::new(0);
+            let mut results: Vec<_> = parallel::ordered(n, |_| {
+                let mut scratch = scan::Scratch::new(code);
+                let mut part = Vec::with_capacity(chunk.len().div_ceil(n));
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(tx) = chunk.get(i) else { break };
+                    part.push((i, scratch.scan(index, tx.sequence)));
+                }
+                part
+            })?
+            .into_iter()
+            .flatten()
+            .collect();
+            // Keep the original round-robin merge order even for duplicate-ID errors.
+            results.sort_unstable_by_key(|&(i, _)| (i % n, i));
+            for (i, hits) in results {
+                let id = chunk[i].id;
                 match self.records.entry(id.to_owned()) {
                     std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(record);
+                        entry.insert(Record {
+                            representative: chunk[i].representative,
+                            hits,
+                        });
                     }
                     std::collections::hash_map::Entry::Occupied(_) => {
                         anyhow::bail!("duplicate transcript ID {id}")
@@ -262,14 +285,10 @@ pub fn check_memory(memory: MemoryLimit, stage: &str) -> Result<()> {
     memory.check(stage)
 }
 
-/// Cache decoding holds the serialized bytes and the decoded postings
-/// simultaneously. Check before reading, including for a sparse file.
+/// Check before opening the cache, including for a sparse file. A budget
+/// failure must propagate to the caller without retrying a cache miss.
 pub fn check_index_size(memory: MemoryLimit, bytes: u64) -> Result<()> {
-    ensure!(
-        memory.available()? >= bytes.saturating_mul(2),
-        "--max-memory budget exhausted loading completeness index ({bytes} bytes on disk)"
-    );
-    Ok(())
+    index::check_budget(memory.available()?, bytes)
 }
 
 impl Evidence<'_> {

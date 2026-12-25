@@ -341,6 +341,8 @@ fn archive(dir: &Path, with_link: bool) -> PathBuf {
 
 #[test]
 fn legacy_archive_cache_reuse_corruption_and_validation() {
+    use sha2::{Digest, Sha256};
+
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let src = lineage(dir, false);
@@ -359,6 +361,20 @@ fn legacy_archive_cache_reuse_corruption_and_validation() {
         .join(mintx_v3::completeness::FORMAT);
     let path = fs::read_dir(cache).unwrap().next().unwrap().unwrap().path();
     let bytes = fs::read(&path).unwrap();
+    let source = format!(
+        "{:x}",
+        Sha256::digest(fs::read(dir.join("lineage.tar.gz")).unwrap())
+    );
+    let key = format!("local-{source}");
+    let checksum = |data: &[u8]| {
+        Sha256::new()
+            .chain_update(&key)
+            .chain_update(data)
+            .finalize()
+    };
+    let (body, trailer) = bytes.split_at(bytes.len() - 32);
+    assert_eq!(&body[..64], source.as_bytes());
+    assert_eq!(trailer, &checksum(body)[..]);
     // Even a readable index in the old namespace must be left alone.
     let old = dir.join("db/completeness/mintx-completeness-v1");
     fs::create_dir_all(&old).unwrap();
@@ -372,6 +388,18 @@ fn legacy_archive_cache_reuse_corruption_and_validation() {
     fs::write(&path, bad).unwrap();
     assert!(run(dir, &ensure, true).contains("checksum"));
     assert_eq!(fs::read(&path).unwrap(), bytes);
+    // A valid checksum cannot excuse a corrupt seed position or extra bytes.
+    let mut invalid = body.to_vec();
+    invalid[body.len() - 2..].copy_from_slice(&u16::MAX.to_le_bytes());
+    for (mut payload, message) in [
+        (invalid, "invalid seed entry"),
+        ([body, &[0]].concat(), "invalid seed data size"),
+    ] {
+        payload.extend(checksum(&payload));
+        fs::write(&path, payload).unwrap();
+        assert!(run(dir, &ensure, true).contains(message));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
     archive(dir, true);
     assert!(run(dir, &ensure, false).contains("archive entry"));
     assert!(!dir.join("escape").exists());
@@ -392,6 +420,40 @@ fn legacy_archive_cache_reuse_corruption_and_validation() {
     assert!(run(dir, &local, false).contains("--no-auto-download-db"));
     local[4] = "../unknown_odb12";
     assert!(run(dir, &local, false).contains("versioned lineage"));
+}
+
+#[test]
+fn cached_index_over_budget_does_not_retry_or_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir
+        .join("db/completeness")
+        .join(mintx_v3::completeness::FORMAT);
+    fs::create_dir_all(&cache).unwrap();
+    let path = cache.join("toy_odb12.idx");
+    // Even though the file alone fits, the tables do not. Refuse this
+    // sparse cache before checksum validation or any attempt to replace it.
+    fs::File::create(&path).unwrap().set_len(48 << 20).unwrap();
+    let result = command(dir)
+        .args([
+            "db",
+            "ensure",
+            "completeness",
+            "--lineage",
+            "toy_odb12",
+            "--max-memory",
+            "64M",
+        ])
+        .output()
+        .unwrap();
+    let err = String::from_utf8(result.stderr).unwrap();
+    assert!(!result.status.success());
+    assert!(
+        err.contains("budget exhausted loading completeness index"),
+        "{err}"
+    );
+    assert!(!dir.join("db/locks").exists());
+    assert_eq!(fs::metadata(path).unwrap().len(), 48 << 20);
 }
 
 #[cfg(unix)]

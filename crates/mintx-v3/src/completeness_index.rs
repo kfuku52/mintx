@@ -1,10 +1,14 @@
 use super::{profile, Index, Marker};
-use anyhow::{ensure, Context, Result};
-use std::io::{Read, Write};
+use anyhow::{ensure, Result};
+use std::io::{Read, Take, Write};
 
 pub const FORMAT: &str = "mintx-completeness-v2";
+pub const CACHE_BUFFER_BYTES: usize = 64 << 10;
 pub(super) const K: usize = 6;
 const SPACE: u32 = 20u32.pow(K as u32);
+// ID length, at least one ID byte, minimum, floor, row count and one row.
+const MIN_MARKER_BYTES: u64 = 2 + 1 + 2 + 4 + 2 + 20;
+const SEED_BLOCK: usize = 1024;
 
 /// Dense prefix directory over sorted fixed-width tuples. Keep positions
 /// for diagonal voting, including alternate positions on the same marker.
@@ -13,6 +17,63 @@ pub(super) struct Seed {
     key: u32,
     pub marker: u16,
     pub position: u16,
+}
+
+const _: () = assert!(size_of::<Seed>() == 8 && SEED_BLOCK.is_power_of_two());
+
+struct LookupLayout {
+    shift: u32,
+    offsets: usize,
+    present: usize,
+}
+
+impl LookupLayout {
+    fn new(seeds: usize) -> Self {
+        let shift = (SPACE as usize / seeds)
+            .next_power_of_two()
+            .trailing_zeros()
+            .clamp(4, 16);
+        Self {
+            shift,
+            offsets: (SPACE >> shift) as usize + 2,
+            present: if seeds >= 100_000 {
+                (SPACE as usize).div_ceil(64)
+            } else {
+                0
+            },
+        }
+    }
+}
+
+/// Upper bound on live storage requested by the streamed decoder. IDs,
+/// matrix rows and seeds fit byte-for-byte in the file length. Bound the
+/// extra marker headers and lookup tables independently before any I/O.
+fn streamed_bytes(bytes: u64) -> Option<u64> {
+    let markers = (bytes / MIN_MARKER_BYTES).min(u64::from(u16::MAX));
+    let seeds = (bytes / 8).clamp(1, u64::from(u32::MAX));
+    // Both lookup lengths are nondecreasing in the posting count.
+    let layout = LookupLayout::new(seeds as usize);
+    let lookup = (layout.offsets as u64 * size_of::<u32>() as u64)
+        .checked_add(layout.present as u64 * size_of::<u64>() as u64)?;
+    // A moving reallocation can overlap the previous power-of-two
+    // reservation with the new one. Lookup tables are built only afterwards.
+    let previous = if seeds > SEED_BLOCK as u64 {
+        seeds.checked_next_power_of_two()? / 2
+    } else {
+        0
+    };
+    bytes
+        .checked_add(markers * size_of::<Marker>() as u64)?
+        .checked_add(lookup.max(previous * size_of::<Seed>() as u64))?
+        .checked_add((CACHE_BUFFER_BYTES + SEED_BLOCK * 8 + size_of::<Index>()) as u64)
+}
+
+pub(super) fn check_budget(available: u64, bytes: u64) -> Result<()> {
+    ensure!(
+        streamed_bytes(bytes).is_some_and(|needed| needed <= available),
+        "--max-memory budget exhausted loading completeness index ({bytes} bytes on disk)"
+    );
+    Ok(())
 }
 
 pub(super) fn words(sequence: &[u8]) -> impl Iterator<Item = (usize, u32)> + '_ {
@@ -57,18 +118,12 @@ impl Index {
             !seeds.is_empty() && seeds.len() <= u32::MAX as usize,
             "empty or oversized seed index"
         );
-        let shift = (SPACE as usize / seeds.len())
-            .next_power_of_two()
-            .trailing_zeros()
-            .clamp(4, 16);
-        let mut offsets = vec![0; (SPACE >> shift) as usize + 2];
+        let layout = LookupLayout::new(seeds.len());
+        let shift = layout.shift;
+        let mut offsets = vec![0; layout.offsets];
         // Most six-mers are absent. A small exact membership bitmap
         // avoids two random accesses into the much larger posting list.
-        let mut present = if seeds.len() >= 100_000 {
-            vec![0; (SPACE as usize).div_ceil(64)]
-        } else {
-            Vec::new()
-        };
+        let mut present = vec![0; layout.present];
         for s in &seeds {
             if !present.is_empty() {
                 present[(s.key >> 6) as usize] |= 1 << (s.key & 63);
@@ -106,8 +161,8 @@ impl Index {
         }
     }
 
-    /// Length-delimited, little-endian. The cache verifies the content
-    /// digest before decoding. Recheck all bounds used by the hot path.
+    /// Length-delimited, little-endian. The cache also covers the source
+    /// digest and this payload with a checksum keyed by lineage.
     pub fn write(&self, mut w: impl Write) -> Result<()> {
         fn string(w: &mut impl Write, s: &str) -> Result<()> {
             w.write_all(&u16::try_from(s.len())?.to_le_bytes())?;
@@ -136,16 +191,26 @@ impl Index {
         Ok(())
     }
 
-    pub fn decode(mut data: &[u8]) -> Result<Self> {
-        fn number(data: &mut &[u8]) -> Result<usize> {
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        Self::read(data, data.len() as u64)
+    }
+
+    /// Read exactly one v2 payload from a buffered source. Validate all
+    /// counts against the remaining byte budget before allocating tables.
+    pub fn read(reader: impl Read, bytes: u64) -> Result<Self> {
+        fn number(data: &mut impl Read) -> Result<usize> {
             let mut buf = [0; 2];
             data.read_exact(&mut buf)?;
             Ok(u16::from_le_bytes(buf) as usize)
         }
-        fn string(data: &mut &[u8]) -> Result<String> {
+        fn string(data: &mut Take<impl Read>) -> Result<String> {
             let n = number(data)?;
-            Ok(std::str::from_utf8(data.split_off(..n).context("truncated index")?)?.to_owned())
+            ensure!(n as u64 <= data.limit(), "truncated index");
+            let mut buf = vec![0; n];
+            data.read_exact(&mut buf)?;
+            Ok(String::from_utf8(buf)?)
         }
+        let mut data = reader.take(bytes);
         ensure!(
             string(&mut data)? == FORMAT,
             "wrong completeness index format"
@@ -158,7 +223,11 @@ impl Index {
         );
         let count = number(&mut data)?;
         ensure!(count > 0, "empty index");
-        let mut markers = Vec::new();
+        ensure!(
+            count as u64 * MIN_MARKER_BYTES <= data.limit(),
+            "truncated index"
+        );
+        let mut markers = Vec::with_capacity(count);
         for _ in 0..count {
             let id = string(&mut data)?;
             let minimum = number(&mut data)?;
@@ -174,46 +243,55 @@ impl Index {
                     && markers.last().is_none_or(|m: &Marker| m.id < id),
                 "invalid marker metadata"
             );
-            let matrix = data
-                .split_off(..20 * length)
-                .context("truncated matrix")?
-                .as_chunks::<20>()
-                .0
-                .iter()
-                .map(|row| row.map(|x| x as i8))
-                .collect();
-            markers.push(Marker {
-                id,
-                matrix,
-                minimum,
-                fragment_floor,
-            });
+            ensure!(data.limit() >= 20 * length as u64, "truncated matrix");
+            let mut matrix = Vec::with_capacity(length);
+            for _ in 0..length {
+                let mut row = [0; 20];
+                data.read_exact(&mut row)?;
+                matrix.push(row.map(|x| x as i8));
+            }
+            markers.push(Marker::new(id, matrix, minimum, fragment_floor));
         }
         let mut n = [0; 4];
         data.read_exact(&mut n)?;
         let n = u32::from_le_bytes(n) as usize;
-        ensure!(
-            n.checked_mul(8) == Some(data.len()),
-            "invalid seed data size"
-        );
-        let mut seeds = Vec::with_capacity(n);
-        for chunk in data.chunks_exact(8) {
-            let key = u32::from_le_bytes(chunk[..4].try_into().unwrap());
-            let marker = u16::from_le_bytes(chunk[4..6].try_into().unwrap());
-            let position = u16::from_le_bytes(chunk[6..].try_into().unwrap());
-            let seed = Seed {
-                key,
-                marker,
-                position,
-            };
-            ensure!(
-                key < SPACE
-                    && (marker as usize) < count
-                    && (position as usize) < markers[marker as usize].matrix.len()
-                    && seeds.last().is_none_or(|s| *s < seed),
-                "invalid seed entry"
-            );
-            seeds.push(seed);
+        ensure!(8 * n as u64 == data.limit(), "invalid seed data size");
+        let mut seeds = Vec::new();
+        // Amortize reads over blocks of postings. A matching file length
+        // can still describe a sparse or truncated stream, so reserve
+        // progressively instead of trusting n for a single allocation.
+        let mut block = [0; SEED_BLOCK * 8];
+        let mut reserved = 0;
+        while seeds.len() < n {
+            let remaining = n - seeds.len();
+            let entries = remaining.min(block.len() / 8);
+            let bytes = &mut block[..entries * 8];
+            data.read_exact(bytes)?;
+            // Double the requested capacity in whole blocks, capping the
+            // final reservation at n. Keep this in sync with streamed_bytes.
+            if seeds.len() == reserved {
+                let additional = reserved.max(entries).min(remaining);
+                seeds.try_reserve_exact(additional)?;
+                reserved += additional;
+            }
+            for chunk in bytes.chunks_exact(8) {
+                let key = u32::from_le_bytes(chunk[..4].try_into().unwrap());
+                let marker = u16::from_le_bytes(chunk[4..6].try_into().unwrap());
+                let position = u16::from_le_bytes(chunk[6..].try_into().unwrap());
+                let seed = Seed {
+                    key,
+                    marker,
+                    position,
+                };
+                ensure!(
+                    key < SPACE
+                        && (marker as usize) < count
+                        && (position as usize) < markers[marker as usize].matrix.len()
+                        && seeds.last().is_none_or(|s| *s < seed),
+                    "invalid seed entry"
+                );
+                seeds.push(seed);
+            }
         }
         Self::new(name, date, markers, seeds)
     }
@@ -224,13 +302,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn streamed_budget_covers_lookup_and_seed_growth() {
+        // The file bounds the possible number of seeds. Immediately below
+        // the bitmap threshold the previous reservation dominates. At the
+        // threshold both the bitmap and the prefix directory must fit.
+        for (seeds, extra) in [
+            (99_999u64, 65_536 * 8),
+            (100_000, 8_000_000 + 62_502 * 4),
+            (1 << 22, 8_000_000 + 4_000_002 * 4),
+            ((1 << 22) + 1, 1 << 25),
+        ] {
+            let bytes = seeds * 8;
+            let markers = (bytes / 31).min(u64::from(u16::MAX));
+            let needed = bytes
+                + markers * size_of::<Marker>() as u64
+                + extra
+                + (64 << 10)
+                + 8192
+                + size_of::<Index>() as u64;
+            check_budget(needed, bytes).unwrap();
+            assert!(check_budget(needed - 1, bytes).is_err());
+        }
+        // A 100 MiB cache fits with room for existing RSS under 192 MiB.
+        check_budget(180 << 20, 100 << 20).unwrap();
+        assert!(check_budget(192 << 20, 8 * u64::from(u32::MAX)).is_err());
+        assert!(check_budget(u64::MAX, u64::MAX).is_err());
+    }
+
+    #[test]
+    fn v2_payload_is_byte_compatible_and_bounded() {
+        // Literal v2 fields, independent of the encoder: one row,
+        // a fragment floor of 792 and two sorted postings.
+        let mut bytes = b"\x15\0mintx-completeness-v2\x09\0toy_odb12\x0a\x002026-01-01\
+            \x01\0\x01\0m\x01\0\x18\x03\0\0\x01\0"
+            .to_vec();
+        bytes.extend([0x80, 0x7f]);
+        bytes.extend([0; 18]);
+        let count = bytes.len();
+        bytes.extend(2u32.to_le_bytes());
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(2u64.to_le_bytes());
+
+        let mut input = bytes.as_slice().chain(&b"trailer"[..]);
+        let index = Index::read(&mut input, bytes.len() as u64).unwrap();
+        let mut trailer = [0; 7];
+        input.read_exact(&mut trailer).unwrap();
+        assert_eq!(&trailer, b"trailer");
+        assert_eq!(index.markers[0].maximum, 127);
+        assert_eq!(index.markers[0].fragment_floor, 792);
+        let mut encoded = Vec::new();
+        index.write(&mut encoded).unwrap();
+        assert_eq!(encoded, bytes);
+
+        for end in 0..bytes.len() {
+            assert!(Index::decode(&bytes[..end]).is_err(), "end={end}");
+        }
+        let last = bytes.len() - 8;
+        for invalid in [1, SPACE as u64, 1 << 32, 1 << 48] {
+            bytes[last..].copy_from_slice(&invalid.to_le_bytes());
+            assert!(Index::decode(&bytes).is_err());
+        }
+        bytes.truncate(count);
+        bytes.extend(u32::MAX.to_le_bytes());
+        assert!(Index::decode(&bytes).is_err());
+        // Even when the advertised stream length agrees with the count,
+        // an EOF before the first seed must not reserve 32 GiB.
+        let claimed = bytes.len() as u64 + 8 * u64::from(u32::MAX);
+        assert!(Index::read(&bytes[..], claimed).is_err());
+    }
+
+    #[test]
     fn reject_old_tag_and_invalid_encoded_fragment_floors() {
-        let marker = Marker {
-            id: "m".into(),
-            minimum: 5,
-            matrix: vec![[1; 20]; K],
-            fragment_floor: 792,
-        };
+        let marker = Marker::new("m".into(), vec![[1; 20]; K], 5, 792);
         let mut seeds = Vec::new();
         Seed::append(&mut seeds, 0, K, &[0, 1, 2, 3, 4, 5]);
         let mut index =
