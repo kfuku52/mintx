@@ -1,0 +1,82 @@
+{
+  "campaign": "mintx-phase1-02e2ce601ec4502842b62776",
+  "files": [
+    "bench/phase1_completeness.py",
+    "bench/test_phase1_completeness.py",
+    "docs/phase1_completeness.md",
+    "docs/evidence/phase1_completeness.tsv",
+    "docs/evidence/phase1_completeness.json"
+  ],
+  "version": "0.5.1",
+  "asof": "2026-12-25T16:38:11+09:00",
+  "binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
+  "mount_sha256": "5b6cbb9ec5283f044712767404d81b6b87955dcc63f32a13ce72939a22dc0afd",
+  "qc": {
+    "SRR12023559": "10ac4f915dc08fa9b7d8e2a57ef573589b41d6e19ccd59abd2df62cb68882b2c",
+    "SRR8306012": "2c64defd6720cd7b19daf6275852d3d48805efa837a5bbb191072efd08dd49aa",
+    "SRR9945457": "377e7245b74cd90eeaf7beedb8021d01a83fd0ce671232c35f2c7d641704ba96",
+    "SRR26924267": "fd506c9b818213f02e972c77ab0661cf5b1e5e19055fbbc6b776a5f084818963",
+    "SRR31059543": "5c1bcfbb916d1e948cd6b0e05af883c46a02d62dad98b971a69dce4c6cd12e4a"
+  },
+  "source_commit": "a2cc1e759998107add282196491f35a70b1771b1",
+  "source_sha256": "09d147d372fcc24b23e1e9e4e4130adb69a0fe8eb1ab082098d231a300cf3e75",
+  "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
+  "contract_sha256": "defd25008a85138c7854b463558df99f47c849be3e49aba4f34d82c6a2b19d0f",
+  "assembler_version": "0.3.11",
+  "assembler_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
+  "owner_sha256": "ccf396fb232810c805e7c5baee2e219fd35f4b82bade939d4ba0b4de157883d3",
+  "first_35_receipts_sha256": "f6d9152904ce05869f315c4423a055fd1a802f8d9c2813d831bdac79c467d20a",
+  "lock_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+  "estimator": "mintx-completeness-v2-estimate",
+  "lineage": "eukaryota_odb12.2",
+  "lineage_url": "https://busco-data.s3.amazonaws.com/lineages/eukaryota_odb12.2.2026-05-13.tar.gz",
+  "lineage_md5": "3df24ef73dfb0ce8487a889a163a4cff",
+  "lineage_date": "2026-05-13",
+  "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
+  "n": 125,
+  "tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04",
+  "commands": [
+    "cargo build --release --locked --offline --bin mintx -j 2",
+    "curl -q -fsS https://busco-data.s3.amazonaws.com/file_versions.tsv -o <versions>",
+    "curl -q -fsS https://busco-data.s3.amazonaws.com/lineages/eukaryota_odb12.2.2026-05-13.tar.gz -o <archive>",
+    "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
+    "python3 -BS bench/phase1_completeness.py <work>",
+    "mintx completeness -i <full.fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
+    "python3 -BS -m unittest discover -s bench -p test_phase1_completeness.py",
+    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2"
+  ],
+  "status_counts": {
+    "ok": 18,
+    "pending": 1,
+    "not_submitted": 1
+  },
+  "matched_runs": [
+    "SRR12023559",
+    "SRR8306012",
+    "SRR9945457",
+    "SRR26924267"
+  ],
+  "aggregation": {
+    "totals": [
+      "matches",
+      "records",
+      "partial"
+    ],
+    "equal_species_means": [
+      "f1",
+      "f1_95",
+      "chimera_pct",
+      "proper_pct",
+      "seconds",
+      "sampled_group_rss_bytes",
+      "C_pct",
+      "S_pct",
+      "D_pct",
+      "F_pct",
+      "M_pct"
+    ],
+    "rss_gib": "sampled_group_rss_bytes / 2^30"
+  },
+  "marker_calls": 2250,
+  "evidence": "Rice .1, other eukaryotes .3. Exit 0, ready/accepted/ack agree, staged ZIP absent. Mounted QNAP receipt, ZIP, manifest, members, QC and exact local FASTA verified. Both F1 values verified against one-to-one counts. All full marker IDs and S/D/F/M recounts agree with native summaries."
+}
