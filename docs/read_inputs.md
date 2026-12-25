@@ -148,6 +148,38 @@ entries. If the requested format is unavailable the command fails.
   subdirectory when no process is using it. Assembly restarts from the
   beginning after an interruption.
 
+### Nuclear genetic code for public runs
+
+When downloading a public run, MinTx also asks the European Nucleotide
+Archive (ENA) for its nuclear translation table. The
+[ENA file report](https://www.ebi.ac.uk/ena/portal/api/filereport?accession=DRR186133&result=read_run&fields=run_accession,tax_id&format=json)
+must return exactly one row matching the run accession. MinTx looks up its
+`tax_id` in [ENA Taxonomy](https://www.ebi.ac.uk/ena/taxonomy/rest/tax-id/3702),
+checks the returned `taxId` and accepts only a supported NCBI table from
+`geneticCode`. It ignores the mitochondrial and plastid tables. For example,
+DRR186133 maps to taxon 3702 and code 1. Taxon 5911 uses code 6.
+
+All commands that download runs can populate `DIR/RUN/ena-taxonomy.json`.
+SRA and SRA Lite share this record. MinTx prints the accession, taxon and
+nuclear code to stderr. A verified archive is always reused offline, even
+if its metadata is missing or invalid. Failed lookups produce a warning
+and leave the archive usable without caching a default. A later download
+can supply missing metadata. Local paths, including archive filenames,
+explicit paths into the cache and local `prefetch` directories, never
+trigger inference.
+
+For short-read and hybrid `assemble`, **`--genetic-code ID` takes precedence**.
+Otherwise, MinTx uses the code from either library, or code 1 if neither
+provides one. If two runs specify different codes and the assembly uses
+ORFs or representatives, supply `--genetic-code` to resolve the conflict.
+Choose the table explicitly for organellar data or mixed samples.
+
+The selected code applies to ORF branching, extension and representative
+selection. Starts default to `atg` for code 1 and `table` for other codes
+unless you set `--orf-starts`. With any of these stages active, `--report`
+records the effective `genetic_code` and `orf_starts`. The separate
+`long-quant` command still defaults to code 1 for ORF scoring.
+
 ## SRA qualities and pairing
 
 MinTx uses `READ_START`, `READ_LEN` and `READ_TYPE` to split each spot.

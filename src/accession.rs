@@ -13,7 +13,25 @@ use std::{
 
 use anyhow::{bail, ensure, Context, Result};
 use clap::Args;
+use mintx_v3::representatives::GeneticCode;
 use serde_json::Value;
+
+mod taxonomy;
+
+pub struct Resolved {
+    pub path: PathBuf,
+    /// Nuclear code from a public run only. Local inputs have no inferred code.
+    pub genetic_code: Option<GeneticCode>,
+}
+
+impl Resolved {
+    fn local(path: PathBuf) -> Self {
+        Self {
+            path,
+            genetic_code: None,
+        }
+    }
+}
 
 #[derive(Args, Debug)]
 pub struct Download {
@@ -42,6 +60,18 @@ impl Download {
         interleaved: bool,
         trim_quality: bool,
     ) -> Result<PathBuf> {
+        Ok(self
+            .resolve_short_with_code(input, right, interleaved, trim_quality)?
+            .path)
+    }
+
+    pub fn resolve_short_with_code(
+        &self,
+        input: PathBuf,
+        right: Option<&Path>,
+        interleaved: bool,
+        trim_quality: bool,
+    ) -> Result<Resolved> {
         if accession(&input).is_some() && !input.is_file() {
             ensure!(
                 right.is_none() && !interleaved,
@@ -52,15 +82,19 @@ impl Download {
                 "--trim-quality needs per-base qualities, unavailable in SRA Lite"
             );
         }
-        self.resolve(input)
+        self.resolve_with_code(input)
     }
 
     pub fn resolve(&self, input: PathBuf) -> Result<PathBuf> {
+        Ok(self.resolve_with_code(input)?.path)
+    }
+
+    pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
         let Some(run) = accession(&input) else {
-            return Ok(input);
+            return Ok(Resolved::local(input));
         };
         if input.is_file() {
-            return Ok(input);
+            return Ok(Resolved::local(input));
         }
         if self.sra_cache.is_none() && input.is_dir() {
             // Accept the directory layout produced by prefetch.
@@ -70,7 +104,7 @@ impl Download {
                 "missing {} in local run directory",
                 archive.display()
             );
-            return Ok(archive);
+            return Ok(Resolved::local(archive));
         }
         mintx_io::reads::check_vdb()?;
         let root = self
@@ -96,7 +130,7 @@ impl Download {
         }
     }
 
-    fn fetch(&self, root: &Path, run: &str) -> Result<PathBuf> {
+    fn fetch(&self, root: &Path, run: &str) -> Result<Resolved> {
         fs::create_dir_all(root)?;
         let dir = root.join(run);
         let mut builder = fs::DirBuilder::new();
@@ -144,7 +178,10 @@ impl Download {
             if let Some((size, md5)) = saved.trim_end().split_once(' ') {
                 if len > 0 && size.parse::<u64>() == Ok(len) && digest(&path)? == md5 {
                     eprintln!("mintx: verified cached {}", path.display());
-                    return Ok(path);
+                    return Ok(Resolved {
+                        path,
+                        genetic_code: taxonomy::genetic_code(&dir, run, false),
+                    });
                 }
             }
             eprintln!("mintx: cached {name} failed verification, downloading again");
@@ -159,7 +196,10 @@ impl Download {
         let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
         writeln!(tmp, "{} {}", archive.size, archive.md5)?;
         tmp.persist(marker)?;
-        Ok(path)
+        Ok(Resolved {
+            path,
+            genetic_code: taxonomy::genetic_code(&dir, run, true),
+        })
     }
 }
 

@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use anyhow::{ensure, Result};
+use anyhow::{bail, ensure, Result};
 use clap::Args;
 use mintx_v3::representatives::{GeneticCode, OrfStarts};
 use mintx_v3::{
@@ -319,7 +319,7 @@ pub struct AssembleArgs {
     )]
     representative_quant: Option<PathBuf>,
 
-    /// NCBI genetic code for ORF extension, branch selection or representatives (1-6, 9-16, 21-33, default 1).
+    /// Override the NCBI code for ORFs and representatives (1-6, 9-16, 21-33, default public run's nuclear code or 1).
     #[arg(
         long,
         requires = "left",
@@ -376,25 +376,27 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let orf_branches = args.orf_branches
         || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
     // An implicit branch pass also consumes translation settings.
-    if !orf_branches && !args.extend_orfs && args.representatives.is_none() {
+    let uses_code = orf_branches || args.extend_orfs || args.representatives.is_some();
+    if !uses_code {
         ensure!(
             args.genetic_code.is_none() && args.orf_starts.is_none(),
             "--genetic-code and --orf-starts require --representatives, --extend-orfs or --orf-branches"
         );
     }
     let memory = args.max_memory.unwrap_or_default();
-    let reads = args
+    let long = args
         .long
-        .map(|path| args.download.resolve(path))
-        .transpose()?
-        .map(|path| mintx_v3::long::LongReads {
-            path,
-            platform: args.long_platform.unwrap_or_default(),
-            evidence: args.long_evidence,
-            resolved: args.long_resolved,
-            combined: args.long_combined,
-            map_only: args.long_map_only,
-        });
+        .map(|path| args.download.resolve_with_code(path))
+        .transpose()?;
+    let long_code = long.as_ref().and_then(|input| input.genetic_code);
+    let reads = long.map(|input| mintx_v3::long::LongReads {
+        path: input.path,
+        platform: args.long_platform.unwrap_or_default(),
+        evidence: args.long_evidence,
+        resolved: args.long_resolved,
+        combined: args.long_combined,
+        map_only: args.long_map_only,
+    });
     if reads
         .as_ref()
         .is_some_and(|r| r.platform == mintx_v3::long::Platform::Auto)
@@ -438,15 +440,25 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         fasta,
         map: args.representative_map,
     });
-    let defaults = Config::new(
-        args.download.resolve_short(
-            left,
-            args.right.as_deref(),
-            args.interleaved,
-            args.trim_quality,
-        )?,
-        args.output,
-    );
+    let short = args.download.resolve_short_with_code(
+        left,
+        args.right.as_deref(),
+        args.interleaved,
+        args.trim_quality,
+    )?;
+    let defaults = Config::new(short.path, args.output);
+    let genetic_code = match (args.genetic_code, short.genetic_code, long_code) {
+        (Some(code), _, _) => code,
+        _ if !uses_code => defaults.genetic_code,
+        (_, Some(short), Some(long)) if short != long => {
+            bail!(
+                "conflicting genetic codes for short ({}) and long ({}) runs, specify --genetic-code",
+                short.number(),
+                long.number()
+            )
+        }
+        (_, short, long) => short.or(long).unwrap_or(defaults.genetic_code),
+    };
     let config = Config {
         right: args.right,
         report: args.report,
@@ -466,7 +478,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
         scratch_dir: args.scratch_dir,
         organism,
-        genetic_code: args.genetic_code.unwrap_or(defaults.genetic_code),
+        genetic_code,
         high_depth: args.high_depth.unwrap_or(defaults.high_depth),
         orf_starts: args.orf_starts,
         ..defaults

@@ -956,6 +956,309 @@ mod sra {
         assert!(!dir.join("invoked").exists() && !dir.join("tx.fa").exists());
     }
 
+    // Each endpoint serves a local fixture. Log every request, including unexpected ones.
+    const RUN_CURL: &str = r#"
+        for url do :; done
+        echo "$url" >> requests
+        case "$url" in
+          https://locate.ncbi.nlm.nih.gov/*)
+            run=${url#*acc=}
+            /bin/cat "${run%%&*}.locate" ;;
+          https://sra.ncbi.nlm.nih.gov/*)
+            /bin/cat "${url##*/}.data" ;;
+          "https://www.ebi.ac.uk/ena/portal/api/filereport?accession="*"&result=read_run&fields=run_accession,tax_id&format=json")
+            run=${url#*accession=}
+            /bin/cat "${run%%&*}.report" ;;
+          https://www.ebi.ac.uk/ena/taxonomy/rest/tax-id/*)
+            /bin/cat "${url##*/}.taxon" ;;
+          *) exit 1 ;;
+        esac
+    "#;
+
+    fn serve_run(dir: &Path, run: &str, data: &str, tax_id: &str, code: &str) {
+        use serde_json::json;
+        let files = [false, true].map(|lite| {
+            json!({
+                "accession": run, "type": "sra", "noqual": lite,
+                "size": data.len(), "md5": format!("{:x}", md5::compute(data)),
+                "locations": [{"link": format!("https://sra.ncbi.nlm.nih.gov/{run}")}]
+            })
+        });
+        let locate = json!({"result": [{"bundle": run, "status": 200, "files": files}]});
+        let report = json!([{"run_accession": run, "tax_id": tax_id}]);
+        let taxon = json!({"taxId": tax_id, "geneticCode": code,
+                           "mitochondrialGeneticCode": "2", "plastIdGeneticCode": "11"});
+        fs::write(dir.join(format!("{run}.locate")), locate.to_string()).unwrap();
+        fs::write(dir.join(format!("{run}.data")), data).unwrap();
+        fs::write(dir.join(format!("{run}.report")), report.to_string()).unwrap();
+        fs::write(dir.join(format!("{tax_id}.taxon")), taxon.to_string()).unwrap();
+    }
+
+    fn public_runs() -> tempfile::TempDir {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        tool(dir, "curl", RUN_CURL);
+        serve_run(dir, "SRR123456", "abcdef", "5911", "6");
+        tmp
+    }
+
+    fn assemble(dir: &Path, input: &str, flags: &[&str]) -> Output {
+        mintx(
+            dir,
+            &[
+                "assemble", "-i", input, "-o", "tx.fa", "--report", "run.tsv",
+            ],
+        )
+        .env("XDG_CACHE_HOME", dir)
+        .args(flags)
+        .output()
+        .unwrap()
+    }
+
+    fn check_code(dir: &Path, out: Output, code: u8, starts: &str) {
+        ok(out);
+        let report = fs::read_to_string(dir.join("run.tsv")).unwrap();
+        assert!(
+            report.contains(&format!("genetic_code\t{code}\n")),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("orf_starts\t{starts}\n")),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn sra_and_lite_share_nuclear_code_and_reuse_it_offline() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        let run = |flags: &[&str]| assemble(dir, "srr123456", flags);
+        let first = run(&[]);
+        assert!(String::from_utf8_lossy(&first.stderr).contains("SRR123456 ENA taxon 5911"));
+        check_code(dir, first, 6, "table");
+        check_code(dir, run(&["--sra-lite", "--extend-orfs"]), 6, "table");
+        let requests = fs::read_to_string(dir.join("requests")).unwrap();
+        assert_eq!(requests.matches("locate.ncbi").count(), 2);
+        assert_eq!(requests.matches("www.ebi.ac.uk").count(), 2);
+        tool(dir, "curl", "echo unexpected >> requests; exit 1");
+        check_code(dir, run(&["--genetic-code", "1"]), 1, "atg");
+        check_code(dir, run(&["--sra-lite", "--orf-starts", "atg"]), 6, "atg");
+        check_code(dir, run(&[]), 6, "table");
+        assert_eq!(fs::read_to_string(dir.join("requests")).unwrap(), requests);
+    }
+
+    #[test]
+    fn quant_download_of_lite_populates_metadata_for_assembly() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        reference(dir);
+        ok(mintx(
+            dir,
+            &[
+                "quant",
+                "-i",
+                "SRR123456",
+                "--sra-lite",
+                "--sra-cache",
+                "cache",
+            ],
+        )
+        .args(["--transcripts", "ref.fa", "-o", "abundance.tsv"])
+        .output()
+        .unwrap());
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        check_code(
+            dir,
+            assemble(dir, "SRR123456", &["--sra-lite", "--sra-cache", "cache"]),
+            6,
+            "table",
+        );
+        assert!(!dir.join("invoked").exists());
+    }
+
+    #[test]
+    fn hybrid_uses_long_run_code_for_representatives_and_requires_a_choice_on_conflict() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        serve_run(dir, "ERR42", "long", "5911", "6");
+        serve_run(dir, "DRR186133", "abcdef", "3702", "1");
+        // A complete 100-aa ORF only under code 6. Avoid repeated k-mers in the insert.
+        let bases = format!("{INSERT}{}", INSERT.chars().rev().collect::<String>());
+        let orf = format!("ATGTAATAG{}TGA", bases[..291].replace("TGA", "TGC"));
+        fs::write(dir.join("short.fa"), format!(">a\n{orf}\n>b\n{orf}\n")).unwrap();
+        let hybrid = |short: &str, extra: &[&str]| {
+            let mut flags = vec![
+                "--long",
+                "ERR42",
+                "--representatives",
+                "reps.fa",
+                "--representative-map",
+                "map.tsv",
+            ];
+            flags.extend_from_slice(extra);
+            assemble(dir, short, &flags)
+        };
+        let map = || fs::read_to_string(dir.join("map.tsv")).unwrap();
+        check_code(dir, hybrid("short.fa", &[]), 6, "table");
+        assert!(map().ends_with("\t100\n"), "{}", map());
+        check_code(dir, hybrid("short.fa", &["--genetic-code", "1"]), 1, "atg");
+        assert!(map().ends_with("\t0\n"), "{}", map());
+        check_code(dir, hybrid("SRR123456", &[]), 6, "table");
+
+        // An override on the first download must not replace the ENA code in the cache.
+        check_code(
+            dir,
+            hybrid("DRR186133", &["--genetic-code", "11"]),
+            11,
+            "table",
+        );
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        check_code(dir, assemble(dir, "DRR186133", &[]), 1, "atg");
+        let conflict = hybrid("DRR186133", &[]);
+        let error = String::from_utf8_lossy(&conflict.stderr);
+        assert!(
+            !conflict.status.success()
+                && error.contains("conflicting genetic codes")
+                && error.contains("--genetic-code"),
+            "{error}"
+        );
+        ok(assemble(dir, "DRR186133", &["--long", "ERR42"]));
+        assert!(!dir.join("invoked").exists());
+    }
+
+    fn check_fallback(dir: &Path, out: Output) {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("warning: no ENA genetic code for SRR123456"),
+            "{stderr}"
+        );
+        check_code(dir, out, 1, "atg");
+    }
+
+    #[test]
+    fn invalid_ena_responses_never_install_a_default_or_partial_entry() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        let report = dir.join("SRR123456.report");
+        let taxon = dir.join("5911.taxon");
+        let valid = fs::read(&report).unwrap();
+        let check = |cache: &str| {
+            check_fallback(dir, assemble(dir, "SRR123456", &["--sra-cache", cache]));
+            assert!(!dir.join(cache).join("SRR123456/ena-taxonomy.json").exists());
+        };
+        fs::remove_file(&report).unwrap();
+        check("missing");
+        for (cache, response) in [
+            ("empty", "[]"),
+            (
+                "wrong-run",
+                r#"[{"run_accession":"SRR12345","tax_id":"5911"}]"#,
+            ),
+            (
+                "ambiguous",
+                r#"[{"run_accession":"SRR123456","tax_id":"5911"},{"run_accession":"SRR123456","tax_id":"3702"}]"#,
+            ),
+            (
+                "invalid-id",
+                r#"[{"run_accession":"SRR123456","tax_id":"5911/other"}]"#,
+            ),
+            ("zero", r#"[{"run_accession":"SRR123456","tax_id":0}]"#),
+        ] {
+            fs::write(&report, response).unwrap();
+            check(cache);
+        }
+        assert!(!fs::read_to_string(dir.join("requests"))
+            .unwrap()
+            .contains("/taxonomy/"));
+        fs::write(report, valid).unwrap();
+        for (cache, response) in [
+            ("malformed", "{"),
+            ("wrong-taxon", r#"{"taxId":"3702","geneticCode":"6"}"#),
+            (
+                "organelles",
+                r#"{"taxId":"5911","mitochondrialGeneticCode":"6","plastIdGeneticCode":"11"}"#,
+            ),
+            ("unsupported", r#"{"taxId":"5911","geneticCode":"8"}"#),
+        ] {
+            fs::write(&taxon, response).unwrap();
+            check(cache);
+        }
+        let oversized = format!(
+            r#"{{"taxId":"5911","geneticCode":"6"}}{}"#,
+            " ".repeat(70000)
+        );
+        fs::write(&taxon, oversized).unwrap();
+        check("oversized");
+
+        // Repair the server. A verified archive still stays offline without metadata.
+        fs::write(taxon, r#"{"taxId":5911,"geneticCode":6}"#).unwrap();
+        fs::remove_file(dir.join("requests")).unwrap();
+        check("missing");
+        assert!(!dir.join("requests").exists());
+        // Downloading the other format can now fill the shared cache.
+        check_code(
+            dir,
+            assemble(dir, "SRR123456", &["--sra-cache", "missing", "--sra-lite"]),
+            6,
+            "table",
+        );
+        check_code(
+            dir,
+            assemble(dir, "SRR123456", &["--sra-cache", "missing"]),
+            6,
+            "table",
+        );
+    }
+
+    #[test]
+    fn invalid_or_linked_metadata_is_not_trusted_on_archive_reuse() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        let run = || assemble(dir, "SRR123456", &[]);
+        check_code(dir, run(), 6, "table");
+        let path = dir.join("mintx/sra/SRR123456/ena-taxonomy.json");
+        let target = dir.join("other.json");
+        fs::rename(&path, &target).unwrap();
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        for bad in [
+            "{",
+            r#"{"run_accession":"ERR42","tax_id":5911,"geneticCode":6}"#,
+            r#"{"run_accession":"SRR123456","tax_id":5911,"geneticCode":8}"#,
+            r#"{"run_accession":"SRR123456","tax_id":0,"geneticCode":6}"#,
+        ] {
+            fs::write(&path, bad).unwrap();
+            check_fallback(dir, run());
+        }
+        fs::remove_file(&path).unwrap();
+        symlink(&target, &path).unwrap();
+        check_fallback(dir, run());
+        assert!(!dir.join("invoked").exists());
+        assert!(path.is_symlink());
+    }
+
+    #[test]
+    fn local_inputs_neither_use_run_metadata_nor_contact_ena() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        check_code(dir, assemble(dir, "SRR123456", &[]), 6, "table");
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        fs::copy(dir.join("pairs.fq"), dir.join("SRR123456")).unwrap();
+        fs::create_dir(dir.join("ERR42")).unwrap();
+        fs::write(dir.join("ERR42/ERR42.sralite"), "flat").unwrap();
+        for (path, flags) in [
+            ("mintx/sra/SRR123456/SRR123456.sra", &[][..]),
+            ("SRR123456", &["--interleaved"]),
+            ("ERR42", &["--sra-lite"]),
+            ("1.fq", &["-2", "2.fq"]),
+        ] {
+            let out = assemble(dir, path, flags);
+            assert!(!String::from_utf8_lossy(&out.stderr).contains("ENA"));
+            check_code(dir, out, 1, "atg");
+        }
+        assert!(!dir.join("invoked").exists());
+    }
+
     // The simulated server serves 'abcdef', disconnecting midway once.
     const CURL: &str = r#"
         case "$*" in
