@@ -210,6 +210,8 @@ enum Command {
         output: std::path::PathBuf,
         /// Write scores, ranks and selection status for the entire catalog.
         /// With --coding-map, also report eligibility and a reason, including caps.
+        /// Protein filtering adds protein_witness, the ID of the earlier survivor
+        /// for each redundant protein.
         #[arg(long, value_name = "TSV")]
         ranking: Option<std::path::PathBuf>,
         /// Require a unique or ambiguous read or fragment in the full quantification.
@@ -217,31 +219,44 @@ enum Command {
         require_fragment_support: bool,
         /// Build a compact coding-enriched catalog using assemble --representative-map
         /// and --support from --component-confidence for the same full FASTA.
-        /// Depth measures graph evidence, not unique read support.
+        /// By default, filter redundant proteins and retain well-covered partial
+        /// coding representatives. Match the assembly's --genetic-code and --orf-starts.
         ///
-        /// Keep representatives with ORF >=100 aa, length >=500 bases or depth >=10.
-        /// Also keep members with ORF >=100 aa and positive depth if both ORF length
-        /// and depth reach 2/3 of the representative's values and either ORF lengths
-        /// differ or the longer transcript is at least 105% of the shorter.
+        /// Representatives qualify initially with ORF >=100 aa, length >=500 bases
+        /// or depth >=10. Other members need ORF >=100 aa and positive depth.
+        /// Both ORF length and depth must reach 2/3 of the representative's values.
+        /// ORF lengths must differ or the longer transcript must be at least 105% of the shorter.
+        /// Shared graph depth does not establish unique read support.
         #[arg(
             long,
             value_name = "TSV[.gz]",
             conflicts_with = "require_fragment_support"
         )]
         coding_map: Option<PathBuf>,
-        /// Filter redundant proteins and retain well-covered partial coding representatives.
-        /// Ranking includes the retained witness ID for each redundant protein.
+        /// Explicitly enable protein filtering (the default with --coding-map).
         #[arg(long, requires = "coding_map")]
         protein_filter: bool,
-        /// NCBI genetic code used to build the coding map (default 1).
-        #[arg(long, requires = "protein_filter")]
+        /// With --coding-map, skip translation and restore the original coding FASTA
+        /// and seven-column ranking without protein_witness.
+        /// Incompatible with --protein-filter, --fragment-counts, --genetic-code and --orf-starts.
+        #[arg(
+            long,
+            requires = "coding_map",
+            conflicts_with_all = ["protein_filter", "fragment_counts", "genetic_code", "orf_starts"]
+        )]
+        no_protein_filter: bool,
+        /// NCBI genetic code for --coding-map (default 1).
+        #[arg(long, requires = "coding_map")]
         genetic_code: Option<mintx_v3::representatives::GeneticCode>,
-        /// ORF starts used for the map (default atg for code 1, table otherwise).
-        #[arg(long, requires = "protein_filter", value_name = "atg|table")]
+        /// ORF starts for --coding-map (default atg for code 1, table otherwise).
+        #[arg(long, requires = "coding_map", value_name = "atg|table")]
         orf_starts: Option<mintx_v3::representatives::OrfStarts>,
-        /// Full short-read quantification to prioritize proteins and require
-        /// unique support and at least 1/4 of the group count peak for additional members.
-        #[arg(long, requires = "protein_filter", value_name = "TSV[.gz]")]
+        /// With --coding-map, use a matching full short-read quantification TSV.
+        /// Omit this option to filter without counts. MinTx never infers a file or runs quant here.
+        ///
+        /// Counts prioritize proteins by ORF length and fragment count. Additional
+        /// members need unique support and at least 1/4 of the group count peak.
+        #[arg(long, requires = "coding_map", value_name = "TSV[.gz]")]
         fragment_counts: Option<PathBuf>,
         /// Stop before the next full transcript would exceed this many bases.
         #[arg(long)]
@@ -342,6 +357,7 @@ fn main() -> Result<()> {
             require_fragment_support,
             coding_map,
             protein_filter,
+            no_protein_filter,
             genetic_code,
             orf_starts,
             fragment_counts,
@@ -349,6 +365,7 @@ fn main() -> Result<()> {
             max_records,
         } => {
             use mintx_v3::select::{select_with_options, Filter, ProteinFilter};
+            let protein_filter = protein_filter || (coding_map.is_some() && !no_protein_filter);
             let filter = if let Some(path) = coding_map.as_deref() {
                 Filter::Coding(path)
             } else if require_fragment_support {

@@ -1,14 +1,22 @@
 # Protein filtering on six eukaryotes
 
-[`mintx select --coding-map --protein-filter`](v3.md#optional-protein-filter) is opt-in. No defaults change.
-At 5 million pairs per species with standard groups, filtering reduced duplicated markers from 107 to 37 but cost 1,369 matches relative to coding selection. Adding fragment counts gave 201 more matches than filtering alone.
+[`mintx select --coding-map`](v3.md#protein-filtering) now filters proteins by default.
+At 5 million pairs per species with standard groups, filtering reduced duplicated markers from 107 to 37 but cost 1,369 matches relative to the original coding selection. Adding fragment counts gave 201 more matches than filtering alone.
 
 ## Recovery and selection time
 
 The [earlier comparison](representative_selection.md) describes the inputs, scoring and limitations.
 `base` uses standard groups at 5M pairs. Distinct groups at 5M (`distinct`) and standard groups at 1M (`nested`) are sensitivity checks only. The nested sample retains the 5M eligible targets. No independent species were used for validation.
 
-`coding` uses the existing `--coding-map` rules. `protein` adds `--protein-filter`. `supported` also supplies `--fragment-counts` from a prior full fit.
+The historical mode labels correspond to these options in the current CLI.
+
+| Mode | Options with `--coding-map map.tsv` | Ranking |
+|---|---|---|
+| `coding` | `--no-protein-filter` restores the original coding rules | Seven columns ending in `reason` |
+| `protein` | The default without counts, equivalent to explicit `--protein-filter` | Adds `protein_witness` |
+| `supported` | `--fragment-counts quant.tsv` from a full short-read fit | Adds `protein_witness` |
+
+Both protein modes require the same genetic code and ORF starts as assembly. The opt-out rejects translation and count options. Selection never infers a counts file or runs quantification.
 
 | Tag | Mode | Records | Matches | Short | Loss | F1 90 | C | D | Candidate chimeras | Select (s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -55,18 +63,23 @@ This theoretical bound applies only to that rule and panel. The filter checks eq
 
 ## Reproduction and cost
 
-Follow the [assembly protocol](representative_selection.md#protocol-and-commands). Use the same full FASTA IDs and sequences, confidence table and map across modes. Match assembly throughout with `code=6` for *Tetrahymena*, `code=1` otherwise and always `--orf-starts atg`. Selection needs no marker data or reference RNA alignments.
+Follow the [assembly protocol](representative_selection.md#protocol-and-commands). Use the same full FASTA IDs and sequences, confidence table and map across modes. Set `code=6` for *Tetrahymena* and `code=1` otherwise. Use `--orf-starts atg` for assembly and both protein modes. Selection needs no marker data or reference RNA alignments.
 
 ```sh
 mintx select --transcripts full.fa --support confidence.tsv --coding-map map.tsv \
-  --ranking coding.tsv -o coding.fa
+  --no-protein-filter --ranking coding.tsv -o coding.fa
 mintx select --transcripts full.fa --support confidence.tsv --coding-map map.tsv \
-  --protein-filter --genetic-code "$code" --orf-starts atg \
+  --genetic-code "$code" --orf-starts atg \
   --ranking protein.tsv -o coding_nr.fa
+```
+
+For `supported`, reuse the matching full `quant.tsv`. Run the separate `mintx quant` command only if that fit is unavailable.
+
+```sh
 mintx quant --transcripts full.fa -1 reads_1.fq.gz -2 reads_2.fq.gz \
   --threads 4 -o quant.tsv
 mintx select --transcripts full.fa --support confidence.tsv --coding-map map.tsv \
-  --protein-filter --genetic-code "$code" --orf-starts atg \
+  --genetic-code "$code" --orf-starts atg \
   --fragment-counts quant.tsv --ranking supported.tsv -o supported.fa
 ```
 

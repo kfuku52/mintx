@@ -9,6 +9,20 @@ const COUNTS: &str =
     "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments\n";
 const MAP: &str = "transcript\trepresentative\tlength\torf_aa\n";
 const CODING: &[&str] = &["--coding-map", "map.tsv", "--ranking", "rank.tsv"];
+const EXPLICIT_PROTEIN: &[&str] = &[
+    "--protein-filter",
+    "--coding-map",
+    "map.tsv",
+    "--ranking",
+    "rank.tsv",
+];
+const LEGACY_CODING: &[&str] = &[
+    "--no-protein-filter",
+    "--coding-map",
+    "map.tsv",
+    "--ranking",
+    "rank.tsv",
+];
 
 fn select(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mintx"))
@@ -162,7 +176,7 @@ fn ids(path: &Path) -> Vec<String> {
 }
 
 #[test]
-fn coding_keeps_multiple_members_at_inclusive_thresholds_and_explains_every_row() {
+fn legacy_coding_keeps_multiple_members_at_inclusive_thresholds_and_explains_every_row() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
     catalog(
@@ -186,7 +200,7 @@ fn coding_keeps_multiple_members_at_inclusive_thresholds_and_explains_every_row(
             ("independent", "weak", 499, 100, "7"),
         ],
     );
-    let out = select(d, CODING);
+    let out = select(d, LEGACY_CODING);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         ids(&d.join("subset.fa")),
@@ -245,7 +259,7 @@ fn coding_compares_depths_without_overflow_or_losing_decimal_ties() {
             ("less", "decimal", 500, 100, "0.813999"),
         ],
     );
-    let out = select(d, &["--coding-map", "map.tsv"]);
+    let out = select(d, &["--coding-map", "map.tsv", "--no-protein-filter"]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         ids(&d.join("subset.fa")),
@@ -283,6 +297,7 @@ fn coding_gzip_caps_stop_the_prefix_without_changing_eligibility() {
                 "support.tsv.gz",
                 "--coding-map",
                 "map.tsv.gz",
+                "--no-protein-filter",
                 "-o",
                 "subset.fa.gz",
                 "--ranking",
@@ -326,13 +341,15 @@ fn coding_rejects_bad_maps_and_path_collisions_before_output() {
     fs::write(d.join("rank.tsv"), "old rank").unwrap();
     let map = format!("{MAP}a\ta\t5\t0\nb\ta\t4\t0\nc\tc\t2\t0\n");
     let reject = |args: &[&str]| {
-        let out = select(d, args);
-        assert!(!out.status.success(), "{args:?}");
-        assert_eq!(
-            fs::read_to_string(d.join("subset.fa")).unwrap(),
-            "old fasta"
-        );
-        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+        for extra in [&[][..], &["--no-protein-filter"]] {
+            let out = select(d, &[args, extra].concat());
+            assert!(!out.status.success(), "{args:?} {extra:?}");
+            assert_eq!(
+                fs::read_to_string(d.join("subset.fa")).unwrap(),
+                "old fasta"
+            );
+            assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+        }
     };
     reject(CODING);
     for bad in [
@@ -362,10 +379,13 @@ fn coding_rejects_bad_maps_and_path_collisions_before_output() {
     }
     assert_eq!(fs::read_to_string(d.join("map.tsv")).unwrap(), map);
     fs::write(d.join("subset.fa"), &map).unwrap();
-    let out = select(d, &["--coding-map", "./subset.fa", "--ranking", "rank.tsv"]);
-    assert!(!out.status.success());
-    assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), map);
-    assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+    let args = ["--coding-map", "./subset.fa", "--ranking", "rank.tsv"];
+    for extra in [&[][..], &["--no-protein-filter"]] {
+        let out = select(d, &[extra, &args].concat());
+        assert!(!out.status.success());
+        assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), map);
+        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+    }
 }
 
 #[test]
@@ -381,11 +401,6 @@ fn coding_requires_matching_confidence_and_leaves_legacy_depth_ranking_unchanged
     assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), rank);
     assert_eq!(ids(&d.join("subset.fa")), ["a"]);
     let long = "Name\tLength\tCPM\tNumReads\tUniqueReads\tAmbiguousReads\tOverhangReads\n";
-    assert!(
-        !select(d, &[CODING, &["--require-fragment-support"]].concat())
-            .status
-            .success()
-    );
     for bad in [
         format!("{COUNTS}a\t5\t1\t0\t9\t9\t0\n"),
         format!("{long}a\t5\t1\t9\t9\t0\t0\n"),
@@ -402,18 +417,11 @@ fn coding_requires_matching_confidence_and_leaves_legacy_depth_ranking_unchanged
     ] {
         fs::write(d.join("support.tsv"), &bad).unwrap();
         assert!(!select(d, CODING).status.success(), "{bad}");
+        assert!(!select(d, LEGACY_CODING).status.success(), "{bad}");
     }
     assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), rank);
     assert_eq!(ids(&d.join("subset.fa")), ["a"]);
 }
-
-const PROTEIN: &[&str] = &[
-    "--protein-filter",
-    "--coding-map",
-    "map.tsv",
-    "--ranking",
-    "rank.tsv",
-];
 
 fn sequences(dir: &Path, rows: &[(&str, &str, &str, usize, &str)]) {
     let mut fasta = String::new();
@@ -431,13 +439,50 @@ fn coding(codon: &str, aa: usize) -> String {
 }
 
 fn protein_rank(dir: &Path, extra: &[&str]) -> String {
-    let out = select(dir, &[PROTEIN, extra].concat());
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
+    let run = |mode: &[&str]| {
+        let out = select(dir, &[mode, extra].concat());
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        (
+            fs::read(dir.join("subset.fa")).unwrap(),
+            fs::read_to_string(dir.join("rank.tsv")).unwrap(),
+        )
+    };
+    let explicit = run(EXPLICIT_PROTEIN);
+    fs::remove_file(dir.join("subset.fa")).unwrap();
+    fs::remove_file(dir.join("rank.tsv")).unwrap();
+    let default = run(CODING);
+    assert_eq!(default, explicit);
+    default.1
+}
+
+#[test]
+fn coding_filters_by_default_without_ranking_and_plain_select_keeps_all_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    sequences(
+        d,
+        &[
+            ("a", "a", &coding("GCT", 100), 100, "12"),
+            ("b", "b", &coding("GCC", 100), 100, "9"),
+            ("weak", "weak", "AAA", 0, "1"),
+        ],
     );
-    fs::read_to_string(dir.join("rank.tsv")).unwrap()
+    let run = |args: &[&str]| {
+        let out = select(d, args);
+        assert!(out.status.success(), "{args:?} {out:?}");
+        assert!(!d.join("rank.tsv").exists());
+        ids(&d.join("subset.fa"))
+    };
+    assert_eq!(run(&[]), ["a", "b", "weak"]);
+    assert_eq!(
+        run(&["--coding-map", "map.tsv", "--no-protein-filter"]),
+        ["a", "b"]
+    );
+    assert_eq!(run(&["--coding-map", "map.tsv"]), ["a"]);
 }
 
 #[test]
@@ -519,15 +564,17 @@ fn protein_translation_matches_assembly_starts_stops_and_strand_ties() {
             ("syn", "syn", &synonymous, 100, "4"),
         ],
     );
-    let out = select(d, PROTEIN);
-    assert!(!out.status.success());
-    let error = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        error.contains("orf_aa mismatch for rev")
-            && error.contains("--genetic-code 1 --orf-starts atg"),
-        "{error}"
-    );
-    assert!(!d.join("rank.tsv").exists() && !d.join("subset.fa").exists());
+    for mode in [CODING, EXPLICIT_PROTEIN] {
+        let out = select(d, mode);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("orf_aa mismatch for rev")
+                && error.contains("--genetic-code 1 --orf-starts atg"),
+            "{error}"
+        );
+        assert!(!d.join("rank.tsv").exists() && !d.join("subset.fa").exists());
+    }
     assert!(protein_rank(d, &["--genetic-code", "6"]).contains("protein_identical\trev\n"));
 
     let canonical = coding("GCT", 100);
@@ -593,7 +640,7 @@ fn partial_protection_requires_a_single_open_frame_on_either_strand() {
             ("dual", "dual", &format!("TTA{}", "TGA".repeat(99)), 0, "5"),
         ],
     );
-    assert!(select(d, CODING).status.success());
+    assert!(select(d, LEGACY_CODING).status.success());
     assert_eq!(fs::read(d.join("subset.fa")).unwrap(), b"");
     let rank = protein_rank(d, &[]);
     assert_eq!(rank.matches("representative_partial_orf").count(), 3);
@@ -660,7 +707,7 @@ fn fragment_counts_choose_first_protein_and_gate_additions_against_eligible_peak
 }
 
 #[test]
-fn fitted_priority_stays_ordered_for_large_finite_counts() {
+fn fitted_priority_uses_only_explicit_counts_and_stays_ordered_for_large_finite_counts() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
     let seq = coding("GCT", 100);
@@ -669,51 +716,80 @@ fn fitted_priority_stays_ordered_for_large_finite_counts() {
         &[("a", "a", &seq, 100, "12"), ("b", "b", &seq, 100, "9")],
     );
     fs::write(
-        d.join("counts"),
+        d.join("quant.tsv"),
         format!("{COUNTS}a\t303\t1\t1\t1e308\t1\t0\nb\t303\t1\t1\t1.1e308\t1\t0\n"),
     )
     .unwrap();
-    let rank = protein_rank(d, &["--fragment-counts", "counts"]);
+    let rank = protein_rank(d, &[]);
+    assert_eq!(ids(&d.join("subset.fa")), ["a"]);
+    assert!(rank.contains("protein_identical\ta\n"));
+    let rank = protein_rank(d, &["--fragment-counts", "quant.tsv"]);
     assert_eq!(ids(&d.join("subset.fa")), ["b"]);
     assert!(rank.contains("protein_identical\tb\n"));
 }
 
 #[test]
-fn protein_options_and_full_inputs_are_validated_before_writes() {
+fn protein_options_require_a_map_and_reject_conflicts_before_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    catalog(d, &[("a", "a", 5, 0, "10")]);
+    fs::write(d.join("counts"), format!("{COUNTS}a\t5\t1\t0\t0\t0\t1\n")).unwrap();
+    let reject = |args: &[&str]| {
+        let out = select(d, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?} {out:?}");
+        assert!(!d.join("rank.tsv").exists() && !d.join("subset.fa").exists());
+    };
+    reject(&["--no-protein-filter"]);
+    for flag in [
+        &["--protein-filter"][..],
+        &["--genetic-code", "6"],
+        &["--orf-starts", "table"],
+        &["--fragment-counts", "counts"],
+    ] {
+        reject(flag);
+        reject(&[LEGACY_CODING, flag].concat());
+    }
+    for mode in [CODING, EXPLICIT_PROTEIN, LEGACY_CODING] {
+        reject(&[mode, &["--require-fragment-support"]].concat());
+    }
+}
+
+#[test]
+fn protein_full_inputs_are_validated_before_writes() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
     catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 0, "0")]);
     let counts = format!("{COUNTS}a\t5\t1\t0\t0\t0\t1\nb\t4\t1\t1\t1\t1\t0\n");
     let quant = ["--fragment-counts", "counts"];
-    let args = [PROTEIN, &quant].concat();
     let reject = |args: &[&str]| {
-        let out = select(d, args);
-        assert!(!out.status.success(), "{args:?}");
-        assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), "old");
-        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+        for extra in [&[][..], &["--protein-filter"]] {
+            let out = select(d, &[args, extra].concat());
+            assert!(!out.status.success(), "{args:?} {extra:?}");
+            assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), "old");
+            assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+        }
     };
     fs::write(d.join("subset.fa"), "old").unwrap();
     fs::write(d.join("rank.tsv"), "old rank").unwrap();
     fs::write(d.join("counts"), &counts).unwrap();
-    reject(&["--protein-filter"]);
-    for flag in [["--genetic-code", "6"], ["--orf-starts", "table"], quant] {
-        reject(&[CODING, &flag].concat());
-    }
-    reject(&[PROTEIN, &["--require-fragment-support"]].concat());
     fs::hard_link(d.join("counts"), d.join("alias")).unwrap();
     reject(&[
         "--coding-map",
         "map.tsv",
-        "--protein-filter",
         "--fragment-counts",
         "counts",
         "--ranking",
         "alias",
     ]);
     fs::hard_link(d.join("subset.fa"), d.join("out_alias")).unwrap();
-    let alias = select(d, &[PROTEIN, &["--fragment-counts", "out_alias"]].concat());
-    assert!(!alias.status.success() && String::from_utf8_lossy(&alias.stderr).contains("aliases"));
+    for mode in [CODING, EXPLICIT_PROTEIN] {
+        let alias = select(d, &[mode, &["--fragment-counts", "out_alias"]].concat());
+        assert!(
+            !alias.status.success() && String::from_utf8_lossy(&alias.stderr).contains("aliases")
+        );
+    }
     assert_eq!(fs::read_to_string(d.join("counts")).unwrap(), counts);
+    let args = [CODING, &quant].concat();
     let prefix = format!("{COUNTS}a\t5\t1\t0\t0\t0\t1\n");
     for row in [
         "",
@@ -737,7 +813,7 @@ fn protein_options_and_full_inputs_are_validated_before_writes() {
     reject(&args);
     fs::write(d.join("counts"), &counts).unwrap();
     fs::write(d.join("support.tsv"), counts).unwrap();
-    reject(PROTEIN);
+    reject(CODING);
     // Check the saved ORF length even for an ineligible member.
     catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 1, "0")]);
     reject(&args);

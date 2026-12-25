@@ -1,9 +1,9 @@
 # Representative selection on six eukaryotes
 
 [`--representative-grouping distinct`](v3.md#distinct-grouping) changes which paths share a group.
-[`mintx select --coding-map`](v3.md#coding-enriched-catalogs) filters the full catalog and can retain multiple members.
-Neither comparison warrants changing the defaults.
-The [protein filter follow-up](protein_selection.md) compares two optional refinements to coding eligibility.
+Standard grouping remains the assembly default. Both Coding rows below used the original coding rules, which can retain multiple members per group. Reproduce them with [`mintx select --coding-map`](v3.md#coding-enriched-catalogs) and `--no-protein-filter`. The original seven-column ranking ends in `reason`.
+
+Today `--coding-map` [filters proteins by default](v3.md#protein-filtering) and appends `protein_witness` to the ranking. Match `--genetic-code` and `--orf-starts` to assembly when filtering proteins. The [follow-up comparison](protein_selection.md) labels the default without counts `protein` and the mode with an explicit full short-read `--fragment-counts` table `supported`.
 
 ## Results at 5 million pairs per species
 
@@ -34,16 +34,16 @@ On the first three alone, `--extend-orfs` added 11 matches to full outputs and f
 
 MinTx 0.6.0 (baseline `ed8cc92c`, `cargo build --release --locked`) ran on macOS, Apple M2 Max, with four threads. Sample digests matched [Phase 1](phase1_completeness.md) at seed 20261221. References for *Chlamydomonas*, *Salpingoeca* and *Emiliania* remain exploratory.
 
-Set `scratch` to an existing directory. Use `--genetic-code 6` throughout for *Tetrahymena*, unlike frozen Phase 1. Repeat in a separate directory with `--representative-grouping distinct` added to assembly.
+The commands below reproduce the historical coding mode with the current CLI. Set `scratch` to an existing directory and `code` to 6 for *Tetrahymena* or 1 for the other species. Use that code for assembly and completeness, with `--orf-starts atg` for every assembly. The coding opt-out reads ORF lengths directly from the map and rejects translation and fragment-count flags. Repeat in a separate directory with `--representative-grouping distinct` added to assembly.
 
 ```sh
 mintx assemble --threads 4 --organism eukaryote --high-depth auto \
-  --fragment-storage auto --genetic-code 1 --orf-starts atg \
+  --fragment-storage auto --genetic-code "$code" --orf-starts atg \
   -1 reads_1.fq.gz -2 reads_2.fq.gz -o full.fa --representatives rep.fa \
   --representative-map map.tsv --component-confidence confidence.tsv \
   --report report.tsv --scratch-dir "$scratch"
 mintx select --transcripts full.fa --support confidence.tsv \
-  --coding-map map.tsv --ranking ranking.tsv -o coding.fa
+  --coding-map map.tsv --no-protein-filter --ranking ranking.tsv -o coding.fa
 python3 bench/representative_audit.py --paf full.rna.paf \
   --eligible eligible.json --map map.tsv --output audit.json
 ```
@@ -60,6 +60,6 @@ The [audit CLI](../bench/representative_audit.py) uses full RNA alignments inclu
 
 - `upper` uses reference alignments to maximize matches with at most one member per group. This bound is diagnostic only. Standard groups allow 17,400 matches, leaving 1,507 that reselection alone cannot recover. Distinct groups allow 17,551.
 - Standard-only `contained`, `across_groups` and `among_reps` count strict contiguous substrings including reverse complements (952, 93 and 50). PAF containment compares target intervals.
-- Selection ignores `UniqueFragments`. Default `mintx quant` on the full catalog and 5 million pairs defined unique support as ≥1. Restricting standard-group rescue to these members gave 17,765 matches (`require_uniq`). Adding all uniquely supported nonrepresentatives gave 18,742 (`add_uniq`).
+- The original coding selection ignored `UniqueFragments`. Default `mintx quant` on the full catalog and 5 million pairs defined unique support as ≥1. Restricting standard-group rescue to these members gave 17,765 matches (`require_uniq`). Adding all uniquely supported nonrepresentatives gave 18,742 (`add_uniq`).
 
 One warm assembly replay per species and mode in alternating order totaled 83.48 s (standard) and 83.15 s (distinct), insufficient for speed ranking. Selection with ranking and uncompressed FASTA added 0.673 s and 0.670 s, summing medians of five warm runs after one warmup per species and mode. Combined wall time exceeded standard assembly by 0.81% and 0.41% respectively. The group table reports peak RSS in bytes.

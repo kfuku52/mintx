@@ -98,9 +98,13 @@ Add `--representatives reps.fa --representative-map groups.tsv` to keep the full
 
 For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks transcripts using a MinTx abundance or confidence table. It preserves the IDs and the full catalog. With an abundance table, add `--require-fragment-support` to keep only transcripts with at least one unique or ambiguous fragment.
 
-Use [`--representative-grouping distinct`](v3.md#distinct-grouping) during assembly to keep some coding paths separate. For a smaller catalog that can retain several members per group, use [`mintx select --coding-map`](v3.md#coding-enriched-catalogs) with the full FASTA and confidence table. Keep the full FASTA for short transcripts. See the [six-species comparison](representative_selection.md).
+Use [`--representative-grouping distinct`](v3.md#distinct-grouping) during assembly to keep some coding paths separate. For a smaller catalog that can retain several members per group, pass the assembly's map to [`mintx select --coding-map`](v3.md#coding-enriched-catalogs). Use the same full FASTA and pass its `--component-confidence` table as `--support`.
 
-To reduce protein redundancy, optionally add [`--protein-filter`](v3.md#optional-protein-filter) with the same `--genetic-code` and `--orf-starts` as assembly (see the [six-species results](protein_selection.md)).
+[`--coding-map` filters redundant proteins by default](v3.md#protein-filtering). Explicit `--protein-filter` gives the same result. Match `--genetic-code` and `--orf-starts` to the assembly report, including any inferred code. Selection defaults to code 1 and uses `atg` for code 1 or `table` for other codes.
+
+For fragment-aware filtering, add `--fragment-counts counts.tsv` from a full short-read fit on that FASTA. Without this option, selection uses no counts. It never looks for a counts file or reruns quantification.
+
+Both protein modes append `protein_witness` to the coding ranking. To reproduce the [earlier coding results](representative_selection.md) and seven-column ranking, use `--coding-map groups.tsv --no-protein-filter` without counts or translation flags. Keep the full FASTA for short transcripts and alternative isoforms. The [six-species protein comparison](protein_selection.md) shows the trade-off between reducing duplication and recovering RNA matches.
 
 ## Quantification
 
