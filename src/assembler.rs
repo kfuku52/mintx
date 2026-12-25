@@ -61,6 +61,7 @@ fn pass_limit(
 #[command(
     after_help = "Assembly and quantification both use the common short-read limit by default.\n\
                   Choose one override per pass to change units, set a new limit or remove it.\n\
+                  Quantification options require --quant-out or --representative-quant.\n\
                   Integrated quantification buffers non-seekable FASTX in scratch for replay.\n\
                   Result paths ending in .gz are gzip-compressed."
 )]
@@ -402,9 +403,10 @@ pub struct AssembleArgs {
 }
 
 pub fn run(args: AssembleArgs) -> Result<()> {
-    let features = args.quant.features();
+    let quantifying = args.quant_out.is_some() || args.representative_quant.is_some();
+    let features = args.quant.features(quantifying);
     ensure!(
-        !features.enabled() || args.quant_out.is_some() || args.representative_quant.is_some(),
+        quantifying || !(features.enabled() || args.quant.no_bias),
         "quantification options require --quant-out or --representative-quant"
     );
     let organism = args.organism.unwrap_or_default();

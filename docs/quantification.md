@@ -5,6 +5,11 @@ reads against a fixed transcript catalog. `mintx assemble --quant-out` uses
 the final assembly as the catalog. `mintx quant` accepts an existing FASTA
 from MinTx or another assembler.
 
+By default, both commands test for **fragment-end sequence bias and fragment
+GC bias** in each short-read library. MinTx applies only the factors supported
+by the reads. To reproduce the previous uncorrected estimates, add
+`--no-bias` to either command and keep the other settings the same.
+
 ```bash
 mintx assemble -1 sample_1.fq.gz -2 sample_2.fq.gz -o catalog.fa --quant-out sample.tsv
 mintx quant --transcripts catalog.fa -1 sample_1.fq.gz -2 sample_2.fq.gz -o replay.tsv
@@ -31,17 +36,31 @@ order. The other threads place reads. At the default budget this gives three
 mapping workers when four CPUs are available. One thread runs serially.
 See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
 
-## Optional short-read models and bootstraps
+## Short-read bias correction, quality scores and bootstraps
+
+The two bias flags select which preferences to test. Neither forces a
+correction. Each end and GC can pass or fail separately.
+
+| Bias flags | Preferences tested |
+|---|---|
+| None, or `--seq-bias --gc-bias` | Both fragment ends and whole-fragment GC |
+| `--seq-bias` alone | Both ends only |
+| `--gc-bias` alone | GC only |
+| `--no-bias` | None. Conflicts with either positive flag. |
+
+These settings apply to `quant` and to the short-read pass of `assemble`.
+On `assemble`, specifying any quantification option requires `--quant-out`,
+`--representative-quant` or both. Assembly itself and long-read counts are
+unchanged. Repeat the same options on replay.
+`--quality-aware` is independent and off by default. It can be combined
+with any row above, including `--no-bias`.
 
 ```bash
+mintx quant --transcripts catalog.fa -1 R1.fq.gz -2 R2.fq.gz -o uncorrected.tsv --no-bias
 mintx quant --transcripts catalog.fa -1 R1.fq.gz -2 R2.fq.gz -o fit.tsv.gz \
-  --seq-bias --gc-bias --quality-aware \
+  --quality-aware \
   --bootstraps 30 --bootstrap-out draws.tsv.gz --bootstrap-seed 42
 ```
-
-Use any of the three model flags independently or together. The same options
-work on `assemble` with `--quant-out` or `--representative-quant`. They affect
-only the quantification pass. Repeat them on replay.
 
 * `--seq-bias` learns separate preferences for the first three bases at
   each end, read inward in fragment orientation. For a singleton, the
@@ -72,6 +91,10 @@ compares starts within these matched sets so transcript abundance cancels.
 Each fold predicts the other. Each end and GC must separately improve the
 held-out log probability in both directions, with a combined gain exceeding
 three times the square root of the sum of squared gains per distinct start.
+The same test must also pass when every transcript has equal total weight.
+For this check MinTx divides each start's gain by the number of sampled
+fragments on its transcript before summing or squaring. This reduces the
+influence of a preference seen only on a few deeply sampled transcripts.
 
 Predicting individual starts can still give misleading effective lengths.
 For each target, the fit checks observed against predicted counts in eight
@@ -79,17 +102,24 @@ relative position bins. It excludes targets from training when the sum of
 squared residuals exceeds four times the expected sum under the matched
 model. The remaining sample must retain a majority of the eligible start
 locations and include at least 128 fragments and 32 distinct starts.
-These checks can miss real preferences under uneven coverage, extensive
-sharing or little within-target variation. A warning on `stderr` names any
-requested factors that fall back to neutral weights. Supported factors are
-refitted together.
+MinTx refits supported factors together. For example, `sequence end 1=active,
+sequence end 2=neutral, GC=neutral` on standard error means only the first
+end affected the estimates. MinTx explains why a tested factor stayed
+neutral. This is a routine outcome. An unrequested factor is marked `off`.
+
+Sparse data, uneven coverage, extensive sharing or little variation within
+transcripts can hide real biases. The two weighting schemes use the same
+held-out starts. If few transcripts provide informative contrasts, they
+cannot establish how well a preference transfers to other transcripts.
+Compare with `--no-bias` to check sensitivity to the fitted correction.
 
 The fitted preferences multiply placement likelihoods in EM. Effective
 lengths use the same weights summed over legal starts, averaged over
-fitting spans and floored at one. Large grids use 8,192 sampled windows
-per target. Strand-specific rates are combined using observed strand
-fractions smoothed toward the library mix. This changes TPM even for
-uniquely assigned reads.
+fitting spans and floored at one. Large grids use up to 8,192 windows
+per target. A span allocated at least as many draws as legal starts uses
+each start once with the span's allocated weight. Strand-specific rates
+are combined using observed strand fractions smoothed toward the library
+mix. This changes TPM even for uniquely assigned reads.
 
 Supply a positive `--bootstraps N` and a distinct `--bootstrap-out PATH`
 together. The optional unsigned 64-bit `--bootstrap-seed` defaults to zero.
@@ -251,7 +281,9 @@ MinTx requires no external index or Salmon installation.
 ## Validation on fixed catalogs
 
 The [validation report](quantification_validation_2026-12-25.md) covers
-simulations and spike-ins. In simulations with both end-sequence and GC bias,
+simulations and spike-ins from before automatic correction and the
+equal-transcript check. Its default fit corresponds to today's `--no-bias`.
+In simulations with both end-sequence and GC bias,
 enabling all three models reduced the median total variation
 distance between estimated and true TPM profiles from 0.31844 to 0.02344.
 MinTx left both bias corrections inactive in all seven real libraries, so

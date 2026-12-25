@@ -149,18 +149,27 @@ fn relative_tpm_recovers_start_and_gc_bias_without_flattening_expression() {
             }
         }
         fs::write(d.join("reads.fa"), reads).unwrap();
-        let mut flags = Vec::new();
-        if paired {
-            flags.push("--interleaved");
-        }
-        let default = quant(d, "reads.fa", &flags);
-        if seq || !gc {
-            flags.push("--seq-bias");
-        }
-        if gc || !seq {
-            flags.push("--gc-bias");
-        }
-        let corrected = quant(d, "reads.fa", &flags);
+        let flags = if paired { &["--interleaved"][..] } else { &[] };
+        let plain = quant(d, "reads.fa", &[flags, &["--no-bias"]].concat());
+        let (auto, stderr) = quant_with_stderr(d, "reads.fa", flags);
+        assert_eq!(
+            auto.lines().next(),
+            Some(
+                "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments"
+            )
+        );
+        assert!(!stderr.contains("warning"), "{stderr}");
+        let both = quant(
+            d,
+            "reads.fa",
+            &[flags, &["--seq-bias", "--gc-bias", "-t", "1"]].concat(),
+        );
+        assert_eq!(auto, both);
+        let corrected = match (seq, gc) {
+            (true, false) => quant(d, "reads.fa", &[flags, &["--seq-bias"]].concat()),
+            (false, true) => quant(d, "reads.fa", &[flags, &["--gc-bias"]].concat()),
+            _ => both,
+        };
         let error = |fit: &str| {
             numbers(fit, 3)
                 .iter()
@@ -168,14 +177,78 @@ fn relative_tpm_recovers_start_and_gc_bias_without_flattening_expression() {
                 .map(|(tpm, n)| (tpm / 1e6 - n as f64 / truth.iter().sum::<usize>() as f64).abs())
                 .sum::<f64>()
         };
-        assert_eq!(numbers(&default, 4), numbers(&corrected, 4));
+        assert_eq!(numbers(&plain, 4), numbers(&corrected, 4));
+        assert_eq!(numbers(&plain, 4), numbers(&auto, 4));
         if seq || gc {
-            assert!(
-                error(&default) > 0.08 && error(&corrected) < error(&default) * 0.55,
-                "{flags:?}\n{default}{corrected}"
-            );
+            for fit in [&corrected, &auto] {
+                assert!(
+                    error(&plain) > 0.08 && error(fit) < error(&plain) * 0.55,
+                    "seq={seq} gc={gc}\n{plain}{fit}{stderr}"
+                );
+            }
         } else {
             assert!(error(&corrected) < 0.03, "{corrected}");
+            assert_eq!(auto, plain);
+        }
+    }
+}
+
+#[test]
+fn abundant_transcripts_alone_do_not_establish_a_library_preference() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut catalog = String::new();
+    let (mut weak, mut local, mut shared) = (String::new(), String::new(), String::new());
+    for i in 0..24 {
+        let tx = dna(100 + i, 50, 640);
+        writeln!(catalog, ">tx{i}\n{tx}").unwrap();
+        // The two deep transcripts have the same strong preferences in
+        // both libraries. Only the other transcripts distinguish them.
+        let deep = i < 2;
+        for start in (0..=550).step_by(if deep { 1 } else { 20 }) {
+            let window = &tx[start..start + 90];
+            let g = window.starts_with('G');
+            let rich = window.bytes().filter(|b| matches!(b, b'G' | b'C')).count() >= 45;
+            let copies = (if g { 4 } else { 1 })
+                * (if window.ends_with('A') { 4 } else { 1 })
+                * (if rich { 3 } else { 1 });
+            let record = format!(">r\n{window}\n");
+            local.push_str(&record.repeat(if deep { copies } else { 1 }));
+            shared.push_str(&record.repeat(copies));
+            weak.push_str(&record.repeat(1 + usize::from(g && start % 9 == 0)));
+        }
+    }
+    fs::write(d.join("cat.fa"), catalog).unwrap();
+    for (reads, supported) in [(weak, false), (local, false), (shared, true)] {
+        fs::write(d.join("reads.fa"), reads).unwrap();
+        let plain = quant(d, "reads.fa", &["--no-bias"]);
+        let (auto, stderr) = quant_with_stderr(d, "reads.fa", &["-t", "1"]);
+        assert!(!stderr.contains("warning"), "{stderr}");
+        assert_eq!(
+            auto,
+            quant(d, "reads.fa", &["--seq-bias", "--gc-bias", "-t", "4"])
+        );
+        if supported {
+            assert!(
+                stderr.contains("sequence end 1=active, sequence end 2=active, GC=active"),
+                "{stderr}"
+            );
+            assert_ne!(numbers(&auto, 2), numbers(&plain, 2));
+            mintx_v3::quant::quantify(
+                &d.join("cat.fa"),
+                &d.join("reads.fa"),
+                None,
+                &d.join("rust.tsv"),
+                1,
+            )
+            .unwrap();
+            assert_eq!(plain, table(d, "rust.tsv"));
+        } else {
+            assert!(
+                stderr.contains("sequence end 1=neutral, sequence end 2=neutral, GC=neutral"),
+                "{stderr}"
+            );
+            assert_eq!(auto, plain);
         }
     }
 }
@@ -197,13 +270,14 @@ fn repeated_starts_in_a_gc_rich_coverage_peak_do_not_change_exposure() {
     }
     fs::write(d.join("cat.fa"), catalog).unwrap();
     fs::write(d.join("reads.fa"), reads).unwrap();
-    let (plain, stderr) = quant_with_stderr(d, "reads.fa", &[]);
+    let (plain, stderr) = quant_with_stderr(d, "reads.fa", &["--no-bias"]);
     assert!(!stderr.contains("warning"));
     assert_eq!(numbers(&plain, 4), [4000., 640., 320.]);
     for flags in [
         &["--gc-bias"][..],
         &["--seq-bias"],
         &["--seq-bias", "--gc-bias"],
+        &[],
     ] {
         let (fit, stderr) = quant_with_stderr(d, "reads.fa", flags);
         assert_eq!(plain, fit);
@@ -228,13 +302,15 @@ fn shared_exons_do_not_turn_unique_mapping_into_gc_preference() {
     }
     fs::write(d.join("cat.fa"), catalog).unwrap();
     fs::write(d.join("reads.fa"), reads).unwrap();
-    let plain = quant(d, "reads.fa", &[]);
+    let plain = quant(d, "reads.fa", &["--no-bias"]);
+    assert_eq!(plain, quant(d, "reads.fa", &[]));
     assert!(numbers(&plain, 5).iter().all(|&n| n > 500.));
     assert!(numbers(&plain, 6).iter().all(|&n| n > 1000.));
     let (fit, stderr) = quant_with_stderr(d, "reads.fa", &["--gc-bias"]);
     assert_eq!(fit, plain);
     assert!(stderr.contains("too few unambiguous"), "{stderr}");
     assert!(!stderr.contains("--seq-bias"));
+    assert!(stderr.contains("sequence end 1=off, sequence end 2=off, GC=neutral"));
 }
 
 #[test]
@@ -254,12 +330,18 @@ fn partial_fallback_names_only_unsupported_factors_and_keeps_the_first_end() {
     }
     fs::write(d.join("cat.fa"), catalog).unwrap();
     fs::write(d.join("reads.fa"), reads).unwrap();
-    let plain = quant(d, "reads.fa", &[]);
+    let plain = quant(d, "reads.fa", &["--no-bias"]);
     let (fit, stderr) = quant_with_stderr(d, "reads.fa", &["--seq-bias", "--gc-bias", "-t", "4"]);
     assert!(stderr.contains("insufficient evidence"), "{stderr}");
     assert!(stderr.contains("--seq-bias (second end)") && stderr.contains("--gc-bias"));
     assert!(!stderr.contains("first end"));
-    assert_eq!(fit, quant(d, "reads.fa", &["--seq-bias", "-t", "1"]));
+    let (seq_only, stderr) = quant_with_stderr(d, "reads.fa", &["--seq-bias", "-t", "1"]);
+    assert_eq!(fit, seq_only);
+    assert!(stderr.contains("sequence end 1=active, sequence end 2=neutral, GC=off"));
+    let (auto, stderr) = quant_with_stderr(d, "reads.fa", &[]);
+    assert_eq!(fit, auto);
+    assert!(stderr.contains("sequence end 1=active, sequence end 2=neutral, GC=neutral"));
+    assert!(!stderr.contains("warning"), "{stderr}");
     assert_ne!(numbers(&plain, 2), numbers(&fit, 2));
     assert!(numbers(&fit, 3)
         .iter()
@@ -276,7 +358,8 @@ fn phred_distinguishes_ties_and_can_favor_two_low_confidence_errors() {
         let b = reverse(&mutate(&read, &[84]));
         fs::write(d.join("cat.fa"), format!(">a\n{a}\n>b\n{b}\n")).unwrap();
         fs::write(d.join("reads.fa"), format!(">r\n{read}\n")).unwrap();
-        let baseline = quant(d, "reads.fa", &[]);
+        let baseline = quant(d, "reads.fa", &["--no-bias"]);
+        assert_eq!(baseline, quant(d, "reads.fa", &[]));
         assert_eq!(
             baseline,
             quant(
@@ -297,6 +380,14 @@ fn phred_distinguishes_ties_and_can_favor_two_low_confidence_errors() {
             .unwrap();
             let fit = quant(d, "reads.fq", &["--quality-aware", "--trim-quality"]);
             assert!(numbers(&fit, 4)[expected] > 0.999, "{fit}");
+            assert_eq!(
+                fit,
+                quant(
+                    d,
+                    "reads.fq",
+                    &["--quality-aware", "--trim-quality", "--no-bias"]
+                )
+            );
         }
     }
 }
@@ -487,7 +578,8 @@ fn integrated_fit_replays_with_all_options_and_does_not_change_the_graph() {
         "--correction",
         "off",
     ];
-    check(d, &assembly);
+    let result = check(d, &assembly);
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("mintx quant:"));
     let catalog = table(d, "cat.fa");
     let graph = table(d, "graph.gfa");
     assert!(catalog.matches('>').count() >= 2);
@@ -546,8 +638,57 @@ fn integrated_fit_replays_with_all_options_and_does_not_change_the_graph() {
     assert_eq!(table(d, "groups.tsv"), table(d, "replay.tsv"));
     assert_eq!(boot, table(d, "boot.tsv.gz"));
     assert_eq!(boot.lines().count(), 1 + 4 * catalog.matches('>').count());
-    let plain = quant(d, "reads.fq", &["--max-reads", "2600"]);
+    let plain = quant(d, "reads.fq", &["--max-reads", "2600", "--no-bias"]);
     assert_ne!(numbers(&plain, 2), numbers(&replay, 2));
+
+    let groups = table(d, "groups.tsv");
+    for outputs in [
+        &["--quant-out", "auto.tsv"][..],
+        &["--representative-quant", "auto.groups"],
+        &[
+            "--quant-out",
+            "auto.tsv",
+            "--representative-quant",
+            "auto.groups",
+        ],
+    ] {
+        let result = check(
+            d,
+            &[
+                &assembly[..],
+                &features[2..],
+                &["--quant-max-reads", "2600"],
+                outputs,
+            ]
+            .concat(),
+        );
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(stderr.contains("sequence end 1=active"), "{stderr}");
+        if outputs.contains(&"--quant-out") {
+            assert_eq!(replay, table(d, "auto.tsv"));
+        }
+        if outputs.contains(&"--representative-quant") {
+            assert_eq!(groups, table(d, "auto.groups"));
+        }
+        assert_eq!(boot, table(d, "boot.tsv.gz"));
+    }
+    check(
+        d,
+        &[
+            &assembly[..],
+            &[
+                "--quant-max-reads",
+                "2600",
+                "--quant-out",
+                "plain.tsv",
+                "--no-bias",
+            ],
+        ]
+        .concat(),
+    );
+    assert_eq!(plain, table(d, "plain.tsv"));
+    assert_eq!(catalog, table(d, "cat.fa"));
+    assert_eq!(graph, table(d, "graph.gfa"));
 }
 
 #[test]
@@ -615,11 +756,31 @@ fn invalid_options_and_aliases_fail_before_publication() {
     ];
     for extra in [
         &["--seq-bias"][..],
+        &["--no-bias"],
         &["--quality-aware"],
         &["--gc-bias"],
         &["--bootstraps", "2", "--bootstrap-out", "out"],
     ] {
         assert!(!run(d, &[&assembly[..], extra].concat()).status.success());
+    }
+    for positive in ["--seq-bias", "--gc-bias"] {
+        for args in [
+            [&cmd[..], &["--no-bias", positive]].concat(),
+            [
+                &assembly[..],
+                &["--quant-out", "out", positive, "--no-bias"],
+            ]
+            .concat(),
+        ] {
+            let result = run(d, &args);
+            let stderr = String::from_utf8(result.stderr).unwrap();
+            assert!(
+                !result.status.success()
+                    && stderr.contains("--no-bias")
+                    && stderr.contains(positive),
+                "{stderr}"
+            );
+        }
     }
     for path in [
         "cat.fa", "reads.fa", "alias", "fit.tsv", "report", "reps.fa", "map", "groups",

@@ -42,13 +42,16 @@ impl ReadLimitArgs {
 
 #[derive(clap::Args, Debug)]
 struct QuantArgs {
-    /// Learn fragment-end sequence preferences from this library.
+    /// Test fragment-end sequence bias alone or with --gc-bias. By default both are tested.
     #[arg(long)]
     seq_bias: bool,
-    /// Learn fragment GC preferences from this library.
+    /// Test whole-fragment GC bias alone or with --seq-bias. Only supported factors are applied.
     #[arg(long)]
     gc_bias: bool,
-    /// Weight alternative placements by per-base Phred quality when available.
+    /// Disable both bias corrections to reproduce the previous uncorrected fit.
+    #[arg(long, conflicts_with_all = ["seq_bias", "gc_bias"])]
+    no_bias: bool,
+    /// Opt in to Phred weighting of alternative placements, independent of bias correction.
     #[arg(long)]
     quality_aware: bool,
     /// Refit this many fragment bootstrap replicates.
@@ -63,10 +66,11 @@ struct QuantArgs {
 }
 
 impl QuantArgs {
-    fn features(&self) -> mintx_v3::quant::Features<'_> {
+    fn features(&self, quantifying: bool) -> mintx_v3::quant::Features<'_> {
+        let auto = quantifying && !(self.no_bias || self.seq_bias || self.gc_bias);
         mintx_v3::quant::Features {
-            seq_bias: self.seq_bias,
-            gc_bias: self.gc_bias,
+            seq_bias: auto || self.seq_bias,
+            gc_bias: auto || self.gc_bias,
             quality_aware: self.quality_aware,
             bootstrap: self.bootstraps.zip(self.bootstrap_out.as_deref()).map(
                 |(replicates, out)| mintx_v3::quant::Bootstrap {
@@ -351,7 +355,7 @@ fn main() -> Result<()> {
                         threads,
                         trim_quality,
                     },
-                    features: quant.features(),
+                    features: quant.features(true),
                     memory: max_memory.unwrap_or_default(),
                     limit: prefix.limit(),
                 },

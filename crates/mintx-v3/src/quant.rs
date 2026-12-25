@@ -430,11 +430,12 @@ impl Matches {
             delta: h.cost - best,
             context: bias::Context::at(&index.targets[h.target], *h, features),
         };
-        if let Some(n) = span {
+        if let Some(n) = span.filter(|_| first.cost == best) {
             let common = evidence(&first).context;
             if self
                 .hits
                 .iter()
+                .skip(1)
                 .all(|h| h.cost == best && evidence(h).context == common)
             {
                 let mut ids: Vec<_> = self.hits.iter().map(|h| h.target).collect();
@@ -451,7 +452,7 @@ impl Matches {
 fn placement_weights(
     placements: &[Evidence],
     hist: &[u64],
-    model: &bias::Model,
+    model: &bias::Weights,
 ) -> Vec<(usize, f64)> {
     let mut weights: Vec<(usize, f64)> = Vec::new();
     for &Evidence {
@@ -970,7 +971,7 @@ mod tests {
             span,
             ..Default::default()
         });
-        let weights = placement_weights(&placements, &hist, &bias::Model::default());
+        let weights = placement_weights(&placements, &hist, &bias::Weights::default());
         assert_eq!(weights, [(0, 101.0), (1, 1.0)]);
         let mut c = Classes::new(2);
         c.add_weighted(weights, 100);

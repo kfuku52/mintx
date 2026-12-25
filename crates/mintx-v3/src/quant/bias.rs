@@ -107,14 +107,14 @@ impl<'a> Training<'a> {
         hist: &[u64],
         effective: &mut [f64],
         memory: MemoryLimit,
-    ) -> Result<Model> {
+    ) -> Result<Weights> {
         let requested = [
             self.features.seq_bias,
             self.features.seq_bias,
             self.features.gc_bias,
         ];
         if !requested.contains(&true) {
-            return Ok(Model::default());
+            return Ok(Weights::default());
         }
         self.sample.retain(|h| !self.excluded[h.target]);
         self.sample.sort_unstable_by_key(|h| (h.target, h.start));
@@ -131,6 +131,21 @@ impl<'a> Training<'a> {
         drop(self.sample);
         memory.check("bias training")?;
         let (active, reason) = validate(&mut cases, requested, &mut self.excluded);
+        let state = |i: usize| {
+            if active[i] {
+                "active"
+            } else if requested[i] {
+                "neutral"
+            } else {
+                "off"
+            }
+        };
+        eprintln!(
+            "mintx quant: sequence end 1={}, sequence end 2={}, GC={}",
+            state(0),
+            state(1),
+            state(GC)
+        );
         if active != requested {
             let missing = [
                 "--seq-bias (first end)",
@@ -142,18 +157,17 @@ impl<'a> Training<'a> {
             .filter_map(|(i, label)| (requested[i] && !active[i]).then_some(label))
             .collect::<Vec<_>>();
             eprintln!(
-                "warning: insufficient evidence for {} due to {reason}. Using neutral weights for these factors.",
+                "mintx quant: insufficient evidence for {} due to {reason}. Using neutral weights for these factors.",
                 missing.join(", ")
             );
         }
         if !active.contains(&true) {
-            return Ok(Model::default());
+            return Ok(Weights::default());
         }
-        let mut model = Model::learn(cases.iter(), active);
-        model.normalize(&cases);
+        let weights = Model::learn(cases.iter(), active).normalize(&cases);
         drop(cases);
-        model.adjust(targets, hist, &self.strands, effective, memory)?;
-        Ok(model)
+        weights.adjust(targets, hist, &self.strands, effective, memory)?;
+        Ok(weights)
     }
 }
 
@@ -244,6 +258,21 @@ struct Support {
     squares: [f64; 3],
 }
 
+impl Support {
+    fn add(&mut self, target: &Self, weight: f64) {
+        for i in 0..3 {
+            self.gain[0][i] += weight * target.gain[0][i];
+            self.gain[1][i] += weight * target.gain[1][i];
+            self.squares[i] += weight * weight * target.squares[i];
+        }
+    }
+
+    fn supports(&self, i: usize) -> bool {
+        let (a, b) = (self.gain[0][i], self.gain[1][i]);
+        a > 0. && b > 0. && a + b > 3. * self.squares[i].sqrt()
+    }
+}
+
 // Cases are sorted by target and start. Check each target independently
 // so that a single coverage peak cannot veto evidence on other targets.
 fn target_support(group: &[Case], pilots: &[Model; 2]) -> Option<Support> {
@@ -296,32 +325,33 @@ fn validate(
     let pilots =
         [0, 1].map(|fold| Model::learn(cases.iter().filter(|c| c.fold != fold), requested));
     let mut support = Support::default();
+    let mut balanced = Support::default();
     for group in cases.chunk_by(|a, b| a.target == b.target) {
         let Some(target) = target_support(group, &pilots) else {
             excluded[group[0].target] = true;
             continue;
         };
-        for i in 0..3 {
-            support.gain[0][i] += target.gain[0][i];
-            support.gain[1][i] += target.gain[1][i];
-            support.squares[i] += target.squares[i];
-        }
+        support.add(&target, 1.);
+        // A preference on just a few abundant targets can predict both
+        // blocks well. Also test the mean per-fragment gain per transcript,
+        // scaling the start clusters by the same inverse sampling depth.
+        balanced.add(&target, 1. / group.len() as f64);
     }
     cases.retain(|c| !excluded[c.target]);
     // Don't extrapolate from a minority of the sampled locations.
     if cases.len() < MIN_CASES || loci(cases) < MIN_LOCI.max(total / 2 + 1) {
         return ([false; 3], "uneven regional coverage");
     }
-    let active = std::array::from_fn(|i| {
-        let (a, b) = (support.gain[0][i], support.gain[1][i]);
-        requested[i] && a > 0. && b > 0. && a + b > 3. * support.squares[i].sqrt()
-    });
-    (active, "weak prediction on held-out starts")
+    let active =
+        std::array::from_fn(|i| requested[i] && support.supports(i) && balanced.supports(i));
+    (
+        active,
+        "weak prediction on held-out starts across transcripts",
+    )
 }
 
 // Log preferences. Empty factors have unit weight.
-#[derive(Default)]
-pub(super) struct Model {
+struct Model {
     factors: [Vec<f64>; 3],
 }
 
@@ -374,33 +404,49 @@ impl Model {
 
     // The intercept is not identifiable. Give each factor mean weight one
     // over legal controls, leaving unknown contexts neutral.
-    fn normalize(&mut self, cases: &[Case]) {
+    fn normalize(mut self, cases: &[Case]) -> Weights {
         for (i, f) in self.factors.iter_mut().enumerate() {
             if f.is_empty() {
                 continue;
             }
+            for x in f.iter_mut() {
+                *x = x.exp();
+            }
             let (mut sum, mut n) = (0., 0.);
             for b in cases.iter().flat_map(|c| &c.controls) {
                 if let Some(x) = f.get(b.0[i] as usize) {
-                    sum += x.exp();
+                    sum += x;
                     n += 1.;
                 }
             }
-            let offset = (sum / n).ln();
+            let mean = sum / n;
             for x in f {
-                *x -= offset;
+                *x /= mean;
             }
+        }
+        Weights {
+            factors: self.factors,
         }
     }
+}
 
+// Exponentiate each level once. Use the same bounded product for both
+// placement likelihoods and exposure on the two strands.
+#[derive(Default)]
+pub(super) struct Weights {
+    factors: [Vec<f64>; 3],
+}
+
+impl Weights {
     pub(super) fn weight(&self, c: Context) -> f64 {
-        let mut log = 0.;
+        let mut weight = 1.;
         for (factor, code) in self.factors.iter().zip(c.0) {
             if let Some(x) = factor.get(code as usize) {
-                log += x;
+                weight *= x;
             }
         }
-        log.clamp(-5., 5.).exp()
+        const MAX_WEIGHT: f64 = 148.413_159_102_576_6; // exp(5)
+        weight.clamp(1. / MAX_WEIGHT, MAX_WEIGHT)
     }
 
     fn adjust(
@@ -418,6 +464,7 @@ impl Model {
         let sequence = !self.factors[0].is_empty() || !self.factors[1].is_empty();
         let gc = !self.factors[GC].is_empty();
         let mut prefix = Vec::new();
+        let mut triplets = Vec::new();
         for (i, seq) in targets.iter().enumerate() {
             if i % 256 == 0 {
                 memory.check("bias exposure")?;
@@ -438,6 +485,12 @@ impl Model {
             }
             const BUDGET: usize = 8192;
             let sampled = positions > BUDGET;
+            // Reuse oriented triplets across spans on dense grids. Keep
+            // sparse sampling bounded even for very long transcripts.
+            triplets.clear();
+            if sequence && positions.min(BUDGET) > seq.len() {
+                triplets.extend(seq.windows(3).map(ends));
+            }
             let mut rng = Random(314159);
             let mut cumulative = 0.;
             prefix.clear();
@@ -453,24 +506,35 @@ impl Model {
                 let before = cumulative;
                 cumulative += starts as f64 * count as f64;
                 let quota = |x: f64| (x / mass * BUDGET as f64).round() as usize;
-                let samples = if sampled {
+                let draws = if sampled {
                     quota(cumulative) - quota(before)
                 } else {
                     starts
                 };
-                let scale = if sampled {
-                    1. / BUDGET as f64
-                } else {
+                // If an abundant span's quota covers every start, integrate
+                // it exactly once, preserving its share of the total mass.
+                let samples = draws.min(starts);
+                let scale = if !sampled {
                     count as f64 / mass
+                } else if draws > starts {
+                    draws as f64 / (BUDGET as f64 * starts as f64)
+                } else {
+                    1. / BUDGET as f64
                 };
                 for j in 0..samples {
-                    let start = if sampled {
+                    let start = if samples < starts {
                         rng.below(starts as u64) as usize
                     } else {
                         j
                     };
                     let window = &seq[start..start + span];
-                    let [a, b] = if sequence { ends(window) } else { [UNKNOWN; 2] };
+                    let [a, b] = if !sequence {
+                        [UNKNOWN; 2]
+                    } else if triplets.is_empty() {
+                        ends(window)
+                    } else {
+                        [triplets[start][0], triplets[start + span - 3][1]]
+                    };
                     let g = if !gc {
                         UNKNOWN
                     } else if prefix.is_empty() {
@@ -629,9 +693,9 @@ mod tests {
         let b = Context::at(b"AAAATATATAAA", hit(1, true), options);
         assert_eq!(a.0, [0, 63, 50]);
         assert_eq!(b.0, [63, 0, 0]);
-        let mut model = Model::default();
-        model.factors[GC] = vec![0.; 101];
-        model.factors[GC][50] = 4f64.ln();
+        let mut model = Weights::default();
+        model.factors[GC] = vec![1.; 101];
+        model.factors[GC][50] = 4.;
         let evidence = [a, b].map(|context| Evidence {
             target: usize::from(context == b),
             context,
@@ -649,9 +713,9 @@ mod tests {
         let hist = [0, 0, 0, 1, 3, 0, 0, 1000];
         let mut effective = effective_lengths(&targets, &hist);
         assert_eq!(effective, [3.25, 2.]);
-        let mut model = Model::default();
-        model.factors[0] = vec![0.; 64];
-        model.factors[0][0] = 3f64.ln();
+        let mut model = Weights::default();
+        model.factors[0] = vec![1.; 64];
+        model.factors[0][0] = 3.;
         model.adjust(
             &targets,
             &hist,
@@ -662,6 +726,71 @@ mod tests {
         // One AAA per legal length on each strand gets two extra units.
         assert!((effective[0] - 5.25).abs() < 1e-10);
         assert_eq!(effective[1], 2.);
+        Ok(())
+    }
+
+    #[test]
+    fn dense_exposure_matches_direct_enumeration_on_both_strands() -> Result<()> {
+        let targets = [b"AAAAGCGCCCNAGT".repeat(80)];
+        let seq = &targets[0];
+        let features = Features {
+            seq_bias: true,
+            gc_bias: true,
+            ..Default::default()
+        };
+        let mut weights = Weights {
+            factors: SIZES.map(|n| vec![1.; n]),
+        };
+        weights.factors[0][0] = 12.;
+        weights.factors[1][63] = 20.;
+        weights.factors[GC][50] = 2.;
+        let direct = |span, reverse| {
+            (0..=seq.len() - span)
+                .map(|start| {
+                    let h = Hit {
+                        start,
+                        span,
+                        ..hit(0, reverse)
+                    };
+                    let codes = Context::at(seq, h, features).0;
+                    let log = weights
+                        .factors
+                        .iter()
+                        .zip(codes)
+                        .filter_map(|(f, code)| f.get(code as usize))
+                        .map(|x| x.ln())
+                        .sum::<f64>();
+                    log.clamp(-5., 5.).exp()
+                })
+                .sum::<f64>()
+        };
+        // Choose counts giving the two spans equal mass. Span 87 can
+        // hit the product cap, and span 98 always has 50% GC.
+        let a = (seq.len() + 1 - 98) as u64;
+        let b = (seq.len() + 1 - 87) as u64;
+        let mean = |reverse| {
+            (a as f64 * direct(87, reverse) + b as f64 * direct(98, reverse)) / (a + b) as f64
+        };
+        let expected = 2. / (1. / mean(false) + 1. / mean(true));
+        for dense in [false, true] {
+            let mut hist = [0; 99];
+            if dense {
+                // The grid exceeds the budget but both common spans have
+                // enough draws to cover every start. Rare spans round to zero.
+                hist[87..=98].fill(1);
+            }
+            hist[87] = a * 1_000_000_000;
+            hist[98] = b * 1_000_000_000;
+            let mut effective = effective_lengths(&targets, &hist);
+            weights.adjust(
+                &targets,
+                &hist,
+                &[[1, 1]],
+                &mut effective,
+                MemoryLimit::default(),
+            )?;
+            assert!((effective[0] / expected - 1.).abs() < 1e-10);
+        }
         Ok(())
     }
 
