@@ -355,6 +355,79 @@ fn executable(path: &Path, script: &str) {
 
 #[cfg(unix)]
 #[test]
+fn swissprot_resumes_after_process_exit_and_rejects_corruption_offline() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let cache = dir.join("shared/swissprot/current");
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    let partial = cache.join(".uniprot_sprot.fasta.gz.part");
+    let marker = partial.with_extension("part.resume");
+    let data = fs::read(dir.join("proteins.fa.gz")).unwrap();
+    let ensure = "db ensure swissprot --db-dir shared";
+    fs::write(dir.join("prefix"), &data[..11]).unwrap();
+    fs::write(dir.join("suffix"), &data[11..]).unwrap();
+    executable(
+        &dir.join("transport"),
+        &format!(
+            r#"
+        echo "$*" >> requests
+        case "$*" in
+          *"Range: bytes=11-{last}"*)
+            if [ ! -f recover ]; then
+                printf 'HTTP/2 403\r\n\r\n'
+                exit
+            fi
+            printf 'HTTP/2 206\r\nContent-Range: bytes 11-{last}/{size}\r\nETag: "release"\r\n\r\n'
+            /bin/cat suffix ;;
+          *"--continue-at 0 "*)
+            printf 'HTTP/1.1 302 Found\r\nLocation: https://example.invalid/file\r\n\r\n'
+            printf 'HTTP/2 200\r\nContent-Length: {size}\r\nETag: "release"\r\n\r\n'
+            if [ -f recover ]; then /bin/cat proteins.fa.gz; else /bin/cat prefix; exit 18; fi ;;
+          *) exit 1 ;;
+        esac
+    "#,
+            size = data.len(),
+            last = data.len() - 1
+        ),
+    );
+    run(dir, &[ensure], false);
+    assert_eq!(fs::read(&partial).unwrap(), data[..11]);
+    assert!(marker.is_file());
+    assert!(!fasta.exists() && !cache.join("manifest.tsv").exists());
+    run(dir, &[ensure, "--no-auto-download-db"], false);
+    assert_eq!(read(dir, "requests").lines().count(), 2);
+    // Simulate process death after writing bytes but before committing a new checkpoint.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&partial)
+        .unwrap()
+        .write_all(b"junk")
+        .unwrap();
+    fs::write(dir.join("recover"), "").unwrap();
+    run(dir, &[ensure], true);
+    assert_eq!(fs::read(&fasta).unwrap(), data);
+    assert!(!partial.exists() && !marker.exists());
+    let requests = read(dir, "requests");
+    assert_eq!(requests.lines().count(), 3);
+    assert_eq!(requests.matches("If-Range: \"release\"").count(), 2);
+    let mut bad = data.clone();
+    let crc = bad.len() - 8;
+    bad[crc] ^= 1;
+    fs::write(&fasta, &bad).unwrap();
+    run(dir, &[ensure, "--no-auto-download-db"], false);
+    assert_eq!(read(dir, "requests"), requests);
+    fs::write(dir.join("proteins.fa.gz"), &bad).unwrap();
+    run(dir, &[ensure], false);
+    assert!(!partial.exists() && !marker.exists());
+    fs::write(dir.join("proteins.fa.gz"), &data).unwrap();
+    run(dir, &[ensure], true);
+    assert_eq!(fs::read(&fasta).unwrap(), data);
+    run(dir, &[ensure, "--no-auto-download-db"], true);
+    assert_eq!(read(dir, "requests").lines().count(), 5);
+}
+
+#[cfg(unix)]
+#[test]
 fn shared_https_override_and_local_lineage_use_the_same_database_directory() {
     let tmp = fixture();
     let dir = tmp.path();

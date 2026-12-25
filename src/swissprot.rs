@@ -7,6 +7,7 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::http;
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Subcommand, ValueEnum};
 use flate2::read::MultiGzDecoder;
@@ -361,6 +362,11 @@ impl SwissProtAnnotationOptions {
                 ("legacy Swiss-Prot lock", paths.lock_path),
             ]);
             managed.extend([
+                ("Swiss-Prot download", paths.partial_path.clone()),
+                (
+                    "Swiss-Prot checkpoint",
+                    paths.partial_path.with_extension("part.resume"),
+                ),
                 ("Swiss-Prot manifest", paths.manifest_path),
                 ("Swiss-Prot verification", paths.stamp_path),
             ]);
@@ -617,7 +623,9 @@ fn ensure_cached_fasta(
 ) -> Result<(u64, bool, u128)> {
     let stamp_path = &paths.stamp_path;
     let verified_bytes = || -> Result<Option<u64>> {
-        if !paths.fasta_path.try_exists()? {
+        if http::regular_size(&paths.fasta_path)?.is_none()
+            || !matches!(http::regular_size(stamp_path)?, Some(1..=512))
+        {
             return Ok(None);
         }
         let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
@@ -645,7 +653,25 @@ fn ensure_cached_fasta(
     if let Some(bytes) = verified_bytes()? {
         return Ok((bytes, false, waited));
     }
-    let downloaded = !paths.fasta_path.try_exists()?;
+    let downloaded = match http::regular_size(&paths.fasta_path)? {
+        None => true,
+        Some(_) => match validate_gzip_nonempty(&paths.fasta_path) {
+            Ok(()) => false,
+            Err(error) => {
+                // A replacement FASTA might belong to a different DIAMOND index.
+                if !options.auto_download || diamond_index(&paths.fasta_path).try_exists()? {
+                    return Err(error).with_context(|| {
+                        format!(
+                            "invalid cached Swiss-Prot gzip FASTA {}",
+                            paths.fasta_path.display()
+                        )
+                    });
+                }
+                eprintln!("mintx: invalid cached Swiss-Prot FASTA, downloading again: {error:#}");
+                true
+            }
+        },
+    };
     if downloaded {
         ensure!(
             options.auto_download,
@@ -654,7 +680,21 @@ fn ensure_cached_fasta(
         );
         let staging = tempfile::tempdir_in(&paths.release_dir)?;
         let staged = staging.path().join(SWISSPROT_FASTA_NAME);
-        download_to_path(&options.url, &staged)?;
+        if let Some(local) = local_source(&options.url) {
+            copy(local, &staged)
+                .with_context(|| format!("failed to copy local DB file {}", local.display()))?;
+        } else {
+            http::Download {
+                name: &options.release,
+                urls: std::slice::from_ref(&options.url),
+                size: None,
+                md5: None,
+            }
+            .fetch(&paths.partial_path)
+            .context("downloading Swiss-Prot FASTA")?;
+            // A failed format check must not leave a poisoned partial.
+            rename(&paths.partial_path, &staged)?;
+        }
         validate_gzip_nonempty(&staged)
             .context("downloaded Swiss-Prot file is not valid gzip FASTA")?;
         write_manifest(
@@ -666,13 +706,6 @@ fn ensure_cached_fasta(
         )?;
         rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
         rename(&staged, &paths.fasta_path)?;
-    } else {
-        validate_gzip_nonempty(&paths.fasta_path).with_context(|| {
-            format!(
-                "invalid cached Swiss-Prot gzip FASTA {}",
-                paths.fasta_path.display()
-            )
-        })?;
     }
     let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
     let record = || -> Result<()> {
@@ -849,6 +882,7 @@ struct SwissProtPaths {
     release_dir: PathBuf,
     lock_dir: PathBuf,
     fasta_path: PathBuf,
+    partial_path: PathBuf,
     manifest_path: PathBuf,
     stamp_path: PathBuf,
     lock_path: PathBuf,
@@ -865,6 +899,7 @@ fn resolve_swissprot_paths(db_dir: Option<&Path>, release: &str) -> Result<Swiss
     Ok(SwissProtPaths {
         db_root,
         fasta_path: release_dir.join(SWISSPROT_FASTA_NAME),
+        partial_path: release_dir.join(format!(".{SWISSPROT_FASTA_NAME}.part")),
         manifest_path: release_dir.join("manifest.tsv"),
         stamp_path: release_dir.join("gzip-verified-v1"),
         lock_path: lock_dir.join(format!("swissprot_{release}.lock")),
@@ -930,28 +965,25 @@ fn local_source(url: &str) -> Option<&Path> {
         .map(Path::new)
 }
 
-fn download_to_path(url: &str, output: &Path) -> Result<()> {
-    if let Some(path) = local_source(url) {
-        copy(path, output).with_context(|| {
-            format!(
-                "failed to copy local DB file {} to {}",
-                path.display(),
-                output.display()
-            )
-        })?;
-        Ok(())
-    } else {
-        crate::http::download_to_path(url, output).context("downloading Swiss-Prot FASTA")
-    }
-}
-
 fn validate_gzip_nonempty(path: &Path) -> Result<()> {
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let mut decoder = MultiGzDecoder::new(file);
+    let mut decoder = BufReader::new(MultiGzDecoder::new(file));
     let mut header = [0_u8; 1];
     decoder.read_exact(&mut header)?;
     if header[0] != b'>' {
         bail!("missing FASTA header in {}", path.display());
+    }
+    // A gzip containing only a description is not a usable database.
+    decoder.skip_until(b'\n')?;
+    loop {
+        let bytes = decoder.fill_buf()?;
+        ensure!(!bytes.is_empty(), "missing FASTA sequence");
+        if let Some(byte) = bytes.iter().find(|b| !b.is_ascii_whitespace()) {
+            ensure!(*byte != b'>', "empty first FASTA sequence");
+            break;
+        }
+        let len = bytes.len();
+        decoder.consume(len);
     }
     // Consume all gzip members so decompression checks their trailers before publication.
     std::io::copy(&mut decoder, &mut std::io::sink())?;
@@ -2590,6 +2622,8 @@ mod tests {
     fn downloaded_database_requires_an_intact_gzip_trailer() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reference.gz");
+        write_gzip(&path, b">entry\n");
+        assert!(validate_gzip_nonempty(&path).is_err());
         write_gzip(&path, b">entry\nMADEUP\n");
         validate_gzip_nonempty(&path).unwrap();
         let mut contents = std::fs::read(&path).unwrap();

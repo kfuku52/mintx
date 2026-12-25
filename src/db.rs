@@ -245,21 +245,24 @@ fn download(name: &str, dir: &Path, memory: MemoryLimit) -> Result<(Index, Strin
     .context("download BUSCO file_versions.tsv")?;
     let data = std::str::from_utf8(&versions)?;
     let (date, expected) = version(data, name)?;
-    let tar = NamedTempFile::new_in(dir)?.into_temp_path();
-    crate::http::download_to_path(&format!("{BASE}/lineages/{name}.{date}.tar.gz"), &tar)
-        .with_context(|| format!("download BUSCO lineage {name}"))?;
-    let mut md5 = md5::Context::new();
-    io::copy(&mut File::open(&tar)?, &mut md5)?;
-    ensure!(
-        format!("{:x}", md5.finalize()).eq_ignore_ascii_case(expected),
-        "lineage MD5 mismatch for {name}"
-    );
+    // The lineage lock covers both the partial archive and index installation.
+    let partial = dir.join(format!(".{name}.tar.gz.part"));
+    let source = crate::http::Download {
+        name,
+        urls: &[format!("{BASE}/lineages/{name}.{date}.tar.gz")],
+        size: None,
+        md5: Some(expected),
+    }
+    .fetch(&partial)
+    .with_context(|| format!("download BUSCO lineage {name}"))?;
+    // Only an interrupted transfer should leave a resumable file behind.
+    let tar = tempfile::TempPath::try_from_path(partial)?;
     let index = archive(&tar, memory)?;
     ensure!(
         index.name() == name && index.creation_date() == date,
         "lineage metadata disagrees with file_versions.tsv"
     );
-    Ok((index, fingerprint(&tar)?))
+    Ok((index, source))
 }
 
 fn files(dir: &Path) -> Result<Vec<PathBuf>> {

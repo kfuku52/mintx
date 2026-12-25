@@ -1,16 +1,23 @@
 //! HTTPS for public data. Request the stored representation: checksums, byte
 //! offsets and gzip readers all refer to the original, still-compressed bytes.
+mod download;
+
 use std::{
     env,
-    io::{self, Read, Write},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    io::{self, Read},
+    path::Path,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use anyhow::{ensure, Context, Result};
-use ureq::{http::Response, tls::TlsConfig, Agent, Body};
+use anyhow::{bail, ensure, Context, Result};
+use ureq::{
+    http::{HeaderMap, Response},
+    tls::TlsConfig,
+    Agent,
+};
+
+pub use download::{digest, regular_size, Download};
 
 const FILE_TIMEOUT: Duration = Duration::from_secs(86_400);
 const MAX_DATABASE_BYTES: u64 = 16 << 30;
@@ -28,6 +35,7 @@ fn agent(timeout: Duration) -> Agent {
         .tls_config(tls)
         .https_only(true)
         .max_redirects(5)
+        .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .timeout_resolve(Some(Duration::from_secs(20)))
         .timeout_connect(Some(Duration::from_secs(20)))
@@ -38,137 +46,149 @@ fn agent(timeout: Duration) -> Agent {
         .new_agent()
 }
 
-// Restart means the server did not honor Range. Never append its body.
-#[derive(Debug, PartialEq)]
-pub enum Transfer {
-    Received,
-    Restart,
+type Reply = Response<Box<dyn Read>>;
+
+#[derive(Clone, Copy, Debug)]
+struct Range<'a> {
+    start: u64,
+    end: u64,
+    total: u64,
+    tag: Option<&'a str>,
 }
 
-fn copy_bounded(input: impl Read, output: &mut impl Write, limit: u64) -> Result<u64> {
-    let n = io::copy(&mut input.take(limit.saturating_add(1)), output)?;
-    ensure!(n <= limit, "response exceeds {limit} bytes");
-    Ok(n)
-}
-
-fn receive(
-    response: Result<Response<Body>, ureq::Error>,
-    output: &mut impl Write,
-    offset: u64,
-    size: u64,
-) -> Result<Transfer> {
-    let response = match response {
-        Err(ureq::Error::StatusCode(400 | 403 | 405 | 416 | 501)) if offset > 0 => {
-            return Ok(Transfer::Restart);
-        }
-        other => other?,
-    };
-    let headers = response.headers();
-    let length = response.body().content_length();
-    if offset > 0 {
-        let expected = format!("bytes {offset}-{}/{size}", size - 1);
-        let mut ranges = headers.get_all("content-range").iter();
-        if response.status() != 206
-            || ranges.next().is_none_or(|v| v != expected.as_str())
-            || ranges.next().is_some()
-            || length.is_some_and(|n| n != size - offset)
-        {
-            return Ok(Transfer::Restart);
-        }
-    } else {
-        ensure!(
-            response.status() == 200 && !headers.contains_key("content-range"),
-            "expected a full HTTPS response, got {}",
-            response.status()
-        );
-        ensure!(
-            length.is_none_or(|n| n <= size),
-            "response exceeds {size} bytes"
-        );
+impl Range<'_> {
+    fn value(self) -> String {
+        format!("bytes={}-{}", self.start, self.end)
     }
-    let received = copy_bounded(response.into_body().into_reader(), output, size - offset)?;
-    if length.is_some_and(|expected| received < expected) {
-        return Err(
-            io::Error::new(io::ErrorKind::UnexpectedEof, "truncated HTTPS response").into(),
-        );
-    }
-    Ok(Transfer::Received)
 }
 
-// Only an explicit, absolute executable may replace the built-in client.
-// Pipe its output through the same byte limit, including for chunked replies.
-fn curl(
-    path: PathBuf,
+fn request(
+    client: &Agent,
     url: &str,
-    output: &mut impl Write,
-    size: u64,
-    resume: Option<u64>,
+    range: Option<Range>,
+    limit: u64,
     timeout: Duration,
-) -> Result<Transfer> {
-    ensure!(path.is_absolute(), "MINTX_CURL must be an absolute path");
-    let mut command = Command::new(path);
-    command
-        .args(["-q", "--globoff", "-fsSL", "--max-redirs", "5"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--header", "Accept-Encoding: identity"])
-        .args([
-            "--connect-timeout",
-            "20",
-            "--speed-limit",
-            "1",
-            "--speed-time",
-            "60",
-        ])
-        .args(["--max-time", &timeout.as_secs().to_string()])
-        .args(["--max-filesize", &size.to_string()]);
-    if let Some(offset) = resume {
-        command.args(["--continue-at", &offset.to_string()]);
-    } else {
-        command.args(["--retry", "3"]);
-    }
-    let mut child = command
-        .arg(url)
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("start MINTX_CURL")?;
-    let copied = copy_bounded(
-        child.stdout.take().unwrap(),
-        output,
-        size - resume.unwrap_or(0),
-    );
-    let status = child.wait()?;
-    if resume.unwrap_or(0) > 0 && matches!(status.code(), Some(22 | 33 | 36)) {
-        return Ok(Transfer::Restart);
-    }
-    copied?;
-    ensure!(status.success(), "MINTX_CURL failed ({status})");
-    Ok(Transfer::Received)
-}
-
-fn transfer(
-    url: &str,
-    output: &mut impl Write,
-    size: u64,
-    resume: Option<u64>,
-    timeout: Duration,
-) -> Result<Transfer> {
+    file: bool,
+) -> Result<Reply> {
     ensure!(url.starts_with("https://"), "expected an HTTPS URL");
     if let Some(path) = env::var_os("MINTX_CURL") {
-        return curl(path.into(), url, output, size, resume, timeout);
+        return curl::request(Path::new(&path), url, range, limit, timeout, file);
     }
-    let offset = resume.unwrap_or(0);
-    let mut request = agent(timeout)
+    let mut request = client
         .get(url)
+        .config()
+        .timeout_global(Some(timeout))
+        .build()
         .header("Accept-Encoding", "identity");
-    if offset > 0 {
-        request = request.header("Range", format!("bytes={offset}-"));
+    if let Some(range) = range {
+        request = request.header("Range", range.value());
+        if let Some(tag) = range.tag {
+            request = request.header("If-Range", tag);
+        }
     }
-    receive(request.call(), output, offset, size)
+    Ok(request
+        .call()?
+        .map(|body| Box::new(body.into_reader()) as Box<dyn Read>))
 }
 
-// Archive retries rotate mirrors and resume partial files in accession.
-pub fn append(url: &str, output: &mut impl Write, offset: u64, size: u64) -> Result<Transfer> {
-    transfer(url, output, size, Some(offset), FILE_TIMEOUT)
+fn single<'a>(headers: &'a HeaderMap, key: &str) -> Result<Option<&'a str>> {
+    let mut values = headers.get_all(key).iter();
+    let value = values.next().map(|v| v.to_str()).transpose()?;
+    ensure!(values.next().is_none(), "duplicate {key} header");
+    Ok(value)
+}
+
+// Accept only a single quoted opaque tag safe to replay as an HTTP field.
+fn strong(tag: &str) -> bool {
+    tag.len() <= 1024
+        && tag
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .is_some_and(|s| s.bytes().all(|b| b == b'!' || (b'#'..=b'~').contains(&b)))
+}
+
+struct Checked {
+    total: Option<u64>,
+    tag: Option<String>,
+    body: Box<dyn Read>,
+    body_only: bool,
+}
+
+// None means a stale or ignored range. Never consume that body as a suffix.
+fn checked(
+    reply: Reply,
+    range: Option<Range>,
+    size: Option<u64>,
+    limit: u64,
+) -> Result<Option<Checked>> {
+    let status = reply.status().as_u16();
+    if range.is_some() && status == 416 {
+        return Ok(None);
+    }
+    if status >= 400 {
+        return Err(ureq::Error::StatusCode(status).into());
+    }
+    let headers = reply.headers();
+    ensure!(
+        single(headers, "content-encoding")?.is_none_or(|s| s.eq_ignore_ascii_case("identity")),
+        "unexpected HTTPS content encoding"
+    );
+    let body_only = reply.extensions().get::<curl::BodyOnly>().is_some();
+    if range.is_some() && status == 200 && !body_only {
+        return Ok(None);
+    }
+    let length = single(headers, "content-length")?
+        .map(|s| {
+            ensure!(
+                s.bytes().all(|b| b.is_ascii_digit()),
+                "invalid Content-Length"
+            );
+            Ok::<_, anyhow::Error>(s.parse::<u64>()?)
+        })
+        .transpose()?;
+    if let Some(te) = single(headers, "transfer-encoding")? {
+        ensure!(
+            te.eq_ignore_ascii_case("chunked") && length.is_none(),
+            "ambiguous transfer encoding"
+        );
+    }
+    let tag = single(headers, "etag")?.filter(|s| strong(s));
+    let content_range = single(headers, "content-range")?;
+    let total = if let Some(r) = range {
+        let expected = format!("bytes {}-{}/{}", r.start, r.end, r.total);
+        // Legacy body-only overrides can resume only digest-checked reads.
+        let legacy = body_only && size.is_some();
+        if status == 206 && r.tag.is_some() && tag.is_some() && tag != r.tag {
+            return Ok(None);
+        }
+        ensure!(
+            legacy
+                || (status == 206
+                    && content_range == Some(&expected)
+                    && length.is_none_or(|n| n == r.end - r.start + 1)),
+            "expected Content-Range: {expected}"
+        );
+        if r.tag.is_some() && tag.is_none() {
+            return Ok(None);
+        }
+        Some(r.total)
+    } else {
+        ensure!(
+            status == 200 && content_range.is_none(),
+            "expected a full HTTPS response, got {status}"
+        );
+        ensure!(
+            length.is_none_or(|n| n <= limit && size.is_none_or(|s| n == s)),
+            "unexpected response length (limit {limit})"
+        );
+        size.or(length)
+    };
+    Ok(Some(Checked {
+        total,
+        tag: tag.map(str::to_owned),
+        body: reply.into_body(),
+        body_only,
+    }))
 }
 
 fn transient(error: &anyhow::Error) -> bool {
@@ -177,6 +197,7 @@ fn transient(error: &anyhow::Error) -> bool {
         error.downcast_ref::<ureq::Error>(),
         Some(
             StatusCode(408 | 429 | 500..=599)
+                | Protocol(_)
                 | Io(_)
                 | Timeout(_)
                 | HostNotFound
@@ -193,107 +214,177 @@ fn transient(error: &anyhow::Error) -> bool {
     )
 }
 
-fn retry<T>(mut request: impl FnMut() -> Result<T>) -> Result<T> {
-    for attempt in 0..3 {
-        match request() {
-            Err(e) if transient(&e) => thread::sleep(Duration::from_secs(1 << attempt)),
-            result => return result,
-        }
-    }
-    request()
+fn remaining(deadline: Instant) -> Result<Duration> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .context("HTTPS download deadline exceeded")
 }
 
 pub fn get(url: &str, limit: u64, timeout: Duration) -> Result<Vec<u8>> {
-    retry(|| {
+    let client = agent(timeout);
+    let deadline = Instant::now() + timeout;
+    let fetch = || {
+        let reply = request(&client, url, None, limit, remaining(deadline)?, false)?;
+        let response = checked(reply, None, None, limit)?.context("expected full response")?;
         let mut bytes = Vec::new();
-        transfer(url, &mut bytes, limit, None, timeout)?;
+        let n = response.body.take(limit + 1).read_to_end(&mut bytes)? as u64;
+        ensure!(n <= limit, "response exceeds {limit} bytes");
+        if response.total.is_some_and(|length| length != n) {
+            bail!(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "truncated HTTPS response"
+            ));
+        }
         Ok(bytes)
-    })
+    };
+    for attempt in 0..3 {
+        match fetch() {
+            Err(e) if transient(&e) => {
+                thread::sleep(Duration::from_secs(1 << attempt).min(remaining(deadline)?))
+            }
+            result => return result,
+        }
+    }
+    fetch()
 }
 
-/// Download a database file, replacing the destination only on success.
-pub fn download_to_path(url: &str, path: &Path) -> Result<()> {
-    let dir = path.parent().context("missing destination directory")?;
-    retry(|| {
-        let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        transfer(url, &mut file, MAX_DATABASE_BYTES, None, FILE_TIMEOUT)?;
-        ensure!(
-            file.as_file().metadata()?.len() > 0,
-            "empty database download"
-        );
-        file.as_file().sync_all()?;
-        file.persist(path)?;
-        Ok(())
-    })
-}
+mod curl {
+    //! Explicit curl override. Ask curl to include response headers, so the same
+    //! checks apply before a single byte is committed. Old body-only helpers
+    //! have no validator and cannot enable resumable Swiss-Prot downloads.
+    use super::{Range, Reply};
+    use anyhow::{ensure, Context, Result};
+    use std::{
+        io::{self, BufRead, BufReader, Read},
+        path::Path,
+        process::{Child, Command, Stdio},
+        time::Duration,
+    };
+    use ureq::http::Response;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    #[derive(Clone)]
+    pub(super) struct BodyOnly;
 
-    #[test]
-    fn https_only_with_explicit_provider_and_bounded_streams() {
-        let client = agent(FILE_TIMEOUT);
-        assert!(client.config().https_only());
-        assert!(client
-            .config()
-            .tls_config()
-            .unversioned_rustls_crypto_provider()
-            .is_some());
-        assert!(get("http://example.invalid", 3, FILE_TIMEOUT).is_err());
-        let body = Body::builder().reader(io::repeat(0).take(128));
-        let mut bytes = Vec::new();
-        assert!(receive(Ok(Response::new(body)), &mut bytes, 0, 64).is_err());
-        assert_eq!(bytes.len(), 65);
-        let short = Body::builder().limit(8).data("abc");
-        let error = receive(Ok(Response::new(short)), &mut Vec::new(), 0, 8).unwrap_err();
-        assert!(transient(&error));
-        let partial = Response::builder()
-            .status(206)
-            .body(Body::builder().data("abc"))
-            .unwrap();
-        assert!(receive(Ok(partial), &mut bytes, 0, 3).is_err());
+    struct Pipe(Child);
+
+    impl Drop for Pipe {
+        fn drop(&mut self) {
+            // Also reap the child when headers are rejected or the size cap trips.
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
     }
 
-    #[test]
-    fn resume_requires_the_exact_requested_range_before_writing() {
-        let mut bytes = b"abc".to_vec();
-        let partial = |range: &str, data: &str| {
-            Response::builder()
-                .status(206)
-                .header("Content-Range", range)
-                .body(Body::builder().data(data))
-                .unwrap()
-        };
-        let exact = "bytes 3-5/6";
-        let mut duplicate = partial(exact, "def");
-        duplicate
-            .headers_mut()
-            .append("Content-Range", exact.parse().unwrap());
-        for result in [
-            Err(ureq::Error::StatusCode(416)),
-            Ok(Response::new(Body::builder().data("abcdef"))),
-            Ok(Response::builder()
-                .status(206)
-                .body(Body::builder().data("def"))
-                .unwrap()),
-            Ok(partial("bytes 2-5/6", "cdef")),
-            Ok(partial("bytes 3-4/6", "de")),
-            Ok(partial("bytes 3-5/7", "def")),
-            Ok(partial(exact, "defg")),
-            Ok(duplicate),
-        ] {
-            assert_eq!(
-                receive(result, &mut bytes, 3, 6).unwrap(),
-                Transfer::Restart
-            );
-            assert_eq!(bytes, b"abc");
+    impl Read for Pipe {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.0.stdout.as_mut().unwrap().read(buf)?;
+            if n == 0 && !buf.is_empty() {
+                let status = self.0.wait()?;
+                if !status.success() {
+                    let kind = match status.code() {
+                        Some(6 | 7 | 18 | 28 | 52 | 55 | 56 | 92) => io::ErrorKind::UnexpectedEof,
+                        Some(33 | 36) => io::ErrorKind::Unsupported,
+                        _ => io::ErrorKind::InvalidData,
+                    };
+                    return Err(io::Error::new(
+                        kind,
+                        format!("MINTX_CURL failed ({status})"),
+                    ));
+                }
+            }
+            Ok(n)
         }
-        assert!(receive(Err(ureq::Error::StatusCode(503)), &mut bytes, 3, 6).is_err());
-        assert_eq!(
-            receive(Ok(partial(exact, "def")), &mut bytes, 3, 6).unwrap(),
-            Transfer::Received
-        );
-        assert_eq!(bytes, b"abcdef");
+    }
+
+    pub(super) fn request(
+        path: &Path,
+        url: &str,
+        range: Option<Range>,
+        limit: u64,
+        timeout: Duration,
+        file: bool,
+    ) -> Result<Reply> {
+        ensure!(path.is_absolute(), "MINTX_CURL must be an absolute path");
+        let mut command = Command::new(path);
+        command
+            .args(["-q", "--globoff", "-sSL", "--max-redirs", "5"])
+            .args(["--proto", "=https", "--proto-redir", "=https"])
+            .args(["--include", "--suppress-connect-headers"])
+            .args(["--header", "Accept-Encoding: identity"])
+            .args([
+                "--connect-timeout",
+                "20",
+                "--speed-limit",
+                "1",
+                "--speed-time",
+                "60",
+            ])
+            .args(["--max-time", &timeout.as_secs().max(1).to_string()])
+            .args(["--max-filesize", &limit.to_string()]);
+        if file {
+            command.args(["--continue-at", &range.map_or(0, |r| r.start).to_string()]);
+        }
+        if let Some(range) = range {
+            command.args(["--header", &format!("Range: {}", range.value())]);
+            if let Some(tag) = range.tag {
+                command.args(["--header", &format!("If-Range: {tag}")]);
+            }
+        }
+        let child = command
+            .arg(url)
+            .stdout(Stdio::piped())
+            .spawn()
+            .context("start MINTX_CURL")?;
+        let mut stream = BufReader::new(Pipe(child));
+        let mut prefix = Vec::new();
+        if let Err(error) = stream.by_ref().take(5).read_to_end(&mut prefix) {
+            // A short, interrupted legacy read can still contribute its prefix.
+            if error.kind() == io::ErrorKind::Unsupported && range.is_some() {
+                return Ok(Response::builder()
+                    .status(416)
+                    .body(Box::new(io::empty()) as Box<dyn Read>)?);
+            }
+            if prefix.is_empty() || error.kind() != io::ErrorKind::UnexpectedEof {
+                return Err(error.into());
+            }
+        }
+        let http = prefix == b"HTTP/";
+        let stream = io::Cursor::new(prefix).chain(stream);
+        if !http {
+            return Ok(Response::builder()
+                .extension(BodyOnly)
+                .body(Box::new(stream) as Box<dyn Read>)?);
+        }
+        headers(stream)
+    }
+
+    // Redirect and informational header blocks precede the final response.
+    fn headers(mut stream: impl BufRead + 'static) -> Result<Reply> {
+        let mut input = stream.by_ref().take(64 << 10);
+        loop {
+            let mut line = String::new();
+            input.read_line(&mut line)?;
+            ensure!(line.starts_with("HTTP/"), "missing curl response status");
+            let status = line
+                .split_ascii_whitespace()
+                .nth(1)
+                .context("invalid curl status")?
+                .parse::<u16>()?;
+            let mut reply = Response::builder().status(status);
+            loop {
+                line.clear();
+                input.read_line(&mut line)?;
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+                ensure!(line.ends_with('\n'), "truncated or excessive curl headers");
+                let (name, value) = line.split_once(':').context("invalid curl header")?;
+                reply = reply.header(name, value.trim_ascii());
+            }
+            if !(100..200).contains(&status) && !(300..400).contains(&status) {
+                return Ok(reply.body(Box::new(stream) as Box<dyn Read>)?);
+            }
+        }
     }
 }

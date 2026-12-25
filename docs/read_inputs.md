@@ -198,16 +198,24 @@ either check, MinTx requests fresh metadata. To free space, remove the
 run's cache subdirectory when no process is using it.
 
 **After an interruption, rerun the same command with the same cache.**
-MinTx resumes each download from a hidden `.part` file keyed by file name,
-expected size and MD5. It rotates through available mirrors and waits up
-to four seconds between requests. An attempt counts as progress if it leaves
-the partial file at least 1 MiB larger than its previous maximum. MinTx stops
-after four consecutive attempts without progress or 32 requests per file,
-whichever comes first.
+MinTx keeps a hidden `.part` file keyed by name, size and MD5. Leave the
+adjacent `.part.resume` checkpoint in place. MinTx rechecks the saved prefix
+on reopening and discards bytes beyond the checkpoint. It can also finish
+older read partials using the reported size and MD5.
 
-If the server refuses byte ranges or the final size or MD5 is wrong, MinTx
-restarts that transfer. Only verified files receive their final names.
-Assembly restarts from the beginning.
+MinTx rotates through available mirrors. It requests up to 16 MiB at a time
+when resuming, reducing the range to as little as 1 MiB after failures.
+The built-in client checks the returned byte range, total size and encoding
+before appending. It sends a strong ETag back to the same URL with
+`If-Range` when available. A disconnect can leave a longer usable prefix.
+If the server ignores the range, the validator changes or the MD5 fails,
+MinTx can restart from zero once.
+
+Successful ranges need no retry delay. After failures MinTx waits up to
+four seconds between attempts. It stops after four consecutive failures
+without at least 1 MiB of new progress, 32 failed requests or a 24-hour
+transfer deadline per file. Only files that match both size and MD5 receive
+their final names. Assembly restarts from the beginning.
 
 ### Nuclear genetic code for public runs
 

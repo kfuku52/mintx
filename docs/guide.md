@@ -180,7 +180,11 @@ Use `--db-dir DIR` or set `MINTX_DB_DIR` for the shared [lineage](completeness.m
 
 Run `mintx db ensure swissprot` to cache the FASTA in advance, or `mintx db ensure swissprot --diamond-db` to prepare the DIAMOND index too. Both annotation commands accept `--swissprot-fasta PATH` for a local plain or gzipped FASTA. Keep each version in a separate directory because MinTx reuses an existing `uniprot_sprot.dmnd` beside the FASTA.
 
-Cache writers take an operating system file lock. Finish older MinTx writers before upgrading a shared cache and leave the persistent `.flock` file in place. On first reuse, MinTx checks existing FASTA archives through the gzip trailer and records their file identity.
+Cache writers take an operating system file lock. Finish older MinTx writers before upgrading a shared cache and leave the persistent `.flock` file in place.
+
+After an interrupted Swiss-Prot HTTPS download, rerun the command with the same cache, release label and URL. Keep the hidden `.part` file and its `.part.resume` checkpoint together. Resuming requires a known size and a strong ETag. MinTx checks the saved prefix and requests the next byte range with `If-Range`. Without a usable validator, it starts from the beginning. A local mirror is copied in full.
+
+MinTx checks the FASTA header and reads through the gzip trailers before installing the archive. It records the file identity for reuse. A damaged archive cannot be used offline. If the cache also contains a DIAMOND index, prepare a fresh directory to avoid pairing that index with a different FASTA.
 
 ## Benchmarks
 

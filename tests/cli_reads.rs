@@ -1552,6 +1552,67 @@ mod sra {
     }
 
     #[test]
+    fn ena_keeps_checked_bytes_through_disconnect_short_range_and_throttling() {
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, false);
+        let name = "DRR016127.fastq.gz";
+        let bytes = fs::read(dir.join(name)).unwrap();
+        for (part, data) in [
+            ("begin", &bytes[..9]),
+            ("middle", &bytes[9..15]),
+            ("end", &bytes[15..]),
+        ] {
+            fs::write(dir.join(part), data).unwrap();
+        }
+        tool(
+            dir,
+            "curl",
+            &format!(
+                r#"
+            for url do :; done
+            case "$url" in
+              https://www.ebi.ac.uk/*) /bin/cat report.json; exit ;;
+              https://ftp.sra.ebi.ac.uk/*) ;;
+              *) exit 1 ;;
+            esac
+            echo "$*" >> requests
+            case "$*" in
+              *"--continue-at 0 "*)
+                printf 'HTTP/2 200\r\nContent-Length: {size}\r\nETag: "v1"\r\n\r\n'
+                /bin/cat begin
+                exit 18 ;;
+              *"Range: bytes=9-{last}"*)
+                printf 'HTTP/2 206\r\nContent-Range: bytes 9-{last}/{size}\r\nETag: "v1"\r\n\r\n'
+                /bin/cat middle ;;
+              *"Range: bytes=15-{last}"*)
+                if [ ! -f throttled ]; then
+                    echo yes > throttled
+                    printf 'HTTP/2 429\r\n\r\nnot file data'
+                else
+                    printf 'HTTP/2 206\r\nContent-Range: bytes 15-{last}/{size}\r\nETag: "v1"\r\n\r\n'
+                    /bin/cat end
+                fi ;;
+              *) exit 1 ;;
+            esac
+        "#,
+                size = bytes.len(),
+                last = bytes.len() - 1
+            ),
+        );
+        ok(assemble(dir, "DRR016127", &["--read-source", "ena"]));
+        let requests = fs::read_to_string(dir.join("requests")).unwrap();
+        assert_eq!(requests.lines().count(), 4);
+        assert_eq!(requests.matches("Accept-Encoding: identity").count(), 4);
+        assert_eq!(requests.matches("If-Range: \"v1\"").count(), 3);
+        assert_eq!(requests.matches("Range: bytes=15-").count(), 2);
+        assert_eq!(
+            fs::read(dir.join("mintx/sra/ena/DRR016127").join(name)).unwrap(),
+            bytes
+        );
+    }
+
+    #[test]
     fn ena_rejects_incompatible_options_invalid_reports_and_mismatched_reads() {
         let tmp = setup();
         let dir = tmp.path();

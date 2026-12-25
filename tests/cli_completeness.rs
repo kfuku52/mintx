@@ -459,6 +459,84 @@ fn cached_index_over_budget_does_not_retry_or_download() {
 
 #[cfg(unix)]
 #[test]
+fn named_lineage_resumes_only_intact_prefixes_matching_the_version_table() {
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    lineage(dir, false);
+    let data = fs::read(archive(dir, false)).unwrap();
+    let curl = dir.join("curl");
+    let cache = dir.join("db/completeness/mintx-completeness-v2");
+    let part = cache.join(".toy_odb12.tar.gz.part");
+    let index = cache.join("toy_odb12.idx");
+    fs::write(dir.join("begin"), &data[..27]).unwrap();
+    fs::write(dir.join("end"), &data[27..]).unwrap();
+    fs::write(
+        &curl,
+        format!(
+            r#"#!/bin/sh
+set -eu
+for url do :; done
+case "$url" in
+  */file_versions.tsv) /bin/cat versions; exit ;;
+  */lineages/toy_odb12.*.tar.gz) ;;
+  *) exit 1 ;;
+esac
+case "$*" in
+  *"Range: bytes=27-{last}"*)
+    echo range >> log
+    if [ ! -e recover ]; then printf 'HTTP/2 403\r\n\r\n'; exit; fi
+    printf 'HTTP/2 206\r\nContent-Range: bytes 27-{last}/{size}\r\n\r\n'
+    /bin/cat end ;;
+  *"--continue-at 0 "*)
+    echo full >> log
+    printf 'HTTP/2 200\r\nContent-Length: {size}\r\n\r\n'
+    /bin/cat begin
+    exit 18 ;;
+  *) exit 1 ;;
+esac
+"#,
+            last = data.len() - 1,
+            size = data.len()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let args = ["db", "ensure", "completeness", "--lineage", "toy_odb12"];
+    let interrupt = |date: &str| {
+        fs::write(
+            dir.join("versions"),
+            format!("toy_odb12 {date} {:x} lineages\n", md5::compute(&data)),
+        )
+        .unwrap();
+        let result = command(dir).args(args).output().unwrap();
+        assert!(!result.status.success());
+        assert_eq!(fs::read(&part).unwrap(), data[..27]);
+        assert!(!index.exists());
+    };
+    interrupt("2026-01-20");
+    interrupt("2026-01-21");
+    fs::write(&part, [0u8; 27]).unwrap();
+    interrupt("2026-01-21");
+    run(dir, &args, false);
+    assert_eq!(read(dir, "log"), "full\nrange\n".repeat(3));
+    fs::write(dir.join("recover"), "").unwrap();
+    let result = command(dir).args(args).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(read(dir, "log"), "full\nrange\n".repeat(3) + "range\n");
+    assert!(!part.exists() && !part.with_extension("part.resume").exists());
+    fs::remove_file(&curl).unwrap();
+    let cached = run(dir, &args, true);
+    assert!(cached.contains(&format!("{:x}", Sha256::digest(&data))));
+    let mut bytes = fs::read(&index).unwrap();
+    bytes[0] ^= 1;
+    fs::write(index, bytes).unwrap();
+    assert!(run(dir, &args, false).contains("checksum"));
+}
+
+#[cfg(unix)]
+#[test]
 fn named_lineage_checks_download_then_reuses_locked_cache() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
