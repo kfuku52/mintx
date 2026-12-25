@@ -12,6 +12,28 @@ mod mapped;
 pub use crate::genetic_code::GeneticCode;
 pub use mapped::{from_gene_map, from_gene_map_with_code, from_gene_map_with_starts, MappedStats};
 
+/// How graph paths are grouped before choosing representative transcripts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Grouping {
+    /// Group by shared segment span in one relative orientation.
+    #[default]
+    Standard,
+    /// Protect supported coding paths with different branches or segment order.
+    Distinct,
+}
+
+impl std::str::FromStr for Grouping {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "standard" => Ok(Self::Standard),
+            "distinct" => Ok(Self::Distinct),
+            _ => Err("expected standard or distinct"),
+        }
+    }
+}
+
 /// The standard-code default is ATG-only for compatibility with earlier rankings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrfStarts {
@@ -163,15 +185,67 @@ pub(crate) fn select(
     tx: &[Transcript],
     code: GeneticCode,
     starts: OrfStarts,
+    grouping: Grouping,
 ) -> Vec<Choice> {
-    group(tx, g.k, Rules { code, starts }, |id| g.span(id))
+    group(tx, g.k, Rules { code, starts }, grouping, |id| g.span(id))
 }
 
 // A segment shared by many paths is weak evidence for one locus. Excluding
 // these also bounds the work of looking up candidates at repeat hubs.
 const MAX_PATHS: usize = 64;
 
-fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usize) -> Vec<Choice> {
+// Only compare paths that passed the shared-span thresholds. Each must share
+// at least a quarter of its span through segments on at most MAX_PATHS paths.
+fn distinct_branches(
+    a: &Transcript,
+    b: &Transcript,
+    reversed: bool,
+    k: usize,
+    paths: &HashMap<usize, usize>,
+    span: &impl Fn(Handle) -> usize,
+) -> bool {
+    // Missing overlap can also mean a hub, a repeat or a bridge. Count
+    // independent bases directly, ignoring ambiguous segments on either path.
+    let mut visits = HashMap::<usize, [usize; 2]>::with_capacity(a.path.len() + b.path.len());
+    for (side, tx) in [a, b].iter().enumerate() {
+        for id in &tx.path {
+            if paths[&id.index()] <= MAX_PATHS {
+                visits.entry(id.index()).or_default()[side] += 1;
+            }
+        }
+    }
+    let mut unique = [0; 2];
+    for (&id, &counts) in &visits {
+        match counts {
+            [1, 0] => unique[0] += span(Handle::new(id)),
+            [0, 1] => unique[1] += span(Handle::new(id)),
+            _ => {}
+        }
+    }
+    let substantial = |n: usize, tx: &Transcript| n >= 2 * k && n >= tx.sequence.len().div_ceil(10);
+    if substantial(unique[0], a) && substantial(unique[1], b) {
+        return true;
+    }
+
+    // Compare only unambiguous anchors in path order, using the relative
+    // strand of the overlap that would otherwise join the two transcripts.
+    let anchor = |id: &usize| visits.get(id) == Some(&[1, 1]);
+    let left = a.path.iter().map(|h| h.index()).filter(anchor);
+    let right = b.path.iter().map(|h| h.index()).filter(anchor);
+    if reversed {
+        !left.eq(right.rev())
+    } else {
+        !left.eq(right)
+    }
+}
+
+fn group(
+    tx: &[Transcript],
+    k: usize,
+    rules: Rules,
+    grouping: Grouping,
+    span: impl Fn(Handle) -> usize,
+) -> Vec<Choice> {
     let mut choices: Vec<_> = tx
         .iter()
         .enumerate()
@@ -197,14 +271,14 @@ fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usi
 
     let mut paths = HashMap::<usize, usize>::new();
     let mut segments = Vec::new();
-    let distinct = |i: usize, segments: &mut Vec<Handle>| {
+    let unique_segments = |i: usize, segments: &mut Vec<Handle>| {
         segments.clear();
         segments.extend_from_slice(&tx[i].path);
         segments.sort_unstable();
         segments.dedup_by_key(|id| id.index());
     };
     for &i in &order {
-        distinct(i, &mut segments);
+        unique_segments(i, &mut segments);
         for id in &segments {
             *paths.entry(id.index()).or_default() += 1;
         }
@@ -215,7 +289,7 @@ fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usi
     let mut index = HashMap::<usize, Vec<(usize, usize)>>::new();
     let mut shared = HashMap::<(usize, usize), usize>::new();
     for (rank, &i) in order.iter().enumerate() {
-        distinct(i, &mut segments);
+        unique_segments(i, &mut segments);
         segments.retain(|id| paths[&id.index()] <= MAX_PATHS);
         shared.clear();
         for &id in &segments {
@@ -225,12 +299,25 @@ fn group(tx: &[Transcript], k: usize, rules: Rules, span: impl Fn(Handle) -> usi
                 }
             }
         }
+        // Require a complete ORF and at least two observations per graph
+        // base on average on both paths before protecting a branch.
+        let supported = |i: usize| choices[i].orf_aa > 0 && tx[i].mass / 2 >= length(i) as u64;
         let best = shared
             .iter()
-            .filter_map(|(&(other, _), &n)| {
-                let (a, b) = (length(i), length(order[other]));
-                (n >= a.min(b).div_ceil(2) && n >= a.max(b).div_ceil(4))
-                    .then_some((n, Reverse(other)))
+            .filter_map(|(&(other, strand), &n)| {
+                let j = order[other];
+                let (a, b) = (length(i), length(j));
+                if n < a.min(b).div_ceil(2) || n < a.max(b).div_ceil(4) {
+                    return None;
+                }
+                if grouping == Grouping::Distinct
+                    && supported(i)
+                    && supported(j)
+                    && distinct_branches(&tx[i], &tx[j], strand != 0, k, &paths, &span)
+                {
+                    return None;
+                }
+                Some((n, Reverse(other)))
             })
             .max();
         if let Some((_, Reverse(other))) = best {
@@ -264,10 +351,9 @@ mod tests {
         }
         let mut tx = tx(&[0, 1]);
         tx.sequence = seq;
-        assert_eq!(
-            group(&[tx], 25, GeneticCode::Ciliate.into(), |_| 100)[0].orf_aa,
-            100
-        );
+        let rules = GeneticCode::Ciliate.into();
+        let choices = group(&[tx], 25, rules, Grouping::Standard, |_| 100);
+        assert_eq!(choices[0].orf_aa, 100);
     }
 
     #[test]
@@ -295,7 +381,10 @@ mod tests {
             let mut t = tx(&[0, 1]);
             t.sequence = format!("ATG{}{stop}", "GCT".repeat(99)).into_bytes();
             let rules = Rules::from(id.parse::<GeneticCode>().unwrap());
-            assert_eq!(group(&[t], 25, rules, |_| 100)[0].orf_aa, 100);
+            assert_eq!(
+                group(&[t], 25, rules, Grouping::Standard, |_| 100)[0].orf_aa,
+                100
+            );
         }
     }
 
@@ -342,10 +431,104 @@ mod tests {
     }
 
     fn reps(tx: &[Transcript]) -> Vec<usize> {
-        group(tx, 25, GeneticCode::Standard.into(), |_| 100)
+        grouped(tx, Grouping::Standard)
+    }
+
+    fn grouped(tx: &[Transcript], grouping: Grouping) -> Vec<usize> {
+        group(tx, 25, GeneticCode::Standard.into(), grouping, |_| 100)
             .iter()
             .map(|c| c.representative)
             .collect()
+    }
+
+    fn coding_path(path: &[usize]) -> Transcript {
+        let mut t = tx(path);
+        t.sequence[..303].copy_from_slice(&coding(100));
+        t.mass = 3 * (t.sequence.len() - 25) as u64;
+        t
+    }
+
+    #[test]
+    fn distinct_requires_supported_coding_branches_on_both_paths() {
+        let mut paths = [
+            coding_path(&[0, 1, 2, 3]),
+            coding_path(&[0, 4, 2, 3]),
+            coding_path(&[4, 2, 3]),
+        ];
+        assert_eq!(reps(&paths), [0, 0, 0]);
+        // The contained third path maps directly to the second representative.
+        assert_eq!(grouped(&paths, Grouping::Distinct), [0, 1, 1]);
+        paths[1].mass = 2 * (paths[1].sequence.len() - 25) as u64 - 1;
+        assert_eq!(grouped(&paths[..2], Grouping::Distinct), [0, 0]);
+        paths[1].mass = paths[0].mass;
+        paths[1].sequence.fill(b'C');
+        assert_eq!(grouped(&paths[..2], Grouping::Distinct), [0, 0]);
+    }
+
+    #[test]
+    fn distinct_compares_single_copy_segments_in_relative_orientation() {
+        let reverse = |mut t: Transcript| {
+            t.path = t.path.iter().rev().map(|h| h.rev()).collect();
+            t.sequence = reverse_complement_sequence(&t.sequence);
+            t
+        };
+        let paths = [
+            coding_path(&[0, 1, 2, 3]),
+            coding_path(&[0, 2, 1, 3]),
+            reverse(coding_path(&[0, 1, 2, 3])),
+            reverse(coding_path(&[0, 2, 1, 3])),
+        ];
+        assert_eq!(reps(&paths), [0, 0, 0, 0]);
+        assert_eq!(grouped(&paths, Grouping::Distinct), [0, 1, 0, 1]);
+        let repeats = [coding_path(&[0, 1, 2, 1, 3]), coding_path(&[0, 2, 1, 3])];
+        assert_eq!(grouped(&repeats, Grouping::Distinct), [0, 0]);
+    }
+
+    #[test]
+    fn distinct_ignores_hubs_for_overlap_and_independent_bases() {
+        // The hub alone cannot nominate a representative. It also cannot
+        // supply the missing third of the span as evidence for a split.
+        let mut paths: Vec<_> = (0..=MAX_PATHS)
+            .map(|i| coding_path(&[0, 2 * i + 1, 2 * i + 2]))
+            .collect();
+        paths.push(coding_path(&[0, 1, 2]));
+        let rules = GeneticCode::Standard.into();
+        let choices = group(&paths, 25, rules, Grouping::Distinct, |id| {
+            assert_ne!(
+                id.index(),
+                0,
+                "hub should be excluded before pair comparisons"
+            );
+            100
+        });
+        assert_eq!(choices.last().unwrap().representative, 0);
+    }
+
+    #[test]
+    fn distinct_keeps_containment_and_minor_end_changes_together() {
+        let paths = [coding_path(&[0, 1, 2]), coding_path(&[0, 1, 2, 3, 4])];
+        assert_eq!(grouped(&paths, Grouping::Distinct), [1, 1]);
+        for (common, end, expected) in [(300, 49, 0), (300, 50, 1), (600, 50, 0)] {
+            let mut paths = [coding_path(&[0, 1, 2]), coding_path(&[0, 1, 3])];
+            for t in &mut paths {
+                t.sequence.resize(25 + common + end, b'C');
+                t.mass = 2 * (common + end) as u64;
+            }
+            let choices = group(
+                &paths,
+                25,
+                GeneticCode::Standard.into(),
+                Grouping::Distinct,
+                |h| {
+                    if h.index() < 2 {
+                        common / 2
+                    } else {
+                        end
+                    }
+                },
+            );
+            assert_eq!(choices[1].representative, expected);
+        }
     }
 
     #[test]

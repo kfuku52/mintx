@@ -9,7 +9,7 @@ use crate::swissprot::{
 use anyhow::{bail, ensure, Result};
 use clap::Args;
 use mintx_v3::completeness::Assessment;
-use mintx_v3::representatives::{GeneticCode, OrfStarts};
+use mintx_v3::representatives::{GeneticCode, Grouping, OrfStarts};
 use mintx_v3::{
     Config, Correction, FragmentStorage, HighDepth, Organism, ReadLimit, RepresentativeOutput,
 };
@@ -334,6 +334,17 @@ pub struct AssembleArgs {
         help_heading = "Representative transcripts"
     )]
     representative_quant: Option<PathBuf>,
+
+    /// Group by shared span (default standard). Requires --representatives.
+    /// With distinct, keep supported paths with complete ORFs separate if both
+    /// have substantial unique sequence or shared segments differ in order.
+    #[arg(
+        long,
+        requires = "representatives",
+        value_name = "standard|distinct",
+        help_heading = "Representative transcripts"
+    )]
+    representative_grouping: Option<Grouping>,
 
     /// Keep standard choices or recover complete markers within groups (marker-aware requires --lineage).
     #[arg(
@@ -715,7 +726,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
-    let stats = mintx_v3::assemble_with_assessment(
+    let stats = mintx_v3::assemble_with_grouping(
         &config,
         mintx_v3::AssemblyOptions {
             memory,
@@ -728,6 +739,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         pass_limit(common, args.quant_max_reads, args.quant_max_bases),
         features,
         plan.as_ref().map(|p| p as &dyn Assessment),
+        args.representative_grouping.unwrap_or_default(),
     )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",

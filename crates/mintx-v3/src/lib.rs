@@ -665,6 +665,31 @@ pub fn assemble_with_assessment(
     features: quant::Features<'_>,
     assessment: Option<&dyn Assessment>,
 ) -> Result<Stats> {
+    assemble_with_grouping(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        features,
+        assessment,
+        representatives::Grouping::Standard,
+    )
+}
+
+/// Choose how to group the final catalog before optional marker-aware selection.
+pub fn assemble_with_grouping(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    grouping: representatives::Grouping,
+) -> Result<Stats> {
+    ensure!(
+        grouping == representatives::Grouping::Standard || config.representatives.is_some(),
+        "--representative-grouping distinct requires --representatives"
+    );
     let AssemblyOptions {
         memory,
         long,
@@ -751,6 +776,7 @@ pub fn assemble_with_assessment(
             &assembly.transcripts,
             config.genetic_code,
             orf_starts,
+            grouping,
         )
     });
     memory.check("representative selection")?;

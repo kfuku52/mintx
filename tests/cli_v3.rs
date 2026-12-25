@@ -892,6 +892,77 @@ fn representatives_keep_the_original_transcript_ids_and_main_assembly() {
 }
 
 #[test]
+fn distinct_grouping_only_splits_representatives_and_their_totals() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let missing = assemble(dir, &["--representative-grouping", "distinct"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--representatives"));
+    assert!(!dir.join("out.fa").exists());
+
+    // Exclude T at codon starts so both internal alternatives preserve the ORF.
+    let mut state = 856_u64;
+    let mut coding = |n| {
+        (0..n)
+            .map(|i| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let bases = if i % 3 == 0 { b"ACGG" } else { b"ACGT" };
+                bases[(state >> 62) as usize] as char
+            })
+            .collect::<String>()
+    };
+    let left = coding(207);
+    let right = coding(207);
+    let mut path = || format!("ATG{left}{}{right}TAA", coding(120));
+    let (a, b) = (path(), path());
+    let reads = (0..8)
+        .map(|i| format!(">a{i}\n{a}\n>b{i}\n{b}\n"))
+        .collect::<String>();
+    fs::write(dir.join("reads.fa"), reads).unwrap();
+
+    let run = |flags: &[&str]| {
+        let mut args = vec![
+            "-k",
+            "25",
+            "--representatives",
+            "rep.fa",
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "totals.tsv",
+            "--quant-out",
+            "quant.tsv",
+        ];
+        args.extend_from_slice(flags);
+        let out = assemble(dir, &args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        ["out.fa", "quant.tsv", "rep.fa", "map.tsv", "totals.tsv"]
+            .map(|name| fs::read_to_string(dir.join(name)).unwrap())
+    };
+    let standard = run(&[]);
+    assert_eq!(standard, run(&["--representative-grouping", "standard"]));
+    assert_eq!(standard[2].matches('>').count(), 1);
+    assert!(standard[4].contains("\t2\t16.000000\t1000000.000000\t"));
+    let distinct = run(&["--representative-grouping", "distinct"]);
+    assert_eq!(distinct[..2], standard[..2]);
+    assert_eq!(distinct[2], distinct[0]);
+    assert_eq!(
+        distinct[3].lines().skip(1).collect::<Vec<_>>(),
+        ["tx1\ttx1\t540\t179", "tx2\ttx2\t540\t179",]
+    );
+    assert_eq!(
+        distinct[4]
+            .matches("\t1\t8.000000\t500000.000000\t")
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn reject_conflicting_representative_paths() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
