@@ -747,6 +747,13 @@ fn assembly_report_help_describes_the_source_and_translation_options() {
     ] {
         assert!(option.contains(part), "{option}");
     }
+    for part in [
+        "--recovery <balanced|sensitive>",
+        "splice proxy",
+        "RNA recall",
+    ] {
+        assert!(help.contains(part), "{part}");
+    }
 }
 
 #[test]
@@ -797,6 +804,314 @@ fn partial_protection_requires_a_single_open_frame_on_either_strand() {
         ids(&d.join("subset.fa")),
         ["terminal", "reverse", "enough", "dual"]
     );
+}
+
+#[test]
+fn rust_protein_options_still_match_the_cli_without_recovery() {
+    use mintx_v3::representatives::OrfStarts;
+    use mintx_v3::select::{select_with_options, Filter, ProteinFilter};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    sequences(
+        d,
+        &[
+            ("deep", "deep", "NNN", 0, "10"),
+            ("open", "open", &"GCT".repeat(80), 0, "5"),
+            ("rep", "rep", &coding("GCT", 100), 100, "8"),
+            ("long", "rep", &coding("GCT", 102), 102, "1"),
+        ],
+    );
+    let rank = protein_rank(d, &[]);
+    let stats = select_with_options(
+        &d.join("all.fa"),
+        &d.join("support.tsv"),
+        &d.join("rust.fa"),
+        Some(&d.join("rust.tsv")),
+        (None, None),
+        Filter::Coding(&d.join("map.tsv")),
+        Some(ProteinFilter {
+            code: Default::default(),
+            starts: OrfStarts::Atg,
+            fragment_counts: None,
+        }),
+    )
+    .unwrap();
+    assert_eq!(stats, (2, 306));
+    assert_eq!(fs::read_to_string(d.join("rust.tsv")).unwrap(), rank);
+    assert_eq!(
+        fs::read(d.join("rust.fa")).unwrap(),
+        fs::read(d.join("subset.fa")).unwrap()
+    );
+}
+
+#[test]
+fn recovery_checks_uninterrupted_frames_depth_and_coverage_before_pruning() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let padded = |aa, len| format!("{}{}", "GCT".repeat(aa), "N".repeat(len - 3 * aa));
+    let stops = format!("{}TAATTA{}", "GCT".repeat(39), "GCT".repeat(39));
+    sequences(
+        d,
+        &[
+            ("deep79", "deep79", &padded(79, 499), 0, "10"),
+            ("deep80", "deep80", &padded(80, 499), 0, "10"),
+            ("stops", "stops", &stops, 0, "10"),
+            (
+                "split",
+                "split",
+                &format!("{}N{}", "GCT".repeat(60), "GCT".repeat(60)),
+                0,
+                "10",
+            ),
+            ("long99", "long99", &padded(99, 500), 0, "1"),
+            ("long100", "long100", &padded(100, 500), 0, "1"),
+            ("partial", "partial", &padded(100, 333), 0, "5"),
+            ("short", "short", &"GCT".repeat(79), 0, "5"),
+            // Only reverse frame 1 has all 80 codons.
+            ("rev", "rev", &format!("N{}N", "TAA".repeat(80)), 0, "5"),
+            ("member", "rev", &"GCT".repeat(80), 0, "10"),
+            ("exact98", "exact98", &padded(98, 300), 0, "5"),
+            ("below98", "below98", &padded(98, 301), 0, "5"),
+            ("below5", "below5", &"GCT".repeat(80), 0, "4.999999"),
+            ("shallow119", "shallow119", &"GCT".repeat(119), 0, "4"),
+            ("shallow120", "shallow120", &"GCT".repeat(120), 0, "4"),
+            ("below4", "below4", &"GCT".repeat(120), 0, "3.999999"),
+        ],
+    );
+    let original = [
+        "deep79", "deep80", "stops", "split", "partial", "long99", "long100",
+    ];
+    protein_rank(d, &[]);
+    assert_eq!(ids(&d.join("subset.fa")), original);
+    let balanced = protein_rank(d, &["--recovery", "balanced"]);
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        ["deep80", "partial", "rev", "exact98", "long100"]
+    );
+    assert_eq!(balanced.matches("representative_short_open_run").count(), 4);
+    assert_eq!(balanced.matches("recovered_partial_orf").count(), 2);
+    let sensitive = protein_rank(d, &["--recovery", "sensitive"]);
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        [
+            "deep79",
+            "deep80",
+            "stops",
+            "split",
+            "partial",
+            "rev",
+            "exact98",
+            "shallow120",
+            "long99",
+            "long100"
+        ]
+    );
+    assert_eq!(sensitive.matches("recovered_partial_orf").count(), 3);
+}
+
+#[test]
+fn recovery_counts_gate_new_partials_and_raise_the_long_run_minimum() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let long = |aa| format!("{}{}", "GCT".repeat(aa), "N".repeat(500 - 3 * aa));
+    sequences(
+        d,
+        &[
+            ("a", "a", &long(119), 0, "3"),
+            ("b", "b", &long(120), 0, "3"),
+            ("old", "old", &"GCT".repeat(100), 0, "5"),
+            ("unique", "unique", &"GCT".repeat(80), 0, "5"),
+            ("shared", "shared", &"GCT".repeat(80), 0, "5"),
+            ("weak", "weak", &"GCT".repeat(120), 0, "4"),
+        ],
+    );
+    fs::write(
+        d.join("counts"),
+        format!(
+            "{COUNTS}\
+        a\t500\t1\t1\t1\t1\t0\nb\t500\t1\t1\t1\t0\t1\n\
+        old\t300\t1\t1\t1\t0\t1\nunique\t240\t1\t1\t1\t1\t0\n\
+        shared\t240\t1\t1\t1\t0\t1\nweak\t360\t1\t1\t1\t0\t1\n"
+        ),
+    )
+    .unwrap();
+    for (mode, expected) in [
+        ("balanced", vec!["old", "unique", "b"]),
+        ("sensitive", vec!["old", "unique", "a", "b"]),
+    ] {
+        protein_rank(d, &["--fragment-counts", "counts", "--recovery", mode]);
+        assert_eq!(ids(&d.join("subset.fa")), expected);
+    }
+}
+
+#[test]
+fn balanced_requires_one_exact_in_frame_event_before_ranking_and_caps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let rep = coding("GCT", 100);
+    let insert = |pos, gap: &str| format!("{}{gap}{}", &rep[..pos], &rep[pos..]);
+    let left = insert(24, "AAAAAA");
+    let mut twice = left.clone();
+    twice.insert_str(60, "CCCCCC");
+    let right = String::from_utf8(mintx_kmer::reverse_complement_sequence(
+        insert(279, "CCCCCC").as_bytes(),
+    ))
+    .unwrap();
+    let ambiguous = |aa| format!("N{}", coding("CCC", aa));
+    sequences(
+        d,
+        &[
+            ("rep", "rep", &rep, 100, "8"),
+            ("left", "rep", &left, 102, "12"),
+            ("right", "rep", &right, 102, "1"),
+            ("repeat", "rep", &coding("GCT", 102), 102, "6"),
+            ("left23", "rep", &insert(23, "AAAAAA"), 102, "2"),
+            ("right23", "rep", &insert(280, "AAAAAA"), 102, "2"),
+            ("three", "rep", &insert(24, "AAA"), 101, "2"),
+            ("twice", "rep", &twice, 104, "2"),
+            ("copy", "copy", &rep, 100, "7"),
+            ("ambig", "ambig", &ambiguous(100), 100, "3"),
+            ("shared_n", "ambig", &ambiguous(102), 102, "2"),
+        ],
+    );
+    let original = protein_rank(d, &[]);
+    assert!(original.contains("left\t309\t12.000000\tfalse\tfalse\tprotein_similar\trep\n"));
+    let rank = protein_rank(d, &["--recovery", "balanced"]);
+    assert_eq!(rank.lines().next(), original.lines().next());
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        ["left", "rep", "repeat", "ambig", "right"]
+    );
+    assert!(rank.contains("1\tleft\t309\t12.000000\ttrue\ttrue\trecovered_in_frame_indel\t\n"));
+    assert!(rank.contains("copy\t303\t7.000000\tfalse\tfalse\tprotein_identical\trep\n"));
+    for (flag, limit, reason) in [
+        ("--max-bases", "309", "max_bases"),
+        ("--max-records", "1", "max_records"),
+    ] {
+        let rank = protein_rank(d, &["--recovery", "balanced", flag, limit]);
+        assert_eq!(ids(&d.join("subset.fa")), ["left"]);
+        assert!(rank.contains(&format!("2\trep\t303\t8.000000\tfalse\ttrue\t{reason}\t\n")));
+    }
+}
+
+#[test]
+fn recovery_uses_the_longest_original_group_survivor_then_depth_then_fasta_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    // Both flanks match, but this six-base insertion shortens the ORF by ten aa.
+    let mut premature_stop = coding("GGT", 110);
+    premature_stop.insert_str(300, "TAAAAA");
+    sequences(
+        d,
+        &[
+            ("rep", "rep", &coding("GCT", 100), 100, "12"),
+            ("weak", "rep", &coding("CCC", 110), 110, "8"),
+            ("best", "rep", &coding("GGT", 110), 110, "9"),
+            ("tie", "rep", &coding("CAG", 110), 110, "9"),
+            ("from_rep", "rep", &coding("GCT", 102), 102, "1"),
+            ("from_weak", "rep", &coding("CCC", 108), 108, "1"),
+            ("deletion", "rep", &coding("GGT", 108), 108, "1"),
+            ("wrong_gap", "rep", &premature_stop, 100, "1"),
+            ("from_tie", "rep", &coding("CAG", 108), 108, "1"),
+            ("other", "other", &"GGT".repeat(100), 0, "8"),
+            ("orphan", "other", &coding("GGT", 112), 112, "1"),
+        ],
+    );
+    protein_rank(d, &["--recovery", "balanced"]);
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        ["rep", "best", "tie", "weak", "other", "deletion"]
+    );
+}
+
+#[test]
+fn recovery_counts_replace_the_low_depth_gate_and_ignore_the_group_peak() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let alt = |aa| coding("GCT", aa).replacen("ATG", "GTG", 1);
+    // These insertions exceed the sensitive architecture length tolerance.
+    sequences(
+        d,
+        &[
+            ("rep", "rep", &alt(100), 100, "10"),
+            ("high", "rep", &alt(130), 130, "10"),
+            ("shared", "rep", &alt(131), 131, "10"),
+            ("zero", "rep", &alt(132), 132, "0"),
+            ("low", "rep", &alt(133), 133, "9.999999"),
+        ],
+    );
+    fs::write(
+        d.join("report"),
+        "engine\tv3\ngenetic_code\t11\norf_starts\ttable\n",
+    )
+    .unwrap();
+    let run = |mode, extra: &[&str]| {
+        let args = [&["--recovery", mode][..], extra].concat();
+        let report = &["--assembly-report", "report"];
+        let explicit = &["--genetic-code", "11", "--orf-starts", "table"];
+        let rank = protein_rank(d, &[&args[..], report].concat());
+        assert_eq!(rank, protein_rank(d, &[&args[..], explicit].concat()));
+        ids(&d.join("subset.fa"))
+    };
+    assert_eq!(run("balanced", &[]), ["rep", "low"]);
+    assert_eq!(run("sensitive", &[]), ["rep", "high", "shared", "low"]);
+    for unique in [0, 1] {
+        fs::write(
+            d.join("counts"),
+            format!(
+                "{COUNTS}\
+            rep\t303\t1\t1\t100\t{unique}\t100\nhigh\t393\t1\t1\t1\t1\t0\n\
+            shared\t396\t1\t1\t1\t0\t1\nzero\t399\t1\t1\t1\t1\t0\nlow\t402\t1\t1\t1\t1\t0\n"
+            ),
+        )
+        .unwrap();
+        let args = &["--fragment-counts", "counts"];
+        let expected = if unique == 1 {
+            vec!["rep", "high", "low"]
+        } else {
+            vec!["rep"]
+        };
+        assert_eq!(run("balanced", args), expected);
+        assert_eq!(run("sensitive", args), ["rep", "high", "low"]);
+    }
+}
+
+#[test]
+fn sensitive_checks_architecture_without_chaining_and_collapses_proteins_globally() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let padded = |codon, aa, len| {
+        let seq = coding(codon, aa);
+        format!("{seq}{}", "N".repeat(len - seq.len()))
+    };
+    // 600/750 nt, 102/153 aa and 306/612 coding bases are exact cutoffs.
+    sequences(
+        d,
+        &[
+            ("a", "a", &padded("GCT", 153, 750), 153, "15"),
+            ("b", "b", &padded("GGT", 153, 750), 153, "12"),
+            ("weaker", "a", &padded("CCC", 102, 600), 102, "1"),
+            ("first", "b", &padded("CCT", 102, 600), 102, "2"),
+            ("later", "a", &padded("CCG", 102, 612), 102, "2"),
+            ("half", "a", &padded("CAG", 102, 612), 102, "1"),
+            ("short_nt", "a", &padded("AAA", 102, 599), 102, "1"),
+            ("short_aa", "a", &padded("TTC", 101, 600), 101, "1"),
+            ("sparse", "a", &padded("GAC", 102, 613), 102, "1"),
+            ("original", "original", &coding("AGC", 102), 102, "1"),
+            ("duplicate", "a", &padded("AGT", 102, 600), 102, "9"),
+        ],
+    );
+    let original = protein_rank(d, &[]);
+    assert_eq!(ids(&d.join("subset.fa")), ["a", "b", "original"]);
+    assert_eq!(protein_rank(d, &["--recovery", "balanced"]), original);
+    let rank = protein_rank(d, &["--recovery", "sensitive"]);
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        ["a", "b", "first", "half", "original"]
+    );
+    assert_eq!(rank.matches("recovered_coding_architecture").count(), 2);
+    assert!(rank.lines().all(|row| row.split('\t').count() == 8));
 }
 
 #[test]
@@ -899,8 +1214,11 @@ fn protein_options_require_a_map_and_reject_conflicts_before_writes() {
         assert!(!d.join("rank.tsv").exists() && !d.join("subset.fa").exists());
     };
     reject(&["--no-protein-filter"]);
+    reject(&[CODING, &["--recovery", "unknown"]].concat());
     for flag in [
         &["--protein-filter"][..],
+        &["--recovery", "balanced"],
+        &["--recovery", "sensitive"],
         &["--genetic-code", "6"],
         &["--orf-starts", "table"],
         &["--assembly-report", "report.tsv"],

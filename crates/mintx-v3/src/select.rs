@@ -32,6 +32,25 @@ pub enum Translation<'a> {
     },
 }
 
+/// Optional second pass over the original protein-filter survivors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    Balanced,
+    Sensitive,
+}
+
+impl std::str::FromStr for Recovery {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "balanced" => Ok(Self::Balanced),
+            "sensitive" => Ok(Self::Sensitive),
+            _ => Err("expected balanced or sensitive"),
+        }
+    }
+}
+
 struct Candidate {
     id: String,
     sequence: Vec<u8>,
@@ -122,6 +141,7 @@ fn apply_coding_map(
     path: &Path,
     candidates: &mut [Candidate],
     protein: Option<ProteinFilter<'_>>,
+    recovery: Option<Recovery>,
 ) -> Result<()> {
     let mut orfs = vec![0; candidates.len()];
     let members = Membership::read_map(
@@ -172,7 +192,7 @@ fn apply_coding_map(
         candidates[i].reason = reason;
     }
     if let Some(filter) = protein {
-        filter.apply(candidates, &members, &orfs)?;
+        filter.apply(candidates, &members, &orfs, recovery)?;
     }
     Ok(())
 }
@@ -298,9 +318,30 @@ pub fn select_with_translation(
     support: &Path,
     output: &Path,
     ranking: Option<&Path>,
-    (max_bases, max_records): (Option<usize>, Option<usize>),
+    limits: (Option<usize>, Option<usize>),
     filter: Filter<'_>,
     translation: Option<Translation<'_>>,
+) -> Result<(usize, usize)> {
+    select_with_recovery(
+        transcripts,
+        support,
+        output,
+        ranking,
+        limits,
+        filter,
+        (translation, None),
+    )
+}
+
+/// Optionally refine protein-filter eligibility before depth ranking and prefix limits.
+pub fn select_with_recovery(
+    transcripts: &Path,
+    support: &Path,
+    output: &Path,
+    ranking: Option<&Path>,
+    (max_bases, max_records): (Option<usize>, Option<usize>),
+    filter: Filter<'_>,
+    (translation, recovery): (Option<Translation<'_>>, Option<Recovery>),
 ) -> Result<(usize, usize)> {
     let (require_fragment_support, coding_map) = match filter {
         Filter::All => (false, None),
@@ -310,6 +351,10 @@ pub fn select_with_translation(
     ensure!(
         translation.is_none() || coding_map.is_some(),
         "--protein-filter requires --coding-map"
+    );
+    ensure!(
+        recovery.is_none() || translation.is_some(),
+        "--recovery requires --coding-map with protein filtering"
     );
     let (report, fragment_counts) = match translation {
         Some(Translation::AssemblyReport {
@@ -427,7 +472,7 @@ pub fn select_with_translation(
         None => None,
     };
     if let Some(path) = coding_map {
-        apply_coding_map(path, &mut candidates, protein)?;
+        apply_coding_map(path, &mut candidates, protein, recovery)?;
     }
     candidates.sort_by(|a, b| {
         b.eligible

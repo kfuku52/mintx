@@ -239,13 +239,29 @@ enum Command {
         /// With --coding-map, skip translation and restore the original coding FASTA
         /// and seven-column ranking without protein_witness.
         /// Incompatible with --protein-filter, --fragment-counts, --assembly-report,
-        /// --genetic-code and --orf-starts.
+        /// --genetic-code, --orf-starts and --recovery.
         #[arg(
             long,
             requires = "coding_map",
             conflicts_with_all = ["protein_filter", "fragment_counts", "genetic_code", "orf_starts"]
         )]
         no_protein_filter: bool,
+        /// Optional second pass before ranking. Requires --coding-map with protein filtering.
+        /// Both modes recover short representatives with an open frame spanning >=98%
+        /// and test for in-frame insertions or deletions (a splice proxy) against the
+        /// longest surviving protein in the same group.
+        ///
+        /// Balanced prunes weak partial representatives. Without --fragment-counts,
+        /// balanced requires depth <10 for at least one transcript in the pair.
+        /// Sensitive keeps all original survivors and also accepts similar coding
+        /// architecture for higher RNA recall at the cost of more duplication.
+        #[arg(
+            long,
+            value_name = "balanced|sensitive",
+            requires = "coding_map",
+            conflicts_with = "no_protein_filter"
+        )]
+        recovery: Option<mintx_v3::select::Recovery>,
         /// Inherit the genetic code (including an inferred code) and ORF starts
         /// from the matching v3 assemble --report (plain or .gz).
         /// Requires --coding-map with protein filtering. The path is never inferred.
@@ -266,8 +282,10 @@ enum Command {
         /// With --coding-map, use a matching full short-read quantification TSV.
         /// Omit this option to filter without counts. MinTx never infers a file or runs quant here.
         ///
-        /// Counts prioritize proteins by ORF length and fragment count. Additional
-        /// members need unique support and at least 1/4 of the group count peak.
+        /// Counts prioritize proteins by ORF length and fragment count. Initially,
+        /// additional members need unique support and at least 1/4 of the group count peak.
+        /// Recovery requires unique support but ignores the peak. Balanced also
+        /// requires unique support on the anchor for in-frame events.
         #[arg(long, requires = "coding_map", value_name = "TSV[.gz]")]
         fragment_counts: Option<PathBuf>,
         /// Stop before the next full transcript would exceed this many bases.
@@ -370,6 +388,7 @@ fn main() -> Result<()> {
             coding_map,
             protein_filter,
             no_protein_filter,
+            recovery,
             assembly_report,
             genetic_code,
             orf_starts,
@@ -377,7 +396,7 @@ fn main() -> Result<()> {
             max_bases,
             max_records,
         } => {
-            use mintx_v3::select::{select_with_translation, Filter, ProteinFilter, Translation};
+            use mintx_v3::select::{select_with_recovery, Filter, ProteinFilter, Translation};
             let protein_filter = protein_filter || (coding_map.is_some() && !no_protein_filter);
             let filter = if let Some(path) = coding_map.as_deref() {
                 Filter::Coding(path)
@@ -401,14 +420,14 @@ fn main() -> Result<()> {
                     })
                 }
             });
-            let (records, bases) = select_with_translation(
+            let (records, bases) = select_with_recovery(
                 &transcripts,
                 &support,
                 &output,
                 ranking.as_deref(),
                 (max_bases, max_records),
                 filter,
-                translation,
+                (translation, recovery),
             )?;
             eprintln!("mintx select: {records} transcripts, {bases} bases");
             Ok(())

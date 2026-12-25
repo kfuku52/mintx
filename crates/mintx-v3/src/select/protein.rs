@@ -4,9 +4,9 @@ use std::io::BufRead;
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
-use mintx_kmer::reverse_complement_sequence;
+use mintx_kmer::{encode_base, reverse_complement_sequence};
 
-use super::{fragment_evidence, parse_score, Candidate, QUANT_HEADER};
+use super::{fragment_evidence, parse_score, Candidate, Recovery, QUANT_HEADER};
 use crate::representatives::{protein, GeneticCode, OrfStarts};
 
 /// Translation settings of the saved map and optional full short-read fit.
@@ -71,9 +71,8 @@ fn read_counts(path: &Path, catalog: &[Candidate]) -> Result<Vec<Counts>> {
     Ok(counts)
 }
 
-fn partial(seq: &[u8], code: GeneticCode) -> bool {
-    // A run of n amino acids spans 3n bases, including in a terminal open frame.
-    let needed = 100.max((3 * seq.len()).div_ceil(10));
+// Test the longest run against a lower bound, stopping once any frame reaches it.
+fn has_open_run(seq: &[u8], code: GeneticCode, needed: usize) -> bool {
     let open = |strand: &[u8]| {
         (0..3).any(|frame| {
             let mut run = 0;
@@ -87,7 +86,13 @@ fn partial(seq: &[u8], code: GeneticCode) -> bool {
             })
         })
     };
-    seq.len() >= 300 && (open(seq) || open(&reverse_complement_sequence(seq)))
+    seq.len() / 3 >= needed && (open(seq) || open(&reverse_complement_sequence(seq)))
+}
+
+fn partial(seq: &[u8], code: GeneticCode) -> bool {
+    // A run of n amino acids spans 3n bases, including in a terminal open frame.
+    let needed = 100.max((3 * seq.len() as u128).div_ceil(10) as usize);
+    has_open_run(seq, code, needed)
 }
 
 impl ProteinFilter<'_> {
@@ -96,6 +101,7 @@ impl ProteinFilter<'_> {
         catalog: &mut [Candidate],
         members: &[usize],
         orfs: &[usize],
+        recovery: Option<Recovery>,
     ) -> Result<()> {
         let mut proteins = Vec::with_capacity(catalog.len());
         let mut order = Vec::new();
@@ -182,8 +188,156 @@ impl ProteinFilter<'_> {
             }
             group.kept.push(i);
         }
+        if let Some(mode) = recovery {
+            drop(groups);
+            mode.recover(
+                catalog,
+                members,
+                &proteins,
+                self.code,
+                self.fragment_counts.map(|_| counts.as_slice()),
+                &exact,
+            );
+        }
         Ok(())
     }
+}
+
+impl Recovery {
+    fn recover(
+        self,
+        catalog: &mut [Candidate],
+        members: &[usize],
+        proteins: &[String],
+        code: GeneticCode,
+        counts: Option<&[Counts]>,
+        exact: &HashMap<&str, usize>,
+    ) {
+        // Freeze one original survivor per group. Strict improvement preserves FASTA ties.
+        let mut anchors: Vec<Option<usize>> = vec![None; catalog.len()];
+        let priority = |i: usize| (proteins[i].len(), catalog[i].support);
+        for (i, tx) in catalog.iter().enumerate() {
+            if tx.eligible && !proteins[i].is_empty() {
+                let anchor = &mut anchors[members[i]];
+                if anchor.is_none_or(|j| priority(i) > priority(j)) {
+                    *anchor = Some(i);
+                }
+            }
+        }
+
+        let mut rescues = HashMap::new();
+        for i in 0..catalog.len() {
+            let tx = &catalog[i];
+            if !tx.eligible && (tx.support == 0. || counts.is_some_and(|c| !c[i].unique)) {
+                continue;
+            }
+            let aa = proteins[i].as_str();
+            if aa.is_empty() {
+                if members[i] == i {
+                    self.refine_partial(&mut catalog[i], code, counts.is_some());
+                }
+                continue;
+            }
+            if tx.eligible || exact.contains_key(aa) {
+                continue;
+            }
+            let Some(j) = anchors[members[i]] else {
+                continue;
+            };
+            let anchor = &catalog[j];
+            if self == Self::Balanced {
+                let supported = match counts {
+                    Some(c) => c[j].unique,
+                    None => tx.support.min(anchor.support) < 10.,
+                };
+                if !supported {
+                    continue;
+                }
+            }
+            let (a, b) = (&tx.sequence, &anchor.sequence);
+            let (a_aa, b_aa) = (aa.len(), proteins[j].len());
+            let reason = if in_frame_indel(a, b, a_aa.abs_diff(b_aa)) {
+                "recovered_in_frame_indel"
+            } else if self == Self::Sensitive && similar_architecture(a.len(), b.len(), a_aa, b_aa)
+            {
+                "recovered_coding_architecture"
+            } else {
+                continue;
+            };
+
+            // Identical proteins tie on ORF length. Prefer greater depth, then FASTA order.
+            let best = rescues.entry(aa).or_insert((i, reason));
+            if tx.support > catalog[best.0].support {
+                *best = (i, reason);
+            }
+        }
+        for (i, reason) in rescues.into_values() {
+            catalog[i].eligible = true;
+            catalog[i].reason = reason;
+            catalog[i].witness = None;
+        }
+    }
+
+    fn refine_partial(self, tx: &mut Candidate, code: GeneticCode, counted: bool) {
+        let len = tx.sequence.len();
+        if tx.eligible {
+            let minimum = match (len < 500, counted) {
+                (true, _) => 80,
+                (false, false) => 100,
+                (false, true) => 120,
+            };
+            if self == Self::Balanced && !has_open_run(&tx.sequence, code, minimum) {
+                tx.eligible = false;
+                tx.reason = "representative_short_open_run";
+            }
+        } else if len < 500 {
+            let minimum = if tx.support >= 5. {
+                80
+            } else if self == Self::Sensitive && tx.support >= 4. {
+                120
+            } else {
+                return;
+            };
+            // Require 3 * run >= 98% of this short transcript.
+            if has_open_run(&tx.sequence, code, minimum.max((98 * len).div_ceil(300))) {
+                tx.eligible = true;
+                tx.reason = "recovered_partial_orf";
+                tx.witness = None;
+            }
+        }
+    }
+}
+
+fn similar_architecture(a_nt: usize, b_nt: usize, a_aa: usize, b_aa: usize) -> bool {
+    let short_nt = a_nt.min(b_nt) as u128;
+    let short_aa = a_aa.min(b_aa) as u128;
+    5 * short_nt >= 4 * a_nt.max(b_nt) as u128
+        && 3 * short_aa >= 2 * a_aa.max(b_aa) as u128
+        && 6 * short_aa >= short_nt
+}
+
+fn in_frame_indel(a: &[u8], b: &[u8], aa_difference: usize) -> bool {
+    const FLANK: usize = 24;
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let gap = long.len() - short.len();
+    if gap < 6 || gap as u128 != 3 * aa_difference as u128 || short.len() < 2 * FLANK {
+        return false;
+    }
+    // Both exact flanks together must account for every base of the shorter RNA.
+    if !short.iter().all(|&base| encode_base(base).is_some()) {
+        return false;
+    }
+    let matches = |strand: &[u8]| {
+        // Reserve the suffix even when repeats allow several equivalent splits.
+        let prefix = strand
+            .iter()
+            .zip(long)
+            .take(strand.len() - FLANK)
+            .take_while(|(x, y)| x == y)
+            .count();
+        prefix >= FLANK && long.ends_with(&strand[prefix..])
+    };
+    matches(short) || matches(&reverse_complement_sequence(short))
 }
 
 #[derive(Clone, Default)]
