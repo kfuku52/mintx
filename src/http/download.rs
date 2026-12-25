@@ -2,8 +2,8 @@
 //! contiguous prefix and its identity together, after flushing the bytes.
 //! Rehash once on reopen, never once per request.
 use super::{
-    agent, checked, remaining, request, strong, transient, Checked, Range, Reply, FILE_TIMEOUT,
-    MAX_DATABASE_BYTES,
+    agent, checked, remaining, request, strong, transient, transport_failure, Checked, Range,
+    Reply, FILE_TIMEOUT, MAX_DATABASE_BYTES,
 };
 use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -20,7 +20,9 @@ const MIB: u64 = 1 << 20;
 const WINDOW: u64 = 16 * MIB;
 const BUFFER: usize = 256 << 10;
 const MAX_FAILURES: usize = 32;
-const BACKOFF: [u64; 4] = [1, 1, 2, 4];
+const MAX_STALLS: usize = 4;
+// Index zero is a failed request that retained at least 1 MiB of new data.
+const BACKOFF: [u64; 8] = [1, 1, 2, 4, 8, 16, 30, 30];
 
 fn source_key(url: &str) -> String {
     format!("{:x}", Sha256::digest(url))
@@ -333,6 +335,7 @@ impl Download<'_> {
         let mut high_water = part.prefix.offset;
         let mut window = WINDOW;
         let mut stalled = 0;
+        let mut stall_limit = BACKOFF.len();
         let mut failures = 0;
         let mut mirrors = self.urls.iter().cycle().enumerate();
         let mut restarted = false;
@@ -342,6 +345,7 @@ impl Download<'_> {
             let start = part.prefix.offset;
             let (attempt, url) = mirrors.next().context("missing download location")?;
             let source = source_key(url);
+            let mut permanent = false;
             let outcome = if Some(start) == self.size {
                 // Legacy read partial completed before the previous process exited.
                 Outcome::Complete
@@ -350,24 +354,32 @@ impl Download<'_> {
                 if attempt == 0 || start == 0 || stalled > 0 {
                     eprintln!("mintx: fetching {name} from byte {start}");
                 }
-                let response = match send(url, range, remaining(deadline)?) {
-                    Err(e) if !transient(&e) && self.urls.len() == 1 => return Err(e),
-                    Err(e) => Err(e),
-                    Ok(reply) => checked(reply, range, self.size, self.limit()),
-                };
-                match response {
+                let response = send(url, range, remaining(deadline)?);
+                let received = response.is_ok();
+                match response.and_then(|reply| checked(reply, range, self.size, self.limit())) {
                     Ok(None) => Outcome::Restart,
                     Ok(Some(response)) => {
                         let end =
                             range.map_or(response.total.unwrap_or(self.limit()), |r| r.end + 1);
                         part.receive(response, source, end, deadline, &mut buffer)?
                     }
-                    Err(e) if e.is::<ureq::Error>() && !transient(&e) && self.urls.len() == 1 => {
-                        return Err(e)
+                    Err(e) => {
+                        // Malformed headers still count against the normal stall limit.
+                        permanent = (!received || e.is::<ureq::Error>()) && !transient(&e);
+                        if permanent && self.urls.len() == 1 {
+                            return Err(e);
+                        }
+                        Outcome::Interrupted(e)
                     }
-                    Err(e) => Outcome::Interrupted(e),
                 }
             };
+            // Only a run of transport failures gets extra attempts.
+            if stalled == 0 {
+                stall_limit = BACKOFF.len();
+            }
+            if !matches!(&outcome, Outcome::Interrupted(e) if transport_failure(e)) {
+                stall_limit = MAX_STALLS;
+            }
             match outcome {
                 Outcome::Complete => {
                     ensure!(
@@ -420,13 +432,15 @@ impl Download<'_> {
                 stalled + 1
             };
             high_water = high_water.max(part.prefix.offset);
-            if stalled == BACKOFF.len() {
+            if stalled >= stall_limit {
                 bail!("could not verify {name} after {stalled} consecutive attempts without retaining 1 MiB of new data. Rerun to resume");
             }
             if failures == MAX_FAILURES {
                 bail!("could not verify {name} after {failures} failed requests. Rerun to resume");
             }
-            sleep(Duration::from_secs(BACKOFF[stalled]).min(remaining(deadline)?));
+            if !permanent {
+                sleep(Duration::from_secs(BACKOFF[stalled]).min(remaining(deadline)?));
+            }
         }
     }
 }
@@ -454,6 +468,116 @@ mod tests {
             size: Some(size),
             md5: Some("unused"),
         }
+    }
+
+    #[test]
+    fn timeout_and_five_refusals_resume_from_the_verified_prefix() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        let spec = Download {
+            urls: &["mirror".into()],
+            md5: Some("e80b5017098950fc58aad83c8c14978e"),
+            ..reads(6)
+        };
+        fs::write(&path, b"abc")?;
+        Partial::open(&path, &spec)?.save()?;
+        let mut calls = 0;
+        let mut delays = Vec::new();
+        spec.fetch_with(
+            &path,
+            |_, range, _| {
+                assert_eq!(range.unwrap().start, 3);
+                assert_eq!(fs::read(&path)?, b"abc");
+                calls += 1;
+                match calls {
+                    1 => Err(io::Error::from(io::ErrorKind::TimedOut).into()),
+                    2..=5 => Err(ureq::Error::Io(io::ErrorKind::ConnectionRefused.into()).into()),
+                    6 => Err(io::Error::from(io::ErrorKind::ConnectionRefused).into()),
+                    7 => reply(range, &b"def"[..]),
+                    _ => panic!("unexpected retry"),
+                }
+            },
+            |delay| delays.push(delay.as_secs()),
+        )?;
+        assert_eq!(calls, 7);
+        assert_eq!(delays, [1, 2, 4, 8, 16, 30]);
+        assert_eq!(fs::read(&path)?, b"abcdef");
+        assert!(!path.with_extension("part.resume").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn repeated_connection_refusal_caps_backoff_and_attempts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let spec = Download {
+            urls: &["mirror".into()],
+            ..reads(6)
+        };
+        let mut calls = 0;
+        let mut delays = Vec::new();
+        let error = spec
+            .fetch_with(
+                &dir.path().join("reads.part"),
+                |_, _, _| {
+                    calls += 1;
+                    Err(ureq::Error::Io(io::ErrorKind::ConnectionRefused.into()).into())
+                },
+                |delay| delays.push(delay.as_secs()),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("8 consecutive attempts"));
+        assert_eq!(calls, 8);
+        assert_eq!(delays, [1, 2, 4, 8, 16, 30, 30]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_short_body_keeps_the_four_stall_limit_even_if_connections_then_fail() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let spec = Download {
+            urls: &["mirror".into()],
+            ..reads(6)
+        };
+        let mut calls = 0;
+        let error = spec
+            .fetch_with(
+                &dir.path().join("reads.part"),
+                |_, range, _| {
+                    calls += 1;
+                    if calls == 1 {
+                        return reply(range, &b"abc"[..]);
+                    }
+                    assert_eq!(range.unwrap().start, 3);
+                    Err(ureq::Error::ConnectionFailed.into())
+                },
+                |_| {},
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("4 consecutive attempts"));
+        assert_eq!(calls, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn permanent_mirror_errors_do_not_delay_failover() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let spec = Download {
+            urls: &["denied".into(), "missing".into(), "working".into()],
+            md5: Some("e80b5017098950fc58aad83c8c14978e"),
+            ..reads(6)
+        };
+        spec.fetch_with(
+            &dir.path().join("reads.part"),
+            |url, range, _| match url {
+                "denied" => Err(ureq::Error::Io(io::ErrorKind::PermissionDenied.into()).into()),
+                "missing" => Ok(Response::builder()
+                    .status(404)
+                    .body(Box::new(io::empty()) as Box<dyn Read>)?),
+                _ => reply(range, &b"abcdef"[..]),
+            },
+            |_| panic!("waited after a permanent error"),
+        )?;
+        Ok(())
     }
 
     #[test]
