@@ -2,7 +2,7 @@
 
 Start with the [paired FASTQ example](../README.md#quick-start-with-paired-fastq) to produce a transcript FASTA and a run report. To try MinTx without your own reads, use the [synthetic smoke test](#synthetic-smoke-test).
 
-[Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#experimental-quantification) · [Marker completeness](completeness.md) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
+[Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#quantification) · [Marker completeness](completeness.md) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
 
 ## Installation and requirements
 
@@ -80,7 +80,7 @@ Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any 
 | `--filtered` | Rejected candidates and reasons for rejection. |
 | `--representatives` | One full transcript per inferred group. |
 | `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
-| `--quant-out` | Experimental fragment counts and transcripts per million (TPM) for the final assembly. |
+| `--quant-out` | Fragment counts and transcripts per million (TPM) for the final assembly. |
 | `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
 
 For per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
@@ -91,7 +91,7 @@ Add `--representatives reps.fa --representative-map groups.tsv` to keep the full
 
 For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks transcripts using a MinTx abundance or confidence table. It preserves the IDs and the full catalog. With an abundance table, add `--require-fragment-support` to keep only transcripts with at least one unique or ambiguous fragment.
 
-## Experimental quantification
+## Quantification
 
 Use the same full catalog across samples. The optional `assemble` quantification pass rereads the original library after writing the FASTA. The assembly remains available if quantification fails. Use `mintx quant` for each additional sample.
 
@@ -101,6 +101,8 @@ mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o ot
 ```
 
 For group totals, add `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv` to the assembly command. For the second sample, keep the full `transcripts.fa` and add `--representative-map groups.tsv --representative-quant other-totals.tsv` to `mintx quant`. The [quantification guide](quantification.md) covers input replay, group totals and method limitations.
+
+Short-read quantification supports [opt-in bias correction, quality weighting and bootstrap estimates](quantification.md#optional-short-read-models-and-bootstraps).
 
 ### Limit the reads in each pass
 

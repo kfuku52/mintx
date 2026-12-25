@@ -1,6 +1,6 @@
-//! Experimental, unstranded quantification against a fixed transcript catalog.
-//! Exact seeds propose ungapped placements. Count a pair once, splitting tied
-//! best transcripts with EM rather than counting all alignments as fragments.
+//! Unstranded short-read quantification against a fixed transcript catalog.
+//! Exact seeds propose ungapped placements. Each pair counts as one fragment.
+//! EM splits ambiguous fragments across candidate transcripts.
 mod bias;
 mod bootstrap;
 mod groups;

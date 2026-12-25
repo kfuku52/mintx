@@ -310,7 +310,7 @@ pub struct AssembleArgs {
     )]
     representative_map: Option<PathBuf>,
 
-    /// Sum full-catalog counts and TPM per representative (experimental).
+    /// Sum full-catalog fragment counts and TPM per representative.
     #[arg(
         long,
         requires = "representatives",
@@ -337,7 +337,7 @@ pub struct AssembleArgs {
     )]
     orf_starts: Option<OrfStarts>,
 
-    /// Re-read the library and quantify the final FASTA (experimental).
+    /// Estimate fragment counts and TPM for the final FASTA in a second pass over the short reads.
     #[arg(long, value_name = "TSV", requires = "left")]
     quant_out: Option<PathBuf>,
 

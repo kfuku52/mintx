@@ -1,4 +1,9 @@
-# Experimental transcript quantification
+# Transcript quantification
+
+MinTx estimates fragment counts and transcripts per million (TPM) from short
+reads against a fixed transcript catalog. `mintx assemble --quant-out` uses
+the final assembly as the catalog. `mintx quant` accepts an existing FASTA
+from MinTx or another assembler.
 
 ```bash
 mintx assemble -1 sample_1.fq.gz -2 sample_2.fq.gz -o catalog.fa --quant-out sample.tsv
@@ -7,10 +12,9 @@ mintx quant --transcripts catalog.fa -1 sample_1.fq.gz -2 sample_2.fq.gz -o repl
 
 See [read inputs](read_inputs.md) for interleaved pairs, stdin, BAM and
 local or downloaded SRA libraries. Use the same catalog FASTA, library
-and quality format to reproduce the first table. A catalog can
-also come from another assembler. Keep the entire catalog fixed when comparing
-samples. Each invocation quantifies one library. Both commands accept single
-reads or inward-facing pairs and use either strand. `-t` defaults to 4.
+and quality format to reproduce the first table. Keep the entire catalog fixed
+when comparing samples. Each invocation quantifies one library. Both commands
+accept single reads or inward-facing pairs and use either strand. `-t` defaults to 4.
 Input FASTA identifiers are the first whitespace-delimited tokens and must be unique.
 Single-end FASTQ goes through the same [inline barcode check](v3.md#single-end-inline-barcodes)
 in assembly, integrated quantification and standalone quantification.
@@ -173,7 +177,8 @@ representative must map to itself. ID and length checks cannot detect a
 different sequence with the same ID and length. Quantifying `reps.fa` alone
 changes the available targets and can lose reads unique to other isoforms.
 
-One row per representative in full FASTA order, including groups with zero support.
+The table lists one row per representative in full FASTA order, including
+groups with zero support.
 
 | Column | Meaning |
 |---|---|
@@ -239,12 +244,24 @@ estimates even when only one isoform was present.
    across groups.
 4. Normalize after fitting the entire catalog. A graph depth is not a TPM.
 
-This is a short-read estimator. Reads shorter than 25 bases cannot seed.
-Errors, repeats, indels, incomplete assemblies, ambiguous orientations and
-read-through can affect assignment. Avoid interpreting agreement on known
-catalogs as validation for differential expression. No external index or
-Salmon installation is needed to run MinTx.
+Reads shorter than 25 bases cannot seed. Errors, repeats, indels, incomplete
+assemblies, ambiguous orientations and read-through can affect assignment.
+MinTx requires no external index or Salmon installation.
+
+## Validation on fixed catalogs
+
+The [validation report](quantification_validation_2026-12-25.md) covers
+simulations and spike-ins. In simulations with both end-sequence and GC bias,
+enabling all three models reduced the median total variation
+distance between estimated and true TPM profiles from 0.31844 to 0.02344.
+MinTx left both bias corrections inactive in all seven real libraries, so
+these data cannot establish a benefit from bias correction on real reads.
+
+The UHR/HBR comparison included samples used to develop the bias checks.
+In the downstream edgeR analysis, 2 of the 9 tested ERCC controls with equal
+concentrations were false positives. These results do not establish how well
+differential expression tests control false discoveries for endogenous genes.
 
 The [historical refinement experiment](abundance_refinement_2026-12-22.md)
-include synthetic count errors, real library comparisons, and losses in
+reports synthetic count errors, real library comparisons and losses in
 splice-junction recovery after filtering. The experimental graph filter was removed.

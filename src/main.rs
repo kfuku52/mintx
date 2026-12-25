@@ -97,7 +97,7 @@ enum Command {
     Completeness(completeness::Args),
     /// Assemble short reads, long RNA inserts or matched libraries.
     Assemble(Box<assembler::AssembleArgs>),
-    /// Estimate fragment counts and TPM against a fixed transcript FASTA (experimental).
+    /// Estimate fragment counts and TPM against a fixed transcript FASTA.
     #[command(after_help = "Result paths ending in .gz are gzip-compressed.")]
     Quant {
         /// Transcript FASTA[.gz]. IDs must be unique.

@@ -4,18 +4,17 @@
 実測7ライブラリではいずれも領域ごとの被覆が不均一で、配列・GC補正とも適用を見送った。
 UHRとHBRの検定対象のうち、濃度が同じ9本中2本が偽陽性だった。
 
-[seed別の測定値と実測試料の集計（TSV）](evidence/quantification_validation_2026-12-25.tsv) は `summary.json` から作成した。
+[seed別の測定値と実測試料の集計（TSV）](evidence/quantification_validation_2026-12-25.tsv) に結果をまとめた。
 定量ソルバーの固定版 `967b7cca` の既定を `baseline`、検証版 `ebb876ac` の既定を `default` とした。
-初期版 `d698e6ee` は `first/*` で示した。過去のシミュレーションでは `first_simulator` に対応する。
+初期版 `d698e6ee` は `first/*` で示した。
 `seq`、`gc`、`quality` は各単独指定、`all` は `--seq-bias --gc-bias --quality-aware` の併用（`quant_accuracy.py` の `enhanced`）。
 `NA` は該当する測定値なし。`point_bytes_equal` と偽陽性のID別行は該当を1、非該当を0とした。
 
 ## 既定出力と合成データ
 
-固定版と検証版の既定TSVは、実行時の照合でバイト単位で一致した。
-`bench/quant_accuracy.py` は各seedで合成12ライブラリ（偏り4、群間比較6、品質1、再標本化1）を照合し、
-seed 42だけ実測のERR1898120を加えた。計61件の `default_bytes_equal` は `summary.json` には残っていない。
-過去の3条件とUHR・HBRの6試料について集計から確認できるのは、固定版と検証版の既定の数値の一致までである。
+`bench/quant_accuracy.py` では5通りのseedで各12ライブラリ（偏り4、群間比較6、品質1、再標本化1）を合成し、
+seed 42だけ実測のERR1898120を加えた。この全61件、過去のシミュレーション3条件、UHR・HBRの全6試料で
+固定版と検証版の既定出力TSVを直接比較し、すべてバイト単位で一致することを確認した。
 
 真のTPMは抽出前の分子数の比から求めた。抽出されたフラグメント数には長さや捕捉の偏りが入る。
 全変動距離（TV）は推定TPMと真のTPMの絶対差合計を200万で割った値で、小さいほど真値に近い。
@@ -75,7 +74,7 @@ UHRはMix 1、HBRはMix 2。試料ごとに未検出を含む92本でTPMと濃�
 | 初期版 all | 0.9422809 | 0.3091368 | 42/92 | 0.253432 | 32/33 | 27/33 | 32 | 5/9 |
 | Salmon | 0.9504316 | 0.1321367 | 43/92 | 0.136871 | 33/34 | 30/34 | 32 | 2/9 |
 
-検証版の単独指定でも既定と全指標が一致した。log2比の誤差と検定結果の集計からMintxは50本、Salmonは49本を除いた。
+検証版の単独指定でも既定と全指標が一致した。log2比の誤差と検定結果の集計からMinTxは50本、Salmonは49本を除いた。
 検証版とSalmonの偽陽性は `ERCC-00042` と `ERCC-00060` だった。
 初期版ではseqでさらに `ERCC-00096`、allではこの3本に `ERCC-00171` と `ERCC-00009` が加わり、
 gcではさらに `ERCC-00035` と `ERCC-00025` が加わった。不変9本での割合から一般の偽発見率は評価できない。
@@ -108,12 +107,12 @@ SIRV 69本とERCC 92本を同時に定量し、ERCC内でTPMを正規化して�
 
 ## 再現手順
 
-macOS arm64（M2 Max）、Rust 1.94のreleaseビルド、Python 3.11.17、R 4.5.3、edgeR 4.10.7、jsonlite 2.0.0を使用した。定量は各4スレッド。
+macOS arm64（M2 Max）、Rust 1.94のreleaseビルド、Python 3.11.17、R 4.5.3、edgeR 4.10.7、jsonlite 2.0.0を使用した。特記のない限り定量は4スレッドで行った。
 
 1. `python3.11 -B bench/prepare_public_spike_in.py --root "$SPIKE"` でERR1898120と参照を準備する。
    `NEW` を検証版、`BASE` を固定版とし、seed 42、1701、9217、89231、45612で次を実行する。42だけ末尾に `--spike-root "$SPIKE"` を追加する。
    `python3.11 -B bench/quant_accuracy.py --mintx "$NEW" --baseline "$BASE" --seed "$seed" --output "$seed.json"`
-2. 過去の3条件は `mintx simulate --fragments 100000 --expression-model geometric --expression-dynamic-range 1000` に表の値を `--seed` で指定する。
+2. 過去の3条件は `mintx simulate -o PREFIX --fragments 100000 --expression-model geometric --expression-dynamic-range 1000` に表の値を `--seed` で指定する。
    1行目は `--model random --transcripts 500`、残りは `--model isoform --genes 250` を使う。
    3行目には `--positional-bias linear-3prime --degradation-strength 3` も指定する。生成したFASTAと両端リードを各版の `mintx quant` に渡す。
 3. UHR・HBRは各版・各指定で `mintx quant --transcripts ERCC92.fa -1 "$R1" -2 "$R2" -t 4 -o "$OUT"` を実行する。
@@ -127,3 +126,25 @@ macOS arm64（M2 Max）、Rust 1.94のreleaseビルド、Python 3.11.17、R 4.5.
 | [HBR_UHR_ERCC_ds_5pc.tar](https://genomedata.org/rnaseq-tutorial/HBR_UHR_ERCC_ds_5pc.tar) | `8850392715718f5d12503b0f9e5b157199a4439df829b52a468ed1bf0ad84c27` |
 | [ERCC_Controls_Analysis.txt](https://genomedata.org/rnaseq-tutorial/ERCC_Controls_Analysis.txt) | `5151b394332477301851404d37b907cb6f27c9aaa2569e288531a839d6ca2b3b` |
 | `ERCC92.fa` | `e0131cd632094e83ee68262b6dacb4be92d4c715800ddec622b96606e54d1322` |
+
+## 定量ソルバー改良後の再検証（`e51c6c78`）
+
+`e51c6c78` のreleaseビルドで冒頭のTSV（104行）の数値434個を再照合し、すべて一致した。
+SRR27930027（`fly150`）の先頭100万ペアを全16,597転写産物に対して定量すると、既定では858,294断片を割り当て、920ステップで収束した。
+`all` では858,495断片を割り当て、点推定は11,984ステップで収束した。ブートストラップ4回（`--bootstrap-seed 9823`）もすべて収束した。
+`ebb876ac` では同じ `all` の点推定と4回の再推定がすべて上限の12,000ステップに達していた。
+
+全転写産物と代表転写産物の両FASTA、群の所属表、既定の転写産物別・群別TSVは `967b7cca` とバイト単位で一致した。
+`all` の点推定とブートストラップ4回の出力は、4スレッドの `assemble --quant-out` と1スレッドの `quant` でgzip展開後にバイト単位で一致した。
+
+時間とメモリは `967b7cca` の全転写産物FASTAと所属表を固定し、`--representative-map` と `--representative-quant` を指定した
+`mintx quant -t 4` だけを測った。ブートストラップは行わず、各条件で1回の予備実行後、3条件を交互に各3回ずつ `/usr/bin/time -l` で計測した。
+
+| 版と設定 | 経過時間の中央値（秒） | 範囲（秒） | ピークRSSの中央値（MiB） |
+|---|---:|---:|---:|
+| `967b7cca` 既定 | 2.54 | 2.52〜3.97 | 189.11 |
+| `e51c6c78` 既定 | 3.22 | 2.31〜3.83 | 192.48 |
+| `e51c6c78` 3モデル併用（`all`） | 8.29 | 8.11〜9.69 | 311.03 |
+
+`e51c6c78` で3モデルを併用すると、既定に比べて割り当ては201断片増え、経過時間の中央値は約2.57倍、ピークRSSの中央値は約1.62倍になった。
+ローカル環境での計測はばらつきが大きく、両版の既定の時間範囲も重なるため、既定が遅くなったとは判断できない。
