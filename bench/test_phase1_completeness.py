@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import phase1_completeness as p
+import phase1_longest as longest
 
 
 class Completeness(unittest.TestCase):
@@ -82,6 +83,12 @@ class Completeness(unittest.TestCase):
             self.assertEqual((row["matches"], float(row["f1"]), float(row["f1_95"]), float(row["proper_pct"])),
                              (12, 48, 36, 90))
             self.assertEqual((row["peak_rss_bytes"], row["sampled_group_rss_bytes"]), (400, 500))
+            subset = p.quality_fields(quality, 30, remapped=False)
+            self.assertNotIn("properly_paired", subset)
+            self.assertNotIn("proper_pct", subset)
+            self.assertEqual(subset, {k: row[k] for k in subset})
+            with self.assertRaises(ValueError):
+                p.quality_fields(dict(quality, properly_paired=0), 30)
             for changes in [dict(trial=3), dict(warmup=True), dict(metrics=dict(metrics, left_sha256="x")),
                             dict(quality=dict(quality, eligible_targets=31)),
                             dict(quality=dict(quality, bi90=dict(one_to_one=12, f1_percent=50))),
@@ -105,32 +112,39 @@ class Completeness(unittest.TestCase):
         rows = list(reader)
         runs, aggregates = p.matched(rows)
         self.assertEqual(runs, info["matched_runs"])
-        self.assertEqual(info["status_counts"], dict(ok=23, pending=1, not_submitted=1))
+        self.assertEqual(info["status_counts"], dict(ok=22, pending=1, not_submitted=1))
         self.assertEqual(info["marker_calls"], sum(int(r["n"]) for r in rows if r["status"] == "ok"))
-        self.assertEqual(list(aggregates), ["mintx-v3", p.REP, *p.TOOLS[1:]])
-        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106)
+        self.assertEqual(tuple(aggregates), p.TOOLS)
+        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106+2069)
+        self.assertEqual(tuple(runs), longest.r.RUNS)
+        self.assertEqual([(x["run"], x["tool"]) for x in rows],
+                         [(run, tool) for run in longest.RUNS for tool in p.TOOLS])
         for row in rows:
             if row["status"] in ("pending", "not_submitted"):
                 metadata = {"run", "tool", "trial", "status", "reference_comparison", "job"}
                 self.assertTrue(all(not v for k, v in row.items() if k not in metadata))
         body = (p.plan.ROOT / p.FILES[2]).read_text().split("<!-- results -->")[1].strip()
-        self.assertEqual(body, p.tables(rows, info["asof"], runs, aggregates))
+        with (p.EVIDENCE/"phase1_longest.tsv").open() as f:
+            selected = list(csv.DictReader(f, delimiter="\t"))
+        self.assertEqual(body, longest.tables(rows, selected))
         tables = [block.splitlines() for block in body.split("\n\n") if block.startswith("|")]
-        self.assertEqual(len(tables), 2)
-        for table, width in zip(tables, (15, 16)):
+        self.assertEqual([len(t)-2 for t in tables], [4, 3, 20, 15, 2, 2])
+        for i, (table, width) in enumerate(zip(tables, (15, 14, 17, 16, 17, 16), strict=True)):
             self.assertIn("|F1 90 %|F1 95 %|", table[0])
             self.assertTrue(all(line.count("|") == width+1 for line in table))
+            self.assertEqual("|適正対 %|秒|群 RSS GiB|" in table[0], i % 2 == 0)
+            self.assertEqual("|削減数|削減率 %|" in table[0], i % 2 == 1)
+            for line in table[2:]:
+                self.assertEqual("SRR10584696" in line, i >= 4)
+                self.assertEqual("最長" in line or "代表" in line, i % 2 == 1)
         mintx = [r for r in rows if r["run"] in runs and r["tool"] == "mintx-v3"]
         summary = tables[0][2].split("|")
         self.assertEqual(summary[4:7], [str(sum(int(r[k]) for r in mintx))
                                       for k in ("matches", "records", "partial")])
         group = sum(int(r["sampled_group_rss_bytes"]) for r in mintx)
         self.assertEqual(summary[10], f"{group/len(mintx)/2**30:.2f}")
-        for line, row in zip(tables[1][2:], (r for r in rows if r["status"] == "ok"), strict=True):
-            if row["tool"] == p.REP:
-                self.assertEqual(line.split("|")[10:12], ["—", "—"])
-            else:
-                self.assertEqual(line.split("|")[11], f"{int(row['sampled_group_rss_bytes'])/2**30:.2f}")
+        for line, row in zip(tables[2][2:]+tables[4][2:], (r for r in rows if r["status"] == "ok"), strict=True):
+            self.assertEqual(line.split("|")[12], f"{int(row['sampled_group_rss_bytes'])/2**30:.2f}")
 
     def test_transfer_checks_exact_bytes_even_on_cache_hit(self):
         unit = p.selected(p.RICE, "mintx-v3")

@@ -1,34 +1,13 @@
 {
   "campaign": "mintx-phase1-02e2ce601ec4502842b62776",
-  "files": [
-    "bench/phase1_completeness.py",
-    "bench/test_phase1_completeness.py",
-    "docs/phase1_completeness.md",
-    "docs/evidence/phase1_completeness.tsv",
-    "docs/evidence/phase1_completeness.json",
-    "bench/phase1_representatives.py",
-    "bench/test_phase1_representatives.py",
-    "docs/evidence/phase1_representatives.json"
-  ],
   "version": "0.5.1",
-  "asof": "2026-12-25T16:38:11+09:00",
-  "binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
-  "mount_sha256": "5b6cbb9ec5283f044712767404d81b6b87955dcc63f32a13ce72939a22dc0afd",
-  "qc": {
-    "SRR12023559": "10ac4f915dc08fa9b7d8e2a57ef573589b41d6e19ccd59abd2df62cb68882b2c",
-    "SRR8306012": "2c64defd6720cd7b19daf6275852d3d48805efa837a5bbb191072efd08dd49aa",
-    "SRR9945457": "377e7245b74cd90eeaf7beedb8021d01a83fd0ce671232c35f2c7d641704ba96",
-    "SRR26924267": "fd506c9b818213f02e972c77ab0661cf5b1e5e19055fbbc6b776a5f084818963",
-    "SRR31059543": "5c1bcfbb916d1e948cd6b0e05af883c46a02d62dad98b971a69dce4c6cd12e4a"
-  },
   "source_commit": "a2cc1e759998107add282196491f35a70b1771b1",
   "source_sha256": "09d147d372fcc24b23e1e9e4e4130adb69a0fe8eb1ab082098d231a300cf3e75",
   "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
   "contract_sha256": "defd25008a85138c7854b463558df99f47c849be3e49aba4f34d82c6a2b19d0f",
-  "assembler_version": "0.3.11",
-  "assembler_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
   "owner_sha256": "ccf396fb232810c805e7c5baee2e219fd35f4b82bade939d4ba0b4de157883d3",
   "first_35_receipts_sha256": "f6d9152904ce05869f315c4423a055fd1a802f8d9c2813d831bdac79c467d20a",
+  "mount_sha256": "5b6cbb9ec5283f044712767404d81b6b87955dcc63f32a13ce72939a22dc0afd",
   "lock_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
   "estimator": "mintx-completeness-v2-estimate",
   "lineage": "eukaryota_odb12.2",
@@ -37,29 +16,95 @@
   "lineage_date": "2026-05-13",
   "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
   "n": 125,
-  "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
-  "commands": [
-    "cargo build --release --locked --offline --bin mintx -j 2",
-    "curl -q -fsS https://busco-data.s3.amazonaws.com/file_versions.tsv -o <versions>",
-    "curl -q -fsS https://busco-data.s3.amazonaws.com/lineages/eukaryota_odb12.2.2026-05-13.tar.gz -o <archive>",
-    "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
-    "python3 -BS bench/phase1_completeness.py <work>",
-    "mintx completeness -i <full.fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
-    "python3 -BS -m unittest discover -s bench -p test_phase1_completeness.py",
-    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2",
-    "python3 -BS bench/phase1_representatives.py <work> <minimap2>",
-    "python3 -BS -m unittest discover -s bench -p test_phase1_representatives.py"
-  ],
-  "status_counts": {
-    "ok": 23,
-    "pending": 1,
-    "not_submitted": 1
-  },
+  "asof": "2026-12-25T20:00:01+09:00",
   "matched_runs": [
     "SRR12023559",
     "SRR8306012",
     "SRR9945457",
-    "SRR26924267"
+    "SRR26924267",
+    "SRR31059543"
+  ],
+  "files": [
+    "bench/phase1_completeness.py",
+    "bench/test_phase1_completeness.py",
+    "docs/phase1_completeness.md",
+    "docs/evidence/phase1_completeness.tsv",
+    "docs/evidence/phase1_completeness.json",
+    "bench/phase1_representatives.py",
+    "bench/test_phase1_representatives.py",
+    "docs/evidence/phase1_representatives.json",
+    "bench/phase1_longest.py",
+    "bench/test_phase1_longest.py",
+    "docs/evidence/phase1_longest.tsv",
+    "docs/evidence/phase1_longest.json"
+  ],
+  "cutoff": {
+    "limit": 41,
+    "archived": 40,
+    "pending": "SRR10584696-rnabloom",
+    "job": "137199624",
+    "snapshot_sha256": "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
+  },
+  "previous": {
+    "commit": "deef491b",
+    "asof": "2026-12-25T16:38:11+09:00",
+    "json_sha256": "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5",
+    "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
+    "full_binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
+    "representative_binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41"
+  },
+  "binary_sha256": "85965026ee252aa96fa440cea4f3b9a35aff851f8a1876378ba1df67749121bb",
+  "species": {
+    "SRR12023559": "\u30a4\u30cd\uff08*Oryza sativa*\uff09",
+    "SRR8306012": "*Chlamydomonas reinhardtii*",
+    "SRR9945457": "*Salpingoeca rosetta*",
+    "SRR26924267": "*Tetrahymena thermophila*",
+    "SRR31059543": "*Dictyostelium discoideum*",
+    "SRR10584696": "*Emiliania huxleyi*"
+  },
+  "commands": [
+    "cargo build --release --locked --offline --bin mintx -j 2",
+    "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
+    "make -C <minimap2-2.31> -j2 aarch64=1",
+    "python3 -BS bench/phase1_longest.py <work> <minimap2> <previous/docs/evidence>",
+    "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
+    "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'",
+    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2"
+  ],
+  "tsv_sha256": "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809",
+  "status_counts": {
+    "ok": 22,
+    "not_submitted": 1,
+    "pending": 1
+  },
+  "marker_calls": 2750,
+  "assembler_version": "0.3.11",
+  "assembler_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
+  "qc": {
+    "SRR12023559": "10ac4f915dc08fa9b7d8e2a57ef573589b41d6e19ccd59abd2df62cb68882b2c",
+    "SRR8306012": "2c64defd6720cd7b19daf6275852d3d48805efa837a5bbb191072efd08dd49aa",
+    "SRR9945457": "377e7245b74cd90eeaf7beedb8021d01a83fd0ce671232c35f2c7d641704ba96",
+    "SRR26924267": "fd506c9b818213f02e972c77ab0661cf5b1e5e19055fbbc6b776a5f084818963",
+    "SRR31059543": "5c1bcfbb916d1e948cd6b0e05af883c46a02d62dad98b971a69dce4c6cd12e4a",
+    "SRR10584696": "3cc2f7c5c98bc22308a605b121bc4dba29df06c476c509cba422e7509ac6851a"
+  },
+  "new_full": [
+    {
+      "unit": "SRR31059543-translig.3",
+      "matches_95": 336
+    },
+    {
+      "unit": "SRR31059543-rnabloom.3",
+      "matches_95": 1051
+    },
+    {
+      "unit": "SRR10584696-translig.3",
+      "matches_95": 618
+    },
+    {
+      "unit": "SRR10584696-rnaspades.3",
+      "matches_95": 668
+    }
   ],
   "aggregation": {
     "totals": [
@@ -82,11 +127,5 @@
     ],
     "rss_gib": "sampled_group_rss_bytes / 2^30"
   },
-  "marker_calls": 2875,
-  "evidence": "Rice .1, other eukaryotes .3. Exit 0, ready/accepted/ack agree, staged ZIP absent. Mounted QNAP receipt, ZIP, manifest, members, QC and exact local FASTA verified. Both F1 values verified against one-to-one counts. All full marker IDs and S/D/F/M recounts agree with native summaries. Five paired subsets from graph replays with byte-identical primary FASTAs. Representative rows have no Linux job or resource measurements.",
-  "representatives": {
-    "file": "docs/evidence/phase1_representatives.json",
-    "sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
-    "parent_tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04"
-  }
+  "evidence": "18 full successes reused unchanged after checking pinned TSV, receipts and QC. Only new_full uses the new local binary. Verified archive reports and FASTAs for the 4 new full scores and all 12 longest parents. Rice .1, all other runs .3."
 }

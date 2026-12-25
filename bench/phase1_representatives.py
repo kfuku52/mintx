@@ -30,8 +30,8 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def parents():
-    path = p.EVIDENCE/"phase1_completeness.tsv"
+def parents(evidence=p.EVIDENCE):
+    path = evidence/"phase1_completeness.tsv"
     with path.open() as stream:
         rows = [r for r in csv.DictReader(stream, delimiter="\t") if r["tool"] != p.REP]
     data = "\t".join(p.FIELDS)+"\n" + "".join("\t".join(r[k] for k in p.FIELDS)+"\n" for r in rows)
@@ -55,15 +55,22 @@ def supplement(receipts, unit, info):
     return json.loads(raw), h, extra
 
 
-def verify_parent(receipts, row, info, dest):
-    run = row["run"]
-    unit = p.selected(run, "mintx-v3")
+def eligible_targets(receipts, run, info, dest):
     qc_report, h, eligible = supplement(receipts, "qc-"+run, info)
     qc = p.inputs(run, qc_report, h)
     ids = json.loads(eligible)
     require(qc_report["status"] == "ok" and qc[0] == info["qc"][run] and len(ids) == qc[1]
+            and all(isinstance(key, str) and key for key in ids)
             and ids == sorted(set(ids)) and h["extra_sha256"] == qc_report["expression"]["eligible_sha256"],
             "QC targets")
+    (dest/"eligible.json").write_bytes(eligible)
+    return qc, h
+
+
+def verify_parent(receipts, row, info, dest):
+    run = row["run"]
+    unit = p.selected(run, "mintx-v3")
+    qc, _ = eligible_targets(receipts, run, info, dest)
     report, h, commands = supplement(receipts, unit, info)
     rec = receipts[unit]
     original = p.original(run, "mintx-v3", report, h, qc)
@@ -75,7 +82,6 @@ def verify_parent(receipts, row, info, dest):
     require(cmd["command"] == report["metrics"]["command"] and shlex.split(cmd["command"]) == ARCHIVED
             and cmd["assembly_sha256"] == row["assembly_sha256"] and report["versions"]["minimap2"][1] == MM,
             "frozen parameters")
-    (dest/"eligible.json").write_bytes(eligible)
     return report, h["extra_sha256"]
 
 

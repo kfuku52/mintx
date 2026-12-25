@@ -225,7 +225,7 @@ def original(run, tool, report, header, qc):
                 **quality_fields(report["quality"], qc[1]))
 
 
-def quality_fields(q, eligible):
+def quality_fields(q, eligible, *, remapped=True):
     records, targets = q["records"], q["eligible_targets"]
     require(records > 0 and targets == eligible, "report denominators")
     for cutoff in ("bi90", "bi95"):
@@ -234,16 +234,19 @@ def quality_fields(q, eligible):
         require(0 <= count <= min(records, targets) and
                 math.isclose(metric["f1_percent"], 200*count/(records+targets)), cutoff + " scores")
     matches = q["bi90"]["one_to_one"]
-    chimera, proper = int(q["chimera_candidate_sequences"]), q["properly_paired"]
+    chimera = int(q["chimera_candidate_sequences"])
     require(0 <= q["partial"] <= records - matches and 0 <= chimera <= records
-            and 0 <= proper <= 2*plan.TARGET
-            and math.isclose(chimera/records, float(q["chimera_candidate_rate"]), abs_tol=1e-8)
-            and math.isclose(proper/(2*plan.TARGET), q["properly_paired_fraction"]), "report scores")
-    return dict(records=records,
-                targets=targets, matches=matches, f1=f"{q['bi90']['f1_percent']:.8f}",
-                f1_95=f"{q['bi95']['f1_percent']:.8f}", partial=q["partial"],
-                chimera_candidates=chimera, chimera_pct=f"{100*chimera/records:.6f}",
-                properly_paired=proper, proper_pct=f"{100*q['properly_paired_fraction']:.5f}")
+            and math.isclose(chimera/records, float(q["chimera_candidate_rate"]), abs_tol=1e-8),
+            "report scores")
+    result = dict(records=records, targets=targets, matches=matches, f1=f"{q['bi90']['f1_percent']:.8f}",
+                  f1_95=f"{q['bi95']['f1_percent']:.8f}", partial=q["partial"],
+                  chimera_candidates=chimera, chimera_pct=f"{100*chimera/records:.6f}")
+    if remapped:
+        proper = q["properly_paired"]
+        require(0 <= proper <= 2*plan.TARGET and
+                math.isclose(proper/(2*plan.TARGET), q["properly_paired_fraction"]), "proper pairs")
+        result.update(properly_paired=proper, proper_pct=f"{100*q['properly_paired_fraction']:.5f}")
+    return result
 
 
 def recount(summary, markers, ids, code, records):
@@ -294,7 +297,7 @@ def score(work, binary_hash, lineage, ids, fasta, row):
     row.update(summary_sha256=hashes[0], marker_sha256=hashes[1])
 
 
-def collect(work):
+def scorer(work):
     binary = work/"target/release/mintx"
     lineage = work/f"{LINEAGE}.{DATE}.tar.gz"
     require(plan.source_hash(plan.source_files()) == SOURCE and
@@ -304,6 +307,12 @@ def collect(work):
     with tarfile.open(lineage) as tar:
         ids = {Path(m.name).stem for m in tar if m.name.endswith(".hmm")}
     require(len(ids) == N, "wrong marker inventory")
+    return binary_hash, lineage, ids
+
+
+def collect(work):
+    binary = work/"target/release/mintx"
+    binary_hash, lineage, ids = scorer(work)
     state = snapshot()
     asof = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).isoformat(timespec="seconds")
     receipts = state["receipts"]
@@ -354,6 +363,11 @@ TOTALS = ("matches", "records", "partial")
 MEANS = "f1 f1_95 chimera_pct proper_pct seconds sampled_group_rss_bytes C_pct S_pct D_pct F_pct M_pct".split()
 
 
+def aggregate(group, means):
+    totals = {k: sum(int(row[k]) for row in group) for k in TOTALS}
+    return totals | {k: fmean(float(row[k]) for row in group) for k in means}
+
+
 def matched(rows):
     cells = {}
     for r in rows:
@@ -372,10 +386,8 @@ def matched(rows):
     if runs:
         for tool in ((TOOLS[0], REP, *TOOLS[1:]) if paired else TOOLS):
             group = [cells[run, tool] for run in runs]
-            totals = {k: sum(int(row[k]) for row in group) for k in TOTALS}
-            means = {k: fmean(float(row[k]) for row in group) for k in MEANS
-                     if tool != REP or k not in ("seconds", "sampled_group_rss_bytes")}
-            aggregates[tool] = totals | means
+            means = [k for k in MEANS if tool != REP or k not in ("seconds", "sampled_group_rss_bytes")]
+            aggregates[tool] = aggregate(group, means)
     return runs, aggregates
 
 

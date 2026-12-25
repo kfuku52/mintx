@@ -75,15 +75,24 @@ class Representatives(unittest.TestCase):
             replay.transitions(before, dict(after, g="S"))
 
     def test_published_pairing_and_parent_identity(self):
-        parents, info = replay.parents()
+        info = replay.read(p.EVIDENCE/"phase1_longest.json")
+        with (p.EVIDENCE/"phase1_completeness.tsv").open() as f:
+            parents = [r for r in csv.DictReader(f, delimiter="\t") if r["run"] in replay.RUNS]
         self.assertEqual(len(parents), 20)
         path = p.EVIDENCE/"phase1_representatives.json"
         evidence = json.loads(path.read_bytes())
         self.assertEqual(evidence["parent_tsv_sha256"], replay.BASE)
-        self.assertEqual(evidence["files"], info["files"])
+        self.assertEqual(evidence["files"], info["files"][:len(evidence["files"])])
+        self.assertEqual(evidence["asof"], info["previous"]["asof"])
         self.assertEqual(p.sha(path), info["representatives"]["sha256"])
-        with (p.EVIDENCE/"phase1_completeness.tsv").open() as f:
-            rows = list(csv.DictReader(f, delimiter="\t"))
+        with (p.EVIDENCE/"phase1_longest.tsv").open() as f:
+            reps = {r["run"]: r for r in csv.DictReader(f, delimiter="\t")
+                    if r["tool"] == p.REP and r["status"] == "ok"}
+        rows = []
+        for parent in parents:
+            rows.append(parent)
+            if parent["tool"] == "mintx-v3":
+                rows.append(reps[parent["run"]])
         self.assertEqual(len(rows), 25)
         indices = [i for i, r in enumerate(rows) if r["tool"] == "mintx-v3"]
         self.assertEqual(tuple(rows[i]["run"] for i in indices), replay.RUNS)
