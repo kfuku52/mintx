@@ -2,6 +2,7 @@
 
 mod abundance;
 mod compact;
+pub mod completeness;
 mod counting;
 mod filters;
 pub mod genetic_code;

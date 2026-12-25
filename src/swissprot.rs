@@ -97,6 +97,14 @@ struct DbEnsureArgs {
     #[arg(value_enum)]
     resource: DbResource,
 
+    /// Versioned BUSCO lineage name, local directory or tar.gz for completeness.
+    #[arg(long, required_if_eq("resource", "completeness"))]
+    lineage: Option<String>,
+
+    /// Cooperative RSS budget for the completeness index, e.g. 2G.
+    #[arg(long, value_name = "SIZE")]
+    max_memory: Option<mintx_v3::MemoryLimit>,
+
     /// Shared MinTx DB directory. Defaults to MINTX_DB_DIR, XDG cache, or ~/.cache/mintx/db.
     #[arg(long)]
     db_dir: Option<PathBuf>,
@@ -140,6 +148,7 @@ struct DbEnsureArgs {
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 enum DbResource {
+    Completeness,
     Swissprot,
 }
 
@@ -330,7 +339,31 @@ pub fn run(args: SwissProtArgs) -> Result<()> {
 pub fn run_db(args: DbArgs) -> Result<()> {
     match args.command {
         DbCommand::Ensure(args) => match args.resource {
+            DbResource::Completeness => {
+                ensure!(!args.diamond_db, "--diamond-db is for swissprot");
+                let db = crate::db::ensure(
+                    args.lineage.as_deref().context("missing --lineage")?,
+                    args.db_dir.as_deref(),
+                    args.no_auto_download_db,
+                    Duration::from_secs(args.db_lock_timeout_secs),
+                    Duration::from_millis(args.db_lock_poll_ms),
+                    args.max_memory.unwrap_or_default(),
+                )?;
+                eprintln!(
+                    "mintx: completeness {} {} markers={} sha256={}",
+                    db.index.name(),
+                    db.index.creation_date(),
+                    db.index.marker_count(),
+                    db.source
+                );
+                Ok(())
+            }
             DbResource::Swissprot => {
+                ensure!(args.lineage.is_none(), "--lineage is for completeness");
+                ensure!(
+                    args.max_memory.is_none(),
+                    "--max-memory is for completeness"
+                );
                 let resource = ensure_swissprot(SwissProtEnsureOptions {
                     db_dir: args.db_dir,
                     fasta: None,
@@ -717,7 +750,7 @@ fn resolve_swissprot_paths(db_dir: Option<&Path>, release: &str) -> Result<Swiss
     })
 }
 
-fn resolve_db_root(db_dir: Option<&Path>) -> Result<PathBuf> {
+pub(crate) fn resolve_db_root(db_dir: Option<&Path>) -> Result<PathBuf> {
     if let Some(path) = db_dir {
         return Ok(path.to_path_buf());
     }
@@ -2380,7 +2413,11 @@ fn command_available(command: &str) -> bool {
 
 /// Keep the file inode stable. Closing the handle (including on process exit)
 /// releases its kernel lock; removing its pathname could admit a second writer.
-fn acquire_cache_lock(old_path: &Path, timeout: Duration, poll: Duration) -> Result<File> {
+pub(crate) fn acquire_cache_lock(
+    old_path: &Path,
+    timeout: Duration,
+    poll: Duration,
+) -> Result<File> {
     let path = old_path.with_extension("flock");
     reject_symlink(&path)?;
     let file = OpenOptions::new()

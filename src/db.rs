@@ -1,0 +1,360 @@
+//! BUSCO lineage acquisition and content-addressed local imports.
+use crate::swissprot::{acquire_cache_lock, resolve_db_root};
+use anyhow::{ensure, Context, Result};
+use flate2::read::MultiGzDecoder;
+use mintx_v3::{
+    completeness::{
+        check_index_size, check_memory, valid_date, valid_name, Builder, Index, FORMAT,
+    },
+    MemoryLimit,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, BufReader, Read, Write},
+    path::{Component, Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+const BASE: &str = "https://busco-data.ezlab.org/v5/data";
+const TABLES: [&str; 5] = [
+    "dataset.cfg",
+    "ancestral",
+    "ancestral_variants",
+    "scores_cutoff",
+    "lengths_cutoff",
+];
+
+pub struct Resource {
+    pub index: Index,
+    pub source: String,
+}
+
+pub fn ensure(
+    lineage: &str,
+    dir: Option<&Path>,
+    offline: bool,
+    timeout: Duration,
+    poll: Duration,
+    memory: MemoryLimit,
+) -> Result<Resource> {
+    check_memory(memory, "completeness startup")?;
+    let local = Path::new(lineage);
+    let root = resolve_db_root(dir)?;
+    let cache = root.join("completeness").join(FORMAT);
+    let locks = root.join("locks");
+    let local_hash = local
+        .try_exists()?
+        .then(|| fingerprint(local))
+        .transpose()?;
+    let key = if let Some(hash) = &local_hash {
+        format!("local-{hash}")
+    } else {
+        ensure!(
+            valid_name(lineage),
+            "expected a local lineage directory, tar.gz, or versioned lineage name ending in _odb12 or _odb12.2"
+        );
+        lineage.to_owned()
+    };
+    let path = cache.join(format!("{key}.idx"));
+    // Atomic replacement lets readers use a valid, even read-only, index
+    // without waiting for a lock. Retry under lock on a miss.
+    let cached = |locked: bool| -> Result<Option<Resource>> {
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let meta = fs::symlink_metadata(&path)?;
+        ensure!(
+            meta.is_file(),
+            "expected regular index file {}",
+            path.display()
+        );
+        // A budget failure should never trigger a download.
+        check_index_size(memory, meta.len())?;
+        match read_cache(&path, &key) {
+            Ok(resource) => {
+                check_memory(memory, "loading completeness index")?;
+                Ok(Some(resource))
+            }
+            Err(error) => {
+                if locked {
+                    eprintln!(
+                        "warning: unusable completeness index {}: {error:#}",
+                        path.display()
+                    );
+                }
+                Ok(None)
+            }
+        }
+    };
+    if let Some(resource) = cached(false)? {
+        return Ok(resource);
+    }
+    fs::create_dir_all(&locks)?;
+    let _lock = acquire_cache_lock(
+        &locks.join(format!("completeness_{key}.lock")),
+        timeout,
+        poll,
+    )?;
+    if let Some(resource) = cached(true)? {
+        return Ok(resource);
+    }
+    fs::create_dir_all(&cache)?;
+    let (index, source) = if let Some(source) = local_hash {
+        let index = if local.is_dir() {
+            directory(local, memory)?
+        } else {
+            archive(local, memory)?
+        };
+        ensure!(
+            fingerprint(local)? == source,
+            "lineage changed while indexing"
+        );
+        (index, source)
+    } else {
+        ensure!(
+            !offline,
+            "no valid cached {lineage} index and --no-auto-download-db was set"
+        );
+        download(lineage, &cache, memory)?
+    };
+    let mut temp = NamedTempFile::new_in(&cache)?;
+    let mut bytes = source.as_bytes().to_vec();
+    index.write(&mut bytes)?;
+    check_memory(memory, "serializing completeness index")?;
+    let checksum = Sha256::new()
+        .chain_update(key.as_bytes())
+        .chain_update(&bytes)
+        .finalize();
+    temp.write_all(&bytes)?;
+    temp.write_all(&checksum)?;
+    temp.as_file().sync_all()?;
+    temp.persist(&path)?;
+    eprintln!(
+        "mintx: installed {} {} ({} markers) at {}",
+        index.name(),
+        index.creation_date(),
+        index.marker_count(),
+        path.display()
+    );
+    Ok(Resource { index, source })
+}
+
+fn read_cache(path: &Path, key: &str) -> Result<Resource> {
+    let bytes = fs::read(path)?;
+
+    let split = bytes
+        .len()
+        .checked_sub(32)
+        .context("truncated completeness index")?;
+    let (data, checksum) = bytes.split_at(split);
+    let digest = Sha256::new()
+        .chain_update(key.as_bytes())
+        .chain_update(data)
+        .finalize();
+    ensure!(
+        digest[..] == *checksum,
+        "completeness index checksum mismatch"
+    );
+    let (source, payload) = data.split_at_checked(64).context("missing source digest")?;
+    let source = std::str::from_utf8(source)?.to_string();
+    ensure!(
+        source.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid source digest"
+    );
+    let index = Index::decode(payload)?;
+    ensure!(
+        key == index.name() || key == format!("local-{source}"),
+        "wrong cached lineage"
+    );
+    Ok(Resource { index, source })
+}
+
+fn curl(relative: &str, dir: &Path) -> Result<NamedTempFile> {
+    let out = NamedTempFile::new_in(dir)?;
+    let status = Command::new("curl")
+        .args([
+            "-q",
+            "-fL",
+            "--proto",
+            "=https",
+            "--retry",
+            "3",
+            "--connect-timeout",
+            "30",
+            "-o",
+        ])
+        .arg(out.path())
+        .arg(format!("{BASE}/{relative}"))
+        .status()
+        .context("failed to launch curl")?;
+    ensure!(status.success(), "curl failed for {relative} ({status})");
+    Ok(out)
+}
+
+fn version<'a>(data: &'a str, name: &str) -> Result<(&'a str, &'a str)> {
+    let mut version = None;
+    for line in data.lines() {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        if fields.first() == Some(&name) && fields.last() == Some(&"lineages") {
+            ensure!(
+                version.is_none()
+                    && fields.len() >= 4
+                    && valid_date(fields[1])
+                    && fields[2].len() == 32
+                    && fields[2].bytes().all(|c| c.is_ascii_hexdigit()),
+                "invalid file_versions.tsv entry for {name}"
+            );
+            version = Some((fields[1], fields[2]));
+        }
+    }
+    version.with_context(|| format!("no lineage {name} in file_versions.tsv"))
+}
+
+fn download(name: &str, dir: &Path, memory: MemoryLimit) -> Result<(Index, String)> {
+    let versions = curl("file_versions.tsv", dir)?;
+    let data = fs::read_to_string(versions.path())?;
+    let (date, expected) = version(&data, name)?;
+    let tar = curl(&format!("lineages/{name}.{date}.tar.gz"), dir)?;
+    let mut md5 = md5::Context::new();
+    io::copy(&mut File::open(tar.path())?, &mut md5)?;
+    ensure!(
+        format!("{:x}", md5.finalize()).eq_ignore_ascii_case(expected),
+        "lineage MD5 mismatch for {name}"
+    );
+    let index = archive(tar.path(), memory)?;
+    ensure!(
+        index.name() == name && index.creation_date() == date,
+        "lineage metadata disagrees with file_versions.tsv"
+    );
+    Ok((index, fingerprint(tar.path())?))
+}
+
+fn files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for table in TABLES {
+        if dir.join(table).try_exists()? {
+            files.push(table.into());
+        }
+    }
+    let hmms = dir.join("hmms");
+    ensure!(
+        fs::symlink_metadata(&hmms)?.is_dir(),
+        "expected hmms directory"
+    );
+    for entry in fs::read_dir(hmms)? {
+        let path = Path::new("hmms").join(entry?.file_name());
+        if path.extension().is_some_and(|s| s == "hmm") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn fingerprint(path: &Path) -> Result<String> {
+    let mut sha = Sha256::new();
+    if path.is_dir() {
+        for file in files(path)? {
+            let full = path.join(&file);
+            let meta = fs::symlink_metadata(&full)?;
+            ensure!(meta.is_file(), "expected regular file {}", full.display());
+            sha.update(file.as_os_str().as_encoded_bytes());
+            sha.update([0]);
+            sha.update(meta.len().to_le_bytes());
+            io::copy(&mut File::open(full)?, &mut sha)?;
+        }
+    } else {
+        ensure!(path.is_file(), "expected regular lineage archive");
+        io::copy(&mut File::open(path)?, &mut sha)?;
+    }
+    Ok(format!("{:x}", sha.finalize()))
+}
+
+fn directory(dir: &Path, memory: MemoryLimit) -> Result<Index> {
+    let mut builder = Builder::default();
+    for file in files(dir)? {
+        builder.add(
+            file.to_str().context("non-UTF8 lineage path")?,
+            fs::read_to_string(dir.join(&file))?,
+        )?;
+        check_memory(memory, "reading lineage")?;
+    }
+    builder.build(memory)
+}
+
+fn archive(path: &Path, memory: MemoryLimit) -> Result<Index> {
+    let reader = MultiGzDecoder::new(BufReader::new(File::open(path)?));
+    let mut tar = tar::Archive::new(reader);
+    let mut builder = Builder::default();
+    let mut root = None;
+    for entry in tar.entries()? {
+        let mut entry = entry?;
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_dir() || kind.is_file(),
+            "unsupported archive entry type"
+        );
+        let path = entry.path()?;
+        ensure!(
+            path.components()
+                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+                && !path.to_string_lossy().contains('\\'),
+            "unsafe archive path"
+        );
+        if kind.is_dir() {
+            continue;
+        }
+        // Read selected entries directly. No archive path is ever used to
+        // create a file. Require a single root, or a flat archive.
+        let path = path.strip_prefix(".").unwrap_or(&path);
+        let file = path
+            .file_name()
+            .and_then(|f| f.to_str())
+            .context("invalid archive filename")?;
+        let (base, relative) = if TABLES.contains(&file) {
+            (path.parent(), file.to_owned())
+        } else if file.ends_with(".hmm")
+            && path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|p| p == "hmms")
+        {
+            (path.parent().and_then(Path::parent), format!("hmms/{file}"))
+        } else {
+            continue;
+        };
+        let base = base.context("invalid lineage root")?;
+        ensure!(
+            base.components().count() <= 1 && root.get_or_insert_with(|| base.to_owned()) == base,
+            "mixed lineage archive roots"
+        );
+        let limit = if relative.starts_with("hmms/") {
+            64 << 20
+        } else {
+            512 << 20
+        };
+        ensure!(entry.size() <= limit, "oversized lineage entry {relative}");
+        let mut text = String::new();
+        entry.read_to_string(&mut text)?;
+        builder.add(&relative, text)?;
+        check_memory(memory, "reading lineage archive")?;
+    }
+    // Consume gzip trailer(s) too, so a CRC/truncation error isn't lost
+    // when the tar parser stops at the first zero block.
+    io::copy(&mut tar.into_inner(), &mut io::sink())?;
+    let index = builder.build(memory)?;
+    if let Some(name) = root
+        .as_deref()
+        .and_then(Path::to_str)
+        .filter(|s| valid_name(s))
+    {
+        ensure!(
+            name == index.name(),
+            "lineage archive root disagrees with dataset.cfg"
+        );
+    }
+    Ok(index)
+}

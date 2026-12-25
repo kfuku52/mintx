@@ -1,5 +1,7 @@
 mod accession;
 mod assembler;
+mod completeness;
+mod db;
 mod simulate;
 mod swissprot;
 
@@ -91,6 +93,8 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Estimate conserved marker completeness in transcripts and an optional subset.
+    Completeness(completeness::Args),
     /// Assemble short reads, long RNA inserts or matched libraries.
     Assemble(Box<assembler::AssembleArgs>),
     /// Estimate fragment counts and TPM against a fixed transcript FASTA (experimental).
@@ -244,6 +248,7 @@ enum Command {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Completeness(args) => completeness::run(args),
         Command::Assemble(args) => assembler::run(*args),
         Command::LongQuant {
             download,

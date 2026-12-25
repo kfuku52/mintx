@@ -2,7 +2,7 @@
 
 Start with the [paired FASTQ example](../README.md#quick-start-with-paired-fastq) to produce a transcript FASTA and a run report. To try MinTx without your own reads, use the [synthetic smoke test](#synthetic-smoke-test).
 
-[Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#experimental-quantification) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
+[Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#experimental-quantification) · [Marker completeness](completeness.md) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
 
 ## Installation and requirements
 
@@ -47,7 +47,7 @@ For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-qu
 
 Without a memory budget, the graph stays in RAM. The default `--fragment-storage auto` moves large fragment buffers to temporary files. To reproduce the earlier storage and depth settings, use `--fragment-storage memory --high-depth off`.
 
-On Linux and macOS, `--max-memory 8G` sets a [process memory budget](v3.md#run) for `assemble`, `quant` or `long-quant`. Short-read assembly and quantification can move large tables to disk. Use `--scratch-dir DIR` to choose an existing directory on a local SSD for short reads.
+On Linux and macOS, `--max-memory 8G` sets a [process memory budget](v3.md#run) for `assemble`, `quant`, `long-quant` or `completeness`. Short-read assembly and quantification can move large tables to disk. Use `--scratch-dir DIR` to choose an existing directory on a local SSD for short reads.
 
 MinTx checks the resident set size (RSS) periodically and can temporarily exceed the budget. The remaining data, including long-read indexes, must fit in RAM. Use a scheduler or operating system limit if you need a hard cap.
 
@@ -121,6 +121,10 @@ mintx select --transcripts catalog.fa.gz --support counts.tsv.gz --max-records 1
 mintx quant --transcripts catalog.fa.gz -1 R1.fq.gz -2 R2.fq.gz \
   --max-bases 15000000000 -o first-15Gb.tsv.gz
 ```
+
+## Estimate transcriptome completeness
+
+Use [`mintx completeness`](completeness.md) to estimate conserved marker recovery from a transcript FASTA. Add `--representatives reps.fa` to see which markers change from duplicated to single-copy or lose complete support after selection. This optional analysis leaves assembly and selection unchanged.
 
 ## Optional Swiss-Prot annotation
 
