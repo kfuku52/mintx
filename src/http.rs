@@ -191,30 +191,31 @@ fn checked(
     }))
 }
 
-fn io_kind(error: &anyhow::Error) -> Option<io::ErrorKind> {
+fn io_error(error: &anyhow::Error) -> Option<&io::Error> {
     match error.downcast_ref::<ureq::Error>() {
-        Some(ureq::Error::Io(e)) => Some(e.kind()),
-        _ => error.downcast_ref::<io::Error>().map(io::Error::kind),
+        Some(ureq::Error::Io(e)) => Some(e),
+        _ => error.downcast_ref::<io::Error>(),
     }
 }
 
-// A short response or a retryable HTTP status isn't evidence of a connection failure.
-fn transport_failure(error: &anyhow::Error) -> bool {
+// An I/O EOF is a disconnect only before the first body byte.
+fn transport_failure(error: &anyhow::Error, before_body: bool) -> bool {
     use io::ErrorKind::*;
     use ureq::Error::*;
     matches!(
         error.downcast_ref::<ureq::Error>(),
         Some(Timeout(_) | ConnectionFailed)
-    ) || matches!(
-        io_kind(error),
-        Some(TimedOut | ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe)
-    )
+    ) || io_error(error).is_some_and(|e| match e.kind() {
+        TimedOut | ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe => true,
+        UnexpectedEof => before_body && !e.get_ref().is_some_and(|e| e.is::<curl::ResponseError>()),
+        _ => false,
+    })
 }
 
 fn transient(error: &anyhow::Error) -> bool {
     use ureq::Error::*;
-    transport_failure(error)
-        || io_kind(error) == Some(io::ErrorKind::UnexpectedEof)
+    transport_failure(error, false)
+        || io_error(error).is_some_and(|e| e.kind() == io::ErrorKind::UnexpectedEof)
         || matches!(
             error.downcast_ref::<ureq::Error>(),
             Some(StatusCode(408 | 429 | 500..=599) | Protocol(_) | HostNotFound)
@@ -273,6 +274,18 @@ mod curl {
     #[derive(Clone)]
     pub(super) struct BodyOnly;
 
+    // These retryable curl failures do not imply that the peer disconnected.
+    #[derive(Debug)]
+    pub(super) struct ResponseError(std::process::ExitStatus);
+
+    impl std::fmt::Display for ResponseError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "MINTX_CURL failed ({})", self.0)
+        }
+    }
+
+    impl std::error::Error for ResponseError {}
+
     struct Pipe(Child);
 
     impl Drop for Pipe {
@@ -293,7 +306,13 @@ mod curl {
                         Some(7) => io::ErrorKind::ConnectionRefused,
                         Some(28) => io::ErrorKind::TimedOut,
                         Some(55 | 56) => io::ErrorKind::ConnectionAborted,
-                        Some(6 | 18 | 52 | 92) => io::ErrorKind::UnexpectedEof,
+                        Some(52) => io::ErrorKind::UnexpectedEof,
+                        Some(6 | 18 | 92) => {
+                            return Err(io::Error::new(
+                                io::ErrorKind::UnexpectedEof,
+                                ResponseError(status),
+                            ));
+                        }
                         Some(33 | 36) => io::ErrorKind::Unsupported,
                         _ => io::ErrorKind::InvalidData,
                     };

@@ -214,9 +214,10 @@ MinTx can restart from zero once.
 Successful ranges need no retry delay. A failed request counts as a stall
 if it adds less than 1 MiB beyond the furthest saved offset. MinTx normally
 stops after four consecutive stalls. If every stall is a connection failure
-such as a timeout or refusal, MinTx allows eight stalls. Retry delays start
-at one second and double up to 30 seconds. A permanent error skips the
-delay and MinTx tries another mirror if available.
+such as a timeout, refusal or disconnect before the first body byte, MinTx
+allows eight stalls. A short body or invalid range keeps the four-stall
+limit. Retry delays start at one second and double up to 30 seconds. A
+permanent error skips the delay and MinTx tries another mirror if available.
 
 Each file still has a limit of 32 failed requests and a 24-hour transfer
 deadline. Only files that match both size and MD5 receive their final names.
