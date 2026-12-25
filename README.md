@@ -10,7 +10,7 @@
 **MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
 
 <p align="center">
-  <img src="docs/assets/workflow.svg" alt="MinTx assembles RNA-seq reads from SRA or local files into a transcript FASTA catalog. Optional analyses include representative selection, completeness evaluation, Swiss-Prot annotation and quantification." width="100%">
+  <img src="docs/assets/workflow.svg" alt="MinTx assembles SRA or local reads into transcripts. Optional analyses select representatives, assess marker completeness in both sets, quantify all transcripts and annotate representatives with Swiss-Prot matches." width="100%">
 </p>
 
 MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
@@ -45,6 +45,27 @@ mintx assemble -t 4 \
 ```
 
 MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and saves settings, counts and timings in `report.tsv`.
+
+## SRA accession workflow
+
+[DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127) is a paired-end *Arabidopsis thaliana* RNA-seq run. Start in an empty directory with [libncbi-vdb](docs/read_inputs.md#sra-setup) installed and `curl` and DIAMOND on `PATH`.
+
+MinTx fetches the full SRA Lite archive (~662 MB, simplified quality scores), BUSCO lineage and Swiss-Prot on demand.
+
+```bash
+mintx assemble -i DRR016127 --sra-lite -t 4 \
+  -o transcripts.fa --representatives reps.fa --representative-map groups.tsv \
+  --lineage embryophyta_odb12.2 --completeness-out completeness.tsv \
+  --quant-out counts.tsv --representative-quant group-counts.tsv &&
+mintx swissprot annotate --query reps.fa --evidence-out swissprot.tsv \
+  --diamond-threads 4
+```
+
+`assemble` selects one representative per group, estimates marker completeness for both sets, quantifies the full catalogue and sums counts and TPM by group. `swissprot annotate` reports Swiss-Prot matches for representatives.
+
+With downloads excluded, the two commands took 92 s including index construction (MinTx 0.5.0, DIAMOND 2.2.6, four threads on an Apple M2 Max). This run used a local BUSCO lineage archive.
+
+If the first lineage download times out, replace `embryophyta_odb12.2` with the [path to the downloaded `.tar.gz` file](docs/completeness.md).
 
 ## Comparison on real RNA-seq data
 
