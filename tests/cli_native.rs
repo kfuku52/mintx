@@ -233,3 +233,64 @@ fn common_seeds_need_diagonal_support_and_significant_alignment() {
         .collect();
     assert_eq!(subjects, ["p0000", "p0001", "p0002", "p0003", "p0004"]);
 }
+
+#[test]
+fn composition_bias_discounts_a_shuffle_but_keeps_short_and_gapped_matches() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    // Synthetic hydrophobic sequence. Stride 13 permutes all 160 residues.
+    // Without composition adjustment the shuffle scores 141 raw (58.92 bits),
+    // well above the shorter exact match's 98 raw (42.36 bits).
+    let biased = "LFIIVVITILSAIILSISASVVGSGLIVSFIVSGTSLLAIVSFIIVLFVVVGAIISVTVFLFVGSGGVFFVVVIVIVFVI\
+                  ILVSTVTAVIAALLSALLLFIIFFASTSILVFISTVVFVFSVVGLALTLSISLILVTIGSLVLLGTSIGLTFTLTFILGF";
+    let shuffled: String = (0..biased.len())
+        .map(|i| biased.as_bytes()[13 * i % biased.len()] as char)
+        .collect();
+    let inserted = format!("{}RRE{}", &biased[..80], &biased[80..]);
+    let short = &PEPTIDE[..18];
+    fs::write(
+        dir.join("db.fa"),
+        format!(">long\n{biased}\n>short\n{short}\n"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("tx.fa"),
+        format!(
+            ">shuffle\n{}\n>insertion\n{}\n>exact\n{}\n",
+            dna(&shuffled),
+            dna(&inserted),
+            dna(short)
+        ),
+    )
+    .unwrap();
+
+    let output = run(dir, "db.fa", &[]);
+    let hits: Vec<_> = output
+        .lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .collect();
+    assert_eq!(hits.len(), 2, "{output}");
+    assert_eq!(
+        hits[0][..10],
+        [
+            "insertion",
+            "long",
+            "98.160",
+            "163",
+            "0",
+            "1",
+            "1",
+            "489",
+            "1",
+            "160"
+        ]
+    );
+    // M(0.3176 / 2) = 1.057706 gives a penalty of 0.176645 per pair.
+    // The full gap cost gives floor(713 / 2 - 160 * 0.176645) - 14 = 314.
+    assert_eq!(hits[0][10..12], ["2.763007e-33", "125.560899"]);
+    assert_eq!(
+        hits[1][..10],
+        ["exact", "short", "100.000", "18", "0", "0", "1", "54", "1", "18"]
+    );
+    assert_eq!(hits[1][11], "42.357791");
+}

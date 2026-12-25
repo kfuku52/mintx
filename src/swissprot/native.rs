@@ -278,7 +278,7 @@ fn seeds(query: &[u8]) -> impl Iterator<Item = (usize, &[u8], bool)> {
 // https://trace.ncbi.nlm.nih.gov/IEB/ToolBox/CPP_DOC/doxyhtml/blast__stat_8c_source.html
 // B = (lambda*S - ln K) / ln 2, E = m*n*2^(-B). Approximate m by
 // the total translated length across all six frames, n by database residues.
-// No finite-size correction or composition-specific score adjustment.
+// Use the score after composition adjustment, without a finite-size correction.
 // Counting all frames and ignoring edge losses is conservative.
 const LAMBDA: f64 = 0.267;
 const K: f64 = 0.041;
@@ -295,6 +295,89 @@ impl SearchSpace {
     fn minimum_score(&self) -> i32 {
         ((K * self.0 / MAX_E).ln() / LAMBDA).ceil() as i32
     }
+}
+
+// Robinson & Robinson (1991) background frequencies in BLOSUM62 order.
+// The positive ungapped root for this background is about 0.3176, distinct
+// from the gapped lambda used to convert scores to bits above.
+const BACKGROUND: [f64; 20] = [
+    0.07805, 0.05129, 0.04487, 0.05364, 0.01925, 0.04264, 0.06295, 0.07377, 0.02199, 0.05142,
+    0.09019, 0.05744, 0.02243, 0.03856, 0.05203, 0.07120, 0.05841, 0.01330, 0.03216, 0.06441,
+];
+const UNGAPPED_LAMBDA: f64 = 0.3176;
+
+fn composition(span: &[u8]) -> ([f64; 20], bool) {
+    let mut counts = [0.0; 20];
+    for &aa in span {
+        // Ambiguities and stops still contribute their original alignment scores.
+        if aa < 20 {
+            counts[aa as usize] += 1.0;
+        }
+    }
+    // Smooth with one background observation per amino acid on average.
+    // Short homologues share sampling noise, so also use the smoothed
+    // frequencies p for the likelihood ratio G = 2 N sum p_i ln(p_i / b_i).
+    // The chi-square(19) 95th percentile is a heuristic guard for ordinary
+    // variation, especially with sparse counts. It gives no hit P-value.
+    const PRIOR: f64 = 20.0;
+    let total = counts.iter().sum::<f64>() + PRIOR;
+    let mut divergence = 0.0;
+    for (p, b) in counts.iter_mut().zip(BACKGROUND) {
+        *p = (*p + PRIOR * b) / total;
+        divergence += *p * (*p / b).ln();
+    }
+    (counts, 2.0 * total * divergence > 30.14)
+}
+
+// Inspired by Schäffer et al. (2001), doi:10.1093/nar/29.14.2994, and
+// https://blast.ncbi.nlm.nih.gov/doc/blast-topics/blastsearchparams.html
+// This is a one-pass approximation on the two aligned spans. Return (r, d)
+// for S' = r S - d per residue pair. We rescore the existing path without
+// reoptimizing it or fitting new gapped statistics.
+fn composition_adjustment(query: &[u8], subject: &[u8]) -> (f64, f64) {
+    let (p, query_biased) = composition(query);
+    let (q, subject_biased) = composition(subject);
+    if !query_biased && !subject_biased {
+        return (1.0, 0.0);
+    }
+
+    // Under independent draws, P(S = s) = sum_{B_ij = s} p_i q_j.
+    // Bin once by BLOSUM62 score (-4..11) for the root search.
+    let mut prob = [0.0; 16];
+    for (row, pi) in BLOSUM62.iter().zip(p) {
+        for (&s, qj) in row.iter().zip(q) {
+            prob[(s + 4) as usize] += pi * qj;
+        }
+    }
+    // M(lambda) = E[exp(lambda S)]. With x = exp(lambda), evaluate
+    // x^4 M(lambda) as a polynomial to account for the -4 bin offset.
+    let moment = |x: f64| prob.iter().rev().fold(0.0, |acc, p| acc * x + p) / x.powi(4);
+    let mut hi = UNGAPPED_LAMBDA.exp();
+    if moment(hi) <= 1.0 {
+        return (1.0, 0.0); // Never boost a score for dissimilar compositions.
+    }
+
+    // Usually r = lambda_pair / lambda_background, where M(lambda_pair) = 1.
+    // For very biased spans the root can approach zero or disappear. Keep
+    // half the substitution contrast (a heuristic) and subtract the log
+    // moment per pair instead. This still gives E[exp(lambda_bg S')] = 1,
+    // with a nonnegative penalty even when the original mean is positive.
+    let mut lo = hi.sqrt();
+    let half = moment(lo);
+    if half >= 1.0 {
+        return (0.5, half.ln() / UNGAPPED_LAMBDA);
+    }
+
+    // Convexity in lambda gives one crossing within this bracket.
+    for _ in 0..24 {
+        let mid = (lo + hi) * 0.5;
+        if moment(mid) > 1.0 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    (lo.ln() / UNGAPPED_LAMBDA, 0.0)
 }
 
 // Direct-mapped cache of 16-residue diagonal bins. Keep the full diagonal
@@ -366,7 +449,7 @@ impl Scratch {
             if aln.score < minimum || aln.score - aln.masked_score < minimum.min(60) {
                 continue;
             }
-            let (bits, evalue) = space.significance(aln.score);
+            let (bits, evalue) = space.significance(aln.adjusted_score(query, subject));
             if evalue <= MAX_E {
                 hits.push(Hit {
                     subject: candidate.subject,
@@ -378,9 +461,8 @@ impl Scratch {
             }
         }
         hits.sort_by(|a, b| {
-            b.aln
-                .score
-                .cmp(&a.aln.score)
+            b.bits
+                .total_cmp(&a.bits)
                 .then_with(|| db.proteins[a.subject].id.cmp(&db.proteins[b.subject].id))
                 .then_with(|| a.subject.cmp(&b.subject))
                 .then_with(|| a.frame.cmp(&b.frame))
@@ -521,6 +603,22 @@ struct Alignment {
     q_end: usize,
     s_start: usize,
     s_end: usize,
+}
+
+impl Alignment {
+    fn adjusted_score(&self, query: &[u8], subject: &[u8]) -> i32 {
+        let (scale, penalty) = composition_adjustment(
+            &query[self.q_start..self.q_end],
+            &subject[self.s_start..self.s_end],
+        );
+        // Recover the substitution sum, adjust it once and round down.
+        // Each gap column still pays EXTEND, including the first of each run.
+        let pairs = self.identities + self.mismatches;
+        let gap_letters = self.length - pairs;
+        let cost = OPEN * self.gap_opens as i32 + EXTEND * gap_letters as i32;
+        let adjusted = f64::from(self.score + cost) * scale - pairs as f64 * penalty;
+        adjusted.floor() as i32 - cost
+    }
 }
 
 const RADIUS: usize = 48;
@@ -724,6 +822,40 @@ mod tests {
             let cutoff = space.minimum_score();
             assert!(space.significance(cutoff - 1).1 > MAX_E);
             assert!(space.significance(cutoff).1 <= MAX_E);
+        }
+    }
+
+    #[test]
+    fn composition_adjustment_normalizes_biased_scores_without_boosting_them() {
+        let moderate = encode(b"ILVFATGSDRKE").repeat(20);
+        let extreme = encode(b"IV").repeat(100);
+        // Dissimilar biases have a root above background. Ambiguities and
+        // stops supply no evidence about canonical amino acid frequencies.
+        assert_eq!(
+            composition_adjustment(&extreme, &encode(b"DE").repeat(100)),
+            (1.0, 0.0)
+        );
+        assert_eq!(composition_adjustment(&encode(b"X*BZ"), &[]), (1.0, 0.0));
+
+        for span in [&moderate, &extreme] {
+            let (scale, penalty) = composition_adjustment(span, span);
+            if span == &moderate {
+                assert!((0.5..1.0).contains(&scale) && penalty == 0.0);
+            } else {
+                // Positive mean under independent draws, no positive root.
+                assert!(scale == 0.5 && penalty > 0.0);
+            }
+            // Check the defining equation directly, independently of the
+            // histogram, change of variable and root search.
+            let (p, _) = composition(span);
+            let mut moment = 0.0;
+            for (i, pi) in p.iter().enumerate() {
+                for (j, pj) in p.iter().enumerate() {
+                    let adjusted = scale * f64::from(BLOSUM62[i][j]) - penalty;
+                    moment += pi * pj * (UNGAPPED_LAMBDA * adjusted).exp();
+                }
+            }
+            assert!((moment - 1.0).abs() < 1e-7);
         }
     }
 }
