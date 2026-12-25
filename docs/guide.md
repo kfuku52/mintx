@@ -98,6 +98,8 @@ Add `--representatives reps.fa --representative-map groups.tsv` to keep the full
 
 For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks transcripts using a MinTx abundance or confidence table. It preserves the IDs and the full catalog. With an abundance table, add `--require-fragment-support` to keep only transcripts with at least one unique or ambiguous fragment.
 
+Use [`--representative-grouping distinct`](v3.md#distinct-grouping) during assembly to keep some coding paths separate. For a smaller catalog that can retain several members per group, use [`mintx select --coding-map`](v3.md#coding-enriched-catalogs) with the full FASTA and confidence table. Keep the full FASTA for short transcripts. See the [six-species comparison](representative_selection.md).
+
 ## Quantification
 
 Use the same full catalog across samples. The optional `assemble` quantification pass rereads the original library after writing the FASTA. The assembly remains available if quantification fails. Use `mintx quant` for each additional sample.
