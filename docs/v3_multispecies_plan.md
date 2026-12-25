@@ -61,7 +61,7 @@
 - [ENAのファイルレポート](https://ena-docs.readthedocs.io/en/latest/retrieval/programmatic-access/file-reports.html)で
   全件がIlluminaのペアエンドRNA-seqで、BioSample IDと研究IDがそれぞれ54件あることを確認した（2026年12月21日）。
   圧縮FASTQは108ファイル、計106,157,569,951バイト。全URLのHTTP HEADでサイズが一致した。
-  [過去の入力QC](evidence/holdout_input_qc_2026-10-04.json)がある6試料は旧記録のMD5とも一致。
+  [過去の入力QC](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/evidence/holdout_input_qc_2026-10-04.json)がある6試料は旧記録のMD5とも一致。
   残る48試料のFASTQ本体は未取得。登録リード数から実際のリード長や鎖方向は断定しない。
 - 25種ではNCBIでタンパク質コード遺伝子の注釈件数を確認した。*B. natans* の注釈候補は[EnsemblのBigna1](https://jun2026-protists.ensembl.org/Bigelowiella_natans/Info/Annotation/)。
   灰色藻は[ゲノム論文](https://pmc.ncbi.nlm.nih.gov/articles/PMC6704402/)の遺伝子モデルと登録アセンブリの対応が未確認。
@@ -275,5 +275,5 @@ CDS長別の結果を点検し、短い配列向けの整列設定でも感度�
 
 成果物は固定した試料・設定一覧、試行別ログとハッシュ、試料別・種別・系統別の比較表、
 F1またはCDS復元率と実行時間の関係図、BUSCO遷移表、失敗一覧とする。
-[既存のSOTA判定](sota_evidence_protocol.md)は[v2専用](../bench/validate_sota_evidence.py)。
+[既存のSOTA判定](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/sota_evidence_protocol.md)は[v2専用](../bench/validate_sota_evidence.py)。
 この比較の目的は、v3の利点と損失がどの生物種・条件で再現するかを示すことに置く。

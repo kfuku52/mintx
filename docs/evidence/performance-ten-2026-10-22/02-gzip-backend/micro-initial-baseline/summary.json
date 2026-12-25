@@ -1,9 +1,0 @@
-{
-  "baseline": {
-    "wall_median_s": 1.1962002910000002,
-    "wall_min_s": 1.1912469580000007,
-    "wall_max_s": 1.3971093329999995,
-    "rss_median_bytes": 2375680
-  },
-  "all_outputs_equal": true
-}

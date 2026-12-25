@@ -1,7 +1,7 @@
 # Mintx v3と他のRNA-seqアセンブラの違い
 
 **closed syncmerはv2でリード検索用の索引に、v3で組み立てグラフの頂点に採用した。**
-旧版v2では[リード索引](cycle1005_queryable_local_refinement.md)を使って、
+旧版v2では[リード索引](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/cycle1005_queryable_local_refinement.md)を使って、
 選んだk-merからリードペアのIDを引いていた。v3ではリード上で連続して選ばれたk-mer同士を辺で結ぶ。
 
 ## グラフと経路の選び方
@@ -11,7 +11,7 @@
 | 手法 | グラフの作り方 | 分岐での経路選択 |
 |---|---|---|
 | [Mintx v3](v3.md#how-paths-are-selected) | closed syncmerを頂点とし、リード上で観測した遷移を記録 | 同じ断片が通った区間の組を数え、長い区間から両方向へ延長 |
-| [Mintx v2 balanced（旧版）](v2-architecture.md) | 全k-merを外部集計し、品質と頻度を考慮してde Bruijnグラフを構築・圧縮 | リードとペアをグラフに通して候補を絞り、小さいkでも再探索 |
+| [Mintx v2 balanced（旧版）](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/v2-architecture.md) | 全k-merを外部集計し、品質と頻度を考慮してde Bruijnグラフを構築・圧縮 | リードとペアをグラフに通して候補を絞り、小さいkでも再探索 |
 | [rnaSPAdes](https://pmc.ncbi.nlm.nih.gov/articles/PMC6736328/) | 複数のkを使い、RNA向けにグラフを簡略化 | 改良版exSPAnderでペアの支持を評価し、複数の延長先を許す |
 | [Trinity](https://pmc.ncbi.nlm.nih.gov/articles/PMC3571712/) | Inchwormでコンティグを作り、Chrysalisで関連するものをまとめて群ごとにグラフを構築 | Butterflyでリードとペアが支持する経路を復元 |
 | [TransLiG](https://pmc.ncbi.nlm.nih.gov/articles/PMC6480747/) | スプライシンググラフの辺を次のグラフの頂点にする操作を反復 | 深度とペア情報から、各分岐の入口と出口の組を最適化 |

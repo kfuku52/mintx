@@ -1,9 +1,0 @@
-{
-  "platform": "macOS-27.0.1-arm64-arm-64bit",
-  "machine": "arm64",
-  "probe_sha256": "e064216f9edfaf90efec4412270fd5554e9e1ec39ef63af12bcd325c1df2eef6",
-  "source_sha256": "af3091914a935f09bccbcc787b6692061037d7e9fd56a15b7ea7f5be299162d9",
-  "baseline_commit": "beee8d98e0fc83807243b20e7345155dbfc2ebc1",
-  "clock": "C clock() CPU, Instant wall; benchmark-only global allocator counts outside timed region; /usr/bin/time -l RSS for all 8 cases (not attributable to individual case)",
-  "order": "1 warmup per mode then 5 alternating A/B pairs, shared global build/benchmark lock per process"
-}

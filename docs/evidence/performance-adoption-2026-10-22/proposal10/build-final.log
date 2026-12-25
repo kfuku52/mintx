@@ -1,7 +1,0 @@
-   Compiling mintx-kmer v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-kmer)
-   Compiling mintx-cdbg v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-cdbg)
-   Compiling mintx-store v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-store)
-   Compiling mintx-evidence v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-evidence)
-   Compiling mintx-infer v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-infer)
-   Compiling mintx-v2 v0.3.0 (/tmp/mintx-adoption-20261022/candidate-10/crates/mintx-v2)
-    Finished `release` profile [optimized] target(s) in 23.81s

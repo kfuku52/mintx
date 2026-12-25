@@ -278,7 +278,7 @@ Trinity付属の `partitioned_trinity_aggregator.pl --token_prefix TRINITY_DN`
 TAIR10 cDNAに対するSalmon 2.1.2の `quant -l A -p 2` による既存の定量結果を固定した。
 組み立て、BUSCO、整列、再マッピングは今回のSHIROKANE上の出力で計測した。
 1種で約124万〜157万ペアの既知のランに限られるため、独立した未見データでの
-[優位性の検証](sota_evidence_protocol.md)にはならない。
+[優位性の検証](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/sota_evidence_protocol.md)にはならない。
 
 - Linux x86_64、Apptainer 1.2.4。Mintx 0.3.11はRust 1.94.0の
   `cargo build --release --locked --offline --bin mintx` で新旧をビルドした。

@@ -111,4 +111,4 @@ python3 bench/simulated_end_matches.py --truth sim.transcripts.fa \
 ```
 
 `transcripts.tsv`はヘッダーなし、転写産物IDと遺伝子IDのタブ区切り。
-スクリプトの[使い方](v3.md#compare-assemblies)と[判定基準](sota_evidence_protocol.md)も参照。
+スクリプトの[使い方](v3.md#compare-assemblies)と[判定基準](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/sota_evidence_protocol.md)も参照。

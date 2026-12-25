@@ -1,3 +1,0 @@
-# Parent 100k follow-up
-
-All eight runs (one warmup and three measured pairs) have identical FASTA/confidence/tier hashes and all 177 non-timing report values. CPU medians 39.68 -> 40.25 s; wall medians 38.811 -> 36.386 s. Paired wall changes include a 36.5% regression and 6.2%/9.7% reductions, so the wall median ratio is not an established overall speedup. The standalone Reader allocation/CPU/instruction results support this local optimization, while whole-pipeline CPU and RSS benefit is unproven on this heavily loaded host. Keep for integrated validation; do not advertise the 6.25% wall or 11.09% RSS median difference as its effect.

@@ -188,7 +188,7 @@ In the [December comparison](v3_transfer_2026-12-20.md), v3 recovered more expre
 - [Local runtime, memory use and output checks](v3_efficiency_2026-12-21.md)
 - [SHIROKANE pilot results](v3_default_pilot_2026-12-21.md)
 - [Multispecies benchmark plan](v3_multispecies_plan.md)
-- [Historical benchmark records](benchmarking.md)
+- [Historical benchmark records](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/benchmarking.md)
 
 ## Synthetic smoke test
 

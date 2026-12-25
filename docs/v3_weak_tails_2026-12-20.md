@@ -315,6 +315,6 @@ TransLiGは過去のLinux版とmacOS版が混在するため、今回の速度�
 - TransLiG 1.3には解凍した同じFASTQを渡し、
   `TransLiG -s fq -p pair -l 1.fq -r 2.fq -o output -t 200 -k 31` とした。
   新規比較は前回と同じmacOS arm64版。結果は探索的で、
-  [手法全体の優位性を示す基準](sota_evidence_protocol.md)を満たしたとは判断しない。
+  [手法全体の優位性を示す基準](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/sota_evidence_protocol.md)を満たしたとは判断しない。
 
 [固定時の計画、条件別のハッシュ、採点と計測記録](evidence/v3_weak_tails_2026-12-20.json)

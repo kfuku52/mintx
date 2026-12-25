@@ -1,1 +1,0 @@
-MinTx v2: 200000 records, 1918705 retained k-mers, 36135 unitigs, 9407 transcripts, 14.672s

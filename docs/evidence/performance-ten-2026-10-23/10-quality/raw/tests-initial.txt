@@ -1,1 +1,0 @@
-Initial debug crate suite: 26 passed, 1 new fixture failed because ingest constructor supports k=3..63, while public helper supports k=0/1/2 as legacy. Corrected ingestion fixture to all supported k=3..63. Public-helper tests retain all k=0..65,127,usize::MAX. No production failure.

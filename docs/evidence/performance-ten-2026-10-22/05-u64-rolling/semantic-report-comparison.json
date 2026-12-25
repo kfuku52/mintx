@@ -1,6 +1,0 @@
-{
-  "reference": "baseline-0/report.tsv",
-  "excluded_keys": "*_ms",
-  "non_time_keys": 177,
-  "differences": []
-}
