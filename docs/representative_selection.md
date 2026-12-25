@@ -3,6 +3,7 @@
 [`--representative-grouping distinct`](v3.md#distinct-grouping) changes which paths share a group.
 [`mintx select --coding-map`](v3.md#coding-enriched-catalogs) filters the full catalog and can retain multiple members.
 Neither comparison warrants changing the defaults.
+The [protein filter follow-up](protein_selection.md) compares two optional refinements to coding eligibility.
 
 ## Results at 5 million pairs per species
 
