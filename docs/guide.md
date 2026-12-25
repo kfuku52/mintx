@@ -1,0 +1,219 @@
+# MinTx guide
+
+Start with the [paired FASTQ example](../README.md#quick-start-with-paired-fastq) to produce a transcript FASTA and a run report. To try MinTx without your own reads, use the [synthetic smoke test](#synthetic-smoke-test).
+
+[Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#experimental-quantification) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
+
+## Installation and requirements
+
+Use a current stable Rust toolchain. Run the examples from the root of an authorized checkout.
+
+```bash
+cargo install --locked --path .
+mintx --help
+```
+
+To build a local binary without installing it, use Cargo's release profile.
+
+```bash
+cargo build --locked --release
+target/release/mintx --help
+```
+
+MinTx needs no external programs to assemble FASTA or FASTQ reads. It reads BAM directly, though coordinate-sorted short-read BAM requires `samtools collate`. Only SRA and SRA Lite need the `libncbi-vdb` shared library. Public run downloads also use `curl`.
+
+Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. Depending on the workflow, benchmarking and annotation may also use Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity or TransLiG.
+
+## Assemble short reads
+
+For paired FASTA or FASTQ, supply inward-facing mates in the same order. MinTx compares the first token of each header after removing a trailing `/1` or `/2`. Omit `-2` for single-end reads.
+
+```bash
+mkdir -p work/mintx-v3
+mintx assemble -t 4 \
+  -1 reads_1.fastq.gz -2 reads_2.fastq.gz \
+  -o work/mintx-v3/transcripts.fa \
+  --report work/mintx-v3/report.tsv \
+  --gfa work/mintx-v3/graph.gfa
+```
+
+Use `-i reads.bam` or `-i reads.sralite` for a library that records its own pairing. For a [public run](read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. See [read inputs](read_inputs.md) for gzip, stdin, interleaved pairs and archive setup.
+
+MinTx builds a sparse graph and uses fragments that span alternative paths to reconstruct transcripts. By default it uses up to four threads, chooses the k-mer length, detects paired overlaps and estimates whether to correct substitutions. The minimum output length is 150 bases. The default `--high-depth auto` checks local fragment support for short, incomplete paths.
+
+For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default. See [assembly options and limits](v3.md) for details. If you used earlier commands, see the [migration notes](v3.md#migrating-development-commands).
+
+### Memory and temporary files
+
+Without a memory budget, the graph stays in RAM. The default `--fragment-storage auto` moves large fragment buffers to temporary files. To reproduce the earlier storage and depth settings, use `--fragment-storage memory --high-depth off`.
+
+On Linux and macOS, `--max-memory 8G` sets a [process memory budget](v3.md#run) for `assemble`, `quant` or `long-quant`. Short-read assembly and quantification can move large tables to disk. Use `--scratch-dir DIR` to choose an existing directory on a local SSD for short reads.
+
+MinTx checks the resident set size (RSS) periodically and can temporarily exceed the budget. The remaining data, including long-read indexes, must fit in RAM. Use a scheduler or operating system limit if you need a hard cap.
+
+### Alternative transcripts and genetic codes
+
+For eukaryotic short reads without `--long`, [ORF branch selection](v3.md#orf-branch-selection) keeps the original FASTA records and can append candidate isoforms supported by fragments and an open reading frame (ORF). Use `--no-orf-branches` to disable it. Eukaryotic hybrid runs require `--orf-branches` to enable it. Prokaryotic and long-only runs skip it.
+
+Before branch selection, [`--extend-orfs`](v3.md#experimental-orf-extension) can lengthen an existing eukaryotic transcript where fragments support a merge. For extension alone, use `--extend-orfs --no-orf-branches`.
+
+Branch selection, extension and both forms of representative selection accept [all 27 NCBI genetic codes](v3.md#genetic-codes). Set `--genetic-code ID` for the whole input. The default is 1.
+
+### Experimental long reads
+
+For a hybrid assembly, add `--long inserts.fq.gz --long-platform pacbio` to the paired example. Use inserts from the same sample. They can resolve alternative paths in the short-read graph. Add `--long-combined combined.fa` for a second FASTA that includes full-length consensus sequences missing from the graph.
+
+For [long reads alone](long_reads.md#long-reads-alone), keep `--long` and omit both short-read files and `--gfa`. This mode discards singletons and can miss transcripts when reads are noisy or incomplete.
+
+Use [`mintx long-quant`](long_reads.md#long-read-counts-and-partial-transcripts) to count long inserts against a fixed catalog, write a separate FASTA with fewer partial transcripts or choose representatives by long-read abundance. See [long-read settings](long_reads.md), the [PacBio and ONT comparison](long_reads_2026-12-23.md) and [filtering, representative selection and plant BUSCO results](long_extensions_2026-12-23.md).
+
+## Outputs
+
+Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any result from `assemble`, `quant`, `long-quant`, `select` or `representatives` to stream gzip output. Other paths stay plain. MinTx finishes each file before replacing its destination.
+
+| Assembly option | Output |
+|---|---|
+| `-o`, `--output` | Primary transcript FASTA. |
+| `--report` | Run settings, stage counts and timings. |
+| `--component-confidence` | Transcript length, segments, fragment bridges and mean depth in a TSV. |
+| `--gfa` | Compacted graph and transcript paths in GFA1 format. |
+| `--filtered` | Rejected candidates and reasons for rejection. |
+| `--representatives` | One full transcript per inferred group. |
+| `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
+| `--quant-out` | Experimental fragment counts and transcripts per million (TPM) for the final assembly. |
+| `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
+
+For per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
+
+### Representatives and smaller catalogs
+
+Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and write one [representative transcript](v3.md#representative-transcripts) per inferred isoform group. Shared sequence can group similar genes together. If you have gene IDs, use [`mintx representatives`](v3.md#with-gene-assignments) on an existing FASTA to select one transcript per assigned gene.
+
+For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks transcripts using a MinTx abundance or confidence table. It preserves the IDs and the full catalog. With an abundance table, add `--require-fragment-support` to keep only transcripts with at least one unique or ambiguous fragment.
+
+## Experimental quantification
+
+Use the same full catalog across samples. The optional `assemble` quantification pass rereads the original library after writing the FASTA. The assembly remains available if quantification fails. Use `mintx quant` for each additional sample.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o transcripts.fa --quant-out counts.tsv
+mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o other.tsv
+```
+
+For group totals, add `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv` to the assembly command. For the second sample, keep the full `transcripts.fa` and add `--representative-map groups.tsv --representative-quant other-totals.tsv` to `mintx quant`. The [quantification guide](quantification.md) covers input replay, group totals and method limitations.
+
+### Limit the reads in each pass
+
+Use either `--max-reads N` or `--max-bases N` to process a [prefix of the short reads](read_inputs.md#short-read-limits). Omit both for the whole library.
+
+- A pair counts as two reads or the sum of both original lengths. A singleton counts as one read or its original length.
+- MinTx skips technical segments and counts before trimming or filtering.
+- MinTx includes an exact fit and stops before the first fragment that would exceed the limit. An odd read limit rounds down for paired data.
+
+Assembly and integrated quantification inherit the common limit. Override it with `--assembly-max-reads` or `--assembly-max-bases` for assembly and `--quant-max-reads` or `--quant-max-bases` for quantification. Use one unit per pass and give a positive integer or `unlimited`.
+
+The first command builds a catalog from the first 500,000 pairs and estimates abundance from all pairs. The second selects up to 100 transcripts. The third quantifies the full catalog using up to 15 billion input bases.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz --max-reads 1000000 \
+  --quant-max-reads unlimited -o catalog.fa.gz --quant-out counts.tsv.gz
+mintx select --transcripts catalog.fa.gz --support counts.tsv.gz --max-records 100 -o top.fa.gz
+mintx quant --transcripts catalog.fa.gz -1 R1.fq.gz -2 R2.fq.gz \
+  --max-bases 15000000000 -o first-15Gb.tsv.gz
+```
+
+## Optional Swiss-Prot annotation
+
+Swiss-Prot annotation writes a separate evidence table and leaves transcript selection unchanged. Install DIAMOND, prepare the shared database and annotate the FASTA from the [short-read example](#assemble-short-reads).
+
+```bash
+mintx db ensure swissprot --diamond-db
+
+mintx swissprot annotate \
+  --query work/mintx-v3/transcripts.fa \
+  --evidence-out work/mintx-v3/swissprot.tsv \
+  --diamond-threads 8
+```
+
+Use `--genetic-code ID` for all query and candidate FASTAs in one invocation. MinTx translates all six frames with that table to build its peptide sketch. Definite stops and ambiguous codons break peptide k-mers, which can change sketch hits even with code 1.
+
+MinTx passes nonstandard tables to [DIAMOND blastx](https://github.com/bbuchfink/diamond/wiki/3.-Command-line-options) with `--query-gencode`. If DIAMOND reports an invalid code (observed for 15 and 27–33 with DIAMOND 2.2.8), MinTx issues a warning, translates all six frames into a temporary protein FASTA and runs DIAMOND blastp. Other DIAMOND errors stop the run.
+
+After blastp, MinTx restores nucleotide query coordinates and signed frames and keeps the best hit per subject for up to five subjects per transcript. Filtering and E-values apply to each protein frame and can differ from a native blastx search.
+
+### Shared database cache
+
+Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache directory. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
+
+Cache writers take an operating system file lock. Finish older MinTx writers before upgrading a shared cache and leave the persistent `.flock` file in place. On first reuse, MinTx checks existing FASTA archives through the gzip trailer and records their file identity.
+
+## Benchmarks
+
+Development prioritizes biological RNA-seq. The evaluation covers recovery of expressed transcripts, splice-junction precision and recall, how well paired reads map back to the assembly, redundancy, chimeras, elapsed time and peak memory. SIRV/ERCC spike-ins check structure and abundance. Simulations isolate error correction, isoforms, repeats, strand handling and known path failures. A missing required metric blocks adoption of a change.
+
+```bash
+# Build the benchmarked binary.
+cargo build --locked --release
+
+# Inspect the real-RNA-seq assembler runner and evaluator.
+python3 bench/run_real_rnaseq_assemblers.py --help
+python3 bench/evaluate_real_rnaseq_assemblies.py --help
+
+# Prepare and evaluate the public SIRV/ERCC biological run.
+python3 bench/prepare_public_spike_in.py --help
+python3 bench/run_spike_in_benchmark.py --help
+```
+
+The real RNA-seq runner removes large intermediate files after successful runs by default. It records wall time, peak RSS, retained output size and input hashes. See [how to compare assemblies](v3.md#compare-assemblies) for tool paths and workflow examples.
+
+### Scoring and limitations
+
+The [README comparison](../README.md#comparison-on-real-rna-seq-data) uses the eight eukaryotic samples in the [low-depth study](v3_low_depth_2026-12-22.md). In the [raw TSV](evidence/v3_low_depth_2026-12-22.tsv), these rows have `group` set to `真核`. The MinTx row uses `Mintx 既定` from commit `b70f6c99`. The separate `Mintx 追加除外` runs applied an extra filter. The study informed the choice of default filter.
+
+Each assembler received the same 1 million read pairs per sample. References were used only for scoring.
+
+- **Recovery.** Eligible references were nuclear transcripts with Salmon TPM of at least 1. A match required at least 95% identity over at least 100 bases and at least 90% coverage of both sequences. Each reference and each output could count once. The table sums `recovered` and all output FASTA `records` across samples.
+- **F1.** For each sample, F1 (%) equals `200 × recovered / (eligible + records)`. The table reports the unweighted mean of the eight scores. All outputs enter the denominator. Unmatched records can include real transcripts missing from the annotation.
+- **Time and memory.** Assembly wall time (`elapsed_s`) excludes input decompression, queue time and scoring. Job peak resident memory (`job_maxrss_mib`) comes from SHIROKANE job accounting. Both columns report medians across samples.
+
+Each condition ran once with four slots on SHIROKANE. Jobs ran on different nodes, which may explain small timing differences. There was one sample per species, and three samples had uncertain strain matches. Results can vary with the sample and reference annotation. These runs do not establish how the current build performs or how the assemblers rank at higher read depths.
+
+### Other comparisons
+
+The [assembler comparison](assembler_comparison.md) explains how MinTx, four other assemblers and the retired v2 engine build graphs and select paths. It covers closed syncmers and is in Japanese.
+
+In the [December comparison](v3_transfer_2026-12-20.md), v3 recovered more expressed reference transcripts than v2 balanced and rnaSPAdes in all seven real-data conditions. Its splice-junction precision was lower than that of rnaSPAdes in six. The [simulations](v3_simulations_2026-12-20.md) also showed losses against v2 when each reference required a distinct output.
+
+- [Assembly algorithms and Rust API](v3.md)
+- [Local runtime, memory use and output checks](v3_efficiency_2026-12-21.md)
+- [SHIROKANE pilot results](v3_default_pilot_2026-12-21.md)
+- [Multispecies benchmark plan](v3_multispecies_plan.md)
+- [Historical benchmark records](benchmarking.md)
+
+## Synthetic smoke test
+
+Generate paired reads, assemble them and compare the assembly with the known transcripts.
+
+```bash
+mkdir -p work
+mintx simulate \
+  -o work/sim \
+  --transcripts 32 \
+  --fragments 10000 \
+  --read-len 100
+
+mintx assemble \
+  -1 work/sim_1.fq \
+  -2 work/sim_2.fq \
+  -o work/sim.mintx.fa
+
+python3 bench/evaluate_sim.py \
+  --truth work/sim.transcripts.fa \
+  --assembly work/sim.mintx.fa \
+  --out work/sim.eval.tsv \
+  --per-transcript-out work/sim.per-transcript.tsv \
+  --per-record-out work/sim.per-record.tsv \
+  -k 27
+```
+
+For a consistent set across retries or process termination, use `mintx simulate -o work/sim --atomic-generation`. Read `work/sim.current` once and open all three files under the directory it names. The public-read preparer offers the same option with a pointer named `CURRENT` inside its output directory. Previous generations stay readable until you remove them. The default flat layout stages the complete set before replacing files individually.
