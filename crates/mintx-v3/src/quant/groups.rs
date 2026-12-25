@@ -1,8 +1,7 @@
 //! Sum the single full-catalog fit. A read shared between transcripts
 //! contributes only its allocated fractions, even across different groups.
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, Write};
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
@@ -32,8 +31,7 @@ impl Membership<'_> {
             }
             Self::File(path) => path,
         };
-        let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let mut lines = BufReader::new(file).lines();
+        let mut lines = mintx_io::open_text(path)?.lines();
         ensure!(
             lines.next().transpose()?.as_deref() == Some(MAP_HEADER),
             "expected the --representative-map header"

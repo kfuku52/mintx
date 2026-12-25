@@ -1,7 +1,6 @@
 //! Rank an existing catalog without refitting expression on a subset.
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, Write};
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context, Result};
@@ -58,8 +57,7 @@ pub fn select_with_support(
         &[("output", Some(output)), ("ranking", ranking)],
         None,
     )?;
-    let file = File::open(support).with_context(|| format!("opening {}", support.display()))?;
-    let mut lines = BufReader::new(file).lines();
+    let mut lines = mintx_io::open_text(support)?.lines();
     let (metric, columns, column) = match lines.next().transpose()?.as_deref() {
         Some(QUANT_HEADER) => ("NumReads", 7, 4),
         Some(LONG_HEADER) => ("NumReads", 7, 3),

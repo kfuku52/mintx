@@ -7,6 +7,11 @@ The graph is built from short reads only. For a standalone assembly, see
 record per insert. FASTA and FASTQ can be gzipped. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
 
+[Short-read limits](read_inputs.md#short-read-limits) in a hybrid run leave
+the long inserts unrestricted. Long-only assembly and `long-quant` reject
+those options. Use a `.gz` suffix for gzip output on any FASTA, evidence,
+report, membership or abundance file.
+
 In the [initial two-cell-line comparison](long_reads_2026-12-23.md), the
 [combined PacBio catalog](#optional-combined-catalog) recovered the most
 reference transcripts among the Mintx modes tested. In [follow-up runs on

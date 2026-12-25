@@ -31,10 +31,64 @@ mintx long-quant --long SRR18961263 --long-platform pacbio --transcripts long.fa
 gzip -dc pairs.fq.gz | mintx assemble -i - --interleaved -o paired.fa
 ```
 
-Only one read stream can use stdin. A second pass needs a regular file
-or a cached accession. This applies to the short reads for `--quant-out`
-and `--representative-quant`, and the long reads for `--long-combined`
-and `--long-polish`. Each pass reopens the original library.
+Only one read stream can use stdin. For integrated short-read quantification,
+MinTx reopens regular files and cached accessions. If a FASTA/FASTQ input is
+stdin or a pipe, MinTx records the assembly prefix in private, uncompressed
+scratch files, including both mates for separate inputs. Quantification
+replays those bytes and continues on the original stream if it needs more.
+Allow space for the assembly prefix in `--scratch-dir` or the system temporary
+directory. BAM and SRA require regular files for a second pass. Long-read
+`--long-combined` and `--long-polish` also require a regular file.
+
+## Short-read limits
+
+`assemble` and `quant` take a prefix in input order. Omit the limit to use
+the entire library, or choose one of these options with a positive 64-bit
+unsigned integer.
+
+| Option | Singleton cost | Pair cost |
+|---|---|---|
+| `--max-reads N` | One read | Two reads |
+| `--max-bases N` | Original length in bp | Sum of both original lengths in bp |
+
+MinTx counts biological reads before sampling, barcode removal, trimming,
+merging, correction or filtering. Overlapping mates each contribute their
+full length. Reads too short to use still count. Technical and empty SRA
+segments cost nothing.
+
+MinTx accepts an exact fit and stops without requesting another fragment.
+If a fragment exceeds the remaining budget, the pass ends there. MinTx never
+splits a pair, trims a read to fit or skips ahead to a shorter fragment.
+For example, mates of 151 and 100 bp need 251 bp even if they overlap.
+A limit of 101 reads admits 50 pairs from a paired-only file. If the first
+fragment cannot fit, the pass reports the usual no-reads error.
+
+```bash
+mintx assemble -i local.sralite --max-reads 500000 -o subset.fa.gz --report run.tsv.gz
+gzip -dc pairs.fq.gz | mintx assemble -i - --interleaved --max-bases 15000000000 \
+  --quant-max-reads unlimited -o catalog.fa.gz --quant-out counts.tsv.gz
+```
+
+Each pass starts at the beginning. On `assemble`, both inherit the common
+limit. An override replaces that limit for one pass, even across units.
+Use at most one option per row. Each override accepts a positive integer
+or `unlimited` to remove the limit.
+
+| Pass | Reads | Bases |
+|---|---|---|
+| Assembly | `--assembly-max-reads` | `--assembly-max-bases` |
+| Integrated quantification | `--quant-max-reads` | `--quant-max-bases` |
+
+Quantification overrides require `--quant-out` or `--representative-quant`.
+Hybrid runs limit only the short-read library. Long-only commands reject
+these flags. The separate `select --max-bases` option limits transcript output.
+
+A prefix can reflect run order. It is unsuitable for random sampling or
+checking the integrity of the full file. Determining the next fragment's
+size can require reading it, including both mates. FASTX replay retains
+that candidate in scratch so a larger second pass can still use it.
+BAM pairing can require lookahead and collation can reorder records.
+Public accessions still require a complete verified download.
 
 ## SRA setup
 
@@ -137,5 +191,5 @@ when alignments were skipped. Supply [one trimmed insert per long read](long_rea
 
 `samtools collate` can require substantial scratch space. Short-read
 assembly and its quantification pass use `--scratch-dir` when provided.
-Standalone quantification uses the system temporary directory. The MinTx
+Standalone quantification also accepts `--scratch-dir`. The MinTx
 process memory and thread budgets exclude external tools.

@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use anyhow::{ensure, Result};
 use mintx_io::paths::validate_paths;
+pub use mintx_io::reads::ReadLimit;
 
 use compact::Compact;
 use graph::STEP;
@@ -267,13 +268,8 @@ impl Config {
         );
         if self.quant_out.is_some() || self.representative_quant.is_some() {
             ensure!(
-                self.left != Path::new("-")
-                    && self.left.is_file()
-                    && self
-                        .right
-                        .as_ref()
-                        .is_none_or(|path| path != Path::new("-") && path.is_file()),
-                "quantification needs regular read files for a second pass"
+                !mintx_io::reads::is_archive(&self.left) || self.left.is_file(),
+                "quantification needs a regular BAM or SRA file for a second pass"
             );
         }
         validate_paths(
@@ -616,6 +612,17 @@ pub struct AssemblyOptions<'a> {
 
 /// Assemble with optional path extension, layout, long reads and RSS limit.
 pub fn assemble_with_options(config: &Config, options: AssemblyOptions<'_>) -> Result<Stats> {
+    assemble_with_read_limits(config, options, None, None)
+}
+
+/// Set independent biological short-read limits for assembly and integrated
+/// quantification. Each pass starts at the first fragment. None reads to EOF.
+pub fn assemble_with_read_limits(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+) -> Result<Stats> {
     let AssemblyOptions {
         memory,
         long,
@@ -654,7 +661,8 @@ pub fn assemble_with_options(config: &Config, options: AssemblyOptions<'_>) -> R
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, mut input) = input::load(config, library, threads, memory)?;
+    let (mut graph, mut fragments, mut input, replay) =
+        input::load(config, library, threads, memory, assembly_limit)?;
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
@@ -704,7 +712,7 @@ pub fn assemble_with_options(config: &Config, options: AssemblyOptions<'_>) -> R
         )
     });
     memory.check("representative selection")?;
-    let filtered = audit.finish(config.filtered.as_deref())?;
+    let filtered = audit.finish()?;
     let mut stats = Stats {
         long: long_stats,
         memory,
@@ -790,6 +798,10 @@ pub fn assemble_with_options(config: &Config, options: AssemblyOptions<'_>) -> R
             },
             groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
             memory,
+            input::Pass {
+                limit: quant_limit,
+                replay,
+            },
         )?);
     }
     Ok(stats)

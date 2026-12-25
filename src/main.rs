@@ -3,8 +3,39 @@ mod assembler;
 mod simulate;
 mod swissprot;
 
+use std::num::NonZeroU64;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use mintx_v3::ReadLimit;
+
+#[derive(clap::Args, Debug)]
+struct ReadLimitArgs {
+    /// Use the first N biological short reads before filtering. N must be positive.
+    /// Count 2 per pair and 1 per singleton. Skip technical reads.
+    /// Stop before a pair that cannot fit. Omit both limits for all reads.
+    #[arg(
+        long,
+        requires = "left",
+        value_name = "N",
+        conflicts_with = "max_bases"
+    )]
+    max_reads: Option<NonZeroU64>,
+
+    /// Alternative to --max-reads. Count up to N bases before trimming or filtering.
+    /// N must be positive. Include both mates and skip technical segments.
+    /// Include an exact fit and stop at the first fragment that would exceed N.
+    #[arg(long, requires = "left", value_name = "N")]
+    max_bases: Option<NonZeroU64>,
+}
+
+impl ReadLimitArgs {
+    fn limit(&self) -> Option<ReadLimit> {
+        self.max_reads
+            .map(|n| ReadLimit::Reads(n.get()))
+            .or_else(|| self.max_bases.map(|n| ReadLimit::Bases(n.get())))
+    }
+}
 
 #[derive(Parser, Debug)]
 #[command(name = "mintx")]
@@ -23,8 +54,9 @@ enum Command {
     /// Assemble short reads, long RNA inserts or matched libraries.
     Assemble(Box<assembler::AssembleArgs>),
     /// Estimate fragment counts and TPM against a fixed transcript FASTA (experimental).
+    #[command(after_help = "Result paths ending in .gz are gzip-compressed.")]
     Quant {
-        /// Transcript FASTA. IDs must be unique.
+        /// Transcript FASTA[.gz]. IDs must be unique.
         #[arg(long)]
         transcripts: std::path::PathBuf,
         #[command(flatten)]
@@ -38,6 +70,8 @@ enum Command {
         /// Right mate for inward-facing pairs.
         #[arg(short = '2', long)]
         right: Option<std::path::PathBuf>,
+        #[command(flatten)]
+        prefix: ReadLimitArgs,
         /// Total read processing thread budget.
         #[arg(short,long,default_value_t=mintx_v3::DEFAULT_THREADS)]
         threads: usize,
@@ -53,7 +87,7 @@ enum Command {
         /// Output abundance TSV.
         #[arg(short, long)]
         output: std::path::PathBuf,
-        /// Group membership TSV from assemble for this full transcript FASTA.
+        /// Group membership TSV[.gz] from assemble for this full transcript FASTA.
         #[arg(long, requires = "representative_quant", value_name = "TSV")]
         representative_map: Option<std::path::PathBuf>,
         /// Also write group totals using the supplied membership table.
@@ -62,6 +96,7 @@ enum Command {
     },
     /// Count nearly full-length long reads against an existing catalog (experimental).
     #[command(group(clap::ArgGroup::new("long_orfs").args(["representatives","coding_rescue"]).multiple(true)))]
+    #[command(after_help = "Result paths ending in .gz are gzip-compressed.")]
     LongQuant {
         /// Unique-ID transcript FASTA, including an optional combined catalog.
         #[arg(long)]
@@ -111,11 +146,12 @@ enum Command {
         max_memory: Option<mintx_v3::MemoryLimit>,
     },
     /// Rank a catalog by estimated fragment count or graph depth (experimental).
+    #[command(after_help = "Result paths ending in .gz are gzip-compressed.")]
     Select {
         /// Complete transcript FASTA, optionally gzipped.
         #[arg(long)]
         transcripts: std::path::PathBuf,
-        /// Matching Mintx short or long quantification or --component-confidence TSV.
+        /// Matching Mintx short or long quantification or --component-confidence TSV[.gz].
         #[arg(long, value_name = "TSV")]
         support: std::path::PathBuf,
         /// Separate FASTA in descending support order, with original IDs.
@@ -135,6 +171,7 @@ enum Command {
         max_records: Option<usize>,
     },
     /// Select one full transcript per gene from an existing FASTA and gene map.
+    #[command(after_help = "Result paths ending in .gz are gzip-compressed.")]
     Representatives {
         /// Transcript FASTA (optionally gzipped).
         #[arg(short, long)]
@@ -244,6 +281,7 @@ fn main() -> Result<()> {
             transcripts,
             threads,
             trim_quality,
+            prefix,
             left,
             right,
             output,
@@ -251,7 +289,7 @@ fn main() -> Result<()> {
             representative_quant,
         } => {
             let left = download.resolve_short(left, right.as_deref(), interleaved, trim_quality)?;
-            let stats = mintx_v3::quant::quantify_library(
+            let stats = mintx_v3::quant::quantify_library_with_read_limit(
                 &transcripts,
                 mintx_v3::Library {
                     interleaved,
@@ -267,6 +305,7 @@ fn main() -> Result<()> {
                     .as_deref()
                     .zip(representative_quant.as_deref()),
                 max_memory.unwrap_or_default(),
+                prefix.limit(),
             )?;
             report_quant(&stats);
             Ok(())

@@ -2,7 +2,7 @@
 mod bam;
 mod sra;
 
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, BufWriter};
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
@@ -14,6 +14,30 @@ pub struct Fragment {
     pub right: Option<Record>,
 }
 
+/// Budget for a prefix of whole fragments, before any trimming or filtering.
+#[derive(Clone, Copy, Debug)]
+pub enum ReadLimit {
+    Reads(u64),
+    Bases(u64),
+}
+
+impl ReadLimit {
+    fn take(&mut self, fragment: &Fragment) -> bool {
+        let (remaining, cost) = match self {
+            Self::Reads(n) => (n, 1 + u64::from(fragment.right.is_some())),
+            Self::Bases(n) => {
+                let left = fragment.left.seq.len() as u64;
+                let right = fragment.right.as_ref().map_or(0, |r| r.seq.len() as u64);
+                (n, left + right)
+            }
+        };
+        let fits = cost <= *remaining;
+        // A rejected fragment ends this pass, even if a later one would fit.
+        *remaining = remaining.saturating_sub(cost);
+        fits
+    }
+}
+
 #[derive(Default)]
 pub struct Counts {
     pub pairs: u64,
@@ -23,6 +47,7 @@ pub struct Counts {
 
 pub struct Reads {
     data: Data,
+    remaining: Option<ReadLimit>,
     pub counts: Counts,
 }
 
@@ -105,8 +130,46 @@ impl Reads {
         };
         Ok(Self {
             data,
+            remaining: None,
             counts: Counts::default(),
         })
+    }
+
+    /// Apply an independent budget to this pass. None reads to EOF.
+    pub fn with_limit(mut self, limit: Option<ReadLimit>) -> Self {
+        self.remaining = limit;
+        self
+    }
+
+    /// Record a non-seekable FASTX library from the start for a second pass.
+    pub fn record_fastx(&mut self, scratch: Option<&Path>) -> Result<()> {
+        let Data::Fastx(left, right, _) = &mut self.data else {
+            anyhow::bail!("a second pass over BAM or SRA needs a regular file");
+        };
+        for reader in std::iter::once(left).chain(right) {
+            let file = scratch.map_or_else(tempfile::tempfile, tempfile::tempfile_in)?;
+            reader.prefix = Some(BufWriter::new(file));
+        }
+        Ok(())
+    }
+
+    /// Return a fresh pass only for a recorded library. Drop other handles now.
+    pub fn into_replay(self) -> Result<Option<Self>> {
+        let Data::Fastx(left, right, interleaved) = self.data else {
+            return Ok(None);
+        };
+        if left.prefix.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            data: Data::Fastx(
+                left.replay()?,
+                right.map(Reader::replay).transpose()?,
+                interleaved,
+            ),
+            counts: Counts::default(),
+            remaining: None,
+        }))
     }
 
     /// The assembler uses spot boundaries from VDB, without the numeric
@@ -151,6 +214,20 @@ impl Reads {
     }
 
     fn fragment(&mut self, with_quality: bool) -> Result<Option<Fragment>> {
+        // Known paired layouts never need to inspect an out-of-budget mate.
+        // Archives can mix singletons and pairs, so look at one fragment when
+        // just one read remains, stopping permanently if it does not fit.
+        if matches!(
+            self.remaining,
+            Some(ReadLimit::Reads(0) | ReadLimit::Bases(0))
+        ) || (matches!(self.remaining, Some(ReadLimit::Reads(1)))
+            && matches!(
+                self.data,
+                Data::Fastx(_, Some(_), _) | Data::Fastx(_, _, true)
+            ))
+        {
+            return Ok(None);
+        }
         let pair = self.counts.pairs + 1;
         let fragment = match &mut self.data {
             Data::Exhausted => return Ok(None),
@@ -205,6 +282,15 @@ impl Reads {
                 Fragment { left, right }
             }
         };
+        // FASTX replay has already recorded this candidate, including both
+        // mates, in case it fits the next pass's budget.
+        if self
+            .remaining
+            .as_mut()
+            .is_some_and(|limit| !limit.take(&fragment))
+        {
+            return Ok(None);
+        }
         if fragment.right.is_some() {
             self.counts.pairs += 1;
         } else {

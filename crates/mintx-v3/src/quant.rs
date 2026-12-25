@@ -17,8 +17,11 @@ use mintx_kmer::{
 
 use crate::abundance::Classes;
 use crate::scratch::{Runs, Sorted};
-use crate::{input::Input, output::atomic};
-use crate::{Library, MemoryLimit};
+use crate::{
+    input::{Input, Pass},
+    output::atomic,
+};
+use crate::{Library, MemoryLimit, ReadLimit};
 
 pub(crate) const QUANT_HEADER: &str =
     "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments";
@@ -490,6 +493,19 @@ pub fn quantify_library(
     groups: Option<(&Path, &Path)>,
     memory: MemoryLimit,
 ) -> Result<QuantStats> {
+    quantify_library_with_read_limit(fasta, library, out, options, groups, memory, None)
+}
+
+/// Quantify a prefix of whole fragments by biological read count or original bases.
+pub fn quantify_library_with_read_limit(
+    fasta: &Path,
+    library: Library<'_>,
+    out: &Path,
+    options: Options,
+    groups: Option<(&Path, &Path)>,
+    memory: MemoryLimit,
+    limit: Option<ReadLimit>,
+) -> Result<QuantStats> {
     run(
         fasta,
         library,
@@ -497,6 +513,10 @@ pub fn quantify_library(
         options,
         groups.map(|(path, out)| (Membership::File(path), out)),
         memory,
+        Pass {
+            limit,
+            replay: None,
+        },
     )
 }
 
@@ -507,6 +527,7 @@ pub(crate) fn run(
     options: Options,
     groups: Option<(Membership<'_>, &Path)>,
     memory: MemoryLimit,
+    pass: Pass,
 ) -> Result<QuantStats> {
     let Options {
         threads,
@@ -559,7 +580,7 @@ pub(crate) fn run(
     };
     let index = Index::new(&targets, memory, library.scratch)?;
     memory.check("quantification index")?;
-    let input = Input::open(library, trim_quality)?;
+    let input = Input::open(library, trim_quality, pass, false)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();

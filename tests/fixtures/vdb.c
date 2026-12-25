@@ -8,6 +8,7 @@
 typedef const void *Handle;
 static char bases[250], quality[250], mode[16];
 static const uint32_t starts[] = {0, 124, 126}, lengths[] = {124, 2, 124};
+static const uint8_t technical[] = {0, 0, 0};
 static const uint8_t types[] = {3, 0, 5}, singleton[] = {1, 0, 0}, three[] = {1, 1, 1};
 
 #ifdef TEST_SCHEMA_CONFIG
@@ -153,7 +154,9 @@ uint32_t VBlobCellData(Handle h, int64_t row, uint32_t *bits, Handle *base,
         case 2: *base = quality; if (!strcmp(mode, "short")) --*len; break;
         case 3: *base = starts; break;
         case 4: *base = lengths; if (!strcmp(mode, "width")) *bits = 8; break;
-        case 5: *base = row == 50 || !strcmp(mode, "long") ? singleton
+        case 5: *base = !strcmp(mode, "prefix") && row == 43 ? technical
+                      : !strcmp(mode, "prefix") && (row == 47 || row == 49) ? singleton
+                      : row == 50 || !strcmp(mode, "long") ? singleton
                       : !strcmp(mode, "three") ? three : types; break;
         default: return 1;
     }

@@ -1,9 +1,7 @@
-use std::fs::{create_dir_all, File};
-use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::io::Write;
 
-use anyhow::{Context, Result};
-use tempfile::NamedTempFile;
+use anyhow::Result;
+pub(crate) use mintx_io::output::atomic;
 
 use crate::compact::Compact;
 use crate::graph::Handle;
@@ -13,30 +11,6 @@ use crate::{Config, Stats};
 
 pub(crate) const CONFIDENCE_HEADER: &str =
     "transcript\tlength\tsegments\tfragment_bridges\tmean_depth";
-
-pub(crate) fn atomic(
-    path: &Path,
-    emit: impl FnOnce(&mut BufWriter<&mut File>) -> Result<()>,
-) -> Result<()> {
-    let mut temp = temporary(path)?;
-    {
-        let mut writer = BufWriter::new(temp.as_file_mut());
-        emit(&mut writer)?;
-        writer.flush()?;
-    }
-    temp.persist(path)
-        .with_context(|| format!("publishing {}", path.display()))?;
-    Ok(())
-}
-
-pub(crate) fn temporary(path: &Path) -> Result<NamedTempFile> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    Ok(NamedTempFile::new_in(dir)?)
-}
 
 fn sign(id: Handle) -> char {
     if id.strand() == 0 {

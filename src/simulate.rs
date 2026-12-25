@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -329,8 +329,7 @@ fn make_isoform_transcripts(args: &SimulateArgs, rng: &mut XorShift64) -> Vec<Tr
 }
 
 fn read_transcript_fasta(path: &Path) -> Result<Vec<Transcript>> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let reader = mintx_io::open_text(path)?;
     let mut transcripts = Vec::new();
     let mut current_name: Option<String> = None;
     let mut current_header = String::new();
@@ -434,8 +433,7 @@ fn apply_gene_map(transcripts: &mut [Transcript], path: Option<&Path>) -> Result
     let Some(path) = path else {
         return Ok(());
     };
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let reader = mintx_io::open_text(path)?;
     let mut metadata = HashMap::new();
     for (line_no, line) in reader.lines().enumerate() {
         let line = line?;
@@ -479,8 +477,7 @@ fn is_gene_map_header(fields: &[&str]) -> bool {
 }
 
 fn read_expression_tsv(path: &Path) -> Result<HashMap<String, f64>> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let reader = mintx_io::open_text(path)?;
     let mut expression = HashMap::new();
     for (line_no, line) in reader.lines().enumerate() {
         let line = line?;

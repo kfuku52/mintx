@@ -80,7 +80,7 @@ See [how Mintx compares with four RNA-seq assemblers and the retired v2 engine](
 
 ## Outputs
 
-Run `mintx assemble --help` for the complete option list.
+Use a `.gz` suffix on any `assemble`, `quant`, `long-quant`, `select` or `representatives` result to stream gzip output. Other result paths stay plain. Each file is finalized before it replaces its destination. Run `mintx assemble --help` for the complete option list.
 
 | Option | Output |
 |---|---|
@@ -100,6 +100,29 @@ Run `mintx assemble --help` for the complete option list.
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o transcripts.fa --quant-out counts.tsv
 mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o other.tsv
 ```
+
+For a [short-read prefix](docs/read_inputs.md#short-read-limits), give either command
+`--max-reads N` or `--max-bases N`. A pair costs two reads or the sum of both
+original lengths. A singleton costs one read or its original length. MinTx
+skips technical segments and counts before trimming or filtering. It includes
+an exact fit and stops at the first fragment that would exceed the limit.
+An odd read count on paired data rounds down. Omit both options for all reads.
+
+For example, build from the first 500,000 pairs and estimate abundance from all pairs.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz --max-reads 1000000 \
+  --quant-max-reads unlimited -o catalog.fa.gz --quant-out counts.tsv.gz
+mintx select --transcripts catalog.fa.gz --support counts.tsv.gz --max-records 100 -o top.fa.gz
+mintx quant --transcripts catalog.fa.gz -1 R1.fq.gz -2 R2.fq.gz \
+  --max-bases 15000000000 -o first-15Gb.tsv.gz
+```
+
+Both assembly and integrated quantification inherit the common limit. To
+replace it for one pass, use `--assembly-max-reads` or `--assembly-max-bases`,
+or the corresponding `--quant-max-reads` or `--quant-max-bases`. Choose one
+unit per pass and supply a positive integer or `unlimited`. The
+[quantification guide](docs/quantification.md) covers replay and group totals.
 
 To get one abundance row per representative, add
 `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv`

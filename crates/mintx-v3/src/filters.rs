@@ -1,12 +1,12 @@
 //! Count rejected candidate walks. Stream optional diagnostics to a staged
 //! file so memory use does not scale with the number of rejected records.
-use std::io::{BufWriter, Write};
+use std::io::Write;
 use std::path::Path;
 
-use anyhow::{Context, Result};
-use tempfile::NamedTempFile;
+use anyhow::Result;
+use mintx_io::output::Output;
 
-use crate::output::{fasta_record, temporary};
+use crate::output::fasta_record;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Reason {
@@ -43,14 +43,14 @@ impl Counts {
 #[derive(Default)]
 pub(crate) struct Audit {
     counts: Counts,
-    file: Option<BufWriter<NamedTempFile>>,
+    file: Option<Output>,
     error: Option<anyhow::Error>,
 }
 
 impl Audit {
     pub fn new(path: Option<&Path>) -> Result<Self> {
         Ok(Self {
-            file: path.map(temporary).transpose()?.map(BufWriter::new),
+            file: path.map(Output::new).transpose()?,
             ..Self::default()
         })
     }
@@ -72,15 +72,12 @@ impl Audit {
         }
     }
 
-    pub fn finish(self, path: Option<&Path>) -> Result<Counts> {
+    pub fn finish(self) -> Result<Counts> {
         if let Some(e) = self.error {
             return Err(e.context("writing filtered FASTA"));
         }
-        if let (Some(mut file), Some(path)) = (self.file, path) {
-            file.flush()?;
-            file.into_inner()?
-                .persist(path)
-                .with_context(|| format!("publishing {}", path.display()))?;
+        if let Some(file) = self.file {
+            file.finish()?;
         }
         Ok(self.counts)
     }

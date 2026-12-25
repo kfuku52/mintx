@@ -1,9 +1,12 @@
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Result};
 use clap::Args;
 use mintx_v3::representatives::{GeneticCode, OrfStarts};
-use mintx_v3::{Config, Correction, FragmentStorage, HighDepth, Organism, RepresentativeOutput};
+use mintx_v3::{
+    Config, Correction, FragmentStorage, HighDepth, Organism, ReadLimit, RepresentativeOutput,
+};
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum LongSetting {
@@ -22,7 +25,43 @@ impl LongSetting {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct LimitOverride(Option<NonZeroU64>);
+
+impl std::str::FromStr for LimitOverride {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "unlimited" => Ok(Self(None)),
+            _ => s
+                .parse()
+                .map(|n| Self(Some(n)))
+                .map_err(|_| "expected a positive integer or unlimited"),
+        }
+    }
+}
+
+fn pass_limit(
+    common: Option<ReadLimit>,
+    reads: Option<LimitOverride>,
+    bases: Option<LimitOverride>,
+) -> Option<ReadLimit> {
+    match (reads, bases) {
+        (Some(limit), _) => limit.0.map(|n| ReadLimit::Reads(n.get())),
+        (_, Some(limit)) => limit.0.map(|n| ReadLimit::Bases(n.get())),
+        (None, None) => common,
+    }
+}
+
 #[derive(Args, Debug)]
+#[command(group(clap::ArgGroup::new("quantification").args(["quant_out", "representative_quant"]).multiple(true)))]
+#[command(
+    after_help = "Assembly and quantification both use the common short-read limit by default.\n\
+                  Choose one override per pass to change units, set a new limit or remove it.\n\
+                  Integrated quantification buffers non-seekable FASTX in scratch for replay.\n\
+                  Result paths ending in .gz are gzip-compressed."
+)]
 pub struct AssembleArgs {
     #[command(flatten)]
     download: crate::accession::Download,
@@ -137,6 +176,47 @@ pub struct AssembleArgs {
         requires = "left"
     )]
     right: Option<PathBuf>,
+
+    #[command(flatten, next_help_heading = "Reads and assembly")]
+    prefix: crate::ReadLimitArgs,
+
+    /// Set a read count or remove the limit for assembly only.
+    #[arg(
+        long,
+        requires = "left",
+        conflicts_with = "assembly_max_bases",
+        value_name = "N|unlimited",
+        help_heading = "Reads and assembly"
+    )]
+    assembly_max_reads: Option<LimitOverride>,
+
+    /// Set a base budget or remove the limit for assembly only.
+    #[arg(
+        long,
+        requires = "left",
+        value_name = "N|unlimited",
+        help_heading = "Reads and assembly"
+    )]
+    assembly_max_bases: Option<LimitOverride>,
+
+    /// Set a read count or remove the limit for --quant-out and/or --representative-quant.
+    #[arg(
+        long,
+        requires_all = ["left", "quantification"],
+        conflicts_with = "quant_max_bases",
+        value_name = "N|unlimited",
+        help_heading = "Reads and assembly"
+    )]
+    quant_max_reads: Option<LimitOverride>,
+
+    /// Set a base budget or remove the limit for --quant-out and/or --representative-quant.
+    #[arg(
+        long,
+        requires_all = ["left", "quantification"],
+        value_name = "N|unlimited",
+        help_heading = "Reads and assembly"
+    )]
+    quant_max_bases: Option<LimitOverride>,
 
     /// Output transcript FASTA.
     #[arg(short = 'o', long, help_heading = "Reads and assembly")]
@@ -383,7 +463,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         orf_starts: args.orf_starts,
         ..defaults
     };
-    let stats = mintx_v3::assemble_with_options(
+    let common = args.prefix.limit();
+    let stats = mintx_v3::assemble_with_read_limits(
         &config,
         mintx_v3::AssemblyOptions {
             memory,
@@ -392,6 +473,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             extend_orfs: args.extend_orfs,
             orf_branches,
         },
+        pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
+        pass_limit(common, args.quant_max_reads, args.quant_max_bases),
     )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",

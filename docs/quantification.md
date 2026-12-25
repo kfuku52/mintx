@@ -27,7 +27,47 @@ order. The other threads place reads. At the default budget this gives three
 mapping workers when four CPUs are available. One thread runs serially.
 See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
 
-The integrated command rereads regular files after publishing the primary
+## Choosing the read prefix
+
+`--max-reads N` counts one biological read per singleton and two per pair.
+Alternatively, `--max-bases N` counts the original lengths of all biological
+reads, including both mates before clipping or filtering. In either case
+the abundance table counts a pair as **one fragment**. MinTx includes an
+exact fit and stops before the first fragment that would exceed the budget.
+The [prefix rules](read_inputs.md#short-read-limits)
+apply independently to each pass, including sampling. Omit the limit for the
+whole library. To assemble on all pairs and quantify the first 50,000 pairs,
+then repeat that fit with standalone `quant`, use these commands.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz --max-reads 100000 --assembly-max-reads unlimited \
+  -o full.fa.gz --quant-out subset.tsv.gz
+mintx quant --transcripts full.fa.gz -1 R1.fq.gz -2 R2.fq.gz --max-reads 100000 -o replay.tsv.gz
+```
+
+On `assemble`, choose one common limit and optionally replace it for each
+pass. Use `--assembly-max-reads` or `--assembly-max-bases` for assembly and
+`--quant-max-reads` or `--quant-max-bases` for quantification. Each takes
+a positive integer or `unlimited`. For example, this assembles up to
+100,000 reads and quantifies up to 15 billion bases from the same library.
+
+```bash
+mintx assemble -i local.sra --max-reads 100000 --quant-max-bases 15000000000 \
+  -o catalog.fa.gz --quant-out abundance.tsv.gz
+mintx quant -i local.sra --transcripts catalog.fa.gz --max-bases 15000000000 -o replay.tsv.gz
+```
+
+With no common limit, `--assembly-max-reads 100000` alone leaves quantification unrestricted.
+The quantification override controls both tables, including runs with only
+`--representative-quant`. To reproduce the fit, use the effective quantification
+limit on standalone `quant`.
+
+A `.gz` suffix selects gzip for each result independently. MinTx accepts
+compressed transcript FASTA, representative maps and `select --support`
+tables. `quant` validates plain and gzipped representative maps row by row
+without writing a decoded TSV to disk.
+
+The integrated command rereads regular files or replays FASTX streams after publishing the primary
 assembly and dropping its graph. The report's assembly times exclude this pass.
 If quantification fails, the published assembly remains usable. Each
 quantification table is written atomically. Omit both `--quant-out` and

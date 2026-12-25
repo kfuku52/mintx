@@ -1,8 +1,9 @@
+pub mod output;
 pub mod paths;
 pub mod reads;
 
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, BufWriter, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -38,38 +39,54 @@ impl Record {
 
 pub struct Reader {
     input: Box<dyn BufRead>,
+    prefix: Option<BufWriter<File>>,
     // Reading a FASTA record can leave the next header in `line`.
     pending_header: bool,
     line: String,
     line_no: usize,
 }
 
+pub fn is_gzip(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gz"))
+}
+
+/// Open a plain or gzip-compressed text input, including concatenated members.
+pub fn open_text(path: &Path) -> Result<Box<dyn BufRead>> {
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    if is_gzip(path) {
+        Ok(Box::new(BufReader::with_capacity(
+            128 * 1024,
+            MultiGzDecoder::new(file),
+        )))
+    } else {
+        Ok(Box::new(BufReader::new(file)))
+    }
+}
+
 impl Reader {
     pub fn from_path(path: &Path) -> Result<Self> {
-        let file =
-            File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-        let input: Box<dyn BufRead> = if path
-            .extension()
-            .and_then(|value| value.to_str())
-            .is_some_and(|value| value.eq_ignore_ascii_case("gz"))
-        {
-            Box::new(BufReader::with_capacity(
-                128 * 1024,
-                MultiGzDecoder::new(file),
-            ))
-        } else {
-            Box::new(BufReader::new(file))
-        };
-        Ok(Self::from_bufread(input))
+        Ok(Self::from_bufread(open_text(path)?))
     }
 
     pub fn from_bufread(input: Box<dyn BufRead>) -> Self {
         Self {
             input,
+            prefix: None,
             pending_header: false,
             line: String::new(),
             line_no: 0,
         }
+    }
+
+    // Replay exactly the consumed bytes (including a pending FASTA header).
+    // Keep the original buffered reader for any suffix needed by the next pass.
+    fn replay(self) -> Result<Self> {
+        let mut prefix = self.prefix.context("missing replay file")?.into_inner()?;
+        prefix.rewind()?;
+        Ok(Self::from_bufread(Box::new(BufReader::new(
+            prefix.chain(self.input),
+        ))))
     }
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
@@ -85,6 +102,9 @@ impl Reader {
                 return Ok(None);
             }
             if let Some((record, used)) = fastq_record(buf) {
+                if let Some(prefix) = &mut self.prefix {
+                    prefix.write_all(&buf[..used])?;
+                }
                 self.input.consume(used);
                 self.line_no += 4;
                 return Ok(Some(record));
@@ -175,6 +195,9 @@ impl Reader {
         self.line.clear();
         if self.input.read_line(&mut self.line)? == 0 {
             return Ok(false);
+        }
+        if let Some(prefix) = &mut self.prefix {
+            prefix.write_all(self.line.as_bytes())?;
         }
         self.line_no += 1;
         let len = self.line.trim_end_matches(['\n', '\r']).len();

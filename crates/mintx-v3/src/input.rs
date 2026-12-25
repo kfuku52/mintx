@@ -3,12 +3,13 @@ mod inline;
 mod spectrum;
 mod stored;
 
+use std::path::Path;
 use std::sync::mpsc::sync_channel;
 
 use crate::Library;
 use anyhow::{ensure, Context, Result};
 use mintx_io::{
-    reads::{Counts, Fragment, Reads},
+    reads::{Counts, Fragment, ReadLimit, Reads},
     Record,
 };
 
@@ -44,6 +45,12 @@ pub(crate) struct InputStats {
     pub correction: bool,
     pub corrected_bases: u64,
     pub corrected_reads: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Pass {
+    pub limit: Option<ReadLimit>,
+    pub replay: Option<Reads>,
 }
 
 pub(crate) struct Input {
@@ -163,7 +170,12 @@ impl Batch {
 }
 
 impl Input {
-    pub fn open(library: Library<'_>, trim_quality: bool) -> Result<Self> {
+    pub fn open(
+        library: Library<'_>,
+        trim_quality: bool,
+        pass: Pass,
+        record: bool,
+    ) -> Result<Self> {
         ensure!(
             !trim_quality
                 || !library
@@ -172,17 +184,28 @@ impl Input {
                     .is_some_and(|e| e.eq_ignore_ascii_case("sralite")),
             "--trim-quality needs per-base qualities, unavailable in SRA Lite"
         );
-        let mut reads = Reads::short(
-            library.left,
-            library.right,
-            library.interleaved,
-            library.scratch,
-        )?;
+        let mut reads = match pass.replay {
+            Some(reads) => reads,
+            None => Reads::short(
+                library.left,
+                library.right,
+                library.interleaved,
+                library.scratch,
+            )?,
+        }
+        .with_limit(pass.limit);
+        if record {
+            reads.record_fastx(library.scratch)?;
+        }
         reads.omit_sra_spot_ids();
-        let first = reads.next_fragment()?;
+        let first = reads.next_fragment()?.context(if record {
+            "input contains no reads to replay for a second pass"
+        } else {
+            "input contains no reads"
+        })?;
         Ok(Self {
             reads,
-            first,
+            first: Some(first),
             tag: InlineTag::default(),
             trim_quality,
             clipped_reads: 0,
@@ -336,7 +359,6 @@ impl Input {
             }
             limit *= 2;
         }
-        ensure!(!fragments.is_empty(), "input contains no reads");
         Ok((fragments, estimate))
     }
 }
@@ -401,8 +423,22 @@ pub(crate) fn load(
     library: Library<'_>,
     threads: usize,
     memory: MemoryLimit,
-) -> Result<(Graph, Fragments, InputStats)> {
-    let mut input = Input::open(library, config.trim_quality)?;
+    limit: Option<ReadLimit>,
+) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
+    let record = (config.quant_out.is_some() || config.representative_quant.is_some())
+        && std::iter::once(library.left)
+            .chain(library.right)
+            .any(|p| p == Path::new("-") || !p.is_file());
+    let mut input = Input::open(
+        library,
+        config.trim_quality,
+        Pass {
+            limit,
+            replay: None,
+        },
+        record,
+    )?;
+    let replay;
     let (sample, estimate) = input.sample(config.correction)?;
     let pairs = overlap::Sample::measure(
         sample
@@ -490,7 +526,7 @@ pub(crate) fn load(
             })?;
         // Close input handles and release VDB/decompression buffers
         // before replay allocates the graph.
-        stats.finish_input(input);
+        replay = stats.finish_input(input)?;
         let spectrum = if let Some(mut runs) = runs {
             counter.spill(&mut runs)?;
             stats.spectrum_scratch_bytes = runs.written();
@@ -541,23 +577,24 @@ pub(crate) fn load(
                 threads,
             )
         })?;
-        stats.finish_input(input);
+        replay = stats.finish_input(input)?;
     }
     drop(pool);
     stats.overlap = pairs;
     stats.graph_scratch_bytes = builder.scratch_bytes();
 
     let (graph, fragments) = builder.try_finish()?;
-    Ok((graph, fragments, stats))
+    Ok((graph, fragments, stats, replay))
 }
 
 impl InputStats {
-    fn finish_input(&mut self, input: Input) {
-        self.counts = input.reads.counts;
+    fn finish_input(&mut self, mut input: Input) -> Result<Option<Reads>> {
+        self.counts = std::mem::take(&mut input.reads.counts);
         self.inline_clipped_bases = input.tag.clipped;
         self.quality_clipped_reads = input.clipped_reads;
         self.quality_clipped_bases = input.clipped_bases;
         self.bases += input.tag.clipped + input.clipped_bases;
+        input.reads.into_replay()
     }
 
     fn add(&mut self, input: Self) {
@@ -800,7 +837,12 @@ mod tests {
             (MemoryLimit::default(), vec![4, 1]),
             ("1G".parse().unwrap(), vec![2, 2, 1]),
         ] {
-            let mut input = Input::open(Library::new(&left, Some(&right)), false)?;
+            let mut input = Input::open(
+                Library::new(&left, Some(&right)),
+                false,
+                Pass::default(),
+                false,
+            )?;
             let sample = vec![input.next()?.unwrap()];
             let mut next = input.batches(sample, 4, memory, false);
             let mut batches = Vec::new();
@@ -850,8 +892,13 @@ mod tests {
         data.push_str(">end\nACGT\n");
         std::fs::write(&path, data).unwrap();
         for (paired, n, next) in [(true, 32_768, "middle"), (false, 65_536, "end")] {
-            let mut input =
-                Input::open(Library::new(&path, paired.then_some(path.as_path())), false).unwrap();
+            let mut input = Input::open(
+                Library::new(&path, paired.then_some(path.as_path())),
+                false,
+                Pass::default(),
+                false,
+            )
+            .unwrap();
             let (prefix, estimate) = input.sample(Correction::Auto).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);

@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fs::{copy, create_dir_all, rename, symlink_metadata, File, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1776,7 +1775,7 @@ fn for_each_fasta_record<F>(path: &Path, mut callback: F) -> Result<()>
 where
     F: FnMut(FastaRecord) -> Result<()>,
 {
-    let reader = fasta_reader(path)?;
+    let reader = mintx_io::open_text(path)?;
     let mut current_id = String::new();
     let mut current_title = String::new();
     let mut current_seq = Vec::<u8>::new();
@@ -1814,15 +1813,6 @@ where
         })?;
     }
     Ok(())
-}
-
-fn fasta_reader(path: &Path) -> Result<Box<dyn BufRead>> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    if path.extension().and_then(OsStr::to_str) == Some("gz") {
-        Ok(Box::new(BufReader::new(MultiGzDecoder::new(file))))
-    } else {
-        Ok(Box::new(BufReader::new(file)))
-    }
 }
 
 const FRAMES: [i8; 6] = [1, 2, 3, -1, -2, -3];
@@ -2092,8 +2082,7 @@ struct QueryHitSummary {
 }
 
 fn fasta_query_lengths(path: &Path) -> Result<Vec<(String, usize)>> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let reader = mintx_io::open_text(path)?;
     let mut records = Vec::new();
     let mut current_id: Option<String> = None;
     let mut current_len = 0_usize;

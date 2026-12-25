@@ -1035,7 +1035,7 @@ mod tests {
             (3, unlimited, true),
             (3, "1TiB".parse().unwrap(), false),
         ] {
-            let (graph, _, _) = crate::input::load(&config, library, threads, memory)?;
+            let (graph, _, _, _) = crate::input::load(&config, library, threads, memory, None)?;
             assert!(graph.edges() > 0);
             assert_eq!(graph.keys.is_anonymous(), mapped);
             assert_eq!(graph.vertices.is_anonymous(), mapped);
