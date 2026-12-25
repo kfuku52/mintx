@@ -5,8 +5,13 @@ r"""Compare short-read quantifiers on fixed catalogs with known molecule truth.
         --spike-root prepared_spike_dir --output results.json --seed 42
 
 Omit --spike-root for synthetic cases only. Each library is replayed unchanged
-with four threads. Byte differences and bootstrap sum violations give a
-nonzero exit. Accuracy, SD ratios and thresholded fold changes are descriptive,
+with four threads. By default compare the two binaries' unflagged estimates.
+With --auto-bias, compare the unflagged aa9b096b baseline to --no-bias and
+the new default to explicit --seq-bias --gc-bias. Quality alone is then
+measured with --no-bias --quality-aware.
+
+Failed byte checks, changed bootstrap point estimates or invalid bootstrap
+sums give a nonzero exit. Accuracy, SD ratios and fold changes are descriptive,
 with no FDR inference. Undefined correlations and compositions use JSON null.
 For the spike library, TPM and assigned counts refer to ERCCs alone unless
 explicitly labeled SIRV or total.
@@ -39,6 +44,13 @@ MODES = {
     "quality": ["--quality-aware"],
     "enhanced": ["--gc-bias", "--seq-bias", "--quality-aware"],
 }
+AUTO_MODES = {
+    **MODES,
+    "uncorrected": ["--no-bias"],
+    "both": ["--seq-bias", "--gc-bias"],
+    "quality": ["--no-bias", "--quality-aware"],
+}
+WEAK_EXPONENT = 0.25
 GROUP_SIZE, LOG_SD = 3, 0.20
 PSEUDO_TPM, LFC_THRESHOLD = 1.0, 1.0
 BOOT_COUNTS = {"minor": 500, "major": 1500}
@@ -101,6 +113,14 @@ def sample(rng, starts, bias, molecules, n):
     # capture bias in their relative abundances.
     mass = [molecules[name] * w for (name, _), w in zip(starts, bias, strict=True)]
     return rng.choices(starts, weights=mass, k=n)
+
+
+def enrich_target(rng, sequences, draws, target):
+    """Change only the conditional start distribution on one transcript."""
+    starts, weights = sites({target: sequences[target]})
+    count = sum(k == target for k, _ in draws)
+    enriched = iter(rng.choices(starts, weights=weights["sequence"], k=count))
+    return [next(enriched) if site[0] == target else site for site in draws]
 
 
 def quality_case(rng):
@@ -208,7 +228,7 @@ def tpm(mass):
     return {name: value / total * 1e6 for name, value in mass.items()}
 
 
-def score(truth, table, spike=False):
+def score(truth, table, spike=False, dominant=None):
     observed = {k: table[k].tpm for k in truth}
     if spike and any(observed.values()):
         observed = tpm(observed)  # condition on ERCCs in the combined fit
@@ -229,6 +249,11 @@ def score(truth, table, spike=False):
     if spike:
         result["assigned_sirv"] = math.fsum(v.count for k, v in table.items() if k not in truth)
         result["assigned_total"] = assigned + result["assigned_sirv"]
+    if dominant is not None:
+        # Keep the full library denominator so shifts to/from the dominant target count.
+        result["off_target_mae_tpm"] = stats.fmean(
+            abs(truth[k] - observed[k]) for k in truth if k != dominant
+        )
     return result
 
 
@@ -278,8 +303,23 @@ def bootstrap_stats(tables):
     }
 
 
-def compare(args, fasta, reads, molecules, *, singles=(), spike_ids=None, bootstrap=False):
+def bias_modes(auto_bias):
+    return ("default", "uncorrected", "both") if auto_bias else ("default",)
+
+
+def byte_checks(auto_bias):
+    if auto_bias:
+        return {
+            "baseline_uncorrected_bytes_equal": ("baseline", "uncorrected"),
+            "default_both_bytes_equal": ("default", "both"),
+        }
+    return {"default_bytes_equal": ("baseline", "default")}
+
+
+def compare(args, fasta, reads, molecules, *, singles=(), spike_ids=None, bootstrap=False,
+            dominant=None):
     """Run every mode on the same files, with fresh private output paths."""
+    auto_bias = getattr(args, "auto_bias", False)
     truth = tpm(molecules)
     spike = spike_ids is not None
     ids = spike_ids if spike else truth.keys()
@@ -291,15 +331,15 @@ def compare(args, fasta, reads, molecules, *, singles=(), spike_ids=None, bootst
             subprocess.run(command, check=True, timeout=args.deadline - time.monotonic())
             return out, estimates(out, ids)[0]
 
-        old, _ = run(args.baseline, "baseline", [])
-        default, table = run(args.mintx, "default", MODES["default"])
-        result = {
-            "default_bytes_equal": old.read_bytes() == default.read_bytes(),
-            "truth_tpm": truth, "default": score(truth, table, spike),
-        }
-        for mode in (*singles, "enhanced"):
-            _, fit = run(args.mintx, mode, MODES[mode])
-            result[mode] = score(truth, fit, spike)
+        modes = AUTO_MODES if auto_bias else MODES
+        files, tables = {}, {}
+        files["baseline"], _ = run(args.baseline, "baseline", [])
+        result = {"truth_tpm": truth}
+        for mode in (*bias_modes(auto_bias), *singles, "enhanced"):
+            files[mode], tables[mode] = run(args.mintx, mode, modes[mode])
+            result[mode] = score(truth, tables[mode], spike, dominant)
+        for key, (a, b) in byte_checks(auto_bias).items():
+            result[key] = files[a].read_bytes() == files[b].read_bytes()
         if bootstrap:
             replicates = Path(scratch) / "replicates.tsv"
             point, _ = run(args.mintx, "point", [
@@ -308,8 +348,8 @@ def compare(args, fasta, reads, molecules, *, singles=(), spike_ids=None, bootst
             ])
             check = bootstrap_stats(estimates(replicates, ids, BOOT_REPS))
             check["seed"] = args.seed
-            check["point_counts"] = {k: v.count for k, v in table.items()}
-            check["point_bytes_equal"] = point.read_bytes() == default.read_bytes()
+            check["point_counts"] = {k: v.count for k, v in tables["default"].items()}
+            check["point_bytes_equal"] = point.read_bytes() == files["default"].read_bytes()
             result["bootstrap"] = check
     return result
 
@@ -344,26 +384,51 @@ def spike_case(args):
 
 
 def synthetic(args, folder):
+    auto_bias = getattr(args, "auto_bias", False)
     rng = random.Random(args.seed)
     sequences, molecules = catalog(rng)
     fasta = write_fasta(folder, sequences)
     starts, weights = sites(sequences)
     cases = {}
 
-    def library(label, kind, mass, n, singles=()):
-        draws = sample(rng, starts, weights[kind], mass, n)
+    def evaluate(label, kind, mass, draws, singles=(), dominant=None):
         reads = write_pairs(folder, (
             (sequences[k][i:i + INSERT], "I" * READ) for k, i in draws
         ))
-        case = compare(args, fasta, reads, mass, singles=singles)
-        case.update(bias=kind, pairs=n, distinct_starts=len(set(draws)),
+        case = compare(args, fasta, reads, mass, singles=singles, dominant=dominant)
+        case.update(bias=kind, pairs=len(draws), distinct_starts=len(set(draws)),
                     sampled_pairs=Counter(k for k, _ in draws))
+        if dominant is not None:
+            case["dominant_target"] = dominant
         cases[label] = case
+
+    def library(label, kind, mass, n, singles=()):
+        draws = sample(rng, starts, weights[kind], mass, n)
+        evaluate(label, kind, mass, draws, singles)
 
     library("null", "null", molecules, PAIRS, ("sequence", "gc"))
     for kind in ("sequence", "gc"):
         library(kind, kind, molecules, PAIRS, (kind,))
     library("combined", "combined", molecules, PAIRS)
+
+    if auto_bias:
+        # A separate stream leaves every shared library unchanged. Attenuate
+        # both log preferences, still normalizing over the entire catalog.
+        extra = random.Random(f"auto-bias:{args.seed}")
+        weak = [w ** WEAK_EXPONENT for w in weights["combined"]]
+        draws = sample(extra, starts, weak, molecules, PAIRS)
+        evaluate("weak_combined", "weak_combined", molecules, draws)
+        cases["weak_combined"]["weight_exponent"] = WEAK_EXPONENT
+
+        # Give one target half the molecules. Pair the local enrichment with
+        # its exact null allocation, including every other target's positions.
+        target = extra.choice(list(molecules))
+        mass = molecules.copy()
+        mass[target] = math.fsum(v for k, v in mass.items() if k != target)
+        control = sample(extra, starts, weights["null"], mass, PAIRS)
+        evaluate("dominant_null", "null", mass, control, ("sequence",), target)
+        local = enrich_target(extra, sequences, control, target)
+        evaluate("local_sequence", "local_sequence", mass, local, ("sequence",), target)
 
     # Sample independent libraries from group means with multiplicative
     # lognormal variation. The common noise distribution preserves mean ratios.
@@ -387,7 +452,7 @@ def synthetic(args, folder):
         "threshold_abs_log2_fc": LFC_THRESHOLD, "pseudocount_tpm": PSEUDO_TPM,
         "normalization": "median-centered log2 ratio of group mean TPM (B/A)",
     }
-    for mode in ("default", "enhanced"):
+    for mode in (*bias_modes(auto_bias), "enhanced"):
         samples = {g: [cases[label][mode]["tpm"] for label in labels]
                    for g, labels in groups.items()}
         change[mode] = fold_changes(samples, truth)
@@ -414,6 +479,8 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--mintx", required=True)
     parser.add_argument("--baseline", required=True)
+    parser.add_argument("--auto-bias", action="store_true",
+                        help="benchmark automatic bias correction against uncorrected aa9b096b")
     parser.add_argument("--spike-root", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=42)
@@ -425,20 +492,21 @@ def main(argv=None):
         cases, change = synthetic(args, Path(folder))
     if args.spike_root is not None:
         cases["ERR1898120_ERCC"] = spike_case(args)
-    identical = all(case["default_bytes_equal"] for case in cases.values())
+    checks = {key: all(case[key] for case in cases.values()) for key in byte_checks(args.auto_bias)}
     boot = cases["resampling"]["bootstrap"]
     report = {
         "parameters": {
-            "seed": args.seed, "threads": 4, "modes": MODES, "read_length": READ,
+            "seed": args.seed, "threads": 4, "modes": AUTO_MODES if args.auto_bias else MODES,
+            "read_length": READ,
             "insert": INSERT, "gc_levels": GC_LEVELS, "block_gc_offset": GC_OFFSET,
             "same_base_class_probabilities": RUN_PROBS, "end_factor": END_FACTOR,
             "end_preference": "two purines or two pyrimidines at each 5' end",
             "gc_log2_slope": GC_SLOPE, "detection": "NumReads > 0",
         },
-        "default_bytes_equal": identical, "libraries": cases, "fold_changes": change,
+        **checks, "libraries": cases, "fold_changes": change,
     }
     args.output.write_text(json.dumps(report, allow_nan=False, sort_keys=True, indent=2) + "\n")
-    return 0 if identical and boot["sums_ok"] and boot["point_bytes_equal"] else 1
+    return 0 if all(checks.values()) and boot["sums_ok"] and boot["point_bytes_equal"] else 1
 
 
 if __name__ == "__main__":

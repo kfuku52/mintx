@@ -14,6 +14,21 @@ import quant_accuracy as q
 
 
 class SimulationTests(unittest.TestCase):
+    def test_enrichment_changes_only_one_targets_positions(self):
+        rng = random.Random(17)
+        sequences = {k: "".join(rng.choices("ACGT", k=2400)) for k in "abc"}
+        starts, weights = q.sites(sequences)
+        draws = q.sample(rng, starts, weights["null"], dict(a=1, b=8, c=2), 12000)
+        local = q.enrich_target(rng, sequences, draws, "b")
+        self.assertEqual([k for k, _ in draws], [k for k, _ in local])
+        self.assertEqual([s for s in draws if s[0] != "b"], [s for s in local if s[0] != "b"])
+        preference = dict(zip(starts, weights["sequence"], strict=True))
+
+        def favored(sample):
+            return sum(preference[s] == q.END_FACTOR ** 2 for s in sample if s[0] == "b")
+
+        self.assertGreater(favored(local), 2 * favored(draws))
+
     def test_global_sampling_and_independent_biases(self):
         rng = random.Random(73)
         sequences, mass = q.catalog(rng)
@@ -200,6 +215,10 @@ class TableTests(unittest.TestCase):
             self.assertEqual(q.main(argv), 1)
         self.assertNotIn(str(self.root), output.read_text())
         report = json.loads(output.read_text())
+        self.assertEqual(set(report),
+                         {"parameters", "libraries", "default_bytes_equal", "fold_changes"})
+        self.assertEqual(report["parameters"]["modes"], q.MODES)
+        self.assertEqual(len(report["libraries"]), 12)
         self.assertFalse(report["default_bytes_equal"])
         cases = report["libraries"]
         boot = cases["resampling"]["bootstrap"]
@@ -209,6 +228,111 @@ class TableTests(unittest.TestCase):
         self.assertNotEqual(cases["null"]["sampled_pairs"], cases["gc"]["sampled_pairs"])
         self.assertEqual(cases["quality"]["quality"]["mae_tpm"], 300000)
         self.assertEqual(report["fold_changes"]["enhanced"]["directional_recall"], 0)
+
+    def test_auto_bias_cli_and_independent_checks(self):
+        output = self.root / "auto.json"
+        argv = ["--auto-bias", "--mintx", "new", "--baseline", "old", "--output", str(output)]
+        modes = {
+            "default": [], "uncorrected": ["--no-bias"],
+            "sequence": ["--seq-bias"], "gc": ["--gc-bias"],
+            "both": ["--seq-bias", "--gc-bias"], "quality": ["--no-bias", "--quality-aware"],
+            "enhanced": ["--gc-bias", "--seq-bias", "--quality-aware"],
+        }
+        raw_key = "baseline_uncorrected_bytes_equal"
+        auto_key = "default_both_bytes_equal"
+
+        def quant(command, *, check, timeout):
+            binary, _, _, fasta, _, left, _, right, _, out, _, _, *flags = command
+            mode = out.stem
+            ids = [s[1:] for s in fasta.read_text().splitlines() if s.startswith(">")]
+            header = "Name\tNumReads\tTPM\n"
+            if mode == "baseline":
+                self.assertEqual((binary, flags), ("old", []))
+                libraries.append((fasta, left, right))
+            else:
+                self.assertEqual(binary, "new")
+                self.assertEqual((fasta, left, right), libraries[-1])
+            if mode == "point":
+                self.assertEqual(flags, ["--bootstraps", str(q.BOOT_REPS), "--bootstrap-out",
+                                         flags[3], "--bootstrap-seed", "42"])
+                minor = 501 if breach == "sums" else 500
+                flags[3].write_text("Replicate\t" + header + "".join(
+                    f"{i}\tminor\t{minor}\t250000\n{i}\tmajor\t1500\t750000\n"
+                    for i in range(1, q.BOOT_REPS + 1)))
+            elif mode != "baseline":
+                self.assertEqual(flags, modes[mode])
+
+            # Raw, automatic and quality-aware fits intentionally disagree.
+            counts = dict.fromkeys(ids, 1)
+            if mode not in ("baseline", "uncorrected"):
+                counts[ids[0]] = 2 if "--quality-aware" in flags else len(libraries) + 2
+            text = header + "".join(f"{k}\t{counts[k]}\t{v}\n" for k, v in q.tpm(counts).items())
+            # Change only the quality library (or the bootstrap point output).
+            if mode == breach and (ids == ["A", "B"] or mode == "point"):
+                text = text.replace("\n", "\r\n")
+            out.write_bytes(text.encode())
+
+        for breach in (None, "uncorrected", "both", "point", "sums"):
+            libraries = []
+            with self.subTest(breach=breach), patch.object(q.subprocess, "run", quant):
+                self.assertEqual(q.main(argv), int(breach is not None))
+                report = json.loads(output.read_text())
+                cases = report["libraries"]
+                self.assertEqual(len(libraries), len(cases))
+                self.assertEqual(report["parameters"]["modes"], modes)
+                self.assertNotIn("default_bytes_equal", report)
+                for key, mode in [(raw_key, "uncorrected"), (auto_key, "both")]:
+                    self.assertEqual(report[key], breach != mode)
+                    for label, case in cases.items():
+                        self.assertEqual(case[key], breach != mode or label != "quality")
+                boot = cases["resampling"]["bootstrap"]
+                self.assertEqual(boot["point_bytes_equal"], breach != "point")
+                self.assertEqual(boot["sums_ok"], breach != "sums")
+                self.assertEqual(sum(boot["point_counts"].values()),
+                                 cases["resampling"]["default"]["assigned"])
+                if breach is None:
+                    self.check_auto_libraries(report)
+
+    def check_auto_libraries(self, report):
+        cases = report["libraries"]
+        for case in cases.values():
+            self.assertNotEqual(case["uncorrected"]["tpm"], case["default"]["tpm"])
+            self.assertEqual(case["default"], case["both"])
+            self.assertNotEqual(case["default"]["tpm"], case["enhanced"]["tpm"])
+        self.assertIn("quality", cases["quality"])
+        for kind in ("sequence", "gc"):
+            self.assertIn(kind, cases[kind])
+            self.assertIn(kind, cases["null"])
+        change = report["fold_changes"]
+        self.assertNotEqual(change["uncorrected"]["rmse"], change["default"]["rmse"])
+        self.assertEqual(change["default"], change["both"])
+
+        sequences, _ = q.catalog(random.Random(42))
+
+        def naive_tv(label):
+            case = cases[label]
+            fit = q.tpm({k: n / (len(sequences[k]) - q.INSERT + 1)
+                         for k, n in case["sampled_pairs"].items()})
+            return sum(abs(fit[k] - v) for k, v in case["truth_tpm"].items()) / 2e6
+
+        self.assertEqual(cases["weak_combined"]["truth_tpm"], cases["null"]["truth_tpm"])
+        self.assertLess(naive_tv("null"), 0.05)
+        self.assertTrue(0.05 < naive_tv("weak_combined") < 0.15)
+        self.assertGreater(naive_tv("combined"), 0.15)
+        control, local = cases["dominant_null"], cases["local_sequence"]
+        target = local["dominant_target"]
+        self.assertEqual(target, control["dominant_target"])
+        self.assertAlmostEqual(local["truth_tpm"][target], 500000)
+        self.assertEqual(local["truth_tpm"], control["truth_tpm"])
+        self.assertEqual(local["sampled_pairs"], control["sampled_pairs"])
+        self.assertLess(local["distinct_starts"], control["distinct_starts"])
+        self.assertLess(naive_tv("local_sequence"), 0.05)
+        for case in (control, local):
+            for mode in ("default", "uncorrected", "both", "sequence", "enhanced"):
+                fit = case[mode]
+                errors = [abs(fit["tpm"][k] - v)
+                          for k, v in case["truth_tpm"].items() if k != target]
+                self.assertAlmostEqual(fit["off_target_mae_tpm"], sum(errors) / len(errors))
 
 
 if __name__ == "__main__":
