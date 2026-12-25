@@ -102,9 +102,27 @@ relative position bins. It excludes targets from training when the sum of
 squared residuals exceeds four times the expected sum under the matched
 model. The remaining sample must retain a majority of the eligible start
 locations and include at least 128 fragments and 32 distinct starts.
-MinTx refits supported factors together. For example, `sequence end 1=active,
-sequence end 2=neutral, GC=neutral` on standard error means only the first
-end affected the estimates. MinTx explains why a tested factor stayed
+
+MinTx refits supported factors together and scales each factor's log
+preferences before normalizing the weights. Two quantities determine
+how much of the fitted effect to apply.
+
+* **Predictive support.** Divide the combined gain by the square root of
+  the sum of squared start gains under each weighting scheme. The lower
+  of the two scores sets the strength for that factor. A smooth cubic
+  curve rises from zero at 3 through half strength at 4.5 to full strength
+  at 6, with zero slope at both ends.
+* **Training coverage.** Multiply that strength by the fraction of assigned
+  fragments estimated to be eligible for training, divided by 0.99 and
+  capped at one. This allows up to 1% incidental exclusions. MinTx estimates
+  the fraction by multiplying the share of all assignments with a unique
+  placement by the share of the original reservoir that survives all
+  training filters. Filling the reservoir alone causes no reduction.
+
+For example, `sequence end 1=active, sequence end 2=neutral, GC=neutral`
+on standard error means only the first end affected the estimates. When
+any factor is active, MinTx also reports the applied strengths from zero
+(neutral) to one (full effect). MinTx explains why a tested factor stayed
 neutral. This is a routine outcome. An unrequested factor is marked `off`.
 
 Sparse data, uneven coverage, extensive sharing or little variation within

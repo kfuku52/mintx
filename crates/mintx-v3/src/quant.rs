@@ -828,7 +828,7 @@ pub(crate) fn run(
     drop(index);
     memory.check("read placement")?;
     let mut effective = effective_lengths(&targets, &hist);
-    let model = training.fit(&targets, &hist, &mut effective, memory)?;
+    let model = training.fit(&targets, assigned, &hist, &mut effective, memory)?;
     for (i, (placements, count)) in deferred.into_iter().enumerate() {
         if i % 4096 == 0 {
             memory.check("placement weights")?;

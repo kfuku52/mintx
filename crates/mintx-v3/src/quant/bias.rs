@@ -104,6 +104,7 @@ impl<'a> Training<'a> {
     pub(super) fn fit(
         mut self,
         targets: &[Vec<u8>],
+        assigned: u64,
         hist: &[u64],
         effective: &mut [f64],
         memory: MemoryLimit,
@@ -116,6 +117,7 @@ impl<'a> Training<'a> {
         if !requested.contains(&true) {
             return Ok(Weights::default());
         }
+        let sampled = self.sample.len();
         self.sample.retain(|h| !self.excluded[h.target]);
         self.sample.sort_unstable_by_key(|h| (h.target, h.start));
         let mut cases = Vec::with_capacity(self.sample.len());
@@ -130,7 +132,8 @@ impl<'a> Training<'a> {
         }
         drop(self.sample);
         memory.check("bias training")?;
-        let (active, reason) = validate(&mut cases, requested, &mut self.excluded);
+        let (support, reason) = validate(&mut cases, requested, &mut self.excluded);
+        let active = support.map(|s| s > 0.);
         let state = |i: usize| {
             if active[i] {
                 "active"
@@ -164,11 +167,25 @@ impl<'a> Training<'a> {
         if !active.contains(&true) {
             return Ok(Weights::default());
         }
-        let weights = Model::learn(cases.iter(), active).normalize(&cases);
+        let represented = training_strength(self.seen, assigned, cases.len(), sampled);
+        let strengths = support.map(|s| s * represented);
+        eprintln!(
+            "mintx quant: applied bias strengths: sequence end 1={:.6}, sequence end 2={:.6}, GC={:.6}",
+            strengths[0], strengths[1], strengths[GC]
+        );
+        let weights = Model::learn(cases.iter(), active).normalize(&cases, strengths);
         drop(cases);
         weights.adjust(targets, hist, &self.strands, effective, memory)?;
         Ok(weights)
     }
+}
+
+// Only called after validation succeeds. Estimate eligibility among all
+// unique placements from the fraction of the original reservoir retained.
+fn training_strength(seen: u64, assigned: u64, retained: usize, sampled: usize) -> f64 {
+    let fraction = (seen as f64 / assigned as f64) * (retained as f64 / sampled as f64);
+    // Treat up to 1% incidental exclusions as full representation.
+    (fraction / 0.99).min(1.)
 }
 
 struct Case {
@@ -267,9 +284,17 @@ impl Support {
         }
     }
 
-    fn supports(&self, i: usize) -> bool {
+    fn strength(&self, i: usize) -> f64 {
         let (a, b) = (self.gain[0][i], self.gain[1][i]);
-        a > 0. && b > 0. && a + b > 3. * self.squares[i].sqrt()
+        let threshold = 3. * self.squares[i].sqrt();
+        if a > 0. && b > 0. && a + b > threshold {
+            // Smoothstep from the acceptance threshold to twice that
+            // support, with zero slope at both ends.
+            let t = ((a + b - threshold) / threshold).min(1.);
+            t * t * (3. - 2. * t)
+        } else {
+            0.
+        }
     }
 }
 
@@ -308,7 +333,7 @@ fn validate(
     cases: &mut Vec<Case>,
     requested: [bool; 3],
     excluded: &mut [bool],
-) -> ([bool; 3], &'static str) {
+) -> ([f64; 3], &'static str) {
     let loci = |cases: &[Case]| {
         cases
             .chunk_by(|a, b| (a.target, a.start) == (b.target, b.start))
@@ -316,10 +341,7 @@ fn validate(
     };
     let total = loci(cases);
     if cases.len() < MIN_CASES || total < MIN_LOCI {
-        return (
-            [false; 3],
-            "too few unambiguous fragments or distinct starts",
-        );
+        return ([0.; 3], "too few unambiguous fragments or distinct starts");
     }
 
     let pilots =
@@ -340,12 +362,17 @@ fn validate(
     cases.retain(|c| !excluded[c.target]);
     // Don't extrapolate from a minority of the sampled locations.
     if cases.len() < MIN_CASES || loci(cases) < MIN_LOCI.max(total / 2 + 1) {
-        return ([false; 3], "uneven regional coverage");
+        return ([0.; 3], "uneven regional coverage");
     }
-    let active =
-        std::array::from_fn(|i| requested[i] && support.supports(i) && balanced.supports(i));
+    let strengths = std::array::from_fn(|i| {
+        if requested[i] {
+            support.strength(i).min(balanced.strength(i))
+        } else {
+            0.
+        }
+    });
     (
-        active,
+        strengths,
         "weak prediction on held-out starts across transcripts",
     )
 }
@@ -402,15 +429,15 @@ impl Model {
         model
     }
 
-    // The intercept is not identifiable. Give each factor mean weight one
-    // over legal controls, leaving unknown contexts neutral.
-    fn normalize(mut self, cases: &[Case]) -> Weights {
+    // Shrink log preferences before setting the unidentified intercept
+    // so each factor still averages one over legal controls.
+    fn normalize(mut self, cases: &[Case], strengths: [f64; 3]) -> Weights {
         for (i, f) in self.factors.iter_mut().enumerate() {
             if f.is_empty() {
                 continue;
             }
             for x in f.iter_mut() {
-                *x = x.exp();
+                *x = (*x * strengths[i]).exp();
             }
             let (mut sum, mut n) = (0., 0.);
             for b in cases.iter().flat_map(|c| &c.controls) {
@@ -658,6 +685,102 @@ mod tests {
     }
 
     #[test]
+    fn prediction_strength_ramps_smoothly_but_still_requires_both_folds() {
+        let strength = |a, b| {
+            let mut support = Support::default();
+            support.gain[0][GC] = a;
+            support.gain[1][GC] = b;
+            support.squares[GC] = 4.;
+            support.strength(GC)
+        };
+        assert_eq!(strength(0., 14.), 0.);
+        assert_eq!(strength(14., -1.), 0.);
+        assert_eq!(strength(3., 3.), 0.);
+        let marginal = strength(3., 3.003);
+        assert!(marginal > 0. && marginal < 1e-6);
+        assert_eq!(strength(4., 5.), 0.5);
+        assert!(strength(6., 5.997) > 1. - 1e-6);
+        assert_eq!(strength(6., 6.), 1.);
+        assert_eq!(strength(8., 8.), 1.);
+    }
+
+    #[test]
+    fn reservoir_cap_does_not_dilute_training_strength() {
+        let seen = 8 * SAMPLE as u64;
+        assert_eq!(training_strength(seen, seen, SAMPLE, SAMPLE), 1.);
+        let large = training_strength(seen, 2 * seen, SAMPLE / 2, SAMPLE);
+        let small = training_strength(512, 1024, 256, 512);
+        assert_eq!(large, small);
+        assert!((large - 0.25 / 0.99).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ambiguous_and_excluded_fragments_shrink_fitted_log_ratios() -> Result<()> {
+        // Sample every G start across both folds. Extra unique placements
+        // on the excluded target must count against representation too.
+        let targets = [b"GAAA".repeat(260), b"A".repeat(24)];
+        let features = Features {
+            seq_bias: true,
+            ..Default::default()
+        };
+        let at = |start| Hit {
+            start,
+            ..hit(0, false)
+        };
+        let fit = |excluded: usize, ambiguous: u64| -> Result<f64> {
+            let mut training = Training::new(features, targets.len());
+            for start in (0..1024).step_by(4) {
+                training.observe(at(start));
+            }
+            for _ in 0..excluded {
+                training.observe(hit(1, false));
+            }
+            training.exclude([1]);
+            let assigned = training.seen + ambiguous;
+            let mut hist = [0; 13];
+            hist[12] = assigned;
+            let mut lengths = effective_lengths(&targets, &hist);
+            let model = training.fit(
+                &targets,
+                assigned,
+                &hist,
+                &mut lengths,
+                MemoryLimit::default(),
+            )?;
+            let weight = |start| model.weight(Context::at(&targets[0], at(start), features));
+            Ok((weight(0) / weight(1)).ln())
+        };
+        let clean = fit(0, 0)?;
+        assert!(clean > 1.);
+        assert_eq!(fit(0, 1)?, clean);
+        assert!((fit(256, 512)? / clean - 0.25 / 0.99).abs() < 1e-12);
+        Ok(())
+    }
+
+    #[test]
+    fn shrinkage_preserves_unit_mean_over_controls() {
+        let mut case = Case::new(
+            &[b'A'; 16],
+            hit(0, false),
+            0,
+            Features::default(),
+            &mut Random(42),
+        )
+        .unwrap();
+        let low = Context([UNKNOWN, UNKNOWN, 0]);
+        let high = Context([UNKNOWN, UNKNOWN, 1]);
+        case.controls = [low, high, low, high];
+        let model = Model {
+            factors: [vec![], vec![], vec![0., 4f64.ln()]],
+        };
+        // Half the log preference gives a 2:1 ratio with mean one.
+        let weights = model.normalize(&[case], [0., 0., 0.5]);
+        assert!((weights.weight(low) - 2. / 3.).abs() < 1e-12);
+        assert!((weights.weight(high) - 4. / 3.).abs() < 1e-12);
+        assert_eq!(weights.weight(Context([UNKNOWN; 3])), 1.);
+    }
+
+    #[test]
     fn matched_controls_stay_in_the_held_out_blocks_including_the_tail() {
         let mut rng = Random(42);
         let mut h = hit(0, false);
@@ -814,7 +937,7 @@ mod tests {
         let mut hist = [0; 13];
         hist[12] = 512;
         let mut lengths = effective_lengths(&targets, &hist);
-        let model = training.fit(&targets, &hist, &mut lengths, MemoryLimit::default())?;
+        let model = training.fit(&targets, 512, &hist, &mut lengths, MemoryLimit::default())?;
         assert_eq!(lengths, [7., 7.]);
         assert!(model.factors.iter().all(Vec::is_empty));
         Ok(())
