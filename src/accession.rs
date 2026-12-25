@@ -4,9 +4,8 @@
 use std::{
     env, fs,
     fs::{File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     thread,
     time::Duration,
 };
@@ -16,10 +15,14 @@ use clap::Args;
 use mintx_v3::representatives::GeneticCode;
 use serde_json::Value;
 
+use crate::http;
+
+mod ena;
 mod taxonomy;
 
 pub struct Resolved {
     pub path: PathBuf,
+    pub right: Option<PathBuf>,
     /// Nuclear code from a public run only. Local inputs have no inferred code.
     pub genetic_code: Option<GeneticCode>,
 }
@@ -28,6 +31,7 @@ impl Resolved {
     fn local(path: PathBuf) -> Self {
         Self {
             path,
+            right: None,
             genetic_code: None,
         }
     }
@@ -43,6 +47,28 @@ pub struct Download {
     sra_lite: bool,
 }
 
+#[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq)]
+enum ReadSource {
+    Auto,
+    Ena,
+    Sra,
+}
+
+#[derive(Args, Debug)]
+pub struct ShortDownload {
+    #[command(flatten)]
+    pub common: Download,
+    /// Public short runs: auto uses SRA with libncbi-vdb, otherwise ENA FASTQ.gz.
+    #[arg(
+        long,
+        value_enum,
+        default_value = "auto",
+        requires = "left",
+        help_heading = "SRA accessions"
+    )]
+    read_source: ReadSource,
+}
+
 fn accession(path: &Path) -> Option<String> {
     let name = path.to_str()?.to_ascii_uppercase();
     let (prefix, number) = name.split_at_checked(3)?;
@@ -52,46 +78,45 @@ fn accession(path: &Path) -> Option<String> {
     .then_some(name)
 }
 
-impl Download {
-    pub fn resolve_short(
+impl ShortDownload {
+    pub fn resolve(
         &self,
         input: PathBuf,
-        right: Option<&Path>,
-        interleaved: bool,
-        trim_quality: bool,
-    ) -> Result<PathBuf> {
-        Ok(self
-            .resolve_short_with_code(input, right, interleaved, trim_quality)?
-            .path)
-    }
-
-    pub fn resolve_short_with_code(
-        &self,
-        input: PathBuf,
-        right: Option<&Path>,
+        right: Option<PathBuf>,
         interleaved: bool,
         trim_quality: bool,
     ) -> Result<Resolved> {
-        if accession(&input).is_some() && !input.is_file() {
-            ensure!(
-                right.is_none() && !interleaved,
-                "SRA runs include their own layout, omit -2 and --interleaved"
-            );
-            ensure!(
-                !self.sra_lite || !trim_quality,
-                "--trim-quality needs per-base qualities, unavailable in SRA Lite"
-            );
+        let Some(run) = accession(&input).filter(|_| !input.is_file()) else {
+            return Ok(Resolved {
+                right,
+                ..Resolved::local(input)
+            });
+        };
+        ensure!(
+            right.is_none() && !interleaved,
+            "public runs include their own layout, omit -2 and --interleaved"
+        );
+        ensure!(
+            !self.common.sra_lite || !trim_quality,
+            "--trim-quality needs per-base qualities, unavailable in SRA Lite"
+        );
+        ensure!(
+            !self.common.sra_lite || self.read_source != ReadSource::Ena,
+            "--sra-lite cannot be combined with --read-source ena"
+        );
+        self.common.resolve_run(&input, &run, self.read_source)
+    }
+}
+
+impl Download {
+    pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
+        match accession(&input) {
+            Some(run) if !input.is_file() => self.resolve_run(&input, &run, ReadSource::Sra),
+            _ => Ok(Resolved::local(input)),
         }
-        self.resolve_with_code(input)
     }
 
-    pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
-        let Some(run) = accession(&input) else {
-            return Ok(Resolved::local(input));
-        };
-        if input.is_file() {
-            return Ok(Resolved::local(input));
-        }
+    fn resolve_run(&self, input: &Path, run: &str, source: ReadSource) -> Result<Resolved> {
         if self.sra_cache.is_none() && input.is_dir() {
             // Accept the directory layout produced by prefetch.
             let archive = input.join(format!("{run}.{}", self.extension()));
@@ -102,7 +127,14 @@ impl Download {
             );
             return Ok(Resolved::local(archive));
         }
-        mintx_io::reads::check_vdb()?;
+        let use_ena = match source {
+            ReadSource::Ena => true,
+            ReadSource::Auto if !self.sra_lite => mintx_io::reads::check_vdb().is_err(),
+            _ => {
+                mintx_io::reads::check_vdb()?;
+                false
+            }
+        };
         let root = self
             .sra_cache
             .clone()
@@ -114,8 +146,23 @@ impl Download {
                     .map(|p| p.join("mintx/sra"))
             })
             .context("set --sra-cache to a writable directory")?;
-        self.fetch(&root, &run)
-            .with_context(|| format!("could not obtain {run} in {}", root.display()))
+        fs::create_dir_all(&root)?;
+        let root = if use_ena {
+            let subdir = root.join("ena");
+            private_dir(&subdir)?;
+            subdir
+        } else {
+            root
+        };
+        let dir = root.join(run);
+        private_dir(&dir)?;
+        let _lock = lock_run(&dir, run)?;
+        if use_ena {
+            ena::fetch(&dir, run)
+        } else {
+            self.fetch(&dir, run)
+        }
+        .with_context(|| format!("could not obtain {run} in {}", dir.display()))
     }
 
     fn extension(&self) -> &'static str {
@@ -126,45 +173,7 @@ impl Download {
         }
     }
 
-    fn fetch(&self, root: &Path, run: &str) -> Result<Resolved> {
-        fs::create_dir_all(root)?;
-        let dir = root.join(run);
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        if let Err(e) = builder.create(&dir) {
-            if e.kind() != io::ErrorKind::AlreadyExists {
-                return Err(e.into());
-            }
-        }
-        let meta = dir.symlink_metadata()?;
-        ensure!(
-            meta.is_dir(),
-            "expected a cache directory at {}",
-            dir.display()
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            ensure!(
-                meta.mode() & 0o077 == 0,
-                "cache subdirectory must be private: {}",
-                dir.display()
-            );
-        }
-        let lock_path = dir.join(".lock");
-        regular_size(&lock_path)?;
-        let lock = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(lock_path)?;
-        lock.try_lock().with_context(|| {
-            format!("cannot lock cache for {run}, check for a concurrent download")
-        })?;
-
+    fn fetch(&self, dir: &Path, run: &str) -> Result<Resolved> {
         let name = format!("{run}.{}", self.extension());
         let path = dir.join(&name);
         let marker = dir.join(format!("{name}.verified"));
@@ -176,7 +185,8 @@ impl Download {
                     eprintln!("mintx: verified cached {}", path.display());
                     return Ok(Resolved {
                         path,
-                        genetic_code: taxonomy::genetic_code(&dir, run, false),
+                        right: None,
+                        genetic_code: taxonomy::genetic_code(dir, run, false, None),
                     });
                 }
             }
@@ -184,19 +194,59 @@ impl Download {
         }
         let archive = locate(run, self.sra_lite)?;
         // A crash after the payload rename but before writing the marker is recoverable.
-        if !archive.matches(&path)? {
-            let partial = dir.join(format!(".{name}.{}-{}.part", archive.size, archive.md5));
-            archive.download(&partial, &name)?;
-            fs::rename(&partial, &path)?;
-        }
-        let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+        archive.install(dir, &name)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
         writeln!(tmp, "{} {}", archive.size, archive.md5)?;
         tmp.persist(marker)?;
         Ok(Resolved {
             path,
-            genetic_code: taxonomy::genetic_code(&dir, run, true),
+            right: None,
+            genetic_code: taxonomy::genetic_code(dir, run, true, None),
         })
     }
+}
+
+fn private_dir(dir: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    if let Err(e) = builder.create(dir) {
+        if e.kind() != io::ErrorKind::AlreadyExists {
+            return Err(e.into());
+        }
+    }
+    let meta = dir.symlink_metadata()?;
+    ensure!(
+        meta.is_dir(),
+        "expected a cache directory at {}",
+        dir.display()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            meta.mode() & 0o077 == 0,
+            "cache subdirectory must be private: {}",
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
+fn lock_run(dir: &Path, run: &str) -> Result<File> {
+    let lock_path = dir.join(".lock");
+    regular_size(&lock_path)?;
+    let lock = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(lock_path)?;
+    lock.try_lock()
+        .with_context(|| format!("cannot lock cache for {run}, check for a concurrent download"))?;
+
+    Ok(lock)
 }
 
 // Never append through links left in a cache or open a pipe as an archive.
@@ -225,50 +275,22 @@ fn digest(path: &Path) -> Result<String> {
     Ok(format!("{:x}", md5.finalize()))
 }
 
-fn curl() -> Command {
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-q",
-        "--globoff",
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--proto",
-        "=https",
-        "--connect-timeout",
-        "20",
-        "--speed-limit",
-        "1",
-        "--speed-time",
-        "60",
-    ]);
-    cmd
-}
-
 fn locate(run: &str, lite: bool) -> Result<Archive> {
     let url = format!("https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve?acc={run}&accept-alternate-locations=yes&includeall=yes");
-    let output = curl()
-        .args([
-            "--retry",
-            "3",
-            "--max-time",
-            "60",
-            "--max-filesize",
-            "4194304",
-        ])
-        .arg(url)
-        .output()
-        .context("run curl to locate the SRA archive")?;
-    ensure!(
-        output.status.success(),
-        "NCBI lookup failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let data = http::get(&url, 4 << 20, Duration::from_secs(60)).context("NCBI lookup failed")?;
     Archive::parse(
-        &serde_json::from_slice(&output.stdout).context("invalid NCBI response")?,
+        &serde_json::from_slice(&data).context("invalid NCBI response")?,
         run,
         lite,
     )
+}
+
+fn checksum(value: &str) -> Result<String> {
+    ensure!(
+        value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid MD5"
+    );
+    Ok(value.to_ascii_lowercase())
 }
 
 struct Archive {
@@ -292,7 +314,7 @@ impl Archive {
             .find(|f| {
                 f["accession"] == run
                     && f["type"] == "sra"
-                    && f["noqual"].as_bool().unwrap_or(false) == lite
+                    && f.get("noqual").map_or(!lite, |noqual| noqual == lite)
             })
             .with_context(|| {
                 format!(
@@ -304,11 +326,8 @@ impl Archive {
             .as_u64()
             .filter(|&n| n > 0 && n < u64::MAX)
             .context("missing SRA size")?;
-        let md5 = file["md5"]
-            .as_str()
-            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .context("missing or invalid SRA checksum")?
-            .to_ascii_lowercase();
+        let md5 = checksum(file["md5"].as_str().unwrap_or_default())
+            .context("missing or invalid SRA checksum")?;
         let urls: Vec<_> = file["locations"]
             .as_array()
             .into_iter()
@@ -339,6 +358,16 @@ impl Archive {
         Ok(regular_size(path)? == Some(self.size) && digest(path)? == self.md5)
     }
 
+    fn install(&self, dir: &Path, name: &str) -> Result<()> {
+        let path = dir.join(name);
+        if !self.matches(&path)? {
+            let partial = dir.join(format!(".{name}.{}-{}.part", self.size, self.md5));
+            self.download(&partial, name)?;
+            fs::rename(partial, path)?;
+        }
+        Ok(())
+    }
+
     fn download(&self, path: &Path, name: &str) -> Result<()> {
         for attempt in 0..4 {
             let mut offset = regular_size(path)?.unwrap_or(0);
@@ -359,39 +388,26 @@ impl Archive {
                 attempt + 1
             );
             let mut file = OpenOptions::new().append(true).create(true).open(path)?;
-            // curl checks the HTTP range before forwarding bytes. Only this
-            // process writes the file, so an orphaned curl cannot race a restart.
-            let mut child = curl()
-                .args(["--max-time", "86400", "--continue-at", &offset.to_string()])
-                .arg(&self.urls[attempt % self.urls.len()])
-                .stdout(Stdio::piped())
-                .spawn()
-                .context("start curl for SRA download")?;
-            let copied = io::copy(
-                &mut child.stdout.take().unwrap().take(self.size - offset + 1),
-                &mut file,
-            );
-            let status = child.wait()?;
-            copied?;
+            let url = &self.urls[attempt % self.urls.len()];
+            let result = http::append(url, &mut file, offset, self.size);
             let len = file.metadata()?.len();
-            if len >= self.size {
+            if matches!(result, Ok(http::Transfer::Restart)) {
+                eprintln!("mintx: server refused resume, restarting {name}");
+            } else if len >= self.size {
                 if self.matches(path)? {
                     file.sync_all()?;
                     return Ok(());
                 }
                 eprintln!("mintx: size or MD5 mismatch for {name}, restarting");
-                drop(file);
-                fs::remove_file(path)?;
-            } else if offset > 0 && matches!(status.code(), Some(33 | 36)) {
-                eprintln!("mintx: server refused resume, restarting {name}");
-                drop(file);
-                fs::remove_file(path)?;
             } else {
-                eprintln!(
-                    "mintx: incomplete {name} ({len}/{} bytes, {status})",
-                    self.size
-                );
+                if let Err(e) = result {
+                    eprintln!("mintx: download of {name} failed: {e:#}");
+                }
+                eprintln!("mintx: incomplete {name} ({len}/{} bytes)", self.size);
+                continue;
             }
+            drop(file);
+            fs::remove_file(path)?;
         }
         bail!("could not verify {name} after four attempts. Rerun to resume any retained partial download")
     }
@@ -439,6 +455,9 @@ mod tests {
         assert!(Archive::parse(&response, "ERR124", true).is_err());
         let archive = Archive::parse(&response, "ERR123", true).unwrap();
         assert_eq!(archive.urls, ["https://sra.ncbi.nlm.nih.gov/file"]);
+        response["result"][0]["files"][0]["noqual"] = serde_json::json!("true");
+        assert!(Archive::parse(&response, "ERR123", false).is_err());
+        response["result"][0]["files"][0]["noqual"] = serde_json::json!(true);
         response["result"][0]["files"][0]["md5"] = serde_json::json!("bad");
         assert!(Archive::parse(&response, "ERR123", true).is_err());
     }

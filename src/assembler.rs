@@ -67,7 +67,7 @@ fn pass_limit(
 )]
 pub struct AssembleArgs {
     #[command(flatten)]
-    download: crate::accession::Download,
+    download: crate::accession::ShortDownload,
 
     /// One library (FASTA/Q[.gz], BAM, .sra, .sralite, SRR/ERR/DRR) or left reads. Use - for FASTX stdin.
     #[arg(
@@ -451,7 +451,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     };
     let long = args
         .long
-        .map(|path| args.download.resolve_with_code(path))
+        .map(|path| args.download.common.resolve_with_code(path))
         .transpose()?;
     let long_code = long.as_ref().and_then(|input| input.genetic_code);
     let reads = long.map(|input| mintx_v3::long::LongReads {
@@ -509,12 +509,9 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         fasta,
         map: args.representative_map,
     });
-    let short = args.download.resolve_short_with_code(
-        left,
-        args.right.as_deref(),
-        args.interleaved,
-        args.trim_quality,
-    )?;
+    let short = args
+        .download
+        .resolve(left, args.right, args.interleaved, args.trim_quality)?;
     let defaults = Config::new(short.path, args.output);
     let genetic_code = match (args.genetic_code, short.genetic_code, long_code) {
         (Some(code), _, _) => code,
@@ -529,7 +526,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         (_, short, long) => short.or(long).unwrap_or(defaults.genetic_code),
     };
     let config = Config {
-        right: args.right,
+        right: short.right,
         report: args.report,
         confidence: args.component_confidence,
         quant_out: args.quant_out,

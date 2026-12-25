@@ -14,7 +14,6 @@ use std::{
     fs::{self, File},
     io::{self, BufReader, BufWriter, Read, Write},
     path::{Component, Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 use tempfile::NamedTempFile;
@@ -218,28 +217,6 @@ fn read_body(mut data: impl Read, key: &str, bytes: u64) -> Result<Resource> {
     Ok(Resource { index, source })
 }
 
-fn curl(relative: &str, dir: &Path) -> Result<NamedTempFile> {
-    let out = NamedTempFile::new_in(dir)?;
-    let status = Command::new("curl")
-        .args([
-            "-q",
-            "-fL",
-            "--proto",
-            "=https",
-            "--retry",
-            "3",
-            "--connect-timeout",
-            "30",
-            "-o",
-        ])
-        .arg(out.path())
-        .arg(format!("{BASE}/{relative}"))
-        .status()
-        .context("failed to launch curl")?;
-    ensure!(status.success(), "curl failed for {relative} ({status})");
-    Ok(out)
-}
-
 fn version<'a>(data: &'a str, name: &str) -> Result<(&'a str, &'a str)> {
     let mut version = None;
     for line in data.lines() {
@@ -260,22 +237,29 @@ fn version<'a>(data: &'a str, name: &str) -> Result<(&'a str, &'a str)> {
 }
 
 fn download(name: &str, dir: &Path, memory: MemoryLimit) -> Result<(Index, String)> {
-    let versions = curl("file_versions.tsv", dir)?;
-    let data = fs::read_to_string(versions.path())?;
-    let (date, expected) = version(&data, name)?;
-    let tar = curl(&format!("lineages/{name}.{date}.tar.gz"), dir)?;
+    let versions = crate::http::get(
+        &format!("{BASE}/file_versions.tsv"),
+        4 << 20,
+        Duration::from_secs(60),
+    )
+    .context("download BUSCO file_versions.tsv")?;
+    let data = std::str::from_utf8(&versions)?;
+    let (date, expected) = version(data, name)?;
+    let tar = NamedTempFile::new_in(dir)?.into_temp_path();
+    crate::http::download_to_path(&format!("{BASE}/lineages/{name}.{date}.tar.gz"), &tar)
+        .with_context(|| format!("download BUSCO lineage {name}"))?;
     let mut md5 = md5::Context::new();
-    io::copy(&mut File::open(tar.path())?, &mut md5)?;
+    io::copy(&mut File::open(&tar)?, &mut md5)?;
     ensure!(
         format!("{:x}", md5.finalize()).eq_ignore_ascii_case(expected),
         "lineage MD5 mismatch for {name}"
     );
-    let index = archive(tar.path(), memory)?;
+    let index = archive(&tar, memory)?;
     ensure!(
         index.name() == name && index.creation_date() == date,
         "lineage metadata disagrees with file_versions.tsv"
     );
-    Ok((index, fingerprint(tar.path())?))
+    Ok((index, fingerprint(&tar)?))
 }
 
 fn files(dir: &Path) -> Result<Vec<PathBuf>> {

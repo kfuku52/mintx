@@ -77,6 +77,7 @@ fn command(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_mintx"));
     c.current_dir(dir)
         .env("MINTX_DB_DIR", dir.join("db"))
+        .env("MINTX_CURL", dir.join("curl"))
         .env("PATH", dir);
     c
 }
@@ -465,13 +466,13 @@ fn named_lineage_checks_download_then_reuses_locked_cache() {
     lineage(dir, false);
     let file = archive(dir, false);
     let curl = dir.join("curl");
-    // PATH contains only this stub. No network, including on failure.
+    // Only the explicitly selected stub may serve these requests.
     fs::write(&curl,r#"#!/bin/sh
-while [ "$1" != "-o" ]; do shift || exit 1; done
-echo "$3" >> requests
-case "$3" in
-  https://busco-data.ezlab.org/v5/data/file_versions.tsv) /bin/cp versions "$2";;
-  https://busco-data.ezlab.org/v5/data/lineages/toy_odb12.2026-01-21.tar.gz) /bin/cp lineage.tar.gz "$2";;
+for url do :; done
+echo "$url" >> requests
+case "$url" in
+  https://busco-data.ezlab.org/v5/data/file_versions.tsv) /bin/cat versions;;
+  https://busco-data.ezlab.org/v5/data/lineages/toy_odb12.2026-01-21.tar.gz) /bin/cat lineage.tar.gz;;
   *) exit 1;;
 esac
 "#).unwrap();

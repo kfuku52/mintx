@@ -2,6 +2,7 @@ mod accession;
 mod assembler;
 mod completeness;
 mod db;
+mod http;
 mod simulate;
 mod swissprot;
 
@@ -108,7 +109,7 @@ enum Command {
         #[arg(long)]
         transcripts: std::path::PathBuf,
         #[command(flatten)]
-        download: accession::Download,
+        download: accession::ShortDownload,
         /// Consecutive R1/R2 records in one FASTA/Q input.
         #[arg(long, conflicts_with = "right")]
         interleaved: bool,
@@ -341,13 +342,13 @@ fn main() -> Result<()> {
             representative_map,
             representative_quant,
         } => {
-            let left = download.resolve_short(left, right.as_deref(), interleaved, trim_quality)?;
+            let short = download.resolve(left, right, interleaved, trim_quality)?;
             let stats = mintx_v3::quant::quantify_with_settings(
                 &transcripts,
                 mintx_v3::Library {
                     interleaved,
                     scratch: scratch_dir.as_deref(),
-                    ..mintx_v3::Library::new(&left, right.as_deref())
+                    ..mintx_v3::Library::new(&short.path, short.right.as_deref())
                 },
                 &output,
                 mintx_v3::quant::Settings {

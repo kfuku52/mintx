@@ -44,6 +44,8 @@ fn mintx(dir: &Path, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mintx"));
     cmd.current_dir(dir)
         .env("PATH", dir)
+        .env("MINTX_CURL", dir.join("curl"))
+        .env("XDG_CACHE_HOME", dir)
         .env("MINTX_VDB_LIBRARY", dir.join("test-vdb"))
         .args(args);
     cmd
@@ -941,6 +943,8 @@ mod sra {
                 "assemble",
                 "-i",
                 "SRR123456",
+                "--read-source",
+                "sra",
                 "--sra-cache",
                 "cache",
                 "-o",
@@ -1387,6 +1391,212 @@ mod sra {
             check_code(dir, out, 1, "atg");
         }
         assert!(!dir.join("invoked").exists());
+    }
+
+    const ENA_CURL: &str = r#"
+        for url do :; done
+        echo "$url" >> requests
+        case "$url" in
+          "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=DRR016127&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,tax_id&format=json")
+            /bin/cat report.json ;;
+          https://ftp.sra.ebi.ac.uk/vol1/fastq/DRR016/DRR016127/*)
+            case "$*" in
+              *"--continue-at 3 "*)
+                if [ -e deny ]; then exit 33; fi
+                /bin/cat suffix ;;
+              *"--continue-at 0 "*) /bin/cat "${url##*/}" ;;
+              *) exit 1 ;;
+            esac ;;
+          https://www.ebi.ac.uk/ena/taxonomy/rest/tax-id/5911)
+            echo '{"taxId":5911,"geneticCode":6}' ;;
+          *) exit 1 ;;
+        esac
+    "#;
+
+    fn serve_fastq(dir: &Path, paired: bool) {
+        tool(dir, "curl", ENA_CURL);
+        let mut paths = Vec::new();
+        let mut hashes = Vec::new();
+        let mut sizes = Vec::new();
+        // Put mate 2 first to catch positional assignment of names or digests.
+        let files: &[(u8, &str)] = if paired {
+            &[(2, "_2"), (1, "_1")]
+        } else {
+            &[(1, "")]
+        };
+        for (i, suffix) in files {
+            let name = format!("DRR016127{suffix}.fastq.gz");
+            gzip(dir, &name, &fs::read(dir.join(format!("{i}.fq"))).unwrap());
+            let data = fs::read(dir.join(&name)).unwrap();
+            paths.push(format!(
+                "ftp.sra.ebi.ac.uk/vol1/fastq/DRR016/DRR016127/{name}"
+            ));
+            hashes.push(format!("{:x}", md5::compute(&data)));
+            sizes.push(data.len().to_string());
+        }
+        let mut report = serde_json::json!([{
+            "run_accession": "DRR016127",
+            "library_layout": if paired { "PAIRED" } else { "SINGLE" },
+            "fastq_ftp": paths.join(";"), "fastq_md5": hashes.join(";"), "fastq_bytes": sizes.join(";")
+        }]);
+        if paired {
+            report[0]["tax_id"] = "5911".into();
+        }
+        fs::write(dir.join("report.json"), report.to_string()).unwrap();
+    }
+
+    #[test]
+    fn auto_without_vdb_assembles_both_ena_mates_and_quantifies_offline() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        serve_fastq(dir, true);
+        let first = assemble(
+            dir,
+            "drr016127",
+            &["--trim-quality", "--quant-out", "counts"],
+        );
+        check_code(dir, first, 6, "table");
+        same(dir, "tx.fa", "ref.fa");
+        same(dir, "counts", "ref.tsv");
+        let requests = fs::read_to_string(dir.join("requests")).unwrap();
+        assert_eq!(requests.lines().count(), 4);
+        assert!(requests.lines().nth(1).unwrap().ends_with("_1.fastq.gz"));
+        let cache = dir.join("mintx/sra/ena/DRR016127");
+        for name in ["DRR016127_1.fastq.gz", "DRR016127_2.fastq.gz"] {
+            assert_eq!(
+                fs::read(cache.join(name)).unwrap(),
+                fs::read(dir.join(name)).unwrap()
+            );
+        }
+        tool(dir, "curl", "echo unexpected >> requests; exit 1");
+        let quant = |args: &[&str]| {
+            mintx(
+                dir,
+                &["quant", "-i", "DRR016127", "--transcripts", "ref.fa"],
+            )
+            .args(["--trim-quality", "-o", "q"])
+            .args(args)
+            .output()
+            .unwrap()
+        };
+        check_fragments(quant(&[]), 8);
+        same(dir, "q", "ref.tsv");
+        check_fragments(quant(&["--max-reads", "7"]), 3);
+        check_code(dir, assemble(dir, "DRR016127", &[]), 6, "table");
+        let lock = fs::File::open(cache.join(".lock")).unwrap();
+        lock.try_lock().unwrap();
+        assert!(!quant(&[]).status.success());
+        drop(lock);
+        assert_eq!(fs::read_to_string(dir.join("requests")).unwrap(), requests);
+
+        // Even intact FASTQs cannot be reused from a mismatched report.
+        let marker = cache.join("filereport.json");
+        let saved = fs::read_to_string(&marker).unwrap();
+        fs::write(&marker, saved.replace("DRR016127", "DRR016128")).unwrap();
+        assert!(!quant(&[]).status.success());
+        fs::write(marker, saved).unwrap();
+
+        // A same-size mutation must invalidate the hit. Repair just that mate.
+        let mate = cache.join("DRR016127_2.fastq.gz");
+        let mut data = fs::read(&mate).unwrap();
+        data[0] ^= 1;
+        fs::write(&mate, data).unwrap();
+        assert!(!quant(&[]).status.success());
+        tool(dir, "curl", ENA_CURL);
+        check_fragments(quant(&[]), 8);
+        same(dir, "q", "ref.tsv");
+        let log = fs::read_to_string(dir.join("requests")).unwrap();
+        assert_eq!(log.matches("_1.fastq.gz").count(), 1);
+        assert_eq!(log.matches("_2.fastq.gz").count(), 2);
+    }
+
+    #[test]
+    fn explicit_ena_bypasses_vdb_and_resumes_single_end_or_restarts_if_denied() {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        let singles: String = (1..=8).map(|i| record(&i.to_string(), INSERT)).collect();
+        fs::write(dir.join("1.fq"), singles).unwrap();
+        serve_fastq(dir, false);
+        ok(assemble(dir, "1.fq", &[]));
+        fs::rename(dir.join("tx.fa"), dir.join("single.fa")).unwrap();
+        let name = "DRR016127.fastq.gz";
+        let data = fs::read(dir.join(name)).unwrap();
+        fs::write(dir.join("suffix"), &data[3..]).unwrap();
+        for (root, attempts) in [("resume", 1), ("deny", 2)] {
+            let cache = dir.join(root).join("ena/DRR016127");
+            fs::create_dir_all(&cache).unwrap();
+            for path in [cache.as_path(), cache.parent().unwrap()] {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let partial = cache.join(format!(
+                ".{name}.{}-{:x}.part",
+                data.len(),
+                md5::compute(&data)
+            ));
+            fs::write(&partial, &data[..3]).unwrap();
+            ok(assemble(
+                dir,
+                "DRR016127",
+                &["--sra-cache", root, "--read-source", "ena"],
+            ));
+            same(dir, "single.fa", "tx.fa");
+            assert!(!partial.exists());
+            assert_eq!(fs::read(cache.join(name)).unwrap(), data);
+            let log = fs::read_to_string(dir.join("requests")).unwrap();
+            assert_eq!(log.matches(name).count(), attempts);
+            assert_eq!(log.lines().count(), attempts + 1);
+            fs::remove_file(dir.join("requests")).unwrap();
+        }
+    }
+
+    #[test]
+    fn ena_rejects_incompatible_options_invalid_reports_and_mismatched_reads() {
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, true);
+        let run = |args: &[&str]| assemble(dir, "DRR016127", args);
+        for args in [
+            &["--interleaved"][..],
+            &["-2", "2.fq"],
+            &["--sra-lite"],
+            &["--read-source", "ena", "--sra-lite"],
+        ] {
+            assert!(!run(args).status.success());
+        }
+        let long = mintx(dir, &["assemble", "--long", "DRR016127", "-o", "tx.fa"])
+            .output()
+            .unwrap();
+        assert!(!long.status.success());
+        assert!(String::from_utf8_lossy(&long.stderr).contains("MINTX_VDB_LIBRARY"));
+        let relative = mintx(dir, &["assemble", "-i", "DRR016127", "-o", "tx.fa"])
+            .env("MINTX_CURL", "curl")
+            .output()
+            .unwrap();
+        assert!(!relative.status.success());
+        assert!(
+            String::from_utf8_lossy(&relative.stderr).contains("absolute path"),
+            "{relative:?}"
+        );
+        assert!(!dir.join("requests").exists());
+
+        let mut oversized = fs::read(dir.join("report.json")).unwrap();
+        oversized.resize(65537, b' ');
+        for bytes in [b"[]".to_vec(), oversized] {
+            fs::write(dir.join("report.json"), bytes).unwrap();
+            assert!(!run(&[]).status.success());
+        }
+        assert!(!dir.join("mintx/sra/ena/DRR016127/filereport.json").exists());
+        assert!(!dir.join("tx.fa").exists());
+        let bad = fs::read_to_string(dir.join("2.fq"))
+            .unwrap()
+            .replace("@1/2", "@wrong/2");
+        fs::write(dir.join("2.fq"), bad).unwrap();
+        serve_fastq(dir, true);
+        let result = run(&[]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("mate ID mismatch"));
     }
 
     // The simulated server serves 'abcdef', disconnecting midway once.
