@@ -209,11 +209,26 @@ enum Command {
         #[arg(short, long)]
         output: std::path::PathBuf,
         /// Write scores, ranks and selection status for the entire catalog.
+        /// With --coding-map, also report eligibility and a reason, including caps.
         #[arg(long, value_name = "TSV")]
         ranking: Option<std::path::PathBuf>,
         /// Require a unique or ambiguous read or fragment in the full quantification.
         #[arg(long)]
         require_fragment_support: bool,
+        /// Build a compact coding-enriched catalog using assemble --representative-map
+        /// and --support from --component-confidence for the same full FASTA.
+        /// Depth measures graph evidence, not unique read support.
+        ///
+        /// Keep representatives with ORF >=100 aa, length >=500 bases or depth >=10.
+        /// Also keep members with ORF >=100 aa and positive depth if both ORF length
+        /// and depth reach 2/3 of the representative's values and either ORF lengths
+        /// differ or the longer transcript is at least 105% of the shorter.
+        #[arg(
+            long,
+            value_name = "TSV[.gz]",
+            conflicts_with = "require_fragment_support"
+        )]
+        coding_map: Option<PathBuf>,
         /// Stop before the next full transcript would exceed this many bases.
         #[arg(long)]
         max_bases: Option<usize>,
@@ -311,17 +326,26 @@ fn main() -> Result<()> {
             output,
             ranking,
             require_fragment_support,
+            coding_map,
             max_bases,
             max_records,
         } => {
-            let (records, bases) = mintx_v3::select::select_with_support(
+            use mintx_v3::select::{select_with_filter, Filter};
+            let filter = if let Some(path) = coding_map.as_deref() {
+                Filter::Coding(path)
+            } else if require_fragment_support {
+                Filter::FragmentSupport
+            } else {
+                Filter::All
+            };
+            let (records, bases) = select_with_filter(
                 &transcripts,
                 &support,
                 &output,
                 ranking.as_deref(),
                 max_bases,
                 max_records,
-                require_fragment_support,
+                filter,
             )?;
             eprintln!("mintx select: {records} transcripts, {bases} bases");
             Ok(())

@@ -31,17 +31,29 @@ impl Membership<'_> {
             }
             Self::File(path) => path,
         };
+        Self::read_map(
+            path,
+            names.len(),
+            |i| (&names[i], targets[i].len()),
+            |_, _| {},
+        )
+    }
+
+    /// Resolve a saved map in FASTA order. Quantification only needs the
+    /// representative indices, while selection also uses the ORF lengths.
+    pub(crate) fn read_map<'a>(
+        path: &Path,
+        count: usize,
+        transcript: impl Fn(usize) -> (&'a str, usize),
+        mut record_orf: impl FnMut(usize, usize),
+    ) -> Result<Vec<usize>> {
         let mut lines = mintx_io::open_text(path)?.lines();
         ensure!(
             lines.next().transpose()?.as_deref() == Some(MAP_HEADER),
             "expected the --representative-map header"
         );
-        let index: HashMap<_, _> = names
-            .iter()
-            .enumerate()
-            .map(|(i, id)| (id.as_str(), i))
-            .collect();
-        let mut members = vec![usize::MAX; names.len()];
+        let index: HashMap<_, _> = (0..count).map(|i| (transcript(i).0, i)).collect();
+        let mut members = vec![usize::MAX; count];
         for line in lines {
             let line = line?;
             let fields: Vec<_> = line.split('\t').collect();
@@ -56,27 +68,28 @@ impl Membership<'_> {
                     .with_context(|| format!("unknown ID {id} in representative map"))
             };
             let i = lookup(fields[0])?;
+            let (id, length) = transcript(i);
+            ensure!(members[i] == usize::MAX, "duplicate map entry for {id}");
             ensure!(
-                members[i] == usize::MAX,
-                "duplicate map entry for {}",
-                names[i]
+                fields[2].parse::<usize>()? == length,
+                "map length mismatch for {id}"
             );
-            ensure!(
-                fields[2].parse::<usize>()? == targets[i].len(),
-                "map length mismatch for {}",
-                names[i]
-            );
-            fields[3]
+            let orf = fields[3]
                 .parse::<usize>()
                 .context("invalid orf_aa in representative map")?;
+            record_orf(i, orf);
             members[i] = lookup(fields[1])?;
         }
         for (i, &rep) in members.iter().enumerate() {
-            ensure!(rep != usize::MAX, "missing map entry for {}", names[i]);
+            ensure!(
+                rep != usize::MAX,
+                "missing map entry for {}",
+                transcript(i).0
+            );
             ensure!(
                 members[rep] == rep,
                 "representative {} must map to itself",
-                names[rep]
+                transcript(rep).0
             );
         }
         Ok(members)

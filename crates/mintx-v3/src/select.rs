@@ -8,13 +8,98 @@ use mintx_io::{paths::validate_paths, Reader};
 
 use crate::long::quant::LONG_HEADER;
 use crate::output::{atomic, fasta_record, CONFIDENCE_HEADER};
-use crate::quant::QUANT_HEADER;
+use crate::quant::{Membership, QUANT_HEADER};
+
+/// Eligibility rule applied before the ranked prefix limits.
+pub enum Filter<'a> {
+    All,
+    FragmentSupport,
+    /// Assembly representative map for the full component-confidence table.
+    Coding(&'a Path),
+}
 
 struct Candidate {
     id: String,
     sequence: Vec<u8>,
     support: f64,
     eligible: bool,
+    reason: &'static str,
+}
+
+fn sufficient_depth(depth: f64, reference: f64) -> bool {
+    if depth >= reference {
+        return true;
+    }
+    let ratio = depth / reference;
+    if (ratio - 2.0 / 3.0).abs() > f64::EPSILON {
+        return ratio > 2.0 / 3.0;
+    }
+
+    // Near the cutoff, rounding can change the decision in either direction.
+    // Align the shortest round-trip decimals and compare as integers. Each
+    // has at most 17 digits and the scientific exponents differ by at most one.
+    fn decimal(value: f64) -> (u128, i32) {
+        let text = format!("{value:e}");
+        let (mantissa, exponent) = text.split_once('e').unwrap();
+        let digits = mantissa.replace('.', "");
+        let power = exponent.parse::<i32>().unwrap() + 1 - digits.len() as i32;
+        (digits.parse().unwrap(), power)
+    }
+    let (d, dp) = decimal(depth);
+    let (r, rp) = decimal(reference);
+    let common = dp.min(rp);
+    3 * d * 10u128.pow((dp - common) as u32) >= 2 * r * 10u128.pow((rp - common) as u32)
+}
+
+fn apply_coding_map(path: &Path, candidates: &mut [Candidate]) -> Result<()> {
+    let mut orfs = vec![0; candidates.len()];
+    let members = Membership::read_map(
+        path,
+        candidates.len(),
+        |i| (&candidates[i].id, candidates[i].sequence.len()),
+        |i, aa| orfs[i] = aa,
+    )?;
+    for (i, &rep) in members.iter().enumerate() {
+        let tx = &candidates[i];
+        let length = tx.sequence.len();
+        let aa = orfs[i];
+        ensure!(
+            aa <= length / 3,
+            "orf_aa exceeds transcript length for {}",
+            tx.id
+        );
+        let depth = tx.support;
+        let reference = &candidates[rep];
+        let rep_length = reference.sequence.len();
+        let (eligible, reason) = if i == rep {
+            if aa >= 100 {
+                (true, "representative_orf")
+            } else if length >= 500 {
+                (true, "representative_length")
+            } else if depth >= 10.0 {
+                (true, "representative_depth")
+            } else {
+                (false, "representative_below_thresholds")
+            }
+        } else if aa < 100 {
+            (false, "member_short_orf")
+        } else if depth == 0.0 {
+            (false, "member_zero_depth")
+        } else if !sufficient_depth(depth, reference.support) {
+            (false, "member_depth_below_two_thirds")
+        } else if 3 * (aa as u128) < 2 * orfs[rep] as u128 {
+            (false, "member_orf_below_two_thirds")
+        } else if aa != orfs[rep] {
+            (true, "member_different_orf")
+        } else if 20 * length.max(rep_length) as u128 >= 21 * length.min(rep_length) as u128 {
+            (true, "member_length_difference")
+        } else {
+            (false, "member_same_orf_similar_length")
+        };
+        candidates[i].eligible = eligible;
+        candidates[i].reason = reason;
+    }
+    Ok(())
 }
 
 /// Write the longest prefix satisfying both limits, in descending support order.
@@ -49,10 +134,42 @@ pub fn select_with_support(
     max_records: Option<usize>,
     require_fragment_support: bool,
 ) -> Result<(usize, usize)> {
+    let filter = if require_fragment_support {
+        Filter::FragmentSupport
+    } else {
+        Filter::All
+    };
+    select_with_filter(
+        transcripts,
+        support,
+        output,
+        ranking,
+        max_bases,
+        max_records,
+        filter,
+    )
+}
+
+/// Rank all records, putting eligible transcripts first in descending support order.
+pub fn select_with_filter(
+    transcripts: &Path,
+    support: &Path,
+    output: &Path,
+    ranking: Option<&Path>,
+    max_bases: Option<usize>,
+    max_records: Option<usize>,
+    filter: Filter<'_>,
+) -> Result<(usize, usize)> {
+    let (require_fragment_support, coding_map) = match filter {
+        Filter::All => (false, None),
+        Filter::FragmentSupport => (true, None),
+        Filter::Coding(path) => (false, Some(path)),
+    };
     validate_paths(
         &[
             ("transcripts", Some(transcripts)),
             ("support", Some(support)),
+            ("coding-map", coding_map),
         ],
         &[("output", Some(output)), ("ranking", ranking)],
         None,
@@ -68,6 +185,10 @@ pub fn select_with_support(
         !require_fragment_support || metric == "NumReads",
         "--require-fragment-support needs a Mintx quantification table"
     );
+    ensure!(
+        coding_map.is_none() || metric == "mean_depth",
+        "--coding-map needs --support from --component-confidence"
+    );
     let mut scores = HashMap::new();
     for line in lines {
         let line = line?;
@@ -80,6 +201,16 @@ pub fn select_with_support(
         let length = fields[1]
             .parse::<usize>()
             .context("invalid support length")?;
+        if coding_map.is_some() {
+            let segments = fields[2].parse::<usize>().context("invalid segments")?;
+            let bridges = fields[3]
+                .parse::<usize>()
+                .context("invalid fragment_bridges")?;
+            ensure!(
+                bridges < segments,
+                "invalid segment or bridge count for {id}"
+            );
+        }
         let score = fields[column]
             .parse::<f64>()
             .with_context(|| format!("invalid {metric} for {id}"))?;
@@ -129,6 +260,7 @@ pub fn select_with_support(
             sequence: rec.seq,
             support: score,
             eligible,
+            reason: "",
         });
     }
     ensure!(
@@ -136,6 +268,9 @@ pub fn select_with_support(
         "support contains IDs absent from the FASTA"
     );
     drop(scores);
+    if let Some(path) = coding_map {
+        apply_coding_map(path, &mut candidates)?;
+    }
     candidates.sort_by(|a, b| {
         b.eligible
             .cmp(&a.eligible)
@@ -152,7 +287,9 @@ pub fn select_with_support(
     }
     if let Some(path) = ranking {
         atomic(path, |out| {
-            let suffix = if require_fragment_support {
+            let suffix = if coding_map.is_some() {
+                "\teligible\treason"
+            } else if require_fragment_support {
                 "\teligible"
             } else {
                 ""
@@ -168,7 +305,16 @@ pub fn select_with_support(
                     tx.support,
                     i < records
                 )?;
-                if require_fragment_support {
+                if coding_map.is_some() {
+                    let reason = if i < records || !tx.eligible {
+                        tx.reason
+                    } else if max_records == Some(records) {
+                        "max_records"
+                    } else {
+                        "max_bases"
+                    };
+                    write!(out, "\t{}\t{reason}", tx.eligible)?;
+                } else if require_fragment_support {
                     write!(out, "\t{}", tx.eligible)?;
                 }
                 writeln!(out)?;
