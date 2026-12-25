@@ -1,15 +1,27 @@
 #!/usr/bin/env python3
 """Compare proteins for all pairs of full hits within each native MinTx D marker.
 
-Diagnostic only. Marker evidence never enters representative or coding selection.
+Diagnostic only. Marker and reference evidence never enter representative or coding selection.
+With --paf and --eligible, recovery_bounds reports one-to-one bi90 matches before
+collapse and after merging identical nonempty proteins globally. It also gives
+upper bounds for within-group collapse by containment (contain), or containment
+plus >=95% LCS coverage of the shorter or longer protein (shorter, longer).
+Subtract each upper bound from matches to get the minimum proven loss.
 """
 
 import argparse
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import combinations, product
 from pathlib import Path
+
+if __package__:
+    from . import representative_audit
+    from .one_to_one_recovery import matching_size
+else:
+    import representative_audit
+    from one_to_one_recovery import matching_size
 
 
 MAP_HEADER = "transcript\trepresentative\tlength\torf_aa"
@@ -60,14 +72,14 @@ def lcs_length(a, b):
     return row.bit_count()
 
 
-def classify(a, b):
+def classify(a, b, near_length=max):
     if not a or not b:
         return "missing_orf"
     if a == b:
         return "exact"
     if a in b or b in a:
         return "contained"
-    if 100 * lcs_length(a, b) >= 95 * max(len(a), len(b)):
+    if near_length is not None and 100 * lcs_length(a, b) >= 95 * near_length(len(a), len(b)):
         return "near"
     return "other"
 
@@ -155,7 +167,55 @@ def duplicated_hits(markers, proteins):
         yield marker, hits
 
 
-def audit(fasta, mapping, markers, genetic_code):
+def protein_cliques(group, proteins, near_length):
+    """First fit requires a conflict with every member, since conflicts need not be transitive."""
+    cliques = []
+    for name in sorted(group, key=lambda q: (-len(proteins[q]), q)):
+        for clique in cliques:
+            if all(classify(proteins[name], proteins[member], near_length)
+                   in ("exact", "contained", "near") for member in clique):
+                clique.append(name)
+                break
+        else:
+            cliques.append([name])
+    return cliques
+
+
+def read_bi90(paf, eligible, catalog, proteins):
+    ids = json.loads(eligible.read_text(encoding="utf-8"))
+    if not (isinstance(ids, list) and ids and all(map(representative_audit.valid_id, ids))
+            and len(set(ids)) == len(ids)):
+        raise ValueError(f"{eligible}: expected a nonempty list of unique target IDs")
+    # Validate the whole parent PAF before restricting bi90 hits to this FASTA.
+    lengths = {q: length for q, (_, length, _) in catalog.items()}
+    _, _, _, graphs = representative_audit.read_evidence(paf, lengths, set(ids))
+    return {q: targets for q, targets in graphs[90].items() if q in proteins}
+
+
+def recovery_bounds(paf, eligible, catalog, proteins):
+    graph = read_bi90(paf, eligible, catalog, proteins)
+    identical, groups = defaultdict(list), defaultdict(list)
+    for q in graph:
+        protein = proteins[q]
+        identical[protein, None if protein else q].append(q)
+        groups[catalog[q][0]].append(q)
+
+    def match(parts):
+        # Each part can supply one match to any target hit by one of its members.
+        collapsed = {part[0]: {t for q in part for t in graph[q]} for part in parts}
+        return matching_size(collapsed)
+
+    bounds = dict(matches=matching_size(graph), identical=match(identical.values()))
+    # Ignoring conflicts between cliques makes each bound optimistic.
+    for rule, near_length in (("contain", None), ("shorter", min), ("longer", max)):
+        bounds[rule] = match(clique for group in groups.values()
+                             for clique in protein_cliques(group, proteins, near_length))
+    return bounds
+
+
+def audit(fasta, mapping, markers, genetic_code, paf=None, eligible=None):
+    if (paf is None) != (eligible is None):
+        raise ValueError("--paf and --eligible must be supplied together")
     catalog = read_map(mapping)
     proteins = read_proteins(fasta, catalog, genetic_code)
     details = {}
@@ -179,7 +239,7 @@ def audit(fasta, mapping, markers, genetic_code):
         marker_counts[category] += 1
         details[marker] = dict(category=category, pairs=pairs)
 
-    return dict(
+    report = dict(
         genetic_code=genetic_code, duplicated_markers=len(details), marker_counts=marker_counts,
         total_pairs=counts.total(), pair_counts=counts, same_group_pairs=same_group_pairs,
         markers=details, interpretation=[
@@ -191,6 +251,9 @@ def audit(fasta, mapping, markers, genetic_code):
             "all_similar means every pair is exact, contained or near."
             " Any other pair takes precedence over missing ORFs.",
         ])
+    if paf is not None:
+        report["recovery_bounds"] = recovery_bounds(paf, eligible, catalog, proteins)
+    return report
 
 
 def main():
@@ -198,12 +261,16 @@ def main():
     for name in ("fasta", "map", "markers", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
     parser.add_argument("--genetic-code", required=True, type=int, choices=CODES)
+    parser.add_argument("--paf", type=Path, help="full parent RNA alignments (requires --eligible)")
+    parser.add_argument("--eligible", type=Path, help="JSON list of target IDs (requires --paf)")
     args = parser.parse_args()
     try:
         inputs = args.fasta, args.map, args.markers
-        if args.output.exists() and any(args.output.samefile(path) for path in inputs):
+        evidence = args.paf, args.eligible
+        if args.output.exists() and any(args.output.samefile(path)
+                                        for path in inputs + evidence if path is not None):
             raise ValueError("output must differ from input files")
-        report = audit(*inputs, args.genetic_code)
+        report = audit(*inputs, args.genetic_code, *evidence)
         output = json.dumps(report, indent=2, sort_keys=True) + "\n"
         args.output.write_text(output, encoding="utf-8")
     except (ValueError, OSError) as exc:
