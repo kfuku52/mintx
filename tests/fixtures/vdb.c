@@ -106,7 +106,7 @@ uint32_t VCursorOpen(Handle c) {
 }
 uint32_t VCursorIdRange(Handle c, uint32_t idx, int64_t *first, uint64_t *count) {
     *first = 42;
-    *count = !strcmp(mode, "mixed") ? 9 : 8;
+    *count = !strcmp(mode, "many") ? 400000 : !strcmp(mode, "mixed") ? 9 : 8;
     return 0;
 }
 // Columns change blocks at different boundaries. Require one request at
@@ -154,7 +154,14 @@ uint32_t VBlobCellData(Handle h, int64_t row, uint32_t *bits, Handle *base,
         case 2: *base = quality; if (!strcmp(mode, "short")) --*len; break;
         case 3: *base = starts; break;
         case 4: *base = lengths; if (!strcmp(mode, "width")) *bits = 8; break;
-        case 5: *base = !strcmp(mode, "prefix") && row == 43 ? technical
+        case 5: if (!strcmp(mode, "many")) {
+                    // Cross the sampling and batch boundaries with mixed spots.
+                    // Don't skip a READ or QUALITY block boundary (2 or 3 rows).
+                    *base = (row - 42) % 6 == 1 ? technical
+                          : (row - 42) % 6 == 2 ? singleton : types;
+                    break;
+                }
+                *base = !strcmp(mode, "prefix") && row == 43 ? technical
                       : !strcmp(mode, "prefix") && (row == 47 || row == 49) ? singleton
                       : row == 50 || !strcmp(mode, "long") ? singleton
                       : !strcmp(mode, "three") ? three : types; break;

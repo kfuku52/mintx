@@ -314,6 +314,60 @@ fn paired_gzip_base_budget_matches_a_manual_prefix_before_trimming() {
 }
 
 #[test]
+fn paired_gzip_trims_after_sampling_and_checks_the_first_uncapped_mate() {
+    let tmp = setup();
+    let dir = tmp.path();
+    fs::write(dir.join("tx.fa"), format!(">tx\n{INSERT}\n")).unwrap();
+    // Establish separate mates with a full sample of unplaceable pairs.
+    // The subsequent pairs span a batch boundary and only map after trimming.
+    let mut data = (record("s/1", "A") + &record("s/2", "C")).repeat(4096);
+    let mate = mintx_kmer::reverse_complement_sequence(&INSERT.as_bytes()[112..]);
+    let tail = format!(
+        "@p/1\n{}NNNNNNNNNN\n+\n{}!!!!!!!!!!\n{}",
+        &INSERT[..80],
+        "I".repeat(80),
+        record("p/2", std::str::from_utf8(&mate).unwrap())
+    );
+    data.push_str(&tail.repeat(1030));
+    data.push_str(&record("bad/1", "A"));
+    data.push_str(&record("other/2", "C"));
+    gzip(dir, "mixed.fq.gz", data.as_bytes());
+    let run = |args: &[&str]| {
+        mintx(
+            dir,
+            &[
+                "quant",
+                "-i",
+                "mixed.fq.gz",
+                "--interleaved",
+                "--trim-quality",
+            ],
+        )
+        .args(["--transcripts", "tx.fa", "-o", "table.gz"])
+        .args(args)
+        .output()
+        .unwrap()
+    };
+    let bases = (4096 * 2 + 1030 * (90 + mate.len())).to_string();
+    for limit in [["--max-reads", "10253"], ["--max-bases", &bases]] {
+        let out = run(&limit);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("1030 of 5126 fragments assigned"),
+            "{out:?}"
+        );
+        ok(out);
+    }
+    let saved = gunzip(dir, "table.gz");
+    let bad = run(&[]);
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("mate ID mismatch at pair 5127"),
+        "{bad:?}"
+    );
+    assert_eq!(gunzip(dir, "table.gz"), saved);
+}
+
+#[test]
 fn single_end_limit_counts_before_filtering_and_continues_beyond_sampling() {
     let tmp = setup();
     let dir = tmp.path();
@@ -799,6 +853,37 @@ mod sra {
             assert!(String::from_utf8_lossy(&bad.stderr).contains("SRA spot 49"));
             assert_eq!(gunzip(dir, "counts.gz"), saved);
         }
+    }
+
+    #[test]
+    fn mixed_sra_batches_keep_whole_spots_across_independent_limits() {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        fs::write(dir.join("local.sra"), "many").unwrap();
+        // Each six spots contribute four pairs, one singleton and one
+        // technical spot. A spare read cannot admit the next pair.
+        let run = mintx(dir, &["assemble", "-i", "local.sra", "--correction", "off"])
+            .args(["--max-reads", "9001", "--quant-max-bases", "1227600"])
+            .args(["-o", "tx.gz", "--report", "report", "--quant-out", "fit.gz"])
+            .output()
+            .unwrap();
+        check_fragments(run, 5500);
+        let report = fs::read_to_string(dir.join("report")).unwrap();
+        for line in [
+            "input_pairs\t4000",
+            "input_singletons\t1000",
+            "input_records\t9000",
+        ] {
+            assert!(report.lines().any(|s| s == line), "{report}");
+        }
+        // Quantification includes 1100 complete groups at 124 bases/read.
+        let replay = mintx(dir, &["quant", "-i", "local.sra", "--transcripts", "tx.gz"])
+            .args(["--max-reads", "9900", "-o", "standalone.gz", "-t", "1"])
+            .output()
+            .unwrap();
+        check_fragments(replay, 5500);
+        assert_eq!(gunzip(dir, "fit.gz"), gunzip(dir, "standalone.gz"));
     }
 
     #[test]

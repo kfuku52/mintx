@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use flate2::read::MultiGzDecoder;
 
-#[derive(Debug, Clone, Eq, PartialEq)]
+#[derive(Debug, Default, Clone, Eq, PartialEq)]
 pub struct Record {
     pub id: String,
     pub seq: Vec<u8>,
@@ -53,14 +53,16 @@ pub fn is_gzip(path: &Path) -> bool {
 
 /// Open a plain or gzip-compressed text input, including concatenated members.
 pub fn open_text(path: &Path) -> Result<Box<dyn BufRead>> {
+    // Keep most four-line records within one buffer on either path.
+    const BUFFER: usize = 128 * 1024;
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     if is_gzip(path) {
         Ok(Box::new(BufReader::with_capacity(
-            128 * 1024,
+            BUFFER,
             MultiGzDecoder::new(file),
         )))
     } else {
-        Ok(Box::new(BufReader::new(file)))
+        Ok(Box::new(BufReader::with_capacity(BUFFER, file)))
     }
 }
 
@@ -90,6 +92,11 @@ impl Reader {
     }
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
+        let mut record = Record::default();
+        Ok(self.next_record_into(&mut record)?.then_some(record))
+    }
+
+    fn next_record_into(&mut self, record: &mut Record) -> Result<bool> {
         if !std::mem::take(&mut self.pending_header) {
             // Match read_line's retry behavior when a signal interrupts I/O.
             let buf = loop {
@@ -99,36 +106,37 @@ impl Reader {
                 }
             };
             if buf.is_empty() {
-                return Ok(None);
+                return Ok(false);
             }
-            if let Some((record, used)) = fastq_record(buf) {
+            if let Some(used) = fastq_record(buf, record) {
                 if let Some(prefix) = &mut self.prefix {
                     prefix.write_all(&buf[..used])?;
                 }
                 self.input.consume(used);
                 self.line_no += 4;
-                return Ok(Some(record));
+                return Ok(true);
             }
             loop {
                 if !self.read_line()? {
-                    return Ok(None);
+                    return Ok(false);
                 }
                 if !self.line.trim().is_empty() {
                     break;
                 }
             }
         }
-        if let Some(text) = self.line.strip_prefix('>') {
-            return self.read_fasta(first_token(text)).map(Some);
-        }
-        if let Some(text) = self.line.strip_prefix('@') {
-            return self.read_fastq(first_token(text)).map(Some);
-        }
-        bail!(
-            "expected FASTA/FASTQ header at line {}, got {:?}",
-            self.line_no,
-            self.line
-        )
+        *record = if let Some(text) = self.line.strip_prefix('>') {
+            self.read_fasta(first_token(text).to_owned())?
+        } else if let Some(text) = self.line.strip_prefix('@') {
+            self.read_fastq(first_token(text).to_owned())?
+        } else {
+            bail!(
+                "expected FASTA/FASTQ header at line {}, got {:?}",
+                self.line_no,
+                self.line
+            )
+        };
+        Ok(true)
     }
 
     fn read_fasta(&mut self, id: String) -> Result<Record> {
@@ -241,7 +249,7 @@ pub fn normalized_pair_id(id: &str) -> &str {
 // Parse a complete four-line record directly from the reader buffer.
 // Leave wrapped, split, unterminated and malformed records untouched for
 // the general parser, including its UTF-8 and line-number diagnostics.
-fn fastq_record(buf: &[u8]) -> Option<(Record, usize)> {
+fn fastq_record(buf: &[u8], record: &mut Record) -> Option<usize> {
     if buf.first() != Some(&b'@') {
         return None;
     }
@@ -262,32 +270,30 @@ fn fastq_record(buf: &[u8]) -> Option<(Record, usize)> {
     if bases.is_empty() || bases.len() != quality.len() {
         return None;
     }
-    let mut seq = bases.to_vec();
-    normalize_sequence(&mut seq);
-    Some((
-        Record {
-            id: first_token(id),
-            seq,
-            qual: Some(quality.to_vec()),
-        },
-        used,
-    ))
+    record.id.clear();
+    record.id.push_str(first_token(id));
+    record.seq.clear();
+    record.seq.extend(bases.iter().copied().map(normalize_base));
+    let qual = record.qual.get_or_insert_with(Vec::new);
+    qual.clear();
+    qual.extend_from_slice(quality);
+    Some(used)
 }
 
-fn first_token(header: &str) -> String {
-    header
-        .split_whitespace()
-        .next()
-        .unwrap_or(header)
-        .to_string()
+fn first_token(header: &str) -> &str {
+    header.split_whitespace().next().unwrap_or(header)
+}
+
+fn normalize_base(base: u8) -> u8 {
+    match base.to_ascii_uppercase() {
+        b'U' => b'T',
+        b => b,
+    }
 }
 
 fn normalize_sequence(seq: &mut [u8]) {
-    seq.make_ascii_uppercase();
     for base in seq {
-        if *base == b'U' {
-            *base = b'T';
-        }
+        *base = normalize_base(*base);
     }
 }
 
@@ -369,7 +375,8 @@ mod tests {
     fn buffered_fastq_matches_split_records_and_preserves_the_next_header() {
         let input =
             "@α comment\r\n aCguN \r\n+ desc\r\n I!@ \r\n@two\nacg\nt\n+\n!!\n!!\n>last\ngg";
-        let (fast, used) = fastq_record(input.as_bytes()).unwrap();
+        let mut fast = Record::default();
+        let used = fastq_record(input.as_bytes(), &mut fast).unwrap();
         assert_eq!(fast.id, "α");
         assert_eq!(fast.seq, b"ACGTN");
         assert_eq!(fast.qual.as_deref(), Some(b" I!@ ".as_slice()));
@@ -388,14 +395,15 @@ mod tests {
     fn buffered_fastq_leaves_long_and_invalid_records_for_diagnostics() {
         let seq = "au".repeat(300);
         let text = format!("@long\n{seq}\n+\n{}\n", "I".repeat(seq.len()));
-        assert!(fastq_record(text.as_bytes()).is_none());
+        let mut record = Record::default();
+        assert!(fastq_record(text.as_bytes(), &mut record).is_none());
         let mut reader = Reader::from_bufread(Box::new(Cursor::new(text)));
         assert_eq!(
             reader.next_record().unwrap().unwrap().seq,
             b"AT".repeat(300)
         );
         for bad in [b"@id\n+AA\n+\n!!!\n".as_slice(), b"@r\nAC\n+\n!\xff\n"] {
-            assert!(fastq_record(bad).is_none());
+            assert!(fastq_record(bad, &mut record).is_none());
             let mut reader = Reader::from_bufread(Box::new(Cursor::new(bad)));
             assert!(reader.next_record().is_err());
         }

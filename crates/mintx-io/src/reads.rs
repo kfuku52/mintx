@@ -9,6 +9,7 @@ use anyhow::{ensure, Context, Result};
 
 use super::{normalized_pair_id, Reader, Record};
 
+#[derive(Default)]
 pub struct Fragment {
     pub left: Record,
     pub right: Option<Record>,
@@ -214,6 +215,19 @@ impl Reads {
     }
 
     fn fragment(&mut self, with_quality: bool) -> Result<Option<Fragment>> {
+        let mut fragment = Fragment::default();
+        Ok(self
+            .read_into(with_quality, &mut fragment)?
+            .then_some(fragment))
+    }
+
+    /// Like [`Self::next_fragment`], reusing storage for buffered FASTQ reads.
+    /// Only use the contents of `fragment` when this returns `Ok(true)`.
+    pub fn next_fragment_into(&mut self, fragment: &mut Fragment) -> Result<bool> {
+        self.read_into(true, fragment)
+    }
+
+    fn read_into(&mut self, with_quality: bool, fragment: &mut Fragment) -> Result<bool> {
         // Known paired layouts never need to inspect an out-of-budget mate.
         // Archives can mix singletons and pairs, so look at one fragment when
         // just one read remains, stopping permanently if it does not fit.
@@ -226,46 +240,49 @@ impl Reads {
                 Data::Fastx(_, Some(_), _) | Data::Fastx(_, _, true)
             ))
         {
-            return Ok(None);
+            return Ok(false);
         }
         let pair = self.counts.pairs + 1;
-        let fragment = match &mut self.data {
-            Data::Exhausted => return Ok(None),
+        match &mut self.data {
+            Data::Exhausted => return Ok(false),
             Data::Sra(reader) => {
-                let Some(fragment) = reader.next(with_quality)? else {
+                let Some(next) = reader.next(with_quality)? else {
                     // Release VDB blocks before graph construction or consensus
                     // continues with the buffered records.
                     self.data = Data::Exhausted;
-                    return Ok(None);
+                    return Ok(false);
                 };
-                fragment
+                *fragment = next;
             }
             Data::Bam(reader) => {
-                let Some(fragment) = reader.next(&mut self.counts)? else {
-                    return Ok(None);
+                let Some(next) = reader.next(&mut self.counts)? else {
+                    return Ok(false);
                 };
-                fragment
+                *fragment = next;
             }
             Data::Fastx(reader, mate, interleaved) => {
-                let left = reader.next_record()?;
-                let right = if let Some(second) = mate {
-                    let mate = second.next_record()?;
+                let left = &mut fragment.left;
+                let present = reader.next_record_into(left)?;
+                if let Some(second) = mate {
+                    let right = fragment.right.get_or_insert_with(Record::default);
+                    let has_mate = second.next_record_into(right)?;
                     ensure!(
-                        left.is_some() == mate.is_some(),
+                        present == has_mate,
                         "mate files have different record counts at pair {pair}"
                     );
-                    mate
-                } else if *interleaved && left.is_some() {
-                    Some(
-                        reader
-                            .next_record()?
-                            .with_context(|| format!("missing interleaved mate at pair {pair}"))?,
-                    )
+                } else if *interleaved && present {
+                    let right = fragment.right.get_or_insert_with(Record::default);
+                    ensure!(
+                        reader.next_record_into(right)?,
+                        "missing interleaved mate at pair {pair}"
+                    );
                 } else {
-                    None
-                };
-                let Some(left) = left else { return Ok(None) };
-                if let Some(r) = &right {
+                    fragment.right = None;
+                }
+                if !present {
+                    return Ok(false);
+                }
+                if let Some(r) = &fragment.right {
                     ensure!(
                         normalized_pair_id(&left.id) == normalized_pair_id(&r.id),
                         "mate ID mismatch at pair {pair}: {} and {}",
@@ -279,23 +296,76 @@ impl Reads {
                         );
                     }
                 }
-                Fragment { left, right }
             }
-        };
+        }
         // FASTX replay has already recorded this candidate, including both
         // mates, in case it fits the next pass's budget.
         if self
             .remaining
             .as_mut()
-            .is_some_and(|limit| !limit.take(&fragment))
+            .is_some_and(|limit| !limit.take(fragment))
         {
-            return Ok(None);
+            return Ok(false);
         }
         if fragment.right.is_some() {
             self.counts.pairs += 1;
         } else {
             self.counts.singles += 1;
         }
-        Ok(Some(fragment))
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reused_pair_survives_fastq_fasta_transitions_and_replays_a_rejected_pair() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("pairs");
+        std::fs::write(
+            &path,
+            concat!(
+                "@long/1 desc\nacguac\n+\n123456\n@long/2\nACGT\n+\n!@@!\n",
+                ">a/1\nau\n>a/2\ncn\n",
+                "@β/1\r\nga\r\n+\r\n !\r\n@β/2\nc\nu\n+\nI\nJ\n",
+                "@wrong/1\nA\n+\n!\n@mate/2\nT\n+\n!\n",
+            ),
+        )?;
+        let mut reads =
+            Reads::short(&path, None, true, None)?.with_limit(Some(ReadLimit::Bases(17)));
+        reads.record_fastx(None)?;
+        let mut pair = Fragment::default();
+        assert!(reads.next_fragment_into(&mut pair)?);
+        assert_eq!(pair.left.seq, b"ACGTAC");
+        assert_eq!(
+            pair.right.as_ref().unwrap().qual.as_deref(),
+            Some(&b"!@@!"[..])
+        );
+        assert!(reads.next_fragment_into(&mut pair)?);
+        assert_eq!(pair.left.seq, b"AT");
+        assert_eq!(pair.left.qual, None);
+        assert_eq!(pair.right.as_ref().unwrap().qual, None);
+        assert!(!reads.next_fragment_into(&mut pair)?);
+        assert!(!reads.next_fragment_into(&mut pair)?);
+        assert_eq!(reads.counts.pairs, 2);
+
+        let mut replay = reads.into_replay()?.unwrap();
+        for _ in 0..3 {
+            assert!(replay.next_fragment_into(&mut pair)?);
+        }
+        assert_eq!(pair.left.id, "β/1");
+        assert_eq!(pair.left.seq, b"GA");
+        assert_eq!(pair.left.qual.as_deref(), Some(&b" !"[..]));
+        let mate = pair.right.as_ref().unwrap();
+        assert_eq!(mate.seq, b"CT");
+        assert_eq!(mate.qual.as_deref(), Some(&b"IJ"[..]));
+        let err = replay.next_fragment_into(&mut pair).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "mate ID mismatch at pair 4: wrong/1 and mate/2"
+        );
+        Ok(())
     }
 }
