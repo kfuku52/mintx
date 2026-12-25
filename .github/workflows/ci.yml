@@ -83,11 +83,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch frozen Phase 1 source
+        run: git fetch --no-tags --depth=1 origin b539291267ec5f771d1eb2b82a1002069af696c0
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
       - name: Compile bench scripts
         run: python -m compileall bench scripts/ci_release_activity.py
+      - name: Fetch Cargo dependencies for offline tests
+        run: cargo fetch --locked
+      - name: Set up minimap2 v2.30
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o minimap2.tar.bz2 \
+            https://github.com/lh3/minimap2/releases/download/v2.30/minimap2-2.30_x64-linux.tar.bz2
+          echo "b4c0677f282f448dac7bc1cd2fe5a45d12cb07a8b1edc316a45a26bbf75b7f07  minimap2.tar.bz2" | sha256sum -c -
+          tar -xjf minimap2.tar.bz2 minimap2-2.30_x64-linux/minimap2
+          echo "MINTX_TEST_MINIMAP2=$RUNNER_TEMP/minimap2-2.30_x64-linux/minimap2" >> "$GITHUB_ENV"
       - name: Run bench unit tests
         run: python -m unittest discover -s bench -p 'test_*.py'

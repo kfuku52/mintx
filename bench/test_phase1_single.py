@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import phase1 as base
+from phase1_fixture import use_frozen_project
 import phase1_plan as plan
 import phase1_single as single
 import phase1_single_hgc as hgc
@@ -18,6 +19,7 @@ import phase1_store as store
 
 class Continuation(unittest.TestCase):
     def setUp(self):
+        use_frozen_project(self)
         tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.work = Path(tmp).resolve()
         self.root = self.work/hgc.RUN

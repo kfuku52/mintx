@@ -126,7 +126,10 @@ class Executable(unittest.TestCase):
         report = dict(engine="v3", organism="eukaryote", threads="4", input_records="4",
                       orf_branch_paths="0", k="25", syncmer_s="17", output_records="2",
                       output_bases="400", **trial.prior.SETTINGS)
-        with patch.object(trial.prior, "assemble", return_value=(report, (1, 2, 3))):
+        with (
+            patch.object(trial.prior, "assemble", return_value=(report, (1, 2, 3))),
+            patch.object(trial.panel, "MM2", os.environ.get("MINTX_TEST_MINIMAP2", trial.panel.MM2)),
+        ):
             stats, audit = trial.evaluate(self.tmp, self.tmp, (None, self.binary), row, files, saved,
                                           0, (ref, {"L": "g"}), {"L"}, {"L"})
         for key in ("added", "low90", "match95", "only_kept", "only_hits", "span", "recovered"):

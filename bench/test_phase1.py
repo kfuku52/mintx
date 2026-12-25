@@ -15,6 +15,7 @@ from unittest.mock import patch
 import zipfile
 
 import phase1
+from phase1_fixture import use_frozen_project
 import phase1_plan as plan
 import phase1_relay
 import phase1_store as store
@@ -30,6 +31,7 @@ class Temp(unittest.TestCase):
 
 class Contract(unittest.TestCase):
     def test_panel_and_allowlist(self):
+        use_frozen_project(self)
         p = plan.audit()
         self.assertEqual((p["prior_pairs"], p["prior_bytes"]), (159667233, 21596401979))
         self.assertEqual(sum(r["reference_comparison"] == "exploratory" for r in p["samples"]), 5)
@@ -52,6 +54,14 @@ class Contract(unittest.TestCase):
         p["samples"][0]["shortfall"] = 1
         with self.assertRaisesRegex(ValueError, "shortfall"):
             list(plan.jobs(p))
+
+    def test_audit_rejects_changed_source(self):
+        root = use_frozen_project(self)
+        plan.audit()
+        with (root/"Cargo.toml").open("ab") as manifest:
+            manifest.write(b"\n# changed\n")
+        with self.assertRaisesRegex(ValueError, "Mintx source changed"):
+            plan.audit()
 
     def test_no_unsafe_names(self):
         for alias in ["-F", "host;id", "x@host", "localhost/foo", phase1.HGC]:
@@ -328,6 +338,7 @@ class Recovery(Temp):
             worker.check_mounts("")
 
     def test_mac_job_is_resume_only_and_does_not_restart(self):
+        use_frozen_project(self)
         run = "mintx-phase1-02"+"1"*22
         owner = dict(lock=plan.digest(phase1.bundle(plan.audit())))
         with patch.object(phase1.Relay, "call", return_value=dict(owner=owner)) as call, \
@@ -494,6 +505,7 @@ class Integration(Temp):
                 relay.install(["probe","build"])
 
     def test_all_conditions_summary_and_preserved_failures(self):
+        use_frozen_project(self)
         p = plan.audit()
         package = phase1.bundle(p)
         relay = phase1.Relay("storage","mintx-phase1-"+"1"*24,package)
@@ -571,6 +583,7 @@ class Integration(Temp):
         self.assertFalse(phase1.summarize(rows)["costs"])
 
     def test_cli_local_only(self):
+        use_frozen_project(self)
         proc = subprocess.run([store.sys.executable,"-BS",phase1.ROOT/"bench/phase1.py","start"],
                               capture_output=True, text=True)
         self.assertNotEqual(proc.returncode, 0)
