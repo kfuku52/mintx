@@ -238,27 +238,40 @@ impl<'a> Index<'a> {
         // In quality mode, an exact hit can hide a plausible alternative
         // at a low-quality base. Keep a rare shared seed per half as well.
         let mut anchors: [Option<Anchor>; 4] = [None, None, None, None];
-        visit_closed_syncmers_until(read, SEEDS, |seed, forward| {
-            let side = usize::from(seed.position * 2 + SEEDS.k >= read.len());
-            let size = |i: usize| anchors[i].as_ref().map_or(usize::MAX, |a| a.2.len());
-            if size(side) == 1 && (qual.is_none() || size(side + 2) == 2) {
-                return false;
-            }
-            let key = seed.key.bits() as u64;
-            if let Some(sites) = self.get(key) {
+        // A closed syncmer depends only on its k bases. Once the first
+        // half has the smallest possible lists, resume at the first k-mer
+        // centered in the other half, including ones crossing the midpoint.
+        let middle = read.len().saturating_sub(SEEDS.k).div_ceil(2);
+        let mut scan = |offset: usize| {
+            let mut resume = false;
+            visit_closed_syncmers_until(&read[offset..], SEEDS, |seed, forward| {
+                let pos = offset + seed.position;
+                let side = usize::from(pos >= middle);
+                let Some(sites) = self.get(seed.key.bits() as u64) else {
+                    return false;
+                };
                 let slot = if qual.is_some() && sites.len() > 1 {
                     side + 2
                 } else {
                     side
                 };
-                if sites.len() < size(slot) {
-                    let unique = sites.len() == 1;
-                    anchors[slot] = Some((seed.position, forward, sites));
-                    return qual.is_none() && side == 1 && unique;
+                if anchors[slot]
+                    .as_ref()
+                    .is_some_and(|a| a.2.len() <= sites.len())
+                {
+                    return false;
                 }
-            }
-            false
-        });
+                anchors[slot] = Some((pos, forward, sites));
+                let size = |i: usize| anchors[i].as_ref().map_or(0, |a| a.2.len());
+                let complete = size(side) == 1 && (qual.is_none() || size(side + 2) == 2);
+                resume = complete && side == 0;
+                complete
+            });
+            resume
+        };
+        if scan(0) {
+            scan(middle);
+        }
         for (pos, forward, sites) in anchors.into_iter().flatten() {
             for site in sites.iter() {
                 let reverse = site.forward != forward;
@@ -283,10 +296,20 @@ impl<'a> Index<'a> {
         // Both halves often nominate the same alignment. Verify it once.
         hits.sort_unstable();
         hits.dedup();
+        // Shared exons often give consecutive loci identical sequence.
+        // Reuse the score only, keeping every placement and its coordinates.
+        let mut previous = None;
         hits.retain_mut(|hit| {
             let Some(seq) = self.targets[hit.target].get(hit.start..hit.start + read.len()) else {
                 return false;
             };
+            if let Some((reverse, bases, errors, penalty)) = previous {
+                if reverse == hit.reverse && bases == seq {
+                    hit.errors = errors;
+                    hit.penalty = penalty;
+                    return true;
+                }
+            }
             hit.errors = if hit.reverse {
                 seq.iter()
                     .zip(read.iter().rev())
@@ -307,6 +330,7 @@ impl<'a> Index<'a> {
             if let Some(q) = qual.filter(|_| hit.errors != 0) {
                 hit.penalty = quality::penalty(seq, read, q, hit.reverse);
             }
+            previous = Some((hit.reverse, seq, hit.errors, hit.penalty));
             true
         });
     }
@@ -960,6 +984,75 @@ mod tests {
         );
         index.place(&read[..20], None, &mut hits);
         assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn first_seed_centered_in_second_half_can_rescue_another_target() -> Result<()> {
+        let seq = b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGTCAGTTAGTCACTGACCTAGGTCGGTTTT";
+        // The seed at 5 is unique to the first target. Position 37 is
+        // the only unique seed for the second target in the right half.
+        // Skipping it would also admit the third target via a shared seed.
+        for n in [98, 99] {
+            let read = &seq[..n];
+            let mut first = read.to_vec();
+            let mut second = read.to_vec();
+            first[37] = b'N';
+            second[12] = b'N';
+            let mut third = first.clone();
+            third[12] = b'N';
+            let targets = [
+                first,
+                mintx_kmer::reverse_complement_sequence(&second),
+                third,
+            ];
+            let index = Index::new(&targets, MemoryLimit::default(), None)?;
+            let mut hits = Vec::new();
+            index.place(read, None, &mut hits);
+            assert_eq!(
+                hits.iter()
+                    .map(|h| (h.target, h.reverse, h.start, h.errors))
+                    .collect::<Vec<_>>(),
+                [(0, false, 0, 1), (1, true, 0, 1)]
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn identical_windows_keep_loci_and_strand_specific_penalties() -> Result<()> {
+        // A palindromic read can match the same window on both strands,
+        // but the mismatching base has a different quality on each.
+        let half = b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGT";
+        let read = [
+            half.as_slice(),
+            &mintx_kmer::reverse_complement_sequence(half),
+        ]
+        .concat();
+        let mut quals = vec![b'I'; read.len()];
+        quals[0] = b'!';
+        let mut window = read.clone();
+        window[0] = b'A';
+        let targets = [[window.as_slice(), b"N", &window].concat(), read.clone()];
+        let index = Index::new(&targets, MemoryLimit::default(), None)?;
+        let mut hits = Vec::new();
+        index.place(&read, Some(&quals), &mut hits);
+        let penalty = quality::penalty(&window, &read, &quals, true);
+        assert!(penalty > 0);
+        let other = read.len() + 1;
+        assert_eq!(
+            hits.iter()
+                .map(|h| (h.target, h.reverse, h.start, h.errors, h.penalty))
+                .collect::<Vec<_>>(),
+            [
+                (0, false, 0, 1, 0),
+                (0, false, other, 1, 0),
+                (0, true, 0, 1, penalty),
+                (0, true, other, 1, penalty),
+                (1, false, 0, 0, 0),
+                (1, true, 0, 0, 0),
+            ]
+        );
+        Ok(())
     }
 
     #[test]
