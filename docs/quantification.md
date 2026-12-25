@@ -7,8 +7,9 @@ from MinTx or another assembler.
 
 By default, both commands test for **fragment-end sequence bias and fragment
 GC bias** in each short-read library. MinTx applies only the factors supported
-by the reads. To reproduce the previous uncorrected estimates, add
-`--no-bias` to either command and keep the other settings the same.
+by the reads. To reproduce the former unflagged CLI default, add
+`--no-bias` to either command and keep the inputs and other settings
+the same. The Rust API's option defaults are unchanged.
 
 ```bash
 mintx assemble -1 sample_1.fq.gz -2 sample_2.fq.gz -o catalog.fa --quant-out sample.tsv
@@ -38,8 +39,9 @@ See the [runtime, memory and output checks](quantification_performance_2026-12-2
 
 ## Short-read bias correction, quality scores and bootstraps
 
-The two bias flags select which preferences to test. Neither forces a
-correction. Each end and GC can pass or fail separately.
+The positive flags `--seq-bias` and `--gc-bias` now use the same safeguards
+as automatic correction. They select which preferences to test. MinTx checks
+each end and GC separately, so results can differ from earlier flagged runs.
 
 | Bias flags | Preferences tested |
 |---|---|
@@ -298,19 +300,26 @@ MinTx requires no external index or Salmon installation.
 
 ## Validation on fixed catalogs
 
-The [validation report](quantification_validation_2026-12-25.md) covers
-simulations and spike-ins from before automatic correction and the
-equal-transcript check. Its default fit corresponds to today's `--no-bias`.
-In simulations with both end-sequence and GC bias,
-enabling all three models reduced the median total variation
-distance between estimated and true TPM profiles from 0.31844 to 0.02344.
-MinTx left both bias corrections inactive in all seven real libraries, so
-these data cannot establish a benefit from bias correction on real reads.
+The [automatic bias correction report](auto_bias_validation_2026-12-25.md)
+compares the new CLI default with `--no-bias`. In simulations with both
+end-sequence and GC bias, the median total variation distance between
+estimated and true TPM proportions fell from 0.32129 to 0.02344 across
+seven seeds. The mean absolute error in log2 fold changes between groups
+rose slightly (median 0.20512 to 0.20766).
 
-The UHR/HBR comparison included samples used to develop the bias checks.
-In the downstream edgeR analysis, 2 of the 9 tested ERCC controls with equal
-concentrations were false positives. These results do not establish how well
-differential expression tests control false discoveries for endogenous genes.
+Correction stayed neutral in all seven spike-in libraries. In the UHR/HBR
+edgeR analysis, 2 of 9 tested ERCC controls with equal concentrations
+remained false positives. These libraries informed development.
+
+The report also tests robustness by splitting two real libraries with
+unknown transcript abundances. Correction reduced the distance between
+subsets in all 12 splits biased by GC alone or by GC and end sequence
+together. Results were mixed for end sequence alone. The distance
+increased in five of six random splits.
+
+The [historical validation report](quantification_validation_2026-12-25.md)
+predates automatic correction. Its unflagged default corresponds to
+`--no-bias`.
 
 The [historical refinement experiment](abundance_refinement_2026-12-22.md)
 reports synthetic count errors, real library comparisons and losses in

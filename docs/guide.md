@@ -104,7 +104,7 @@ mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o ot
 
 For group totals, add `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv` to the assembly command. For the second sample, keep the full `transcripts.fa` and add `--representative-map groups.tsv --representative-quant other-totals.tsv` to `mintx quant`. The [quantification guide](quantification.md) covers input replay, group totals and method limitations.
 
-Short-read quantification supports [opt-in bias correction, quality weighting and bootstrap estimates](quantification.md#optional-short-read-models-and-bootstraps).
+Both commands automatically test for [fragment-end sequence and GC bias](quantification.md#short-read-bias-correction-quality-scores-and-bootstraps) and apply only supported corrections. Use `--no-bias` to disable both. Phred weighting and bootstraps are optional.
 
 ### Limit the reads in each pass
 
