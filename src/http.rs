@@ -191,27 +191,34 @@ fn checked(
     }))
 }
 
-fn transient(error: &anyhow::Error) -> bool {
+fn io_kind(error: &anyhow::Error) -> Option<io::ErrorKind> {
+    match error.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::Io(e)) => Some(e.kind()),
+        _ => error.downcast_ref::<io::Error>().map(io::Error::kind),
+    }
+}
+
+// A short response or a retryable HTTP status isn't evidence of a connection failure.
+fn transport_failure(error: &anyhow::Error) -> bool {
+    use io::ErrorKind::*;
     use ureq::Error::*;
     matches!(
         error.downcast_ref::<ureq::Error>(),
-        Some(
-            StatusCode(408 | 429 | 500..=599)
-                | Protocol(_)
-                | Io(_)
-                | Timeout(_)
-                | HostNotFound
-                | ConnectionFailed
-        )
+        Some(Timeout(_) | ConnectionFailed)
     ) || matches!(
-        error.downcast_ref::<io::Error>().map(io::Error::kind),
-        Some(
-            io::ErrorKind::UnexpectedEof
-                | io::ErrorKind::ConnectionReset
-                | io::ErrorKind::TimedOut
-                | io::ErrorKind::ConnectionAborted
-        )
+        io_kind(error),
+        Some(TimedOut | ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe)
     )
+}
+
+fn transient(error: &anyhow::Error) -> bool {
+    use ureq::Error::*;
+    transport_failure(error)
+        || io_kind(error) == Some(io::ErrorKind::UnexpectedEof)
+        || matches!(
+            error.downcast_ref::<ureq::Error>(),
+            Some(StatusCode(408 | 429 | 500..=599) | Protocol(_) | HostNotFound)
+        )
 }
 
 fn remaining(deadline: Instant) -> Result<Duration> {
@@ -283,7 +290,10 @@ mod curl {
                 let status = self.0.wait()?;
                 if !status.success() {
                     let kind = match status.code() {
-                        Some(6 | 7 | 18 | 28 | 52 | 55 | 56 | 92) => io::ErrorKind::UnexpectedEof,
+                        Some(7) => io::ErrorKind::ConnectionRefused,
+                        Some(28) => io::ErrorKind::TimedOut,
+                        Some(55 | 56) => io::ErrorKind::ConnectionAborted,
+                        Some(6 | 18 | 52 | 92) => io::ErrorKind::UnexpectedEof,
                         Some(33 | 36) => io::ErrorKind::Unsupported,
                         _ => io::ErrorKind::InvalidData,
                     };
@@ -345,8 +355,9 @@ mod curl {
                     .status(416)
                     .body(Box::new(io::empty()) as Box<dyn Read>)?);
             }
-            if prefix.is_empty() || error.kind() != io::ErrorKind::UnexpectedEof {
-                return Err(error.into());
+            let error = anyhow::Error::from(error);
+            if prefix.is_empty() || !super::transient(&error) {
+                return Err(error);
             }
         }
         let http = prefix == b"HTTP/";

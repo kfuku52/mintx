@@ -211,11 +211,16 @@ before appending. It sends a strong ETag back to the same URL with
 If the server ignores the range, the validator changes or the MD5 fails,
 MinTx can restart from zero once.
 
-Successful ranges need no retry delay. After failures MinTx waits up to
-four seconds between attempts. It stops after four consecutive failures
-without at least 1 MiB of new progress, 32 failed requests or a 24-hour
-transfer deadline per file. Only files that match both size and MD5 receive
-their final names. Assembly restarts from the beginning.
+Successful ranges need no retry delay. A failed request counts as a stall
+if it adds less than 1 MiB beyond the furthest saved offset. MinTx normally
+stops after four consecutive stalls. If every stall is a connection failure
+such as a timeout or refusal, MinTx allows eight stalls. Retry delays start
+at one second and double up to 30 seconds. A permanent error skips the
+delay and MinTx tries another mirror if available.
+
+Each file still has a limit of 32 failed requests and a 24-hour transfer
+deadline. Only files that match both size and MD5 receive their final names.
+Assembly restarts from the beginning.
 
 ### Nuclear genetic code for public runs
 

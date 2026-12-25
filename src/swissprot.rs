@@ -678,12 +678,8 @@ fn ensure_cached_fasta(
             "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
             paths.fasta_path.display()
         );
-        let staging = tempfile::tempdir_in(&paths.release_dir)?;
-        let staged = staging.path().join(SWISSPROT_FASTA_NAME);
-        if let Some(local) = local_source(&options.url) {
-            copy(local, &staged)
-                .with_context(|| format!("failed to copy local DB file {}", local.display()))?;
-        } else {
+        let local = local_source(&options.url);
+        if local.is_none() {
             http::Download {
                 name: &options.release,
                 urls: std::slice::from_ref(&options.url),
@@ -692,6 +688,13 @@ fn ensure_cached_fasta(
             }
             .fetch(&paths.partial_path)
             .context("downloading Swiss-Prot FASTA")?;
+        }
+        let staging = tempfile::tempdir_in(&paths.release_dir)?;
+        let staged = staging.path().join(SWISSPROT_FASTA_NAME);
+        if let Some(local) = local {
+            copy(local, &staged)
+                .with_context(|| format!("failed to copy local DB file {}", local.display()))?;
+        } else {
             // A failed format check must not leave a poisoned partial.
             rename(&paths.partial_path, &staged)?;
         }
