@@ -72,6 +72,7 @@ pub(super) fn write(
     let sampler = Sampler::new(classes, memory)?;
     let mut counts = vec![0; sampler.columns.len()];
     memory.check("bootstrap sampler")?;
+    let mut unconverged = 0;
     atomic(request.out, |out| {
         writeln!(out, "Replicate\tName\tNumReads\tTPM")?;
         for rep in 1..=request.replicates.get() {
@@ -79,6 +80,7 @@ pub(super) fn write(
             let sample = classes.resampled(&counts);
             memory.check("bootstrap resampling")?;
             let fit = sample.fit(effective);
+            unconverged += usize::from(!fit.converged);
             memory.check("bootstrap fit")?;
             let tpm = tpm_rates(&fit.counts, effective);
             for (i, name) in ids.iter().enumerate() {
@@ -86,7 +88,14 @@ pub(super) fn write(
             }
         }
         Ok(())
-    })
+    })?;
+    if unconverged != 0 {
+        eprintln!(
+            "warning: bootstrap EM reached its iteration limit before convergence in {unconverged} of {} replicates",
+            request.replicates
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

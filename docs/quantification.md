@@ -57,13 +57,28 @@ only the quantification pass. Repeat them on replay.
   errors and does not recalibrate scores.
 
 Bias fitting samples up to 65,536 uniquely placed fragments per library.
-For each, four uniform legal starts on the **same transcript, strand and
-span** serve as controls. Comparing these positions by regularized logistic
-regression keeps differences in transcript abundance out of the odds.
-Fewer than 128 usable fragments or 32 distinct loci leave the fit unchanged.
-Each factor must also predict preferences on a held-out fifth of the sample.
-Weak variation within targets, repeats and uneven mappability limit what
-the fit can learn.
+Targets with any retained multi-placement fragment are excluded from
+training. Their unique reads may be confined to a particular exon. All
+targets remain in the abundance fit.
+
+Alternating blocks of 64 start positions form two folds, keeping copies of
+a start together. Each fragment has four uniform legal controls in its fold
+on the **same transcript, strand and span**. Regularized logistic regression
+compares starts within these matched sets so transcript abundance cancels.
+Each fold predicts the other. Each end and GC must separately improve the
+held-out log probability in both directions, with a combined gain exceeding
+three times the square root of the sum of squared gains per distinct start.
+
+Predicting individual starts can still give misleading effective lengths.
+For each target, the fit checks observed against predicted counts in eight
+relative position bins. It excludes targets from training when the sum of
+squared residuals exceeds four times the expected sum under the matched
+model. The remaining sample must retain a majority of the eligible start
+locations and include at least 128 fragments and 32 distinct starts.
+These checks can miss real preferences under uneven coverage, extensive
+sharing or little within-target variation. A warning on `stderr` names any
+requested factors that fall back to neutral weights. Supported factors are
+refitted together.
 
 The fitted preferences multiply placement likelihoods in EM. Effective
 lengths use the same weights summed over legal starts, averaged over
@@ -77,9 +92,11 @@ together. The optional unsigned 64-bit `--bootstrap-seed` defaults to zero.
 Each replicate draws as many fragments as were assigned, with replacement
 from weighted and unweighted equivalence classes in proportion to their
 counts. EM runs again with placements, features and effective lengths fixed.
-The main estimates stay unchanged. Replicates measure fragment sampling
-variation conditional on the catalog and fit, excluding assembly and
-model-fitting uncertainty.
+The main estimates stay unchanged. If any bootstrap EM fits reach the
+iteration limit before convergence, one warning reports their count.
+All replicates retain their original numbers and rows. Replicates measure
+fragment sampling variation conditional on the catalog and fit, excluding
+assembly and model-fitting uncertainty.
 
 The atomic TSV has columns `Replicate`, `Name`, `NumReads`, `TPM` in that
 order. Replicates stream one at a time starting at 1. Each includes every

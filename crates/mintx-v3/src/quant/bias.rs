@@ -1,6 +1,6 @@
-//! Matched case-control estimation of positional preferences. For two
-//! possible starts on the same target, strand and insert length, abundance
-//! cancels from the odds that one is observed and the other drawn uniformly.
+//! Matched case-control estimation of capture preferences. Within a target,
+//! strand and span, abundance cancels from the odds of two possible starts.
+//! Validate both start preferences and their implications for regional coverage.
 use super::{Features, Hit, MemoryLimit, Random};
 use anyhow::Result;
 use mintx_kmer::encode_base;
@@ -9,6 +9,8 @@ const SAMPLE: usize = 65_536;
 const CONTROLS: usize = 4;
 const MIN_CASES: usize = 128;
 const MIN_LOCI: usize = 32;
+const BLOCK: usize = 64;
+const BINS: usize = 8;
 const UNKNOWN: u8 = u8::MAX;
 const GC: usize = 2;
 // Two oriented trinucleotides and whole-fragment GC percentage.
@@ -55,18 +57,31 @@ pub(super) struct Training<'a> {
     features: Features<'a>,
     sample: Vec<Hit>,
     seen: u64,
+    excluded: Vec<bool>,
     strands: Vec<[u64; 2]>,
     rng: Random,
 }
 
 impl<'a> Training<'a> {
     pub(super) fn new(features: Features<'a>, n: usize) -> Self {
+        let enabled = features.seq_bias || features.gc_bias;
         Self {
             features,
             sample: Vec::new(),
             seen: 0,
+            excluded: vec![false; if enabled { n } else { 0 }],
             strands: vec![[0; 2]; if features.seq_bias { n } else { 0 }],
             rng: Random(42),
+        }
+    }
+
+    // Uniquely mapped fragments can be confined to an exon or junction.
+    // Uniform controls elsewhere on such a target aren't comparable.
+    pub(super) fn exclude(&mut self, targets: impl IntoIterator<Item = usize>) {
+        if !self.excluded.is_empty() {
+            for target in targets {
+                self.excluded[target] = true;
+            }
         }
     }
 
@@ -93,53 +108,48 @@ impl<'a> Training<'a> {
         effective: &mut [f64],
         memory: MemoryLimit,
     ) -> Result<Model> {
-        if self.sample.len() < MIN_CASES {
-            return Ok(Model::default());
-        }
-        // A high count at a handful of repeated loci is poor evidence for
-        // a transferable library preference, even after a random split.
-        let mut loci = std::collections::BTreeSet::new();
-        let mut cases = Vec::with_capacity(self.sample.len());
-        for hit in self.sample {
-            let seq = &targets[hit.target];
-            let starts = seq.len() + 1 - hit.span;
-            if starts < 2 {
-                continue;
-            }
-            if loci.len() < MIN_LOCI {
-                loci.insert((hit.target, hit.start));
-            }
-            let observed = Context::at(seq, hit, self.features);
-            let controls = std::array::from_fn(|_| {
-                let start = self.rng.below(starts as u64) as usize;
-                Context::at(seq, Hit { start, ..hit }, self.features)
-            });
-            cases.push(Case { observed, controls });
-        }
-        memory.check("bias training")?;
-        if cases.len() < MIN_CASES || loci.len() < MIN_LOCI {
-            return Ok(Model::default());
-        }
-        // Randomize before holding out, including when reads arrive in
-        // target order. Never spend the bootstrap seed on model fitting.
-        for i in (1..cases.len()).rev() {
-            let j = self.rng.below(i as u64 + 1) as usize;
-            cases.swap(i, j);
-        }
-        let mut active = [
+        let requested = [
             self.features.seq_bias,
             self.features.seq_bias,
             self.features.gc_bias,
         ];
-        let (test, train) = cases.split_at(cases.len() / 5);
-        let pilot = Model::learn(train, active);
-        for (axis, enabled) in active.iter_mut().enumerate() {
-            *enabled = *enabled && pilot.supported(test, axis);
+        if !requested.contains(&true) {
+            return Ok(Model::default());
+        }
+        self.sample.retain(|h| !self.excluded[h.target]);
+        self.sample.sort_unstable_by_key(|h| (h.target, h.start));
+        let mut cases = Vec::with_capacity(self.sample.len());
+        for group in self.sample.chunk_by(|a, b| a.target == b.target) {
+            let flip = self.rng.below(2) as usize;
+            let seq = &targets[group[0].target];
+            for &hit in group {
+                if let Some(case) = Case::new(seq, hit, flip, self.features, &mut self.rng) {
+                    cases.push(case);
+                }
+            }
+        }
+        drop(self.sample);
+        memory.check("bias training")?;
+        let (active, reason) = validate(&mut cases, requested, &mut self.excluded);
+        if active != requested {
+            let missing = [
+                "--seq-bias (first end)",
+                "--seq-bias (second end)",
+                "--gc-bias",
+            ]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, label)| (requested[i] && !active[i]).then_some(label))
+            .collect::<Vec<_>>();
+            eprintln!(
+                "warning: insufficient evidence for {} due to {reason}. Using neutral weights for these factors.",
+                missing.join(", ")
+            );
         }
         if !active.contains(&true) {
             return Ok(Model::default());
         }
-        let mut model = Model::learn(&cases, active);
+        let mut model = Model::learn(cases.iter(), active);
         model.normalize(&cases);
         drop(cases);
         model.adjust(targets, hist, &self.strands, effective, memory)?;
@@ -148,8 +158,165 @@ impl<'a> Training<'a> {
 }
 
 struct Case {
+    fold: usize,
+    target: usize,
+    start: usize,
     observed: Context,
     controls: [Context; CONTROLS],
+    observed_bin: u8,
+    control_bins: [u8; CONTROLS],
+}
+
+impl Case {
+    fn new(
+        seq: &[u8],
+        hit: Hit,
+        flip: usize,
+        features: Features<'_>,
+        rng: &mut Random,
+    ) -> Option<Self> {
+        let starts = seq.len() + 1 - hit.span;
+        // Alternate contiguous blocks of starts between folds, including
+        // every copy at a locus regardless of strand or span. Draw controls
+        // uniformly from the same fold, accounting for a partial last block.
+        let parity = hit.start / BLOCK % 2;
+        let pairs = starts / (2 * BLOCK);
+        let tail = (starts % (2 * BLOCK)).saturating_sub(parity * BLOCK);
+        let available = pairs * BLOCK + tail.min(BLOCK);
+        if available < 2 {
+            return None;
+        }
+        let positions = std::array::from_fn(|_| {
+            let i = rng.below(available as u64) as usize;
+            (2 * (i / BLOCK) + parity) * BLOCK + i % BLOCK
+        });
+        let bin = |start: usize| (start * BINS / starts) as u8;
+        Some(Self {
+            fold: parity ^ flip,
+            target: hit.target,
+            start: hit.start,
+            observed: Context::at(seq, hit, features),
+            controls: positions.map(|start| Context::at(seq, Hit { start, ..hit }, features)),
+            observed_bin: bin(hit.start),
+            control_bins: positions.map(bin),
+        })
+    }
+
+    // Conditional on the unordered matched set, the probability that a
+    // start is the case is proportional to its weight. Compare the log
+    // probability with and without each factor, conditioning on the rest.
+    fn score(&self, model: &Model, coverage: &mut Coverage) -> [f64; 3] {
+        let mut bins = [0.; BINS];
+        bins[self.observed_bin as usize] = 1.;
+        let mut full = 1.;
+        let mut without = [1.; 3];
+        for (control, bin) in self.controls.into_iter().zip(self.control_bins) {
+            let diff = model.contrasts(control, self.observed);
+            let log = diff.iter().sum::<f64>();
+            let weight = log.exp();
+            bins[bin as usize] += weight;
+            full += weight;
+            for i in 0..3 {
+                without[i] += (log - diff[i]).exp();
+            }
+        }
+        // One categorical draw per matched set. Sum probabilities within
+        // each relative position bin before computing its variance.
+        coverage.residual[self.observed_bin as usize] += 1.;
+        for (r, sum) in coverage.residual.iter_mut().zip(bins) {
+            let p = sum / full;
+            *r -= p;
+            coverage.variance += p * (1. - p);
+        }
+        without.map(|mass| (mass / full).ln())
+    }
+}
+
+#[derive(Default)]
+struct Coverage {
+    residual: [f64; BINS],
+    variance: f64,
+}
+
+#[derive(Default)]
+struct Support {
+    gain: [[f64; 3]; 2],
+    squares: [f64; 3],
+}
+
+// Cases are sorted by target and start. Check each target independently
+// so that a single coverage peak cannot veto evidence on other targets.
+fn target_support(group: &[Case], pilots: &[Model; 2]) -> Option<Support> {
+    let mut coverage = [Coverage::default(), Coverage::default()];
+    let mut support = Support::default();
+    for site in group.chunk_by(|a, b| a.start == b.start) {
+        // Treat all copies of a start as one cluster for uncertainty.
+        let fold = site[0].fold;
+        let mut cluster = [0.; 3];
+        for case in site {
+            let score = case.score(&pilots[fold], &mut coverage[fold]);
+            for i in 0..3 {
+                cluster[i] += score[i];
+            }
+        }
+        for (i, value) in cluster.into_iter().enumerate() {
+            support.gain[fold][i] += value;
+            support.squares[i] += value * value;
+        }
+    }
+    // Predicting exact starts need not imply reliable exposures. Require
+    // regional RMS residuals within twice the expected scale.
+    let error: f64 = coverage
+        .iter()
+        .flat_map(|c| c.residual)
+        .map(|r| r * r)
+        .sum();
+    let variance: f64 = coverage.iter().map(|c| c.variance).sum();
+    (error <= 4. * variance).then_some(support)
+}
+
+fn validate(
+    cases: &mut Vec<Case>,
+    requested: [bool; 3],
+    excluded: &mut [bool],
+) -> ([bool; 3], &'static str) {
+    let loci = |cases: &[Case]| {
+        cases
+            .chunk_by(|a, b| (a.target, a.start) == (b.target, b.start))
+            .count()
+    };
+    let total = loci(cases);
+    if cases.len() < MIN_CASES || total < MIN_LOCI {
+        return (
+            [false; 3],
+            "too few unambiguous fragments or distinct starts",
+        );
+    }
+
+    let pilots =
+        [0, 1].map(|fold| Model::learn(cases.iter().filter(|c| c.fold != fold), requested));
+    let mut support = Support::default();
+    for group in cases.chunk_by(|a, b| a.target == b.target) {
+        let Some(target) = target_support(group, &pilots) else {
+            excluded[group[0].target] = true;
+            continue;
+        };
+        for i in 0..3 {
+            support.gain[0][i] += target.gain[0][i];
+            support.gain[1][i] += target.gain[1][i];
+            support.squares[i] += target.squares[i];
+        }
+    }
+    cases.retain(|c| !excluded[c.target]);
+    // Don't extrapolate from a minority of the sampled locations.
+    if cases.len() < MIN_CASES || loci(cases) < MIN_LOCI.max(total / 2 + 1) {
+        return ([false; 3], "uneven regional coverage");
+    }
+    let active = std::array::from_fn(|i| {
+        let (a, b) = (support.gain[0][i], support.gain[1][i]);
+        requested[i] && a > 0. && b > 0. && a + b > 3. * support.squares[i].sqrt()
+    });
+    (active, "weak prediction on held-out starts")
 }
 
 // Log preferences. Empty factors have unit weight.
@@ -173,13 +340,13 @@ impl Model {
     // Block Newton updates for the conditional logistic likelihood. The
     // information within one factor is a small weighted graph Laplacian:
     // each comparison contributes just a difference between two levels.
-    fn learn(cases: &[Case], active: [bool; 3]) -> Self {
+    fn learn<'a>(cases: impl Iterator<Item = &'a Case> + Clone, active: [bool; 3]) -> Self {
         let mut model = Self {
             factors: std::array::from_fn(|i| vec![0.; if active[i] { SIZES[i] } else { 0 }]),
         };
         for _ in 0..10 {
             let mut blocks = model.factors.each_ref().map(|f| Block::new(f.len()));
-            for case in cases {
+            for case in cases.clone() {
                 let a = case.observed;
                 for b in case.controls {
                     let diff = model.contrasts(a, b);
@@ -203,23 +370,6 @@ impl Model {
             }
         }
         model
-    }
-
-    // Score the factor on independent molecules, conditioning on the other
-    // preferences. Count the controls of one fragment as one observation.
-    fn supported(&self, cases: &[Case], axis: usize) -> bool {
-        let (mut score, mut squares) = (0., 0.);
-        for case in cases {
-            let mut contribution = 0.;
-            for b in case.controls {
-                let mut diff = self.contrasts(case.observed, b);
-                let effect = std::mem::take(&mut diff[axis]);
-                contribution += effect / (1. + diff.iter().sum::<f64>().exp());
-            }
-            score += contribution;
-            squares += contribution * contribution;
-        }
-        score > 2.0 * squares.sqrt()
     }
 
     // The intercept is not identifiable. Give each factor mean weight one
@@ -441,6 +591,31 @@ mod tests {
             reverse,
             cost: 0,
         }
+    }
+
+    #[test]
+    fn matched_controls_stay_in_the_held_out_blocks_including_the_tail() {
+        let mut rng = Random(42);
+        let mut h = hit(0, false);
+        // With one block per position bin we can check every control's fold.
+        let seq = vec![b'A'; BLOCK * BINS + h.span - 1];
+        let mut seen = [false; BINS];
+        for start in 0..BLOCK * BINS {
+            h.start = start;
+            let case = Case::new(&seq, h, 1, Features::default(), &mut rng).unwrap();
+            assert_eq!(case.fold, 1 - start / BLOCK % 2);
+            for bin in case.control_bins {
+                assert_eq!(bin as usize % 2, start / BLOCK % 2);
+                seen[bin as usize] = true;
+            }
+        }
+        assert!(seen.into_iter().all(|b| b));
+        h.start = BLOCK;
+        let end = h.start + h.span;
+        // A one-start fold cannot supply a contrast, even with many
+        // opportunities in the other fold.
+        assert!(Case::new(&seq[..end], h, 0, Features::default(), &mut rng).is_none());
+        assert!(Case::new(&seq[..=end], h, 0, Features::default(), &mut rng).is_some());
     }
 
     #[test]

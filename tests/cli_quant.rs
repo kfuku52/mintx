@@ -14,13 +14,14 @@ fn run(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
-fn check(dir: &Path, args: &[&str]) {
+fn check(dir: &Path, args: &[&str]) -> Output {
     let result = run(dir, args);
     assert!(
         result.status.success(),
         "{args:?} {}",
         String::from_utf8_lossy(&result.stderr)
     );
+    result
 }
 
 fn table(dir: &Path, path: &str) -> String {
@@ -37,6 +38,10 @@ fn table(dir: &Path, path: &str) -> String {
 }
 
 fn quant(dir: &Path, reads: &str, args: &[&str]) -> String {
+    quant_with_stderr(dir, reads, args).0
+}
+
+fn quant_with_stderr(dir: &Path, reads: &str, args: &[&str]) -> (String, String) {
     let mut command = vec![
         "quant",
         "--transcripts",
@@ -47,8 +52,11 @@ fn quant(dir: &Path, reads: &str, args: &[&str]) -> String {
         "fit.tsv",
     ];
     command.extend_from_slice(args);
-    check(dir, &command);
-    table(dir, "fit.tsv")
+    let result = check(dir, &command);
+    (
+        table(dir, "fit.tsv"),
+        String::from_utf8(result.stderr).unwrap(),
+    )
 }
 
 fn numbers(text: &str, col: usize) -> Vec<f64> {
@@ -173,6 +181,92 @@ fn relative_tpm_recovers_start_and_gc_bias_without_flattening_expression() {
 }
 
 #[test]
+fn repeated_starts_in_a_gc_rich_coverage_peak_do_not_change_exposure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut catalog = String::new();
+    let mut reads = String::new();
+    for (i, copies) in [25, 4, 2].into_iter().enumerate() {
+        let tx = dna(10 + i as u64, 30, 640) + &dna(20 + i as u64, 70, 640);
+        writeln!(catalog, ">tx{i}\n{tx}").unwrap();
+        // Many distinct starts, but only a small part of the GC-rich half
+        // is covered. A random read split will reproduce the same peak.
+        for start in 960..1120 {
+            reads.push_str(&format!(">r\n{}\n", &tx[start..start + 90]).repeat(copies));
+        }
+    }
+    fs::write(d.join("cat.fa"), catalog).unwrap();
+    fs::write(d.join("reads.fa"), reads).unwrap();
+    let (plain, stderr) = quant_with_stderr(d, "reads.fa", &[]);
+    assert!(!stderr.contains("warning"));
+    assert_eq!(numbers(&plain, 4), [4000., 640., 320.]);
+    for flags in [
+        &["--gc-bias"][..],
+        &["--seq-bias"],
+        &["--seq-bias", "--gc-bias"],
+    ] {
+        let (fit, stderr) = quant_with_stderr(d, "reads.fa", flags);
+        assert_eq!(plain, fit);
+        assert!(stderr.contains("uneven regional coverage"), "{stderr}");
+        assert!(flags.iter().all(|flag| stderr.contains(flag)), "{stderr}");
+    }
+}
+
+#[test]
+fn shared_exons_do_not_turn_unique_mapping_into_gc_preference() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let shared = dna(13, 30, 600);
+    let mut reads = String::new();
+    let mut catalog = String::new();
+    for i in 0..2 {
+        let tx = dna(27 + i, 65, 600) + &shared;
+        writeln!(catalog, ">tx{i}\n{tx}").unwrap();
+        for start in 0..=tx.len() - 90 {
+            writeln!(reads, ">r\n{}", &tx[start..start + 90]).unwrap();
+        }
+    }
+    fs::write(d.join("cat.fa"), catalog).unwrap();
+    fs::write(d.join("reads.fa"), reads).unwrap();
+    let plain = quant(d, "reads.fa", &[]);
+    assert!(numbers(&plain, 5).iter().all(|&n| n > 500.));
+    assert!(numbers(&plain, 6).iter().all(|&n| n > 1000.));
+    let (fit, stderr) = quant_with_stderr(d, "reads.fa", &["--gc-bias"]);
+    assert_eq!(fit, plain);
+    assert!(stderr.contains("too few unambiguous"), "{stderr}");
+    assert!(!stderr.contains("--seq-bias"));
+}
+
+#[test]
+fn partial_fallback_names_only_unsupported_factors_and_keeps_the_first_end() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut reads = String::new();
+    let mut catalog = String::new();
+    for (seed, gc) in [(19, 30), (7, 50), (41, 70)] {
+        let tx = dna(seed, gc, 800);
+        writeln!(catalog, ">tx{seed}\n{tx}").unwrap();
+        for start in 0..=tx.len() - 90 {
+            let window = &tx[start..start + 90];
+            let copies = if window.starts_with('G') { 7 } else { 1 };
+            reads.push_str(&format!(">r\n{window}\n").repeat(copies));
+        }
+    }
+    fs::write(d.join("cat.fa"), catalog).unwrap();
+    fs::write(d.join("reads.fa"), reads).unwrap();
+    let plain = quant(d, "reads.fa", &[]);
+    let (fit, stderr) = quant_with_stderr(d, "reads.fa", &["--seq-bias", "--gc-bias", "-t", "4"]);
+    assert!(stderr.contains("insufficient evidence"), "{stderr}");
+    assert!(stderr.contains("--seq-bias (second end)") && stderr.contains("--gc-bias"));
+    assert!(!stderr.contains("first end"));
+    assert_eq!(fit, quant(d, "reads.fa", &["--seq-bias", "-t", "1"]));
+    assert_ne!(numbers(&plain, 2), numbers(&fit, 2));
+    assert!(numbers(&fit, 3)
+        .iter()
+        .all(|t| (t / 1e6 - 1. / 3.).abs() < 0.02));
+}
+
+#[test]
 fn phred_distinguishes_ties_and_can_favor_two_low_confidence_errors() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
@@ -205,6 +299,38 @@ fn phred_distinguishes_ties_and_can_favor_two_low_confidence_errors() {
             assert!(numbers(&fit, 4)[expected] > 0.999, "{fit}");
         }
     }
+}
+
+#[test]
+fn bootstrap_em_warns_once_even_when_the_point_fit_converges() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    // Near-equal effective lengths. Draws with one unique fragment for
+    // the longest target are slow to separate from the shortest one.
+    let shared = dna(18, 50, 100);
+    let tails = [dna(19, 50, 300), dna(20, 50, 301), dna(21, 50, 303)];
+    let mut catalog = String::new();
+    for (i, tail) in tails.iter().enumerate() {
+        writeln!(catalog, ">tx{i}\n{shared}{tail}").unwrap();
+    }
+    fs::write(d.join("cat.fa"), catalog).unwrap();
+    let reads =
+        format!(">r\n{shared}\n").repeat(99) + &format!(">u\n{}\n", &tails[2][203..]).repeat(2);
+    fs::write(d.join("reads.fa"), reads).unwrap();
+    let (plain, stderr) = quant_with_stderr(d, "reads.fa", &[]);
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let (fit, stderr) = quant_with_stderr(
+        d,
+        "reads.fa",
+        &["--bootstraps", "20", "--bootstrap-out", "draws.tsv"],
+    );
+    assert_eq!(fit, plain);
+    assert_eq!(stderr.matches("warning:").count(), 1, "{stderr}");
+    assert!(
+        stderr.contains("bootstrap EM") && stderr.contains("4 of 20 replicates"),
+        "{stderr}"
+    );
+    assert_eq!(table(d, "draws.tsv").lines().count(), 61);
 }
 
 #[test]

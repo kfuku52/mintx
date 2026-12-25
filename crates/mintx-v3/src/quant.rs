@@ -798,15 +798,19 @@ pub(crate) fn run(
                 Assignment::One(id, span, hit) => {
                     if let Some(hit) = hit {
                         training.observe(hit);
+                    } else {
+                        training.exclude([id]);
                     }
                     classes.add(&[id], 1);
                     span
                 }
                 Assignment::Shared(ids, span) => {
+                    training.exclude(ids.iter().copied());
                     classes.add(&ids, 1);
                     Some(span)
                 }
                 Assignment::Weighted(placements, span) => {
+                    training.exclude(placements.iter().map(|p| p.target));
                     *deferred.entry(placements).or_insert(0u64) += 1;
                     span
                 }
