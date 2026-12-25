@@ -9,6 +9,7 @@ use mintx_io::{paths::validate_paths, Reader};
 use crate::long::quant::LONG_HEADER;
 use crate::output::{atomic, fasta_record, CONFIDENCE_HEADER};
 use crate::quant::{Membership, QUANT_HEADER};
+use crate::representatives::{GeneticCode, OrfStarts};
 
 mod protein;
 pub use protein::ProteinFilter;
@@ -21,6 +22,16 @@ pub enum Filter<'a> {
     Coding(&'a Path),
 }
 
+/// Source of the two translation settings used to build a coding map.
+#[derive(Clone, Copy)]
+pub enum Translation<'a> {
+    Explicit(ProteinFilter<'a>),
+    AssemblyReport {
+        path: &'a Path,
+        fragment_counts: Option<&'a Path>,
+    },
+}
+
 struct Candidate {
     id: String,
     sequence: Vec<u8>,
@@ -28,6 +39,58 @@ struct Candidate {
     eligible: bool,
     reason: &'static str,
     witness: Option<Box<str>>,
+}
+
+fn report_translation(path: &Path, catalog: &[Candidate]) -> Result<(GeneticCode, OrfStarts)> {
+    let mut fields = HashMap::new();
+    for (i, line) in mintx_io::open_text(path)?.lines().enumerate() {
+        let line = line?;
+        let (key, value) = line
+            .split_once('\t')
+            .with_context(|| format!("expected a tab-separated key and value on line {}", i + 1))?;
+        ensure!(
+            !key.is_empty() && !key.contains(char::is_whitespace),
+            "invalid key on line {}",
+            i + 1
+        );
+        ensure!(
+            !value.is_empty() && !value.contains('\t'),
+            "expected one tab-separated value for {key} on line {}",
+            i + 1
+        );
+        ensure!(
+            fields.insert(key.to_owned(), value.to_owned()).is_none(),
+            "duplicate {key}"
+        );
+    }
+    let required = |key: &str| fields.get(key).with_context(|| format!("missing {key}"));
+    ensure!(required("engine")? == "v3", "expected engine v3");
+    let code = required("genetic_code")?
+        .parse()
+        .map_err(|e| anyhow::anyhow!("invalid genetic_code: {e}"))?;
+    let starts = required("orf_starts")?
+        .parse()
+        .map_err(|e| anyhow::anyhow!("invalid orf_starts: {e}"))?;
+    for (key, actual) in [
+        ("output_records", catalog.len()),
+        (
+            "output_bases",
+            catalog.iter().map(|tx| tx.sequence.len()).sum(),
+        ),
+    ] {
+        if let Some(value) = fields.get(key) {
+            let expected = value
+                .parse::<usize>()
+                .ok()
+                .filter(|_| value.bytes().all(|b| b.is_ascii_digit()))
+                .with_context(|| format!("invalid {key}"))?;
+            ensure!(
+                expected == actual,
+                "{key} mismatch: report {expected}, transcript FASTA {actual}"
+            );
+        }
+    }
+    Ok((code, starts))
 }
 
 fn sufficient_depth(depth: f64, reference: f64) -> bool {
@@ -214,9 +277,30 @@ pub fn select_with_options(
     support: &Path,
     output: &Path,
     ranking: Option<&Path>,
-    (max_bases, max_records): (Option<usize>, Option<usize>),
+    limits: (Option<usize>, Option<usize>),
     filter: Filter<'_>,
     protein: Option<ProteinFilter<'_>>,
+) -> Result<(usize, usize)> {
+    select_with_translation(
+        transcripts,
+        support,
+        output,
+        ranking,
+        limits,
+        filter,
+        protein.map(Translation::Explicit),
+    )
+}
+
+/// Optionally use the matching assembly report for protein filtering.
+pub fn select_with_translation(
+    transcripts: &Path,
+    support: &Path,
+    output: &Path,
+    ranking: Option<&Path>,
+    (max_bases, max_records): (Option<usize>, Option<usize>),
+    filter: Filter<'_>,
+    translation: Option<Translation<'_>>,
 ) -> Result<(usize, usize)> {
     let (require_fragment_support, coding_map) = match filter {
         Filter::All => (false, None),
@@ -224,15 +308,24 @@ pub fn select_with_options(
         Filter::Coding(path) => (false, Some(path)),
     };
     ensure!(
-        protein.is_none() || coding_map.is_some(),
+        translation.is_none() || coding_map.is_some(),
         "--protein-filter requires --coding-map"
     );
+    let (report, fragment_counts) = match translation {
+        Some(Translation::AssemblyReport {
+            path,
+            fragment_counts,
+        }) => (Some(path), fragment_counts),
+        Some(Translation::Explicit(p)) => (None, p.fragment_counts),
+        None => (None, None),
+    };
     validate_paths(
         &[
             ("transcripts", Some(transcripts)),
             ("support", Some(support)),
             ("coding-map", coding_map),
-            ("fragment-counts", protein.and_then(|p| p.fragment_counts)),
+            ("fragment-counts", fragment_counts),
+            ("assembly-report", report),
         ],
         &[("output", Some(output)), ("ranking", ranking)],
         None,
@@ -317,6 +410,22 @@ pub fn select_with_options(
         "support contains IDs absent from the FASTA"
     );
     drop(scores);
+    let protein = match translation {
+        Some(Translation::AssemblyReport {
+            path,
+            fragment_counts,
+        }) => {
+            let (code, starts) = report_translation(path, &candidates)
+                .with_context(|| format!("invalid --assembly-report {}", path.display()))?;
+            Some(ProteinFilter {
+                code,
+                starts,
+                fragment_counts,
+            })
+        }
+        Some(Translation::Explicit(p)) => Some(p),
+        None => None,
+    };
     if let Some(path) = coding_map {
         apply_coding_map(path, &mut candidates, protein)?;
     }

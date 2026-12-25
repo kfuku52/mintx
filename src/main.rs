@@ -238,13 +238,25 @@ enum Command {
         protein_filter: bool,
         /// With --coding-map, skip translation and restore the original coding FASTA
         /// and seven-column ranking without protein_witness.
-        /// Incompatible with --protein-filter, --fragment-counts, --genetic-code and --orf-starts.
+        /// Incompatible with --protein-filter, --fragment-counts, --assembly-report,
+        /// --genetic-code and --orf-starts.
         #[arg(
             long,
             requires = "coding_map",
             conflicts_with_all = ["protein_filter", "fragment_counts", "genetic_code", "orf_starts"]
         )]
         no_protein_filter: bool,
+        /// Inherit the genetic code (including an inferred code) and ORF starts
+        /// from the matching v3 assemble --report (plain or .gz).
+        /// Requires --coding-map with protein filtering. The path is never inferred.
+        /// Omit --genetic-code and --orf-starts.
+        #[arg(
+            long,
+            value_name = "PATH",
+            requires = "coding_map",
+            conflicts_with_all = ["no_protein_filter", "genetic_code", "orf_starts"]
+        )]
+        assembly_report: Option<PathBuf>,
         /// NCBI genetic code for --coding-map (default 1).
         #[arg(long, requires = "coding_map")]
         genetic_code: Option<mintx_v3::representatives::GeneticCode>,
@@ -358,13 +370,14 @@ fn main() -> Result<()> {
             coding_map,
             protein_filter,
             no_protein_filter,
+            assembly_report,
             genetic_code,
             orf_starts,
             fragment_counts,
             max_bases,
             max_records,
         } => {
-            use mintx_v3::select::{select_with_options, Filter, ProteinFilter};
+            use mintx_v3::select::{select_with_translation, Filter, ProteinFilter, Translation};
             let protein_filter = protein_filter || (coding_map.is_some() && !no_protein_filter);
             let filter = if let Some(path) = coding_map.as_deref() {
                 Filter::Coding(path)
@@ -373,19 +386,29 @@ fn main() -> Result<()> {
             } else {
                 Filter::All
             };
-            let code = genetic_code.unwrap_or_default();
-            let (records, bases) = select_with_options(
+            let fragment_counts = fragment_counts.as_deref();
+            let translation = protein_filter.then(|| match assembly_report.as_deref() {
+                Some(path) => Translation::AssemblyReport {
+                    path,
+                    fragment_counts,
+                },
+                None => {
+                    let code = genetic_code.unwrap_or_default();
+                    Translation::Explicit(ProteinFilter {
+                        code,
+                        starts: orf_starts.unwrap_or_else(|| code.default_starts()),
+                        fragment_counts,
+                    })
+                }
+            });
+            let (records, bases) = select_with_translation(
                 &transcripts,
                 &support,
                 &output,
                 ranking.as_deref(),
                 (max_bases, max_records),
                 filter,
-                protein_filter.then(|| ProteinFilter {
-                    code,
-                    starts: orf_starts.unwrap_or_else(|| code.default_starts()),
-                    fragment_counts: fragment_counts.as_deref(),
-                }),
+                translation,
             )?;
             eprintln!("mintx select: {records} transcripts, {bases} bases");
             Ok(())

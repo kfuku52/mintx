@@ -603,6 +603,153 @@ fn protein_translation_matches_assembly_starts_stops_and_strand_ties() {
 }
 
 #[test]
+fn select_inherits_both_translation_settings_from_the_matching_assembly() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    // GTG is an earlier table start, and the TGA after ATG is Trp in code 4.
+    let mut tx = String::from("ACCGAACACTATTGTCGCACTTACCAATCCTAAGTGATGTGA");
+    let mut state = 77u64;
+    for i in 0..324 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        let choices = if i % 3 == 0 { 3 } else { 4 }; // No stop codons.
+        tx.push(b"ACGT"[(state >> 32) as usize % choices] as char);
+    }
+    tx.push_str("TAAGCAGGACCCTTCGATACGCGGACCACTTCC");
+    let mut reads = String::new();
+    for i in (0..=tx.len() - 100).step_by(5) {
+        reads.push_str(&format!(">{i}\n{}\n", &tx[i..i + 100]));
+    }
+    fs::write(d.join("reads.fa"), reads).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(d)
+        .args(["assemble", "-1", "reads.fa", "-o", "all.fa"])
+        .args(["--threads", "1", "--representatives", "reps.fa"])
+        .args(["--representative-map", "map.tsv"])
+        .args(["--component-confidence", "support.tsv"])
+        .args(["--report", "report.tsv.gz"])
+        .args(["--genetic-code", "4", "--orf-starts", "atg"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fs::read_to_string(d.join("map.tsv"))
+        .unwrap()
+        .ends_with("\t110\n"));
+    // Without the report, the defaults and code 4's table starts both disagree.
+    for args in [CODING.to_vec(), [CODING, &["--genetic-code", "4"]].concat()] {
+        let out = select(d, &args);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("orf_aa mismatch"));
+    }
+    let rank = protein_rank(d, &["--genetic-code", "4", "--orf-starts", "atg"]);
+    let fasta = fs::read(d.join("subset.fa")).unwrap();
+    assert!(!fasta.is_empty());
+    assert_eq!(
+        protein_rank(d, &["--assembly-report", "report.tsv.gz"]),
+        rank
+    );
+    assert_eq!(fs::read(d.join("subset.fa")).unwrap(), fasta);
+}
+
+#[test]
+fn assembly_report_validates_settings_totals_and_paths_before_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 0, "0")]);
+    let inherit = ["--assembly-report", "report.tsv"];
+    let args = [CODING, &inherit].concat();
+    let report = "engine\tv3\ngenetic_code\t6\norf_starts\ttable\n";
+    let path = d.join("report.tsv");
+    fs::write(d.join("subset.fa"), "old").unwrap();
+    fs::write(d.join("rank.tsv"), "old rank").unwrap();
+    let reject = |args: &[&str], message: &str| {
+        let out = select(d, args);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(message),
+            "{args:?} {error}"
+        );
+        assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+    };
+    reject(&args, "report.tsv");
+    let bad_report = |text: &str, message: &str| {
+        fs::write(&path, text).unwrap();
+        reject(&args, message);
+    };
+    bad_report(&report.replace("engine\tv3\n", ""), "missing engine");
+    bad_report(&report.replace("v3", "v2"), "engine v3");
+    bad_report("engine\tv3\norf_starts\tatg\n", "missing genetic_code");
+    bad_report("engine\tv3\ngenetic_code\t6\n", "missing orf_starts");
+    bad_report(&report.replace('6', "7"), "invalid genetic_code");
+    bad_report(&report.replace("table", "other"), "invalid orf_starts");
+    bad_report(&report.replace("table", ""), "orf_starts");
+    for (row, message) in [
+        ("engine\tv3", "duplicate engine"),
+        ("genetic_code\t6", "duplicate genetic_code"),
+        ("orf_starts\tatg", "duplicate orf_starts"),
+        ("output_records\t1", "output_records mismatch"),
+        ("output_bases\t5", "output_bases mismatch"),
+        ("output_records\tx", "invalid output_records"),
+        ("output_records\t+2", "invalid output_records"),
+        ("output_bases\t-1", "invalid output_bases"),
+        ("output_bases\t9\noutput_bases\t9", "duplicate output_bases"),
+        ("broken", "tab-separated"),
+        ("genetic_code \t1", "invalid key"),
+        ("output_records\t2\textra", "tab-separated"),
+    ] {
+        bad_report(&format!("{report}{row}\n"), message);
+    }
+    fs::write(&path, report).unwrap();
+    fs::hard_link(&path, d.join("alias")).unwrap();
+    let alias = ["--coding-map", "map.tsv", "--ranking", "alias"];
+    reject(&[&alias[..], &inherit].concat(), "aliases");
+    assert_eq!(fs::read_to_string(d.join("alias")).unwrap(), report);
+    reject(
+        &[CODING, &["--assembly-report", "./subset.fa"]].concat(),
+        "aliases",
+    );
+    for flag in [&["--genetic-code", "6"], &["--orf-starts", "atg"]] {
+        reject(&[&args[..], flag].concat(), "cannot be used with");
+    }
+    // Even without totals, translation must still match every map entry.
+    catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 1, "0")]);
+    reject(&args, "orf_aa mismatch for b");
+    catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 0, "0")]);
+    let capped = [&inherit[..], &["--max-records", "1"]].concat();
+    let rank = protein_rank(d, &capped);
+    fs::write(
+        &path,
+        format!("{report}output_records\t2\noutput_bases\t9\n"),
+    )
+    .unwrap();
+    assert_eq!(protein_rank(d, &capped), rank);
+}
+
+#[test]
+fn assembly_report_help_describes_the_source_and_translation_options() {
+    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .args(["select", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let help = String::from_utf8(out.stdout).unwrap();
+    let (_, description) = help.split_once("--assembly-report <PATH>").unwrap();
+    let option = description.split("\n\n").next().unwrap();
+    for part in [
+        "assemble --report",
+        "--coding-map",
+        "--genetic-code",
+        "--orf-starts",
+    ] {
+        assert!(option.contains(part), "{option}");
+    }
+}
+
+#[test]
 fn partial_protection_requires_a_single_open_frame_on_either_strand() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
@@ -680,6 +827,11 @@ fn fragment_counts_choose_first_protein_and_gate_additions_against_eligible_peak
         rep\t303\t200\t10\t12\t1\t11\n"
     );
     assert!(protein_rank(d, &[]).contains("protein_similar\trep\n"));
+    fs::write(
+        d.join("report"),
+        "engine\tv3\ngenetic_code\t1\norf_starts\tatg\n",
+    )
+    .unwrap();
     // 120^4 * 9 beats 100^4 * 13. A supported length variant survives the
     // longer-denominator LCS test, but an exact substring still collapses.
     for unique in [true, false] {
@@ -703,6 +855,13 @@ fn fragment_counts_choose_first_protein_and_gate_additions_against_eligible_peak
         assert!(rank.contains("member_low_fragment_count\t\n"));
         assert!(rank.contains("member_no_unique_fragments\t\n"));
         assert!(rank.contains("member_same_orf_similar_length\t\n"));
+        let inherited = [
+            "--fragment-counts",
+            "counts.gz",
+            "--assembly-report",
+            "report",
+        ];
+        assert_eq!(protein_rank(d, &inherited), rank);
     }
 }
 
@@ -744,6 +903,7 @@ fn protein_options_require_a_map_and_reject_conflicts_before_writes() {
         &["--protein-filter"][..],
         &["--genetic-code", "6"],
         &["--orf-starts", "table"],
+        &["--assembly-report", "report.tsv"],
         &["--fragment-counts", "counts"],
     ] {
         reject(flag);
