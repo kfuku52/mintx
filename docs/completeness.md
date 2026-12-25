@@ -111,20 +111,48 @@ The factor is an empirical approximation. It assumes that a profile's published 
 
 This is a fast heuristic. Divergence, very short coding regions, stops, large indels and repetitive sequence can hide matches. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
 
-## Historical measurements with the original v1 estimator
+## The v2 marker estimator and BUSCO on DRR186133
 
-On SRR11214545, v1 called 617 fragments compared with 385 in official BUSCO. Of those 617, BUSCO classified 235 as missing. The median ratio of native log2 score to published cutoff was 0.83 for BUSCO missing calls and 1.71 for BUSCO fragments.
+MinTx `98cca69e` assembled 100,000,000 reads from Arabidopsis run DRR186133 (50 million pairs, 2 × 150 bp). The table compares the v2 marker estimator in MinTx 0.4.4 (v3 assembler, commit `93f0630b`) with official BUSCO 6.0.0 in transcriptome mode. Both used `embryophyta_odb12.2` dated 2026-05-13 and translation table 1. Exact agreement counts identical S/D/F/M calls by marker ID across all 1,658 markers.
 
-The following v1 results for DRR186133 cover all 1,658 markers in `embryophyta_odb12.2` dated 2026-05-13, including missing calls. This sample informed calibration, so the agreement rates describe that sample alone.
-
-| Set | Transcripts | MinTx C | BUSCO C | MinTx D | BUSCO D | Exact S/D/F/M agreement |
+| Set | Transcripts | Native C | Native S/D/F/M | BUSCO C | BUSCO S/D/F/M | Exact agreement |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Full | 67,886 | 96.26% | 97.47% | 63.51% | 62.67% | 1,528 / 1,658 (92.16%) |
-| Representatives | 34,846 | 95.24% | 96.68% | 2.96% | 3.08% | 1,611 / 1,658 (97.17%) |
+| Full | 67,886 | 1,596 (96.26%) | 543/1,053/36/26 | 1,616 (97.47%) | 577/1,039/25/17 | 1,533/1,658 (92.46%) |
+| Standard representatives | 34,846 | 1,579 (95.24%) | 1,530/49/45/34 | 1,603 (96.68%) | 1,552/51/34/21 | 1,617/1,658 (97.53%) |
+| Marker-aware representatives | 34,846 | 1,596 (96.26%) | 1,547/49/36/26 | 1,610 (97.10%) | 1,559/51/30/18 | 1,622/1,658 (97.83%) |
 
-In v1, 994 markers changed from D to S and 17 lost complete support. A separate scan of the representatives matched all subset statuses, hit lists, scores and coverages. Marker-aware replay changed 17 of 34,846 winners. Complete calls rose from 1,579 to 1,596, recovering 12 fragments and five missing markers. D remained 49. These figures are subject to the selection bias described above.
+The marker-aware FASTA used by BUSCO on NIG was identical to the standalone replay output. Scanning the standard representatives alone reproduced the native subset marker rows from the joint scan. Marker rows also matched with one and four threads.
 
-On macOS arm64 with Rust 1.94.0 and four workers, v1 index preparation took 4.2 s. Two warm runs took 22.0 and 15.4 s with peak RSS up to 261 MiB and byte-identical reports. A separate comparison with intermediate v1 scoring settings measured 19.2 and 16.5 s without the 8 MiB seed bitmap and 15.0 and 15.4 s with it. Reports matched, but timing variation limits conclusions about speed.
+### Effect of representative selection
+
+Relative to the full catalog, standard selection changed 994 native calls from D to S and lost complete support for 17 markers. [Marker-aware replay](#marker-aware-selection-and-replay) changed the winner in 17 of 34,846 groups. Native C rose by 17 (9 F to S and 8 M to S) and D stayed at 49.
+
+Switching from standard to marker-aware representatives changed only 10 official BUSCO calls (5 F to S, 3 M to S, 1 S to M and 1 M to F). BUSCO C rose by 7 (+0.42 percentage points) and D stayed at 51. Both evaluations use the same markers that guided selection, which biases the comparison.
+
+An independent check aligned the full catalog once to all 48,359 TAIR10 cDNAs with minimap2 2.30 (`-x asm5 -c --secondary=yes -N 20 -t 4`). After filtering alignments by selected IDs, `bench/one_to_one_recovery.py` computed a maximum one-to-one matching for each set, requiring at least 95% identity and 100 bp. At ≥90% coverage of both query and target, matches fell from 8,880 (standard) to 8,876 (marker-aware). At ≥95% coverage they fell from 4,490 to 4,487. Higher marker completeness does not establish better overall transcript recovery.
+
+### Calibration and scope
+
+DRR186133, SRR5285482, SRR11214545 and SRR15294172 informed [fragment calibration](#fragment-calibration). On the full SRR11214545 assembly, the v2 estimator called 389 fragments, compared with 617 in v1 and 385 in BUSCO.
+
+Across 12 additional assemblies of the last three runs by four other assemblers, mean exact agreement with BUSCO was 95.37%. The largest absolute difference in C was 0.54 percentage points. These assemblies reuse the Arabidopsis calibration samples and cannot establish accuracy in other species. See `docs/evidence/v3_shirokane_busco_2026-12-20.json` for comparison data.
+
+### Runtime and memory
+
+**Standalone scan on macOS arm64.** MinTx was built with Rust 1.94.0 (`cargo build --release --locked`). Building the v2 index from a local `.tar.gz` took 4.93 s, excluded from scan times. The cached scan used four threads to process the full catalog and standard representatives together and wrote both reports as gzip files.
+
+```bash
+mintx completeness -i full.fa.gz --representatives reps.fa.gz \
+  --lineage ./embryophyta_odb12.2.2026-05-13.tar.gz --db-dir db \
+  --no-auto-download-db --genetic-code 1 -t 4 --max-memory 2G \
+  -o summary.tsv.gz --marker-out markers.tsv.gz
+```
+
+After one warmup, three cached runs had a median wall time of 22.46 s and peak RSS of 261.4 MiB. A separate interleaved comparison used one warmup and three timed runs per estimator version. Median wall times were 20.16 s for v2 (17.39–29.80 s) and 22.36 s for v1 (19.86–37.67 s). Run-to-run variation precludes a speedup claim.
+
+**End-to-end run on NIG.** The `93f0630b` release build ran `mintx assemble` on four CPUs with the existing DRR186133 SRA file, `--max-reads 100000000`, `--representative-selection marker-aware` and `--lineage` pointing to the local archive. All outputs used gzip (`-o`, `--representatives`, `--representative-map`, `--completeness-out`, `--marker-out`, `--quant-out` and `--representative-quant`). All other assembly and quantification settings were defaults.
+
+Wall time was 16 min 38.05 s, excluding 4.10 s for index preparation. GNU `time -v` reported a maximum RSS of 7.69 GiB and Slurm reported a batch `MaxRSS` of 14.00 GiB. MinTx assigned 36,017,251 of 50,000,000 fragments. After decompression, the full FASTA and quantification were identical to the `98cca69e` outputs. The representative FASTA, group map and both native reports matched standalone replay.
 
 ## Source map
 
