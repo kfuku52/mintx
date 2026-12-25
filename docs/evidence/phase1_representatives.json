@@ -8,17 +8,21 @@
     "docs/evidence/phase1_completeness.json",
     "bench/phase1_representatives.py",
     "bench/test_phase1_representatives.py",
-    "docs/evidence/phase1_representatives.json"
+    "docs/evidence/phase1_representatives.json",
+    "bench/phase1_longest.py",
+    "bench/test_phase1_longest.py",
+    "docs/evidence/phase1_longest.tsv",
+    "docs/evidence/phase1_longest.json"
   ],
-  "asof": "2026-12-25T16:38:11+09:00",
+  "asof": "2026-12-25T20:34:17+09:00",
   "version": "0.5.1",
-  "parent_tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04",
+  "parent_tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3",
   "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
   "assembler_version": "0.3.11",
   "source_sha256": "09d147d372fcc24b23e1e9e4e4130adb69a0fe8eb1ab082098d231a300cf3e75",
-  "binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41",
+  "binary_sha256": "7265bf65508b72db3ad15f75f784e5c0e21cf84e4680d4fbf7da06eee20671f2",
   "minimap2": "2.31-r1302",
-  "minimap2_sha256": "bfe54af34ed80811cd8f11bda94359a8652d1437ba65b71f5f042c25ac268fc2",
+  "minimap2_sha256": "4d76544ff4cee6b0ca203f47803e54d42eb1a7b82d8283cdb2617532ce7929ed",
   "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
   "minimap2_source_sha256": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
   "assembly_code": 1,
@@ -35,8 +39,8 @@
     "minimap2 -x splice:hq -u b -C5 -c --secondary=yes -N 20 -t 4 <genomic.fna.gz> <fa>",
     "minimap2 -ax sr -t 3 <fa> <mate1> <mate2>",
     "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
-    "python3 -BS bench/phase1_representatives.py <work> <minimap2>",
-    "python3 -BS -m unittest discover -s bench -p test_phase1_representatives.py"
+    "python3 -BS bench/phase1_longest.py <work> <minimap2> <previous/docs/evidence>",
+    "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'"
   ],
   "runs": [
     {
@@ -373,7 +377,127 @@
       },
       "D_to_S": 13,
       "complete_lost": 0
+    },
+    {
+      "run": "SRR10584696",
+      "trial": 3,
+      "parent_assembly_sha256": "21c2e8c02ca2f4763f76fe14a172ccdafc286da7bf0b71254fda053b6d42dbea",
+      "selection_code": 1,
+      "selection_starts": "ATG",
+      "primary_sha256": "21c2e8c02ca2f4763f76fe14a172ccdafc286da7bf0b71254fda053b6d42dbea",
+      "assembly_sha256": "668d5472cba96f14f4c0005a6a3a7fce5e380b0a302c3133a8114f7bd3d4859f",
+      "map_sha256": "c4b298c06cdaaa39d80f595b5fd15d143d5f8d37a056cbfa037d4160ef844892",
+      "records": 30852,
+      "assembler_sha256": "b326f6dd0491597a818c69e6906ff12fbc96b51085402ce274ba6c0aa8023945",
+      "commands_sha256": "d76316b06caa1379496b045b45a992295a0393aeecdcb38cf302221a73ddf5f9",
+      "eligible_sha256": "be6e3d072ad923a521fcd03d94101bd78f8062406d403b4d6631e40b0caea79b",
+      "mates_sha256": [
+        "7228ffd6061a0b01c28b022fd4f91339e6d74d5c6d2c8b5345056d4e4630efac",
+        "93b6f44cee4342de02286470f8c5c9a1f242dc194848f4bb4c3415351fe5772d"
+      ],
+      "references": {
+        "rna.fna.gz": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3",
+        "genomic.fna.gz": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944"
+      },
+      "full_quality_equal": true,
+      "full_paf_equal": {
+        "rna_paf_sha256": true,
+        "genome_paf_sha256": true
+      },
+      "full_marker_sha256": "8380a1be6e495db7dfc980ed03bb427874ca5d70e486a0fca2d1059fe2e493ab",
+      "marker_sha256": "01bb23b07cbfa0be4a3cfd65d3b6461da4f5bd96970e112f38fb4fa26b458a85",
+      "matches_95": 678,
+      "rna_paf_sha256": "c5adffb8a8dcf68d811a25b6ab2cb7935b6859d6bbc73c32f6e4c76dbe2f915a",
+      "genome_paf_sha256": "ebd2637b586bc8a307b704a4b23b84f78b660236cc6d47e609077c22532bc680",
+      "changed_markers": {
+        "D_to_S": [
+          "115730at2759",
+          "129234at2759",
+          "260326at2759",
+          "319730at2759",
+          "345792at2759",
+          "352891at2759",
+          "4695236at2759",
+          "4747214at2759",
+          "4764044at2759",
+          "4803900at2759",
+          "4813267at2759",
+          "4867008at2759",
+          "4900375at2759",
+          "4911644at2759",
+          "4969990at2759",
+          "4970538at2759",
+          "4974767at2759",
+          "4975094at2759",
+          "4977163at2759",
+          "4985971at2759",
+          "4987397at2759",
+          "4999134at2759",
+          "5000045at2759",
+          "5000152at2759",
+          "5000362at2759",
+          "5000476at2759",
+          "5000743at2759",
+          "5000823at2759",
+          "5000870at2759",
+          "5001318at2759",
+          "5001413at2759",
+          "5001734at2759",
+          "5002334at2759",
+          "5003972at2759",
+          "5004599at2759",
+          "5005174at2759",
+          "5005196at2759",
+          "5005697at2759",
+          "5006326at2759",
+          "5013042at2759",
+          "5013259at2759",
+          "5013539at2759",
+          "5013738at2759",
+          "5013992at2759",
+          "5015403at2759",
+          "5015647at2759",
+          "5015712at2759",
+          "5015742at2759",
+          "529759at2759",
+          "530740at2759",
+          "538728at2759",
+          "539632at2759",
+          "540946at2759",
+          "554735at2759",
+          "707076at2759",
+          "760428at2759",
+          "801816at2759"
+        ],
+        "F_to_M": [
+          "288615at2759"
+        ]
+      },
+      "D_to_S": 57,
+      "complete_lost": 0,
+      "raw_sha256": [
+        "b5148c3529240457e54c992cfb53f09835e3142cd222f69bd9662a3615974c87",
+        "d09b449c66d77a7406030d7ae32f0e8a51d7645e9adf582c7235918d4894c025"
+      ],
+      "full_summary_sha256": "fb516283005b471073bc570cdf50b97cb6e2254866fa2c8dc8bf82ddfad1f6cd",
+      "summary_sha256": "1344b0a8077047d64b05c3b8c4fd6acb95ee7a6094d9104e47c38a6b1cfdb75c",
+      "full_properly_paired": 9209136,
+      "properly_paired": 9082230
     }
   ],
-  "evidence": "Verified selected commands and QC. Exact 5M mate, primary FASTA, native summary and marker hashes. Unique ordered whole-record subsets and complete self-map checks. Frozen phase1_worker.euk_metrics, QC-passed primary SAM flags / 10000000. Independent native recount on both FASTAs. Only changed marker IDs listed."
+  "evidence": "First five traces preserved from deef491b via 552d4e5e with their original binaries. Only SRR10584696 replayed here. Verified commands, nested samples, primary SHA-256, ordered subset, map, full quality, proper pairs and native calls on both FASTAs.",
+  "previous": {
+    "asof": "2026-12-25T16:38:11+09:00",
+    "parent_tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04",
+    "binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41",
+    "minimap2_sha256": "bfe54af34ed80811cd8f11bda94359a8652d1437ba65b71f5f042c25ac268fc2",
+    "sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
+    "runs": [
+      "SRR12023559",
+      "SRR8306012",
+      "SRR9945457",
+      "SRR26924267",
+      "SRR31059543"
+    ]
+  }
 }

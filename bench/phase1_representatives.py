@@ -1,4 +1,4 @@
-"""Paired graph selection replay of the 16:38 JST release. Run locally with -BS."""
+"""Paired graph selection replay. The standalone CLI targets the 16:38 JST release."""
 import argparse
 import csv
 import json
@@ -67,10 +67,11 @@ def eligible_targets(receipts, run, info, dest):
     return qc, h
 
 
-def verify_parent(receipts, row, info, dest):
+def verify_parent(receipts, row, info, dest, *, qc=None):
     run = row["run"]
     unit = p.selected(run, "mintx-v3")
-    qc, _ = eligible_targets(receipts, run, info, dest)
+    if qc is None:
+        qc, _ = eligible_targets(receipts, run, info, dest)
     report, h, commands = supplement(receipts, unit, info)
     rec = receipts[unit]
     original = p.original(run, "mintx-v3", report, h, qc)
@@ -94,7 +95,8 @@ def sample(worker, raw, qc, dest):
         worker.sampler.write_nested(worker.sampler.pairs(raw), 2, qc["passing"], dest,
                                     plan.SMALL, plan.TARGET, plan.SEED, True, {})
     require(read(dest/"qc.json")["samples"] == qc["samples"] and
-            list(map(sha, mates)) == qc["samples"][str(plan.TARGET)]["sha256"], "nested pair digests")
+            all([sha(dest/f"{size}_{i}.fq") for i in (1, 2)] == qc["samples"][str(size)]["sha256"]
+                for size in (plan.SMALL, plan.TARGET)), "nested pair digests")
     return mates
 
 
@@ -357,6 +359,24 @@ def publish(work, mm, pairs):
     p.write_results(work, combined, {k: info[k] for k in ("asof", "binary_sha256", "mount_sha256", "qc")}, evidence)
 
 
+def replay(work, root, worker, mm, parent, report, cmd_hash, ref_hashes):
+    run = parent["run"]
+    dest = root/run
+    raw = []
+    for i, mate in enumerate(p.PANEL[run]["raw"], 1):
+        path = dest/f"{run}_{i}.fastq.gz"
+        download(f"{PANEL}/data/{path.name}", path, mate["sha256"])
+        raw.append(path)
+    mates = sample(worker, raw, report["qc"], dest/"reads")
+    asm = assemble(root, dest, mates, parent)
+    measured = [with_remap(alignment(worker, mm, fa), remap(mm, fa, mates))
+                for fa in (dest/"full.fa", dest/"rep.fa")]
+    require(all(sha(dest/name) == value for name, value in ref_hashes.items())
+            and list(map(sha, mates)) == report["qc"]["samples"][str(plan.TARGET)]["sha256"],
+            "changed alignment inputs")
+    return result(work, dest, parent, report, cmd_hash, ref_hashes, asm, measured)
+
+
 def refresh(work, mm):
     rows, info = parents()
     require(not work.is_relative_to(plan.ROOT) and sp.check_output([mm, "--version"]).strip() == MM.encode(),
@@ -376,16 +396,7 @@ def refresh(work, mm):
             dest.mkdir()
             report, cmd_hash = verify_parent(receipts, parent, info, dest)
             ref_hashes = references(root, run)
-            raw = []
-            for i, mate in enumerate(p.PANEL[run]["raw"], 1):
-                path = dest/f"{run}_{i}.fastq.gz"
-                download(f"{PANEL}/data/{path.name}", path, mate["sha256"])
-                raw.append(path)
-            mates = sample(worker, raw, report["qc"], dest/"reads")
-            asm = assemble(root, dest, mates, parent)
-            measured = [with_remap(alignment(worker, mm, fa), remap(mm, fa, mates))
-                        for fa in (dest/"full.fa", dest/"rep.fa")]
-            pairs[run] = result(work, dest, parent, report, cmd_hash, ref_hashes, asm, measured)
+            pairs[run] = replay(work, root, worker, mm, parent, report, cmd_hash, ref_hashes)
             shutil.rmtree(dest)
     publish(work, mm, pairs)
 

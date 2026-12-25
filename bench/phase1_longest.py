@@ -1,4 +1,4 @@
-"""Pinned Phase 1 comparison. Read verified archives, measure subsets locally with -BS."""
+"""Extend the 552d4e5e comparison through SRR10584696. Run locally with -BS."""
 import argparse
 from collections import Counter
 import csv
@@ -10,42 +10,50 @@ import phase1_completeness as p
 import phase1_representatives as r
 from phase1_completeness import campaign, plan, require, sha
 
-ASOF = "2026-12-25T20:00:01+09:00"
-PARTIAL = "SRR10584696"
-PARTIAL_QC = "3cc2f7c5c98bc22308a605b121bc4dba29df06c476c509cba422e7509ac6851a"
-RUNS = (*r.RUNS, PARTIAL)
-NEXT = PARTIAL+"-rnabloom"
-JOB = "137199624"
-SNAPSHOT = "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
-PREVIOUS = "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5"
+ASOF = "2026-12-25T20:34:17+09:00"
+SIXTH = "SRR10584696"
+RUNS = (*r.RUNS, SIXTH)
+JOBS = {SIXTH+"-rnabloom": "137199624", SIXTH+"-mintx-v3": "137202578"}
+LIMIT = 42
+SNAPSHOT = "5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"
+PREVIOUS = "7b002db6930c28ab85a5f5ad8f2520ea5481b4dc219b52688b1a93028440c8c2"
+PREVIOUS_SELECTED = "b3dd2dc020c6c30432b9672eb9cbad0dad77a3225663a32f64775be10aa0cf2e"
 MM_SOURCE = "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b"
 DERIVED = {"mintx-v3": p.REP, "translig": "translig-longest", "rnaspades": "rnaspades-longest"}
 
 
 def cutoff(state):
-    """A later receipt for job 41 must never move this release's boundary."""
-    batches = list(plan.jobs(p.FROZEN))[:41]
-    jobs = state["jobs"]
-    require(batches[-1] == NEXT and jobs.get(NEXT) == JOB and set(jobs) == set(batches),
-            "cutoff jobs")
-    units = batches[:18] + [p.selected(*b.split("-", 1)) for b in batches[18:40]]
-    receipts = state["receipts"]
-    require(set(units) <= receipts.keys() <= set(units + [NEXT+".3"]), "cutoff receipts")
-    fixed = dict(jobs=jobs, receipts={u: receipts[u] for u in units})
-    require(campaign.digest(fixed) == SNAPSHOT, "changed cutoff")
-    return fixed
+    """Freeze the 18 controls and exactly six sets of four selected trials."""
+    batches = list(plan.jobs(p.FROZEN))[:LIMIT]
+    jobs, receipts = state["jobs"], state["receipts"]
+    units = batches[:18] + [p.selected(*b.split("-", 1)) for b in batches[18:]]
+    require(batches[-2:] == list(JOBS) and jobs.keys() == set(batches)
+            and all(jobs[k] == v for k, v in JOBS.items()), "cutoff jobs")
+    require(receipts.keys() == set(units), "cutoff receipts")
+    require(campaign.digest(state) == SNAPSHOT, "changed cutoff")
+    return state
 
 
 def previous(directory):
-    path = directory/"phase1_completeness.json"
-    require(sha(path) == PREVIOUS, "wrong deef491b evidence")
-    parents, info = r.parents(directory)
-    require(sha(directory/"phase1_representatives.json") == info["representatives"]["sha256"],
-            "changed representative evidence")
-    with path.with_suffix(".tsv").open() as f:
-        reps = {row["run"]: row for row in csv.DictReader(f, delimiter="\t") if row["tool"] == p.REP}
-    require(tuple(reps) == r.RUNS, "previous representatives")
-    return {(x["run"], x["tool"]): x for x in parents if x["status"] == "ok"}, reps, info
+    """Authenticate both tables, all twelve longest traces and the five paired replays."""
+    def table(stem, expected):
+        path = directory/(stem+".json")
+        require(sha(path) == expected, "wrong 552d4e5e metadata")
+        info = r.read(path)
+        tsv = path.with_suffix(".tsv")
+        require(sha(tsv) == info["tsv_sha256"], "wrong 552d4e5e table")
+        with tsv.open() as f:
+            return list(csv.DictReader(f, delimiter="\t")), info
+
+    full, main = table("phase1_completeness", PREVIOUS)
+    selected, extra = table("phase1_longest", PREVIOUS_SELECTED)
+    path = directory/"phase1_representatives.json"
+    require(sha(path) == extra["representatives"]["sha256"] and
+            extra["parent_tsv_sha256"] == main["tsv_sha256"], "changed representative evidence")
+    require(main["source_sha256"] == p.SOURCE and main["package_sha256"] == campaign.PACKAGE
+            and main["lineage_sha256"] == p.LINEAGE_SHA and extra["minimap2"] == r.MM
+            and extra["minimap2_source_sha256"] == MM_SOURCE, "changed measurement inputs")
+    return full, selected, main, extra, r.read(path)
 
 
 def group(tool, name, length):
@@ -114,9 +122,8 @@ def subset(work, worker, mm, scorer, row, fasta, quality):
 
 
 def measure(work, mm, old):
-    cached, reps, info = previous(old)
-    info["qc"][PARTIAL] = PARTIAL_QC
-    state = cutoff(p.snapshot(limit=41))
+    full, selected, main, extra, _ = previous(old)
+    state = cutoff(p.snapshot(limit=LIMIT))
     receipts = state["receipts"]
     scorer = p.scorer(work)
     binary_hash, lineage, _ = scorer
@@ -125,59 +132,50 @@ def measure(work, mm, old):
             and sha(work/"mm.tar.gz") == MM_SOURCE, "minimap2 release")
     worker = r.package(work)
     require(sha(work/"pkg"/plan.REFERENCES) == p.FROZEN["hashes"][plan.REFERENCES], "reference panel")
-    full, selected, traces, inputs, new = [], [], [], {}, []
-    for run in RUNS:
-        dest = work/run
-        dest.mkdir(exist_ok=True)
-        qc, h = r.eligible_targets(receipts, run, info, dest)
-        refs = r.references(work, run)
-        inputs[run] = dict(qc=qc[0], report_sha256=h["report_sha256"], eligible_sha256=h["extra_sha256"],
-                           targets=qc[1], accession=p.PANEL[run]["accession"], references=refs)
-        for tool in p.TOOLS:
-            unit = p.selected(run, tool)
-            job = state["jobs"].get(run+"-"+tool, "")
-            row = dict(run=run, tool=tool, trial=int(unit[-1]), job=job,
-                       reference_comparison=p.PANEL[run]["reference_comparison"],
-                       status="pending" if job else "not_submitted")
-            if unit not in receipts:
-                full.append(row)
-                if tool in DERIVED:
-                    selected.append(dict(row, tool=DERIVED[tool], job=""))
-                continue
-            rec = receipts[unit]
-            row.update(receipt_sha256=campaign.digest(rec), zip_sha256=rec["meta"]["sha256"], status="ok")
-            prior = cached.get((run, tool))
-            if prior:
-                require(all(str(v) == prior[k] for k, v in row.items()) and int(prior["targets"]) == qc[1],
-                        "previous trial, receipt or QC changed")
-            # Only pull assemblies used for local measurements. The other successful
-            # rows are already bound to this receipt history and the previous TSV.
-            if not prior or tool in ("rnaspades", "translig"):
-                print("verify", unit, flush=True)
-                report, h, fasta = p.fetch(work, unit, rec)
-                require(h["mount"] == info["mount_sha256"] and report["versions"]["minimap2"][1] == r.MM
-                        and report["status"] == "ok", "archive source or status")
-                row.update(p.original(run, tool, report, h, qc), report_sha256=h["report_sha256"])
-                if prior:
-                    require(all(str(v) == prior[k] for k, v in row.items()), "changed archived report")
-                else:
-                    p.score(work, *scorer, fasta, row)
-                    new.append(dict(unit=unit, matches_95=report["quality"]["bi95"]["one_to_one"]))
-            full.append(prior or row)
-            if tool == "mintx-v3":
-                selected.append(reps[run])
-            elif tool in DERIVED:
-                result, trace = subset(work, worker, mm, scorer, row, fasta, report["quality"])
-                print("scored", unit, trace["parent_records"], trace["records"], result["C"], flush=True)
-                selected.append(result)
-                traces.append(trace)
-        require(sha(dest/"eligible.json") == inputs[run]["eligible_sha256"] and
-                all(sha(dest/name) == value for name, value in refs.items()), "changed alignment inputs")
-    require(len(new) == 4 and len(traces) == 12 and sha(mm) == mm_hash and
-            sha(work/"target/release/mintx") == binary_hash and sha(lineage) == p.LINEAGE_SHA,
-            "incomplete measurement or changed executables/lineage")
-    return full, selected, dict(binary_sha256=binary_hash, minimap2_sha256=mm_hash, inputs=inputs,
-                                new_full=new, subsets=traces)
+    dest = work/SIXTH
+    dest.mkdir(exist_ok=True)
+    qc, h = r.eligible_targets(receipts, SIXTH, main, dest)
+    refs = r.references(work, SIXTH)
+    require(extra["inputs"][SIXTH] == dict(qc=qc[0], report_sha256=h["report_sha256"],
+            eligible_sha256=h["extra_sha256"], targets=qc[1], accession=p.PANEL[SIXTH]["accession"],
+            references=refs), "changed sixth-species QC or references")
+
+    new = []
+    for row in full:
+        run, tool = row["run"], row["tool"]
+        unit = p.selected(run, tool)
+        rec = receipts[unit]
+        identity = dict(trial=unit[-1], job=state["jobs"][run+"-"+tool],
+                        reference_comparison=p.PANEL[run]["reference_comparison"],
+                        receipt_sha256=campaign.digest(rec), zip_sha256=rec["meta"]["sha256"])
+        if row["status"] == "ok":
+            require(all(row[k] == v for k, v in identity.items()) and
+                    int(row["targets"]) == extra["inputs"][run]["targets"], "previous trial, receipt or QC changed")
+            continue
+        require(run == SIXTH and run+"-"+tool in JOBS, "unexpected unscored trial")
+        print("verify", unit, flush=True)
+        report, h, fasta = p.fetch(work, unit, rec)
+        require(h["mount"] == main["mount_sha256"] and report["versions"]["minimap2"][1] == r.MM
+                and report["status"] == "ok", "archive source or status")
+        row.update(identity, report_sha256=h["report_sha256"], **p.original(run, tool, report, h, qc))
+        p.score(work, *scorer, fasta, row)
+        new.append(dict(unit=unit, matches_95=report["quality"]["bi95"]["one_to_one"]))
+
+    parent, = [x for x in full if x["run"] == SIXTH and x["tool"] == "mintx-v3"]
+    parent = {k: str(v) for k, v in parent.items()}
+    report, cmd_hash = r.verify_parent(receipts, parent, main, dest, qc=qc)
+    print("replay", SIXTH, flush=True)
+    r.build(work/"pkg", work/"asm")
+    rep, trace = r.replay(work, work, worker, mm, parent, report, cmd_hash, refs)
+    trace.update(raw_sha256=[mate["sha256"] for mate in report["qc"]["raw"]],
+                 full_summary_sha256=parent["summary_sha256"], summary_sha256=rep["summary_sha256"],
+                 full_properly_paired=int(parent["properly_paired"]), properly_paired=rep["properly_paired"])
+    slot, = [x for x in selected if x["run"] == SIXTH and x["tool"] == p.REP]
+    slot.update(rep)
+    require(len(new) == 2 and sha(mm) == mm_hash and sha(work/"target/release/mintx") == binary_hash
+            and sha(lineage) == p.LINEAGE_SHA, "incomplete measurement or changed executables/lineage")
+    return full, selected, dict(binary_sha256=binary_hash, minimap2_sha256=mm_hash,
+                                new_full=new, representative=trace)
 
 
 SPECIES = dict(zip(RUNS, ("イネ（*Oryza sativa*）", "*Chlamydomonas reinhardtii*", "*Salpingoeca rosetta*",
@@ -203,6 +201,8 @@ def compare(full, selected):
         if row["status"] == "ok":
             fields.extend(["targets", "genetic_code", "n", "lineage_sha256", "estimator"])
             require(0 < int(row["records"]) <= int(parent["records"]), "invalid subset size")
+            if row["tool"] == p.REP:
+                require(all(str(row.get(k, "")) for k in ("proper_pct", "properly_paired")), "missing remap")
         require(all(str(row[k]) == str(parent[k]) for k in fields), "unpaired subset")
         blank = RESOURCES if row["tool"] == p.REP else (*RESOURCES, "proper_pct", "properly_paired")
         require(all(row.get(k, "") == "" for k in blank), "unexpected subset measurements")
@@ -249,22 +249,19 @@ def table(rows, *, summary, subsets=False):
 def tables(full, selected):
     runs, totals, reduced = compare(full, selected)
     parents = {(x["run"], DERIVED[x["tool"]]): x for x in full if x["tool"] in DERIVED}
-    full_ok = [x for x in full if x["status"] == "ok"]
-    chosen = [x for x in selected if x["status"] == "ok"]
-    nrep = sum(x["tool"] == p.REP for x in chosen)
+    require(tuple(runs) == RUNS and len(full) == 24 and len(selected) == 18, "incomplete release")
+    nrep = sum(x["tool"] == p.REP for x in selected)
 
-    def detail(rows, matched, subsets=False):
-        cells = [(x["tool"], x, parents.get((x["run"], x["tool"]))) for x in rows
-                 if (x["run"] in runs) == matched]
+    def detail(rows, subsets=False):
+        cells = [(x["tool"], x, parents.get((x["run"], x["tool"]))) for x in rows]
         return table(cells, summary=False, subsets=subsets)
 
     a = table([(k, v, None) for k, v in totals.items()], summary=True)
     b = table([(label, reduced[label], totals[tool]) for tool, label in DERIVED.items()],
               summary=True, subsets=True)
-    missing = "、".join(f"{LABELS[x['tool']]}（{x['status']}）" for x in full if x["status"] != "ok")
     blocks = [
-        f"**{ASOF[:10]} {ASOF[11:19]} JST**　全出力 {len(full_ok)} 件、Mintx 代表 {nrep} 件、"
-        f"最長配列の集合 {len(chosen)-nrep} 件を採点した。両集計とも 4 法の全出力が揃った {len(runs)} 種を使う。",
+        f"**{ASOF[:10]} {ASOF[11:19]} JST**　全出力 {len(full)} 件、Mintx 代表 {nrep} 件、"
+        f"最長配列の集合 {len(selected)-nrep} 件を採点した。両集計とも 4 法の全出力が揃った {len(runs)} 種を使う。",
         f"## {len(runs)} 種の集計",
         "一致・出力・削減数・部分は合計。削減率は親の全出力の合計に対する削減数の割合。"
         "その他の割合、秒、RSS は各種を等しく重み付けした算術平均。",
@@ -277,11 +274,7 @@ def tables(full, selected):
         "## 種別の結果",
         "C〜M はマーカー数（全 125 個に対する %）。† は参照配列との比較が探索的な種。"
         "削減数・削減率は同じ種・同じ手法の全出力を基準とする。",
-        "### 全出力", detail(full_ok, True), "### 代表・最長配列", detail(chosen, True, True),
-        "## 一部の手法のみ完了した種（集計外）",
-        f"{SPECIES[PARTIAL]}（{PARTIAL}†）の未採点は {missing}。"
-        f"RNA-Bloom のジョブ {JOB} は受領待ちで、Mintx 代表も未取得。",
-        "### 全出力", detail(full_ok, False), "### 最長配列", detail(chosen, False, True)]
+        "### 全出力", detail(full), "### 代表・最長配列", detail(selected, True)]
     return "\n\n".join(blocks)
 
 
@@ -295,61 +288,60 @@ def write_tsv(path, rows):
 
 
 def write(work, old, full, selected, data):
-    runs, _, _ = compare(full, selected)
-    require(tuple(runs) == r.RUNS and len(full) == 24 and len(selected) == 18, "incomplete release")
-    _, _, base = previous(old)
-    common = {k: base[k] for k in (
-        "campaign", "version", "source_commit", "source_sha256", "package_sha256", "contract_sha256",
-        "owner_sha256", "first_35_receipts_sha256", "mount_sha256", "lock_sha256", "estimator", "lineage",
-        "lineage_url", "lineage_md5", "lineage_date", "lineage_sha256", "n")}
-    common.update(asof=ASOF, matched_runs=runs,
-                  files=base["files"]+["bench/phase1_longest.py", "bench/test_phase1_longest.py",
-                                       "docs/evidence/phase1_longest.tsv", "docs/evidence/phase1_longest.json"],
-                  cutoff=dict(limit=41, archived=40, pending=NEXT, job=JOB, snapshot_sha256=SNAPSHOT),
-                  previous=dict(commit="deef491b", asof=r.ASOF, json_sha256=PREVIOUS,
-                                tsv_sha256=base["tsv_sha256"], full_binary_sha256=base["binary_sha256"],
-                                representative_binary_sha256=r.read(old/"phase1_representatives.json")["binary_sha256"]),
-                  binary_sha256=data["binary_sha256"], species=SPECIES,
-                  commands=["cargo build --release --locked --offline --bin mintx -j 2",
-                            "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
-                            "make -C <minimap2-2.31> -j2 aarch64=1",
-                            "python3 -BS bench/phase1_longest.py <work> <minimap2> <previous/docs/evidence>",
-                            "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db "
-                            "--genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
-                            "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'",
-                            "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2"])
-    main = dict(**common, **write_tsv(work/"phase1_completeness.tsv", full),
-                assembler_version=base["assembler_version"], assembler_sha256=base["assembler_sha256"],
-                qc={k: x["qc"] for k, x in data["inputs"].items()}, new_full=data["new_full"],
-                aggregation=base["aggregation"],
-                evidence="18 full successes reused unchanged after checking pinned TSV, receipts and QC. "
-                         "Only new_full uses the new local binary. Verified archive reports and FASTAs for "
-                         "the 4 new full scores and all 12 longest parents. Rice .1, all other runs .3.")
+    body = tables(full, selected)
+    prior_full, prior_selected, main, extra, reps = previous(old)
+    for prior, rows in ((prior_full, full), (prior_selected, selected)):
+        for before, after in zip(prior, rows, strict=True):
+            require(all(before[k] == after[k] for k in ("run", "tool", "trial", "reference_comparison"))
+                    and (before["status"] != "ok" or before == after), "changed previous row")
+
+    previous_release = dict(commit="552d4e5e", asof=main["asof"], cutoff=main["cutoff"],
+                            json_sha256=PREVIOUS, selected_json_sha256=PREVIOUS_SELECTED,
+                            tsv_sha256=main["tsv_sha256"], selected_tsv_sha256=extra["tsv_sha256"],
+                            representatives_sha256=extra["representatives"]["sha256"],
+                            binary_sha256=main["binary_sha256"], minimap2_sha256=extra["minimap2_sha256"],
+                            new_full=main["new_full"], previous=main["previous"])
+    commands = main["commands"] + [
+        "cargo test --release --locked --offline --workspace --no-fail-fast -j 2 -- --test-threads=2"]
+    common = dict(asof=ASOF, matched_runs=RUNS, previous=previous_release, commands=commands,
+                  cutoff=dict(limit=LIMIT, archived=LIMIT, jobs=JOBS, snapshot_sha256=SNAPSHOT),
+                  binary_sha256=data["binary_sha256"])
+    main.update(common, **write_tsv(work/"phase1_completeness.tsv", full), new_full=data["new_full"],
+                evidence="22 full successes retained from 552d4e5e. Checked receipt and ZIP hashes, trials, "
+                         "jobs and target counts. Only new_full uses this scorer binary. Verified both "
+                         "archived reports, QC and FASTAs and recounted all native calls. Rice .1, others .3.")
     (work/"phase1_completeness.json").write_bytes(plan.encode(main))
-    extra = dict(**common, **write_tsv(work/"phase1_longest.tsv", selected),
-                 parent_tsv_sha256=main["tsv_sha256"], representatives=base["representatives"],
-                 minimap2=r.MM, minimap2_sha256=data["minimap2_sha256"], minimap2_source_sha256=MM_SOURCE,
-                 alignments=["minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 <rna.fna.gz> <fa>",
-                             "minimap2 -x splice:hq -u b -C5 -c --secondary=yes -N 20 -t 4 <genomic.fna.gz> <fa>"],
-                 worker="phase1_worker.euk_metrics", inputs=data["inputs"], subsets=data["subsets"],
-                 aggregation=dict(totals=p.TOTALS, equal_species_means=MEANS,
-                                  reduction="100 * sum(parent records - selected records) / sum(parent records)"),
-                 evidence="5 graph representatives reused unchanged from deef491b. Only the 12 longest subsets use the new "
-                          "local binaries. Longest nucleotide sequence per terminal rnaSPAdes gN or TransLiG "
-                          "Graph_N proxy, numeric IDs retained separately. First wins ties, original record order. "
-                          "No read remap or resources for longest. Native full-mode recount on each subset.")
+
+    paired_path = work/"phase1_representatives.json"
+    original = {k: reps[k] for k in ("asof", "parent_tsv_sha256", "binary_sha256", "minimap2_sha256")}
+    reps.update(asof=ASOF, files=main["files"], parent_tsv_sha256=main["tsv_sha256"],
+                previous=dict(original, sha256=previous_release["representatives_sha256"], runs=r.RUNS),
+                binary_sha256=data["binary_sha256"], minimap2_sha256=data["minimap2_sha256"],
+                commands=[cmd for cmd in reps["commands"] if not cmd.startswith("python3 ")]
+                         + [cmd for cmd in commands if cmd.startswith("python3 ")],
+                evidence="First five traces preserved from deef491b via 552d4e5e with their original binaries. "
+                         "Only SRR10584696 replayed here. Verified commands, nested samples, primary SHA-256, "
+                         "ordered subset, map, full quality, proper pairs and native calls on both FASTAs.")
+    reps["runs"].append(data["representative"])
+    paired_path.write_bytes(plan.encode(reps))
+    extra.update(common, **write_tsv(work/"phase1_longest.tsv", selected),
+                 parent_tsv_sha256=main["tsv_sha256"], minimap2_sha256=data["minimap2_sha256"],
+                 representatives=dict(file=extra["representatives"]["file"], sha256=sha(paired_path),
+                                      parent_tsv_sha256=main["tsv_sha256"]),
+                 evidence="17 successes retained from 552d4e5e including all 12 longest subsets and their "
+                          "original alignment and native traces. Only the sixth Mintx representative uses "
+                          "the new binaries. No read remap for longest. No subset resource measurements.")
     (work/"phase1_longest.json").write_bytes(plan.encode(extra))
     before, _, after = (plan.ROOT/p.FILES[2]).read_text().split("<!-- results -->")
-    (work/"phase1_completeness.md").write_text(before+"<!-- results -->\n"+tables(full, selected)
-                                              +"\n<!-- results -->"+after)
-    print(ASOF, "full", dict(main["status_counts"]), "selected", dict(extra["status_counts"]), "matched", len(runs))
+    (work/"phase1_completeness.md").write_text(before+"<!-- results -->\n"+body+"\n<!-- results -->"+after)
+    print(ASOF, "full", dict(main["status_counts"]), "selected", dict(extra["status_counts"]), "matched", len(RUNS))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path, help="private scratch with scorer, lineage and mm.tar.gz")
     parser.add_argument("minimap2", type=Path)
-    parser.add_argument("previous", type=Path, help="deef491b docs/evidence directory")
+    parser.add_argument("previous", type=Path, help="552d4e5e docs/evidence directory")
     args = parser.parse_args()
     work = args.work.resolve(strict=True)
     old = args.previous.resolve(strict=True)

@@ -101,7 +101,7 @@ class Completeness(unittest.TestCase):
             self.assertNotIn("f1", result)
             self.assertNotIn("f1_95", result)
 
-    def test_published_tables_round_trip_with_missing_cells(self):
+    def test_published_tables_round_trip_all_six_species(self):
         path = p.EVIDENCE / "phase1_completeness.tsv"
         info = json.loads(path.with_suffix(".json").read_bytes())
         self.assertEqual(p.sha(path), info["tsv_sha256"])
@@ -112,30 +112,28 @@ class Completeness(unittest.TestCase):
         rows = list(reader)
         runs, aggregates = p.matched(rows)
         self.assertEqual(runs, info["matched_runs"])
-        self.assertEqual(info["status_counts"], dict(ok=22, pending=1, not_submitted=1))
+        self.assertEqual(info["status_counts"], dict(ok=24))
         self.assertEqual(info["marker_calls"], sum(int(r["n"]) for r in rows if r["status"] == "ok"))
         self.assertEqual(tuple(aggregates), p.TOOLS)
-        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106+2069)
-        self.assertEqual(tuple(runs), longest.r.RUNS)
+        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106+2069+int(rows[20]["matches"]))
+        self.assertEqual(tuple(runs), longest.RUNS)
         self.assertEqual([(x["run"], x["tool"]) for x in rows],
                          [(run, tool) for run in longest.RUNS for tool in p.TOOLS])
-        for row in rows:
-            if row["status"] in ("pending", "not_submitted"):
-                metadata = {"run", "tool", "trial", "status", "reference_comparison", "job"}
-                self.assertTrue(all(not v for k, v in row.items() if k not in metadata))
+        self.assertTrue(all(row["status"] == "ok" for row in rows))
         body = (p.plan.ROOT / p.FILES[2]).read_text().split("<!-- results -->")[1].strip()
         with (p.EVIDENCE/"phase1_longest.tsv").open() as f:
             selected = list(csv.DictReader(f, delimiter="\t"))
         self.assertEqual(body, longest.tables(rows, selected))
         tables = [block.splitlines() for block in body.split("\n\n") if block.startswith("|")]
-        self.assertEqual([len(t)-2 for t in tables], [4, 3, 20, 15, 2, 2])
-        for i, (table, width) in enumerate(zip(tables, (15, 14, 17, 16, 17, 16), strict=True)):
+        self.assertEqual([len(t)-2 for t in tables], [4, 3, 24, 18])
+        self.assertNotIn("集計外", body)
+        for i, (table, width) in enumerate(zip(tables, (15, 14, 17, 16), strict=True)):
             self.assertIn("|F1 90 %|F1 95 %|", table[0])
             self.assertTrue(all(line.count("|") == width+1 for line in table))
             self.assertEqual("|適正対 %|秒|群 RSS GiB|" in table[0], i % 2 == 0)
             self.assertEqual("|削減数|削減率 %|" in table[0], i % 2 == 1)
+            self.assertEqual(sum("SRR10584696†" in line for line in table), (0, 0, 4, 3)[i])
             for line in table[2:]:
-                self.assertEqual("SRR10584696" in line, i >= 4)
                 self.assertEqual("最長" in line or "代表" in line, i % 2 == 1)
         mintx = [r for r in rows if r["run"] in runs and r["tool"] == "mintx-v3"]
         summary = tables[0][2].split("|")
@@ -143,8 +141,14 @@ class Completeness(unittest.TestCase):
                                       for k in ("matches", "records", "partial")])
         group = sum(int(r["sampled_group_rss_bytes"]) for r in mintx)
         self.assertEqual(summary[10], f"{group/len(mintx)/2**30:.2f}")
-        for line, row in zip(tables[2][2:]+tables[4][2:], (r for r in rows if r["status"] == "ok"), strict=True):
+        for line, row in zip(tables[2][2:], rows, strict=True):
             self.assertEqual(line.split("|")[12], f"{int(row['sampled_group_rss_bytes'])/2**30:.2f}")
+        for line, row in zip(tables[3][2:], selected, strict=True):
+            parent, = [x for x in rows if x["run"] == row["run"] and
+                       longest.DERIVED.get(x["tool"]) == row["tool"]]
+            n = int(parent["records"])
+            removed = n-int(row["records"])
+            self.assertEqual(line.split("|")[8:10], [str(removed), f"{100*removed/n:.2f}"])
 
     def test_transfer_checks_exact_bytes_even_on_cache_hit(self):
         unit = p.selected(p.RICE, "mintx-v3")
