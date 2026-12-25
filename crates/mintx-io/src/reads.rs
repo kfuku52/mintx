@@ -221,7 +221,7 @@ impl Reads {
             .then_some(fragment))
     }
 
-    /// Like [`Self::next_fragment`], reusing storage for buffered FASTQ reads.
+    /// Like [`Self::next_fragment`], reusing storage for buffered FASTQ and SRA reads.
     /// Only use the contents of `fragment` when this returns `Ok(true)`.
     pub fn next_fragment_into(&mut self, fragment: &mut Fragment) -> Result<bool> {
         self.read_into(true, fragment)
@@ -246,13 +246,12 @@ impl Reads {
         match &mut self.data {
             Data::Exhausted => return Ok(false),
             Data::Sra(reader) => {
-                let Some(next) = reader.next(with_quality)? else {
+                if !reader.next_into(with_quality, fragment)? {
                     // Release VDB blocks before graph construction or consensus
                     // continues with the buffered records.
                     self.data = Data::Exhausted;
                     return Ok(false);
-                };
-                *fragment = next;
+                }
             }
             Data::Bam(reader) => {
                 let Some(next) = reader.next(&mut self.counts)? else {

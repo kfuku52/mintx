@@ -2,11 +2,12 @@
 //! keeping singletons and omitting empty or technical segments.
 pub(super) mod vdb;
 
-use std::{ops::Range, path::Path};
+use std::{fmt::Write, ops::Range, path::Path};
 
 use anyhow::{ensure, Context, Result};
 
 use super::{Fragment, Record};
+use crate::normalize_base;
 use vdb::{Column, Cursor};
 
 pub(super) struct Sra {
@@ -45,24 +46,24 @@ impl Sra {
         })
     }
 
-    pub fn next(&mut self, with_quality: bool) -> Result<Option<Fragment>> {
+    pub fn next_into(&mut self, with_quality: bool, fragment: &mut Fragment) -> Result<bool> {
         while let Some(row) = self.rows.next() {
-            if let Some(fragment) = self
-                .spot(row, with_quality)
+            if self
+                .spot(row, with_quality, fragment)
                 .with_context(|| format!("SRA spot {row}"))?
             {
-                return Ok(Some(fragment));
+                return Ok(true);
             }
         }
-        Ok(None)
+        Ok(false)
     }
 
-    fn spot(&mut self, row: i64, with_quality: bool) -> Result<Option<Fragment>> {
+    fn spot(&mut self, row: i64, with_quality: bool, fragment: &mut Fragment) -> Result<bool> {
         let starts = self.start.cell(&mut self.cursor, row, 32)?;
         let lengths = self.length.cell(&mut self.cursor, row, 32)?;
         let types = self.kind.cell(&mut self.cursor, row, 8)?;
         let [left, right] = biological_reads(decode_u32(starts), decode_u32(lengths), types)?;
-        let Some(left) = left else { return Ok(None) };
+        let Some(left) = left else { return Ok(false) };
         let bases = self.read.cell(&mut self.cursor, row, 8)?;
         let quality = if with_quality {
             let q = self.quality.cell(&mut self.cursor, row, 8)?;
@@ -71,32 +72,45 @@ impl Sra {
         } else {
             None
         };
-        let record = |range: Range<usize>| -> Result<Record> {
-            // Normalize as we copy the cell, without scanning each mate again.
+        let id = (self.emit_ids && with_quality).then_some(row);
+        let fill = |record: &mut Record, range: Range<usize>| {
             let seq = bases
                 .get(range.clone())
-                .context("read extends beyond READ")?
-                .iter()
-                .map(|b| match b.to_ascii_uppercase() {
-                    b'U' => b'T',
-                    base => base,
-                })
-                .collect();
-            Ok(Record {
-                id: if self.emit_ids && with_quality {
-                    row.to_string()
-                } else {
-                    String::new()
-                },
-                seq,
-                qual: quality.map(|q| q[range].to_vec()),
-            })
+                .context("read extends beyond READ")?;
+            fill_record(record, id, seq, quality.map(|q| &q[range]))
         };
-        Ok(Some(Fragment {
-            left: record(left)?,
-            right: right.map(record).transpose()?,
-        }))
+        fill(&mut fragment.left, left)?;
+        if let Some(right) = right {
+            fill(fragment.right.get_or_insert_with(Record::default), right)?;
+        } else {
+            fragment.right = None;
+        }
+        Ok(true)
     }
+}
+
+fn fill_record(
+    record: &mut Record,
+    id: Option<i64>,
+    bases: &[u8],
+    quality: Option<&[u8]>,
+) -> Result<()> {
+    record.id.clear();
+    if let Some(id) = id {
+        write!(record.id, "{id}")?;
+    }
+    record.seq.resize(bases.len(), 0);
+    for (out, &base) in record.seq.iter_mut().zip(bases) {
+        *out = normalize_base(base);
+    }
+    if let Some(quality) = quality {
+        let qual = record.qual.get_or_insert_with(Vec::new);
+        qual.clear();
+        qual.extend_from_slice(quality);
+    } else {
+        record.qual = None;
+    }
+    Ok(())
 }
 
 // VDB U32 cells are in native byte order and may be unaligned.
@@ -138,7 +152,31 @@ fn biological_reads(
 
 #[cfg(test)]
 mod tests {
+    use super::{fill_record, Record};
     use std::ops::Range;
+
+    #[test]
+    fn reused_record_replaces_bases_qualities_and_optional_id() -> anyhow::Result<()> {
+        let mut read = Record::default();
+        fill_record(&mut read, Some(123), b"aaaa", Some(b"IIII"))?;
+        let seq = read.seq.as_ptr();
+        let qual = read.qual.as_ref().unwrap().as_ptr();
+        fill_record(&mut read, Some(42), b"cu", Some(b"!?"))?;
+        assert_eq!(read.id, "42");
+        assert_eq!(read.seq, b"CT");
+        assert_eq!(read.seq.as_ptr(), seq);
+        assert_eq!(read.qual.as_deref(), Some(&b"!?"[..]));
+        assert_eq!(read.qual.as_ref().unwrap().as_ptr(), qual);
+
+        fill_record(&mut read, None, b"n", Some(b"#"))?;
+        assert!(read.id.is_empty());
+        assert_eq!(read.qual.as_deref(), Some(&b"#"[..]));
+        fill_record(&mut read, None, b"Ug", None)?;
+        assert_eq!(read.seq, b"TG");
+        assert!(read.qual.is_none());
+        Ok(())
+    }
+
     fn biological_reads(
         starts: &[u32],
         lengths: &[u32],
