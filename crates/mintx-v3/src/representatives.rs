@@ -180,6 +180,21 @@ pub(crate) fn orf_aa(sequence: &[u8], code: GeneticCode, starts: OrfStarts) -> u
     (cds(sequence, Strand::Both, Rules { code, starts }).len() / 3).saturating_sub(1)
 }
 
+/// Translate the same complete CDS used for map lengths, including strand ties.
+pub(crate) fn protein(sequence: &[u8], code: GeneticCode, starts: OrfStarts) -> String {
+    let coding = cds(sequence, Strand::Both, Rules { code, starts });
+    if coding.is_empty() {
+        return String::new();
+    }
+    // Alternative initiators encode M. Only the final stop is omitted.
+    let mut aa = String::with_capacity(coding.len() / 3 - 1);
+    aa.push('M');
+    for codon in coding[3..coding.len() - 3].as_chunks::<3>().0 {
+        aa.push(code.translate(codon).unwrap() as char);
+    }
+    aa
+}
+
 pub(crate) fn select(
     g: &Compact,
     tx: &[Transcript],

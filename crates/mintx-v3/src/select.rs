@@ -10,6 +10,9 @@ use crate::long::quant::LONG_HEADER;
 use crate::output::{atomic, fasta_record, CONFIDENCE_HEADER};
 use crate::quant::{Membership, QUANT_HEADER};
 
+mod protein;
+pub use protein::ProteinFilter;
+
 /// Eligibility rule applied before the ranked prefix limits.
 pub enum Filter<'a> {
     All,
@@ -24,6 +27,7 @@ struct Candidate {
     support: f64,
     eligible: bool,
     reason: &'static str,
+    witness: Option<Box<str>>,
 }
 
 fn sufficient_depth(depth: f64, reference: f64) -> bool {
@@ -51,7 +55,11 @@ fn sufficient_depth(depth: f64, reference: f64) -> bool {
     3 * d * 10u128.pow((dp - common) as u32) >= 2 * r * 10u128.pow((rp - common) as u32)
 }
 
-fn apply_coding_map(path: &Path, candidates: &mut [Candidate]) -> Result<()> {
+fn apply_coding_map(
+    path: &Path,
+    candidates: &mut [Candidate],
+    protein: Option<ProteinFilter<'_>>,
+) -> Result<()> {
     let mut orfs = vec![0; candidates.len()];
     let members = Membership::read_map(
         path,
@@ -63,8 +71,9 @@ fn apply_coding_map(path: &Path, candidates: &mut [Candidate]) -> Result<()> {
         let tx = &candidates[i];
         let length = tx.sequence.len();
         let aa = orfs[i];
+        // Protein mode checks the exact length against the translated sequence.
         ensure!(
-            aa <= length / 3,
+            protein.is_some() || aa <= length / 3,
             "orf_aa exceeds transcript length for {}",
             tx.id
         );
@@ -99,7 +108,35 @@ fn apply_coding_map(path: &Path, candidates: &mut [Candidate]) -> Result<()> {
         candidates[i].eligible = eligible;
         candidates[i].reason = reason;
     }
+    if let Some(filter) = protein {
+        filter.apply(candidates, &members, &orfs)?;
+    }
     Ok(())
+}
+
+fn parse_score(field: &str, metric: &str, id: &str) -> Result<f64> {
+    let value = field
+        .parse::<f64>()
+        .with_context(|| format!("invalid {metric} for {id}"))?;
+    ensure!(
+        value.is_finite() && value >= 0.,
+        "invalid {metric} for {id}"
+    );
+    Ok(value)
+}
+
+fn fragment_evidence(fields: &[&str], reads: f64, id: &str) -> Result<(u64, u64)> {
+    let unique = fields[0]
+        .parse::<u64>()
+        .with_context(|| format!("invalid unique count for {id}"))?;
+    let ambiguous = fields[1]
+        .parse::<u64>()
+        .with_context(|| format!("invalid ambiguous count for {id}"))?;
+    ensure!(
+        unique != 0 || ambiguous != 0 || reads == 0.0,
+        "nonzero count without fragment evidence for {id}"
+    );
+    Ok((unique, ambiguous))
 }
 
 /// Write the longest prefix satisfying both limits, in descending support order.
@@ -160,16 +197,42 @@ pub fn select_with_filter(
     max_records: Option<usize>,
     filter: Filter<'_>,
 ) -> Result<(usize, usize)> {
+    select_with_options(
+        transcripts,
+        support,
+        output,
+        ranking,
+        (max_bases, max_records),
+        filter,
+        None,
+    )
+}
+
+/// Optionally refine coding-map eligibility before applying (base, record) limits.
+pub fn select_with_options(
+    transcripts: &Path,
+    support: &Path,
+    output: &Path,
+    ranking: Option<&Path>,
+    (max_bases, max_records): (Option<usize>, Option<usize>),
+    filter: Filter<'_>,
+    protein: Option<ProteinFilter<'_>>,
+) -> Result<(usize, usize)> {
     let (require_fragment_support, coding_map) = match filter {
         Filter::All => (false, None),
         Filter::FragmentSupport => (true, None),
         Filter::Coding(path) => (false, Some(path)),
     };
+    ensure!(
+        protein.is_none() || coding_map.is_some(),
+        "--protein-filter requires --coding-map"
+    );
     validate_paths(
         &[
             ("transcripts", Some(transcripts)),
             ("support", Some(support)),
             ("coding-map", coding_map),
+            ("fragment-counts", protein.and_then(|p| p.fragment_counts)),
         ],
         &[("output", Some(output)), ("ranking", ranking)],
         None,
@@ -211,24 +274,9 @@ pub fn select_with_filter(
                 "invalid segment or bridge count for {id}"
             );
         }
-        let score = fields[column]
-            .parse::<f64>()
-            .with_context(|| format!("invalid {metric} for {id}"))?;
-        ensure!(
-            score.is_finite() && score >= 0.,
-            "invalid {metric} for {id}"
-        );
+        let score = parse_score(fields[column], metric, id)?;
         let eligible = if require_fragment_support {
-            let unique = fields[column + 1]
-                .parse::<u64>()
-                .with_context(|| format!("invalid unique count for {id}"))?;
-            let ambiguous = fields[column + 2]
-                .parse::<u64>()
-                .with_context(|| format!("invalid ambiguous count for {id}"))?;
-            ensure!(
-                unique != 0 || ambiguous != 0 || score == 0.0,
-                "nonzero count without fragment evidence for {id}"
-            );
+            let (unique, ambiguous) = fragment_evidence(&fields[column + 1..], score, id)?;
             unique != 0 || ambiguous != 0
         } else {
             true
@@ -261,6 +309,7 @@ pub fn select_with_filter(
             support: score,
             eligible,
             reason: "",
+            witness: None,
         });
     }
     ensure!(
@@ -269,7 +318,7 @@ pub fn select_with_filter(
     );
     drop(scores);
     if let Some(path) = coding_map {
-        apply_coding_map(path, &mut candidates)?;
+        apply_coding_map(path, &mut candidates, protein)?;
     }
     candidates.sort_by(|a, b| {
         b.eligible
@@ -287,7 +336,9 @@ pub fn select_with_filter(
     }
     if let Some(path) = ranking {
         atomic(path, |out| {
-            let suffix = if coding_map.is_some() {
+            let suffix = if protein.is_some() {
+                "\teligible\treason\tprotein_witness"
+            } else if coding_map.is_some() {
                 "\teligible\treason"
             } else if require_fragment_support {
                 "\teligible"
@@ -314,6 +365,9 @@ pub fn select_with_filter(
                         "max_bases"
                     };
                     write!(out, "\t{}\t{reason}", tx.eligible)?;
+                    if protein.is_some() {
+                        write!(out, "\t{}", tx.witness.as_deref().unwrap_or(""))?;
+                    }
                 } else if require_fragment_support {
                     write!(out, "\t{}", tx.eligible)?;
                 }

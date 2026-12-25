@@ -229,6 +229,20 @@ enum Command {
             conflicts_with = "require_fragment_support"
         )]
         coding_map: Option<PathBuf>,
+        /// Filter redundant proteins and retain well-covered partial coding representatives.
+        /// Ranking includes the retained witness ID for each redundant protein.
+        #[arg(long, requires = "coding_map")]
+        protein_filter: bool,
+        /// NCBI genetic code used to build the coding map (default 1).
+        #[arg(long, requires = "protein_filter")]
+        genetic_code: Option<mintx_v3::representatives::GeneticCode>,
+        /// ORF starts used for the map (default atg for code 1, table otherwise).
+        #[arg(long, requires = "protein_filter", value_name = "atg|table")]
+        orf_starts: Option<mintx_v3::representatives::OrfStarts>,
+        /// Full short-read quantification to prioritize proteins and require
+        /// unique support and at least 1/4 of the group count peak for additional members.
+        #[arg(long, requires = "protein_filter", value_name = "TSV[.gz]")]
+        fragment_counts: Option<PathBuf>,
         /// Stop before the next full transcript would exceed this many bases.
         #[arg(long)]
         max_bases: Option<usize>,
@@ -327,10 +341,14 @@ fn main() -> Result<()> {
             ranking,
             require_fragment_support,
             coding_map,
+            protein_filter,
+            genetic_code,
+            orf_starts,
+            fragment_counts,
             max_bases,
             max_records,
         } => {
-            use mintx_v3::select::{select_with_filter, Filter};
+            use mintx_v3::select::{select_with_options, Filter, ProteinFilter};
             let filter = if let Some(path) = coding_map.as_deref() {
                 Filter::Coding(path)
             } else if require_fragment_support {
@@ -338,14 +356,19 @@ fn main() -> Result<()> {
             } else {
                 Filter::All
             };
-            let (records, bases) = select_with_filter(
+            let code = genetic_code.unwrap_or_default();
+            let (records, bases) = select_with_options(
                 &transcripts,
                 &support,
                 &output,
                 ranking.as_deref(),
-                max_bases,
-                max_records,
+                (max_bases, max_records),
                 filter,
+                protein_filter.then(|| ProteinFilter {
+                    code,
+                    starts: orf_starts.unwrap_or_else(|| code.default_starts()),
+                    fragment_counts: fragment_counts.as_deref(),
+                }),
             )?;
             eprintln!("mintx select: {records} transcripts, {bases} bases");
             Ok(())

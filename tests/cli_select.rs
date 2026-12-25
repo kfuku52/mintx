@@ -406,3 +406,339 @@ fn coding_requires_matching_confidence_and_leaves_legacy_depth_ranking_unchanged
     assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), rank);
     assert_eq!(ids(&d.join("subset.fa")), ["a"]);
 }
+
+const PROTEIN: &[&str] = &[
+    "--protein-filter",
+    "--coding-map",
+    "map.tsv",
+    "--ranking",
+    "rank.tsv",
+];
+
+fn sequences(dir: &Path, rows: &[(&str, &str, &str, usize, &str)]) {
+    let mut fasta = String::new();
+    let mut metadata = Vec::new();
+    for &(id, rep, seq, aa, depth) in rows {
+        fasta.push_str(&format!(">{id}\n{seq}\n"));
+        metadata.push((id, rep, seq.len(), aa, depth));
+    }
+    catalog(dir, &metadata);
+    fs::write(dir.join("all.fa"), fasta).unwrap();
+}
+
+fn coding(codon: &str, aa: usize) -> String {
+    format!("ATG{}TAA", codon.repeat(aa - 1))
+}
+
+fn protein_rank(dir: &Path, extra: &[&str]) -> String {
+    let out = select(dir, &[PROTEIN, extra].concat());
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::read_to_string(dir.join("rank.tsv")).unwrap()
+}
+
+#[test]
+fn proteins_use_direct_witnesses_and_only_exact_matches_across_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let rep = coding("GCT", 100);
+    let variant = |n| {
+        format!(
+            "ATG{}{}TAA{}",
+            "GCT".repeat(99 - n),
+            "GGT".repeat(n),
+            "N".repeat(20)
+        )
+    };
+    sequences(
+        d,
+        &[
+            ("weak", "weak", &rep, 100, "11"),
+            (
+                "syn",
+                "rep",
+                &format!("{}{}", coding("GCC", 100), "C".repeat(20)),
+                100,
+                "20",
+            ),
+            ("long", "rep", &coding("GCT", 110), 110, "18"),
+            ("near", "rep", &variant(5), 100, "15"),
+            ("far", "rep", &variant(6), 100, "14"),
+            ("rep", "rep", &rep, 100, "12"),
+            ("tie", "tie", &rep, 100, "12"),
+            ("other", "other", &variant(4), 100, "12"),
+            ("alt", "rep", &coding("GAC", 101), 101, "8"),
+            ("same", "rep", &rep, 100, "30"),
+        ],
+    );
+    let rank = protein_rank(d, &[]);
+    // "far" is 99% similar to the discarded "near", but only 94% to the retained rep.
+    assert_eq!(ids(&d.join("subset.fa")), ["far", "rep", "other", "alt"]);
+    assert_eq!(
+        rank,
+        "\
+        rank\ttranscript\tlength\tmean_depth\tselected\teligible\treason\tprotein_witness\n\
+        1\tfar\t323\t14.000000\ttrue\ttrue\tmember_length_difference\t\n\
+        2\trep\t303\t12.000000\ttrue\ttrue\trepresentative_orf\t\n\
+        3\tother\t323\t12.000000\ttrue\ttrue\trepresentative_orf\t\n\
+        4\talt\t306\t8.000000\ttrue\ttrue\tmember_different_orf\t\n\
+        5\tsame\t303\t30.000000\tfalse\tfalse\tmember_same_orf_similar_length\t\n\
+        6\tsyn\t323\t20.000000\tfalse\tfalse\tprotein_identical\trep\n\
+        7\tlong\t333\t18.000000\tfalse\tfalse\tprotein_contained\trep\n\
+        8\tnear\t323\t15.000000\tfalse\tfalse\tprotein_similar\trep\n\
+        9\ttie\t303\t12.000000\tfalse\tfalse\tprotein_identical\trep\n\
+        10\tweak\t303\t11.000000\tfalse\tfalse\tprotein_identical\trep\n"
+    );
+    for (flag, cap, reason) in [
+        ("--max-records", "2", "max_records"),
+        ("--max-bases", "626", "max_bases"),
+    ] {
+        let rank = protein_rank(d, &[flag, cap]);
+        assert_eq!(ids(&d.join("subset.fa")), ["far", "rep"]);
+        assert!(rank.contains(&format!(
+            "3\tother\t323\t12.000000\tfalse\ttrue\t{reason}\t\n"
+        )));
+    }
+}
+
+#[test]
+fn protein_translation_matches_assembly_starts_stops_and_strand_ties() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let reverse =
+        |s: &str| String::from_utf8(mintx_kmer::reverse_complement_sequence(s.as_bytes())).unwrap();
+    let ciliate = reverse(&format!("ATGTAATAG{}TGA", "GCT".repeat(97)));
+    let synonymous = format!("ATGCAACAG{}TGA", "GCC".repeat(97));
+    sequences(
+        d,
+        &[
+            ("rev", "rev", &ciliate, 100, "5"),
+            ("syn", "syn", &synonymous, 100, "4"),
+        ],
+    );
+    let out = select(d, PROTEIN);
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("orf_aa mismatch for rev")
+            && error.contains("--genetic-code 1 --orf-starts atg"),
+        "{error}"
+    );
+    assert!(!d.join("rank.tsv").exists() && !d.join("subset.fa").exists());
+    assert!(protein_rank(d, &["--genetic-code", "6"]).contains("protein_identical\trev\n"));
+
+    let canonical = coding("GCT", 100);
+    let both = format!("CTG{}NNN{}", &canonical[3..], reverse(&coding("GGT", 100)));
+    sequences(
+        d,
+        &[
+            ("both", "both", &both, 100, "3"),
+            ("atg", "atg", &canonical, 100, "3"),
+        ],
+    );
+    assert!(protein_rank(d, &["--orf-starts", "table"]).contains("protein_identical\tboth\n"));
+    assert!(protein_rank(d, &["--genetic-code", "11"]).contains("protein_identical\tboth\n"));
+    protein_rank(d, &["--genetic-code", "11", "--orf-starts", "atg"]);
+    assert_eq!(ids(&d.join("subset.fa")), ["both", "atg"]);
+
+    let dual = format!("ATG{}TGAGCTTGA", "GCT".repeat(99));
+    sequences(
+        d,
+        &[
+            ("dual", "dual", &dual, 102, "2"),
+            ("trp", "trp", &dual.replace("TGAGCT", "TGGGCT"), 102, "1"),
+        ],
+    );
+    assert!(protein_rank(d, &["--genetic-code", "27"]).contains("protein_identical\tdual\n"));
+}
+
+#[test]
+fn partial_protection_requires_a_single_open_frame_on_either_strand() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let open = "GCT".repeat(100);
+    let interrupted = format!("{}N{}", "GCT".repeat(60), "GCT".repeat(60));
+    sequences(
+        d,
+        &[
+            (
+                "terminal",
+                "terminal",
+                &format!("ATG{}", "GCT".repeat(99)),
+                0,
+                "5",
+            ),
+            ("reverse", "reverse", &"TAA".repeat(100), 0, "5"),
+            (
+                "enough",
+                "enough",
+                &format!("{}{open}", "N".repeat(33)),
+                0,
+                "5",
+            ),
+            ("short", "short", &open[..299], 0, "5"),
+            ("shallow", "shallow", &open, 0, "4.999999"),
+            (
+                "little",
+                "little",
+                &format!("{}{open}", "N".repeat(34)),
+                0,
+                "5",
+            ),
+            ("split", "split", &interrupted, 0, "5"),
+            ("member", "terminal", &open, 0, "12"),
+            ("dual", "dual", &format!("TTA{}", "TGA".repeat(99)), 0, "5"),
+        ],
+    );
+    assert!(select(d, CODING).status.success());
+    assert_eq!(fs::read(d.join("subset.fa")).unwrap(), b"");
+    let rank = protein_rank(d, &[]);
+    assert_eq!(rank.matches("representative_partial_orf").count(), 3);
+    assert_eq!(ids(&d.join("subset.fa")), ["terminal", "reverse", "enough"]);
+    protein_rank(d, &["--genetic-code", "27"]);
+    assert_eq!(
+        ids(&d.join("subset.fa")),
+        ["terminal", "reverse", "enough", "dual"]
+    );
+}
+
+#[test]
+fn fragment_counts_choose_first_protein_and_gate_additions_against_eligible_peak() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let variant = |n: usize| format!("ATG{}GGT{}TAA", "GCT".repeat(50), "GCT".repeat(n - 52));
+    sequences(
+        d,
+        &[
+            ("rep", "rep", &coding("GCT", 100), 100, "12"),
+            ("long", "rep", &variant(120), 120, "10"),
+            ("part", "rep", &variant(105), 105, "10"),
+            ("quarter", "rep", &coding("GGT", 101), 101, "9"),
+            ("low", "rep", &coding("CCC", 108), 108, "8"),
+            ("shared", "rep", &coding("GAC", 107), 107, "8"),
+            ("excluded", "rep", &coding("AGC", 100), 100, "12"),
+        ],
+    );
+    let rows = format!(
+        "{COUNTS}\
+        excluded\t303\t200\t100\t60\t60\t0\n\
+        shared\t324\t222\t10\t9\t0\t9\n\
+        low\t327\t300\t10\t2.999999\t1\t2\n\
+        quarter\t306\t250\t10\t3\t1\t2\n\
+        part\t318\t250\t10\t5\t1\t4\n\
+        long\t363\t255\t10\t8\t1\t7\n\
+        rep\t303\t200\t10\t12\t1\t11\n"
+    );
+    assert!(protein_rank(d, &[]).contains("protein_similar\trep\n"));
+    // 120^4 * 9 beats 100^4 * 13. A supported length variant survives the
+    // longer-denominator LCS test, but an exact substring still collapses.
+    for unique in [true, false] {
+        let counts = if unique {
+            rows.clone()
+        } else {
+            rows.replace("8\t1\t7", "8\t0\t8")
+        };
+        let file = fs::File::create(d.join("counts.gz")).unwrap();
+        let mut gz = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+        gz.write_all(counts.as_bytes()).unwrap();
+        gz.finish().unwrap();
+        let rank = protein_rank(d, &["--fragment-counts", "counts.gz"]);
+        if unique {
+            assert_eq!(ids(&d.join("subset.fa")), ["rep", "long", "quarter"]);
+        } else {
+            assert_eq!(ids(&d.join("subset.fa")), ["long", "quarter"]);
+            assert!(rank.contains("protein_similar\tlong\n"));
+        }
+        assert!(rank.contains("protein_contained\tlong\n"));
+        assert!(rank.contains("member_low_fragment_count\t\n"));
+        assert!(rank.contains("member_no_unique_fragments\t\n"));
+        assert!(rank.contains("member_same_orf_similar_length\t\n"));
+    }
+}
+
+#[test]
+fn fitted_priority_stays_ordered_for_large_finite_counts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let seq = coding("GCT", 100);
+    sequences(
+        d,
+        &[("a", "a", &seq, 100, "12"), ("b", "b", &seq, 100, "9")],
+    );
+    fs::write(
+        d.join("counts"),
+        format!("{COUNTS}a\t303\t1\t1\t1e308\t1\t0\nb\t303\t1\t1\t1.1e308\t1\t0\n"),
+    )
+    .unwrap();
+    let rank = protein_rank(d, &["--fragment-counts", "counts"]);
+    assert_eq!(ids(&d.join("subset.fa")), ["b"]);
+    assert!(rank.contains("protein_identical\tb\n"));
+}
+
+#[test]
+fn protein_options_and_full_inputs_are_validated_before_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 0, "0")]);
+    let counts = format!("{COUNTS}a\t5\t1\t0\t0\t0\t1\nb\t4\t1\t1\t1\t1\t0\n");
+    let quant = ["--fragment-counts", "counts"];
+    let args = [PROTEIN, &quant].concat();
+    let reject = |args: &[&str]| {
+        let out = select(d, args);
+        assert!(!out.status.success(), "{args:?}");
+        assert_eq!(fs::read_to_string(d.join("subset.fa")).unwrap(), "old");
+        assert_eq!(fs::read_to_string(d.join("rank.tsv")).unwrap(), "old rank");
+    };
+    fs::write(d.join("subset.fa"), "old").unwrap();
+    fs::write(d.join("rank.tsv"), "old rank").unwrap();
+    fs::write(d.join("counts"), &counts).unwrap();
+    reject(&["--protein-filter"]);
+    for flag in [["--genetic-code", "6"], ["--orf-starts", "table"], quant] {
+        reject(&[CODING, &flag].concat());
+    }
+    reject(&[PROTEIN, &["--require-fragment-support"]].concat());
+    fs::hard_link(d.join("counts"), d.join("alias")).unwrap();
+    reject(&[
+        "--coding-map",
+        "map.tsv",
+        "--protein-filter",
+        "--fragment-counts",
+        "counts",
+        "--ranking",
+        "alias",
+    ]);
+    fs::hard_link(d.join("subset.fa"), d.join("out_alias")).unwrap();
+    let alias = select(d, &[PROTEIN, &["--fragment-counts", "out_alias"]].concat());
+    assert!(!alias.status.success() && String::from_utf8_lossy(&alias.stderr).contains("aliases"));
+    assert_eq!(fs::read_to_string(d.join("counts")).unwrap(), counts);
+    let prefix = format!("{COUNTS}a\t5\t1\t0\t0\t0\t1\n");
+    for row in [
+        "",
+        "a\t5\t1\t0\t0\t0\t0",
+        "x\t4\t1\t1\t1\t1\t0",
+        "b\t5\t1\t1\t1\t1\t0",
+        "b\t4\t1\t0\t1\t1",
+        "b\t4\tNaN\t1\t1\t1\t0",
+        "b\t4\t0\t1\t1\t1\t0",
+        "b\t4\t1\t-1\t1\t1\t0",
+        "b\t4\t1\t1\tinf\t1\t0",
+        "b\t4\t1\t1\t1\t-1\t0",
+        "b\t4\t1\t1\t1\t1\tx",
+        "b\t4\t1\t1\t1\t0\t0",
+        "b\t4\t1\t0\t0\t1\t0",
+    ] {
+        fs::write(d.join("counts"), format!("{prefix}{row}")).unwrap();
+        reject(&args);
+    }
+    fs::write(d.join("counts"), DEPTH).unwrap();
+    reject(&args);
+    fs::write(d.join("counts"), &counts).unwrap();
+    fs::write(d.join("support.tsv"), counts).unwrap();
+    reject(PROTEIN);
+    // Check the saved ORF length even for an ineligible member.
+    catalog(d, &[("a", "a", 5, 0, "10"), ("b", "a", 4, 1, "0")]);
+    reject(&args);
+}
