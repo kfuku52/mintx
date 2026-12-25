@@ -105,6 +105,10 @@ class Completeness(unittest.TestCase):
         rows = list(reader)
         runs, aggregates = p.matched(rows)
         self.assertEqual(runs, info["matched_runs"])
+        self.assertEqual(info["status_counts"], dict(ok=23, pending=1, not_submitted=1))
+        self.assertEqual(info["marker_calls"], sum(int(r["n"]) for r in rows if r["status"] == "ok"))
+        self.assertEqual(list(aggregates), ["mintx-v3", p.REP, *p.TOOLS[1:]])
+        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106)
         for row in rows:
             if row["status"] in ("pending", "not_submitted"):
                 metadata = {"run", "tool", "trial", "status", "reference_comparison", "job"}
@@ -123,7 +127,10 @@ class Completeness(unittest.TestCase):
         group = sum(int(r["sampled_group_rss_bytes"]) for r in mintx)
         self.assertEqual(summary[10], f"{group/len(mintx)/2**30:.2f}")
         for line, row in zip(tables[1][2:], (r for r in rows if r["status"] == "ok"), strict=True):
-            self.assertEqual(line.split("|")[11], f"{int(row['sampled_group_rss_bytes'])/2**30:.2f}")
+            if row["tool"] == p.REP:
+                self.assertEqual(line.split("|")[10:12], ["—", "—"])
+            else:
+                self.assertEqual(line.split("|")[11], f"{int(row['sampled_group_rss_bytes'])/2**30:.2f}")
 
     def test_transfer_checks_exact_bytes_even_on_cache_hit(self):
         unit = p.selected(p.RICE, "mintx-v3")

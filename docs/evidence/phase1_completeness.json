@@ -5,7 +5,10 @@
     "bench/test_phase1_completeness.py",
     "docs/phase1_completeness.md",
     "docs/evidence/phase1_completeness.tsv",
-    "docs/evidence/phase1_completeness.json"
+    "docs/evidence/phase1_completeness.json",
+    "bench/phase1_representatives.py",
+    "bench/test_phase1_representatives.py",
+    "docs/evidence/phase1_representatives.json"
   ],
   "version": "0.5.1",
   "asof": "2026-12-25T16:38:11+09:00",
@@ -34,7 +37,7 @@
   "lineage_date": "2026-05-13",
   "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
   "n": 125,
-  "tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04",
+  "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
   "commands": [
     "cargo build --release --locked --offline --bin mintx -j 2",
     "curl -q -fsS https://busco-data.s3.amazonaws.com/file_versions.tsv -o <versions>",
@@ -43,10 +46,12 @@
     "python3 -BS bench/phase1_completeness.py <work>",
     "mintx completeness -i <full.fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
     "python3 -BS -m unittest discover -s bench -p test_phase1_completeness.py",
-    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2"
+    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2",
+    "python3 -BS bench/phase1_representatives.py <work> <minimap2>",
+    "python3 -BS -m unittest discover -s bench -p test_phase1_representatives.py"
   ],
   "status_counts": {
-    "ok": 18,
+    "ok": 23,
     "pending": 1,
     "not_submitted": 1
   },
@@ -77,6 +82,11 @@
     ],
     "rss_gib": "sampled_group_rss_bytes / 2^30"
   },
-  "marker_calls": 2250,
-  "evidence": "Rice .1, other eukaryotes .3. Exit 0, ready/accepted/ack agree, staged ZIP absent. Mounted QNAP receipt, ZIP, manifest, members, QC and exact local FASTA verified. Both F1 values verified against one-to-one counts. All full marker IDs and S/D/F/M recounts agree with native summaries."
+  "marker_calls": 2875,
+  "evidence": "Rice .1, other eukaryotes .3. Exit 0, ready/accepted/ack agree, staged ZIP absent. Mounted QNAP receipt, ZIP, manifest, members, QC and exact local FASTA verified. Both F1 values verified against one-to-one counts. All full marker IDs and S/D/F/M recounts agree with native summaries. Five paired subsets from graph replays with byte-identical primary FASTAs. Representative rows have no Linux job or resource measurements.",
+  "representatives": {
+    "file": "docs/evidence/phase1_representatives.json",
+    "sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
+    "parent_tsv_sha256": "f3e47925bbc89cbe6097e757b81a73edbd2546611eda59598c3a3ff06e3efb04"
+  }
 }

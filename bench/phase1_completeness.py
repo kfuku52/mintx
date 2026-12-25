@@ -28,6 +28,7 @@ CHECKPOINT = json.loads((EVIDENCE / "phase1_single.json").read_bytes())
 FROZEN = json.loads(plan.LOCK.read_bytes())
 PANEL = {r["run"]: r for r in FROZEN["samples"] if r["group"] == "eukaryote"}
 TOOLS = ("mintx-v3", "translig", "rnaspades", "rnabloom")
+REP = "mintx-representative"
 RICE = "SRR12023559"
 CILIATE = "SRR26924267"
 VERSION = "0.5.1"
@@ -102,7 +103,7 @@ def metadata(root, pin):
     return dict(jobs=jobs, receipts=receipts)
 
 
-def archive(root, record, cached):
+def archive(root, record, cached, replay=False):
     mounted = mount()
     directory(root)
     meta = record["meta"]
@@ -128,9 +129,14 @@ def archive(root, record, cached):
                 member = "assemblies/" + unit.split("-", 1)[1].split(".")[0] + ".fa"
                 header["assembly_sha256"] = files[member]
                 check(files[member] == report["metrics"]["assembly_sha256"], "assembly member")
+        if replay:
+            extra = "metadata/assembler_commands.json" if member else "eligible.json"
+            header["extra_sha256"] = files[extra]
         print(json.dumps(header), flush=True)
         sys.stdout.buffer.write(raw)
-        if member and files[member] != cached:
+        if replay:
+            sys.stdout.buffer.write(z.read(extra))
+        elif member and files[member] != cached:
             with z.open(member) as stream:
                 shutil.copyfileobj(stream, sys.stdout.buffer)
     check(regular(path) == stamp and mount() == mounted, "archive changed")
@@ -148,7 +154,7 @@ def remote(host, action, call, helpers, output=subprocess.PIPE):
                           stdout=output, check=True, timeout=360).stdout
 
 
-def snapshot():
+def snapshot(limit=None):
     batches = list(plan.jobs(FROZEN))
     stop = 18 + len(PANEL)*len(TOOLS)
     require(sha(plan.LOCK) == LOCK_SHA and CHECKPOINT["campaign"] == campaign.RUN
@@ -156,7 +162,7 @@ def snapshot():
             and CHECKPOINT["contract_sha256"] == campaign.CONTRACT and
             set(batches[18:stop]) == {r+"-"+t for r in PANEL for t in TOOLS}, "campaign mismatch")
     pin = dict(run=campaign.RUN, owner=campaign.OWNER, lock=campaign.PACKAGE, first=campaign.FIRST,
-               contract=campaign.CONTRACT, batches=batches, stop=stop, jobs=CHECKPOINT["jobs"],
+               contract=campaign.CONTRACT, batches=batches, stop=limit or stop, jobs=CHECKPOINT["jobs"],
                prefix=CHECKPOINT["verified_cutoff"]["through_first_single_sha256"])
     call = f"print(json.dumps(metadata((Path.home()/'benchmark_work').resolve()/{campaign.RUN!r}, {pin!r})))"
     return json.loads(remote("benchmark-compute", metadata, call, [store.validate, store.confirmed]))
@@ -213,9 +219,15 @@ def original(run, tool, report, header, qc):
                                  "sampled_group_rss_bytes", "peak_work_bytes")}
     if status != "ok":
         return dict(result, status=status)
-    q = report["quality"]
+    require(m["assembly_sha256"] == header["assembly_sha256"] and int(m["returncode"]) == 0,
+            "assembly identity or return code")
+    return dict(result, status=status, assembly_sha256=m["assembly_sha256"],
+                **quality_fields(report["quality"], qc[1]))
+
+
+def quality_fields(q, eligible):
     records, targets = q["records"], q["eligible_targets"]
-    require(records > 0 and targets == qc[1], "report denominators")
+    require(records > 0 and targets == eligible, "report denominators")
     for cutoff in ("bi90", "bi95"):
         metric = q[cutoff]
         count = metric["one_to_one"]
@@ -223,12 +235,11 @@ def original(run, tool, report, header, qc):
                 math.isclose(metric["f1_percent"], 200*count/(records+targets)), cutoff + " scores")
     matches = q["bi90"]["one_to_one"]
     chimera, proper = int(q["chimera_candidate_sequences"]), q["properly_paired"]
-    require(m["assembly_sha256"] == header["assembly_sha256"] and int(m["returncode"]) == 0
-            and 0 <= q["partial"] <= records - matches and 0 <= chimera <= records
+    require(0 <= q["partial"] <= records - matches and 0 <= chimera <= records
             and 0 <= proper <= 2*plan.TARGET
             and math.isclose(chimera/records, float(q["chimera_candidate_rate"]), abs_tol=1e-8)
             and math.isclose(proper/(2*plan.TARGET), q["properly_paired_fraction"]), "report scores")
-    return dict(result, status=status, assembly_sha256=m["assembly_sha256"], records=records,
+    return dict(records=records,
                 targets=targets, matches=matches, f1=f"{q['bi90']['f1_percent']:.8f}",
                 f1_95=f"{q['bi95']['f1_percent']:.8f}", partial=q["partial"],
                 chimera_candidates=chimera, chimera_pct=f"{100*chimera/records:.6f}",
@@ -338,6 +349,7 @@ FILES = ["bench/phase1_completeness.py", "bench/test_phase1_completeness.py",
          "docs/phase1_completeness.md", "docs/evidence/phase1_completeness.tsv",
          "docs/evidence/phase1_completeness.json"]
 LABELS = dict(zip(TOOLS, ("Mintx", "TransLiG", "rnaSPAdes", "RNA-Bloom")))
+LABELS[REP] = "Mintx 代表"
 TOTALS = ("matches", "records", "partial")
 MEANS = "f1 f1_95 chimera_pct proper_pct seconds sampled_group_rss_bytes C_pct S_pct D_pct F_pct M_pct".split()
 
@@ -346,16 +358,23 @@ def matched(rows):
     cells = {}
     for r in rows:
         run, tool = r["run"], r["tool"]
-        require((run, tool) not in cells and selected(run, tool) == f"{run}-{tool}.{r['trial']}",
+        parent = "mintx-v3" if tool == REP else tool
+        require((run, tool) not in cells and selected(run, parent) == f"{run}-{parent}.{r['trial']}",
                 "duplicate or unselected cell")
         cells[run, tool] = r
+    paired = {run for run, tool in cells if tool == REP}
+    if paired:
+        require(paired == {run for (run, tool), r in cells.items()
+                           if tool == "mintx-v3" and r["status"] == "ok"} and
+                all(cells[run, REP]["status"] == "ok" for run in paired), "incomplete pairing")
     runs = [run for run in PANEL if all(cells.get((run, t), {}).get("status") == "ok" for t in TOOLS)]
     aggregates = {}
     if runs:
-        for tool in TOOLS:
+        for tool in ((TOOLS[0], REP, *TOOLS[1:]) if paired else TOOLS):
             group = [cells[run, tool] for run in runs]
             totals = {k: sum(int(row[k]) for row in group) for k in TOTALS}
-            means = {k: fmean(float(row[k]) for row in group) for k in MEANS}
+            means = {k: fmean(float(row[k]) for row in group) for k in MEANS
+                     if tool != REP or k not in ("seconds", "sampled_group_rss_bytes")}
             aggregates[tool] = totals | means
     return runs, aggregates
 
@@ -364,22 +383,31 @@ def comparison_values(row):
     return [f"{float(row['f1']):.2f}", f"{float(row['f1_95']):.2f}",
             *(str(row[k]) for k in TOTALS),
             f"{float(row['chimera_pct']):.2f}", f"{float(row['proper_pct']):.2f}",
-            f"{float(row['seconds']):.2f}", f"{float(row['sampled_group_rss_bytes'])/2**30:.2f}"]
+            f"{float(row['seconds']):.2f}" if row.get("seconds") else "—",
+            f"{float(row['sampled_group_rss_bytes'])/2**30:.2f}" if row.get("sampled_group_rss_bytes") else "—"]
 
 
 def tables(rows, asof, runs, aggregates):
     good = [r for r in rows if r["status"] == "ok"]
-    lines = [f"**{asof[:10]} {asof[11:19]} JST**　採点済み {len(good)} 件。"
-             f"4 法が揃った {len(runs)} 種（{len(runs)*4} 件）を集計した。",
+    pairs = sum(r["tool"] == REP for r in good)
+    extra = f"と Mintx 代表 {pairs} 件" if pairs else ""
+    lines = [f"**{asof[:10]} {asof[11:19]} JST**　全出力 {len(good)-pairs} 件{extra}を掲載した。"
+             f"集計対象は 4 法が揃った {len(runs)} 種に限った。",
              "", "## 4 法が揃った種の集計", ""]
     if aggregates:
         def span(k):
-            values = [m[k+"_pct"] for m in aggregates.values()]
+            values = [aggregates[t][k+"_pct"] for t in TOOLS]
             return f"{min(values):.2f}〜{max(values):.2f}%"
 
         lines.extend([f"一致・出力・部分は {len(runs)} 種の合計。割合・秒・RSS は種ごとの値の単純平均。"
-                      f"全マーカーに対し、完全長相当の検出率 C は {span('C')}、"
+                      f"4 法の全出力で、完全長相当の検出率 C は {span('C')}、"
                       f"単一の転写産物だけで完全長相当のヒットがあった割合 S は {span('S')} だった。", ""])
+        if pairs:
+            full, rep = aggregates["mintx-v3"], aggregates[REP]
+            lines.extend([f"Mintx で代表を選ぶと、出力数は {full['records']:,} から {rep['records']:,}、"
+                          f"一致数は {full['matches']:,} から {rep['matches']:,} に減った。"
+                          f"出力数が F1 の分母にも入るため、一致数が減っても平均 F1 90 は"
+                          f" {full['f1']:.2f}% から {rep['f1']:.2f}% に上がった。", ""])
     metrics = "手法|F1 90 %|F1 95 %|一致|出力|部分|キメラ候補 %|適正対 %|秒|群 RSS GiB|"
     numeric = "---:|" * (len(TOTALS) + len(MEANS))
     lines.extend(["|" + metrics + "C %|S %|D %|F %|M %|", "|---|" + numeric])
@@ -402,7 +430,7 @@ def tables(rows, asof, runs, aggregates):
     return "\n".join(lines)
 
 
-def write_results(work, rows, info):
+def write_results(work, rows, info, supplement=None):
     runs, aggregates = matched(rows)
     table, evidence, doc = [work/Path(FILES[i]).name for i in (3, 4, 2)]
     with table.open("w", newline="") as f:
@@ -438,6 +466,14 @@ def write_results(work, rows, info):
                            "Mounted QNAP receipt, ZIP, manifest, members, QC and exact local FASTA verified. "
                            "Both F1 values verified against one-to-one counts. "
                            "All full marker IDs and S/D/F/M recounts agree with native summaries.")
+    if supplement:
+        result["files"] = supplement["files"]
+        result["representatives"] = dict(file=supplement["files"][-1],
+                                         sha256=sha(work/"phase1_representatives.json"),
+                                         parent_tsv_sha256=supplement["parent_tsv_sha256"])
+        result["commands"].extend(supplement["commands"][-2:])
+        result["evidence"] += (" Five paired subsets from graph replays with byte-identical primary FASTAs. "
+                               "Representative rows have no Linux job or resource measurements.")
     evidence.write_bytes(plan.encode(result))
     print(info["asof"], dict(result["status_counts"]), "matched", len(runs))
 
