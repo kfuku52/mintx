@@ -68,6 +68,20 @@ pub(super) fn write(
     effective: &[f64],
     memory: MemoryLimit,
 ) -> Result<()> {
+    if let Some(warning) = write_draws(request, classes, ids, effective, memory, Classes::fit)? {
+        eprintln!("{warning}");
+    }
+    Ok(())
+}
+
+fn write_draws(
+    request: Bootstrap<'_>,
+    classes: &Classes,
+    ids: &[String],
+    effective: &[f64],
+    memory: MemoryLimit,
+    fit: impl Fn(Classes, &[f64]) -> crate::abundance::Estimate,
+) -> Result<Option<String>> {
     let mut rng = Random(request.seed);
     let sampler = Sampler::new(classes, memory)?;
     let mut counts = vec![0; sampler.columns.len()];
@@ -79,7 +93,7 @@ pub(super) fn write(
             sampler.draw(&mut rng, &mut counts);
             let sample = classes.resampled(&counts);
             memory.check("bootstrap resampling")?;
-            let fit = sample.fit(effective);
+            let fit = fit(sample, effective);
             unconverged += usize::from(!fit.converged);
             memory.check("bootstrap fit")?;
             let tpm = tpm_rates(&fit.counts, effective);
@@ -89,18 +103,46 @@ pub(super) fn write(
         }
         Ok(())
     })?;
-    if unconverged != 0 {
-        eprintln!(
+    Ok((unconverged != 0).then(|| {
+        format!(
             "warning: bootstrap EM reached its iteration limit before convergence in {unconverged} of {} replicates",
             request.replicates
-        );
-    }
-    Ok(())
+        )
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capped_draws_produce_one_counted_warning_and_keep_every_row() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("draws.tsv");
+        let mut classes = Classes::new(2);
+        classes.add(&[0], 1);
+        classes.add(&[0, 1], 1);
+        // Of 20 seed-zero draws, 12 contain one fragment of each kind.
+        // Only these mixed draws need more than two ordinary steps.
+        let warning = write_draws(
+            Bootstrap {
+                replicates: 20.try_into().unwrap(),
+                out: &path,
+                seed: 0,
+            },
+            &classes,
+            &["a".into(), "b".into()],
+            &[1.; 2],
+            MemoryLimit::default(),
+            |sample, lengths| sample.fit_with_limit(lengths, 2),
+        )
+        .unwrap();
+        assert_eq!(
+            warning.as_deref(),
+            Some("warning: bootstrap EM reached its iteration limit before convergence in 12 of 20 replicates")
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap().lines().count(), 41);
+    }
 
     #[test]
     fn resampling_refits_weighted_and_unweighted_classes_without_expansion() {

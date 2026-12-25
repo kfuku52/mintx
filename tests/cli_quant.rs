@@ -302,7 +302,7 @@ fn phred_distinguishes_ties_and_can_favor_two_low_confidence_errors() {
 }
 
 #[test]
-fn bootstrap_em_warns_once_even_when_the_point_fit_converges() {
+fn bootstrap_em_resolves_slow_draws_without_changing_the_point_fit() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();
     // Near-equal effective lengths. Draws with one unique fragment for
@@ -325,12 +325,22 @@ fn bootstrap_em_warns_once_even_when_the_point_fit_converges() {
         &["--bootstraps", "20", "--bootstrap-out", "draws.tsv"],
     );
     assert_eq!(fit, plain);
-    assert_eq!(stderr.matches("warning:").count(), 1, "{stderr}");
-    assert!(
-        stderr.contains("bootstrap EM") && stderr.contains("4 of 20 replicates"),
-        "{stderr}"
-    );
-    assert_eq!(table(d, "draws.tsv").lines().count(), 61);
+    assert!(!stderr.contains("warning"), "{stderr}");
+    assert_eq!(numbers(&fit, 2), [301., 302., 304.]);
+    let draws = table(d, "draws.tsv");
+    assert_eq!(draws.lines().count(), 61);
+    // Seed zero draws one unique fragment in replicates 5, 8, 14 and 20,
+    // and more in all others. tx0 dominates tx1. For u unique fragments,
+    // maximizing u log(y) + (101-u) log((101-y)/301 + y/304) puts
+    // min(101, 304 u / 3) fragments on tx2, hence all 101 in every draw.
+    for (i, x) in numbers(&draws, 2).chunks_exact(3).enumerate() {
+        assert!((x.iter().sum::<f64>() - 101.).abs() < 2e-6);
+        assert!(
+            x[0] >= 0. && x[1] >= 0. && (x[2] - 101.).abs() < 1e-4,
+            "replicate {}: {x:?}",
+            i + 1
+        );
+    }
 }
 
 #[test]

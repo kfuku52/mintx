@@ -224,10 +224,18 @@ estimates even when only one isoform was present.
    on each target by the observations within five bases plus one. Collapse
    equivalent assignments. Fit counts by expectation maximization with
    effective length correction, independently for each connected group of
-   candidates linked by shared fragments. Accelerated steps must preserve
-   or improve the likelihood. Stop a group when two successive ordinary
-   steps differ by less than 10⁻⁷ of its assigned count in total absolute
-   change, or at 12,000 steps. The reported iteration count is the maximum
+   candidates linked by shared fragments. Near the step limit, a stalled
+   group of up to 32 targets also tries moving mass from the largest loss
+   to the largest gain in the last ordinary EM step. Ties share the transfer
+   equally. A line search maximizes likelihood along that direction while
+   retaining unique counts and positive support. The better of this proposal
+   and squared extrapolation goes through an EM step and must match or
+   improve the ordinary fit's likelihood.
+
+   Only two successive ordinary EM steps can confirm convergence. Their
+   total absolute difference must be less than 10⁻⁷ of the group's assigned
+   count. The limit remains 12,000 steps per group for both the point fit
+   and each bootstrap draw. The reported iteration count is the maximum
    across groups.
 4. Normalize after fitting the entire catalog. A graph depth is not a TPM.
 
