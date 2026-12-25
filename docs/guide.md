@@ -57,7 +57,7 @@ For eukaryotic short reads without `--long`, [ORF branch selection](v3.md#orf-br
 
 Before branch selection, [`--extend-orfs`](v3.md#experimental-orf-extension) can lengthen an existing eukaryotic transcript where fragments support a merge. For extension alone, use `--extend-orfs --no-orf-branches`.
 
-Branch selection, extension and both forms of representative selection accept [all 27 NCBI genetic codes](v3.md#genetic-codes). Set `--genetic-code ID` for the whole input. The default is 1.
+Branch selection, extension and both forms of representative selection accept [all 27 NCBI genetic codes](v3.md#genetic-codes). Set `--genetic-code ID` for the whole input. Assembly and long-read quantification use the [public run’s nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) when available. Local inputs default to 1.
 
 ### Experimental long reads
 
@@ -69,7 +69,7 @@ Use [`mintx long-quant`](long_reads.md#long-read-counts-and-partial-transcripts)
 
 ## Outputs
 
-Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any result from `assemble`, `quant`, `long-quant`, `select` or `representatives` to stream gzip output. Other paths stay plain. MinTx finishes each file before replacing its destination.
+Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any result from `assemble`, `completeness`, `quant`, `long-quant`, `select` or `representatives` to stream gzip output. Other paths stay plain. MinTx finishes each file before replacing its destination.
 
 | Assembly option | Output |
 |---|---|
@@ -80,6 +80,8 @@ Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any 
 | `--filtered` | Rejected candidates and reasons for rejection. |
 | `--representatives` | One full transcript per inferred group. |
 | `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
+| `--completeness-out` | Native marker summary for the primary catalog and optional representatives. Requires `--lineage`. |
+| `--marker-out` | Per-marker calls and hits. Requires `--completeness-out`. |
 | `--quant-out` | Fragment counts and transcripts per million (TPM) for the final assembly. |
 | `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
 
@@ -126,7 +128,16 @@ mintx quant --transcripts catalog.fa.gz -1 R1.fq.gz -2 R2.fq.gz \
 
 ## Estimate transcriptome completeness
 
-Use [`mintx completeness`](completeness.md) to estimate conserved marker recovery from a transcript FASTA. Add `--representatives reps.fa` to see which markers change from duplicated to single-copy or lose complete support after selection. This optional analysis leaves assembly and selection unchanged.
+For [native estimates](completeness.md), add `--lineage NAME_OR_PATH --completeness-out summary.tsv.gz` to assembly or run `mintx completeness` on an existing FASTA. Add `--representatives reps.fa` to compare sets. This path is an output for assembly and an input for standalone evaluation.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa.gz \
+  --representatives reps.fa.gz --representative-map groups.tsv.gz \
+  --lineage ./embryophyta.tar.gz --completeness-out summary.tsv.gz \
+  --representative-selection marker-aware
+```
+
+Omit the last option for standard selection. [Marker-aware selection and replay](completeness.md#marker-aware-selection-and-replay) can recover complete markers within existing groups. The same markers influence selection and scoring, so use independent evidence to judge accuracy.
 
 ## Optional Swiss-Prot annotation
 

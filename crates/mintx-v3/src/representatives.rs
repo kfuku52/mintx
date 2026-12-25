@@ -145,9 +145,11 @@ fn cds(seq: &[u8], strand: Strand, rules: Rules) -> Cow<'_, [u8]> {
     Cow::Borrowed(forward)
 }
 
-pub(crate) const MAP_HEADER: &str = "transcript\trepresentative\tlength\torf_aa";
+pub const MAP_HEADER: &str = "transcript\trepresentative\tlength\torf_aa";
 
-pub(crate) struct Choice {
+/// A row of the representative map, indexed in catalog order.
+pub struct Choice {
+    /// Zero-based index of this group's selected transcript.
     pub representative: usize,
     pub orf_aa: usize,
 }

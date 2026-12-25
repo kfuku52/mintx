@@ -85,10 +85,6 @@ impl Download {
         self.resolve_with_code(input)
     }
 
-    pub fn resolve(&self, input: PathBuf) -> Result<PathBuf> {
-        Ok(self.resolve_with_code(input)?.path)
-    }
-
     pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
         let Some(run) = accession(&input) else {
             return Ok(Resolved::local(input));

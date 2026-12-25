@@ -232,7 +232,9 @@ fn archive(dir: &Path, with_link: bool) -> PathBuf {
     let path = dir.join("lineage.tar.gz");
     let gz = GzEncoder::new(fs::File::create(&path).unwrap(), Compression::fast());
     let mut tar = tar::Builder::new(gz);
-    tar.append_dir_all("toy_odb12", dir.join("source")).unwrap();
+    let cfg = read(dir, "source/dataset.cfg");
+    let name = cfg.lines().find_map(|l| l.strip_prefix("name=")).unwrap();
+    tar.append_dir_all(name, dir.join("source")).unwrap();
     if with_link {
         let mut header = tar::Header::new_gnu();
         header.set_entry_type(tar::EntryType::Symlink);
@@ -481,4 +483,529 @@ fn variant_seeds_recover_substitutions_and_simple_repeats_are_masked() {
     let calls = read(dir, "calls");
     assert!(calls.contains("0at99\tS\talternate"), "{calls}");
     assert!(calls.contains("1at99\tM\t"), "{calls}");
+}
+
+#[test]
+fn length_tables_by_release_in_directory_and_archive() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let minimum = (A.len() * 4).div_ceil(5);
+    assert_ne!(A.len() * 4 % 5, 0);
+    let mut shifted = dna(&C[..minimum]);
+    shifted.insert(66, 'A');
+    fs::write(
+        dir.join("input"),
+        format!(
+            ">at\n{}\n>below\n{}\n>shifted\n{shifted}\n",
+            dna(&A[..minimum]),
+            dna(&B[..minimum - 1])
+        ),
+    )
+    .unwrap();
+    let check = |ok| {
+        archive(dir, false);
+        let mut calls = Vec::new();
+        for source in ["source", "lineage.tar.gz"] {
+            let err = run(
+                dir,
+                &[
+                    "completeness",
+                    "-i",
+                    "input",
+                    "--lineage",
+                    source,
+                    "-o",
+                    "sum",
+                    "--marker-out",
+                    "hits",
+                ],
+                ok,
+            );
+            if ok {
+                calls.push(read(dir, "hits"));
+                assert!(read(dir, "sum").contains("-estimate"));
+            } else {
+                assert!(err.contains("length"), "{err}");
+            }
+        }
+        if ok {
+            assert_eq!(calls[0], calls[1]);
+            assert!(calls[0].contains("0at99\tS\tat\t"), "{}", calls[0]);
+            assert!(calls[0].contains("1at99\tF\tbelow\t"), "{}", calls[0]);
+        }
+    };
+    for modern in [false, true] {
+        let src = lineage(dir, modern);
+        check(true);
+        fs::remove_file(src.join("lengths_cutoff")).unwrap();
+        check(!modern);
+        if !modern {
+            let hits = read(dir, "hits");
+            assert!(hits.contains("2at99\tS\tshifted\t"), "{hits}");
+        }
+        let wrong = (0..4)
+            .map(|i| format!("{i}at99 40 -2\n"))
+            .collect::<String>();
+        fs::write(src.join("lengths_cutoff"), wrong).unwrap();
+        check(false);
+    }
+}
+
+fn alternative_reads(dir: &Path) {
+    use std::fmt::Write;
+    let mut seed = 856u64;
+    let mut sequence = |n| {
+        (0..n)
+            .map(|_| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(seed >> 62) as usize] as char
+            })
+            .collect::<String>()
+    };
+    let shared = sequence(280);
+    let plain = format!("{shared}{}", sequence(170));
+    let marker = format!("{shared}{}", dna(A));
+    let mut reads = String::new();
+    for i in 0..8 {
+        writeln!(reads, ">a{i}\n{plain}\n>b{i}\n{marker}").unwrap();
+    }
+    fs::write(dir.join("reads"), reads).unwrap();
+}
+
+const REPLAY: &[&str] = &[
+    "completeness",
+    "-i",
+    "full.fa.gz",
+    "--lineage",
+    "source",
+    "--representative-map",
+    "groups.gz",
+    "--representative-selection",
+    "marker-aware",
+    "--representatives-out",
+    "reranked.fa.gz",
+    "--representative-map-out",
+    "reranked.tsv.gz",
+    "-o",
+    "replay.gz",
+    "--marker-out",
+    "replay-markers.gz",
+];
+
+#[test]
+fn assembly_reranks_before_publication_and_quantification() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    alternative_reads(dir);
+    let base = [
+        "assemble",
+        "-i",
+        "reads",
+        "-k",
+        "25",
+        "-o",
+        "full.fa.gz",
+        "--no-orf-branches",
+        "--representatives",
+        "rep.gz",
+        "--representative-map",
+        "groups.gz",
+        "--representative-quant",
+        "totals.gz",
+        "--quant-out",
+        "quant.gz",
+    ];
+    let plain = command(dir).args(base).output().unwrap();
+    assert!(plain.status.success(), "{plain:?}");
+    assert!(!dir.join("db").exists());
+    let files = || {
+        ["full.fa.gz", "quant.gz", "rep.gz", "groups.gz", "totals.gz"]
+            .map(|f| fs::read(dir.join(f)).unwrap())
+    };
+    let original = files();
+    let src = lineage(dir, true);
+    let assemble = |selection, threads| {
+        let mut args = base.to_vec();
+        args.extend([
+            "--lineage",
+            "source",
+            "--completeness-out",
+            "sum.gz",
+            "--marker-out",
+            "markers.gz",
+            "--representative-selection",
+            selection,
+            "-t",
+            threads,
+        ]);
+        run(dir, &args, true);
+    };
+    assemble("standard", "1");
+    assert_eq!(files(), original);
+    let groups = read(dir, "groups.gz");
+    let totals = read(dir, "totals.gz");
+    let old = read(dir, "rep.gz");
+    let before = read(dir, "sum.gz");
+    assert_eq!(groups.lines().count(), 3, "{groups}");
+    assert_eq!(old.matches('>').count(), 1, "{groups}");
+    assert_eq!(
+        before.lines().nth(2).unwrap().split('\t').nth(8),
+        Some("0"),
+        "{before}"
+    );
+    let mut standard = REPLAY.to_vec();
+    standard[8] = "standard";
+    run(dir, &standard, true);
+    assert_eq!(read(dir, "reranked.fa.gz"), old);
+    assert_eq!(read(dir, "reranked.tsv.gz"), groups);
+    assert_eq!(read(dir, "replay.gz"), before);
+    assert_eq!(read(dir, "replay-markers.gz"), read(dir, "markers.gz"));
+    run(dir, REPLAY, true);
+    assemble("marker-aware", "4");
+    let after = read(dir, "sum.gz");
+    assert_eq!(before.lines().nth(1), after.lines().nth(1));
+    assert_eq!(
+        after.lines().nth(2).unwrap().split('\t').nth(8),
+        Some("1"),
+        "{after}"
+    );
+    assert_eq!(original[..2], files()[..2]);
+    for (assembled, replayed) in [
+        ("sum.gz", "replay.gz"),
+        ("markers.gz", "replay-markers.gz"),
+        ("groups.gz", "reranked.tsv.gz"),
+        ("rep.gz", "reranked.fa.gz"),
+    ] {
+        assert_eq!(read(dir, assembled), read(dir, replayed));
+    }
+    let new = read(dir, "rep.gz");
+    assert_ne!(old, new);
+    assert!(read(dir, "full.fa.gz").contains(&new));
+    let winner = new[1..].split_whitespace().next().unwrap();
+    let updated = read(dir, "groups.gz");
+    for (a, b) in groups.lines().skip(1).zip(updated.lines().skip(1)) {
+        let a: Vec<_> = a.split('\t').collect();
+        let b: Vec<_> = b.split('\t').collect();
+        assert_eq!(a[0], b[0]);
+        assert_ne!(a[1], b[1]);
+        assert_eq!(b[1], winner);
+        assert_eq!(a[2..], b[2..]);
+    }
+    let new_totals = read(dir, "totals.gz");
+    let row = |s: &str| {
+        s.lines()
+            .nth(1)
+            .unwrap()
+            .split('\t')
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let total = row(&new_totals);
+    assert_eq!(new_totals.lines().count(), 2);
+    assert_eq!(total[0], winner);
+    assert_eq!(total[2..5], row(&totals)[2..5]);
+    assert_eq!(total[2], "2");
+    assert!(total[3].parse::<f64>().unwrap() > 0.);
+    let fit = command(dir)
+        .args([
+            "quant",
+            "-i",
+            "reads",
+            "--transcripts",
+            "full.fa.gz",
+            "-o",
+            "fit",
+            "--representative-map",
+            "groups.gz",
+            "--representative-quant",
+            "recount",
+        ])
+        .output()
+        .unwrap();
+    assert!(fit.status.success(), "{fit:?}");
+    assert_eq!(read(dir, "recount"), new_totals);
+    assert_eq!(read(dir, "fit"), read(dir, "quant.gz"));
+    run(
+        dir,
+        &[
+            "completeness",
+            "-i",
+            "full.fa.gz",
+            "--representatives",
+            "rep.gz",
+            "--lineage",
+            "source",
+            "-o",
+            "standalone",
+            "--marker-out",
+            "hits",
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "standalone"), after);
+    assert_eq!(read(dir, "hits"), read(dir, "markers.gz"));
+    // Replace the only matching profile. A tie keeps every original byte.
+    fs::write(src.join("hmms/0at99.hmm"), hmm("0", B)).unwrap();
+    assemble("marker-aware", "2");
+    assert_eq!(files(), original);
+}
+
+#[test]
+fn replay_protects_last_copies_and_requires_new_credible_complete_support() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    lineage(dir, true);
+    let mut input = String::new();
+    let mut rows = Vec::new();
+    // Initially x and y both cover A. Choosing b frees one copy. Choosing c
+    // would lose the last A, and bd would duplicate B. d is only a fragment.
+    let mut weak = D.as_bytes().to_vec();
+    for i in (7..40).step_by(4) {
+        weak[i] = b'G';
+    }
+    let weak = dna(std::str::from_utf8(&weak).unwrap());
+    let records = [
+        ("x", "x", dna(A)),
+        ("b", "x", dna(B).to_lowercase().replace('t', "u")),
+        ("b2", "x", dna(B)),
+        ("y", "y", dna(A)),
+        ("c", "y", dna(C)),
+        ("z", "z", "ACGT".repeat(10)),
+        ("bd", "z", format!("{}TAA{}", dna(B), dna(D))),
+        ("d", "z", dna(&D[..25])),
+        ("weak", "z", weak),
+    ];
+    let mut expected = String::new();
+    for (id, anchor, seq) in records {
+        let record = format!(
+            ">{id}  description\tand spaces\r\n{}\r\n{}\r\n",
+            &seq[..17],
+            &seq[17..]
+        );
+        input.push_str(&record);
+        if matches!(id, "b" | "y" | "z") {
+            expected.push_str(&record);
+        }
+        rows.push(format!("{id}\t{anchor}\t{}\t0\n", seq.len()));
+    }
+    gzip(&dir.join("full.fa.gz"), &input);
+    rows.reverse();
+    gzip(
+        &dir.join("groups.gz"),
+        &format!(
+            "{}\n{}",
+            mintx_v3::representatives::MAP_HEADER,
+            rows.concat()
+        ),
+    );
+    for t in ["1", "3"] {
+        let mut args = REPLAY.to_vec();
+        args.extend(["-t", t]);
+        run(dir, &args, true);
+        assert_eq!(read(dir, "reranked.fa.gz"), expected);
+        let map = read(dir, "reranked.tsv.gz");
+        for line in map.lines().skip(1) {
+            let fields: Vec<_> = line.split('\t').collect();
+            assert_eq!(
+                fields[1],
+                match fields[0] {
+                    "x" | "b" | "b2" => "b",
+                    "y" | "c" => "y",
+                    _ => "z",
+                }
+            );
+        }
+        let calls = read(dir, "replay-markers.gz");
+        assert_eq!(
+            calls
+                .lines()
+                .skip(1)
+                .map(|l| l.split('\t').nth(5).unwrap())
+                .collect::<String>(),
+            "SSMM"
+        );
+    }
+}
+
+#[test]
+fn replay_validates_the_entire_map_and_preserves_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    lineage(dir, false);
+    let header = mintx_v3::representatives::MAP_HEADER;
+    gzip(&dir.join("full.fa.gz"), ">a\nACTG\n>b\nGCAA\n");
+    let outputs = [
+        "replay.gz",
+        "reranked.fa.gz",
+        "reranked.tsv.gz",
+        "replay-markers.gz",
+    ];
+    for name in outputs {
+        gzip(&dir.join(name), "previous");
+    }
+    for (body, error) in [
+        ("a\ta\t4\t0\n", "missing"),
+        ("a\ta\t4\t0\na\ta\t4\t0\n", "duplicate"),
+        ("a\ta\t4\t0\nb\ta\t5\t0\n", "length"),
+        ("a\tb\t4\t0\nb\ta\t4\t0\n", "itself"),
+        ("a\ta\t4\t0\nb\tc\t4\t0\n", "unknown"),
+        ("a\ta\t4\t0\nc\ta\t4\t0\n", "unknown"),
+        ("a\ta\t4\tx\n", "orf_aa"),
+        ("a\ta\t4\t0\t0\n", "columns"),
+    ] {
+        gzip(&dir.join("groups.gz"), &format!("{header}\n{body}"));
+        let err = run(dir, REPLAY, false);
+        assert!(err.contains(error), "{err}");
+        for name in outputs {
+            assert_eq!(read(dir, name), "previous");
+        }
+    }
+    gzip(&dir.join("groups.gz"), "invalid header\n");
+    assert!(run(dir, REPLAY, false).contains("header"));
+    let mut alias = REPLAY.to_vec();
+    alias[12] = "./groups.gz";
+    assert!(run(dir, &alias, false).contains("aliases"));
+    let mut conflict = REPLAY.to_vec();
+    conflict.extend(["--representatives", "other"]);
+    assert!(run(dir, &conflict, false).contains("cannot be used"));
+    let mut missing = REPLAY.to_vec();
+    missing.drain(11..13);
+    assert!(run(dir, &missing, false).contains("--representative-map-out"));
+}
+
+#[test]
+fn assembly_validates_completeness_options_and_all_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    alternative_reads(dir);
+    lineage(dir, true);
+    fs::write(dir.join("full"), "previous").unwrap();
+    let base = ["assemble", "-i", "reads", "-o", "full", "--no-orf-branches"];
+    let fail = |flags: &[&str], message: &str| {
+        let out = command(dir).args(base).args(flags).output().unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            !out.status.success() && err.contains(message),
+            "{flags:?}: {err}"
+        );
+        assert_eq!(read(dir, "full"), "previous");
+    };
+    fail(&["--lineage", "source"], "--completeness-out");
+    fail(&["--completeness-out", "sum"], "--lineage");
+    fail(&["--marker-out", "markers"], "--completeness-out");
+    fail(
+        &["--representative-selection", "marker-aware"],
+        "--representatives",
+    );
+    fail(
+        &[
+            "--representatives",
+            "rep",
+            "--representative-selection",
+            "marker-aware",
+        ],
+        "--lineage",
+    );
+    fail(
+        &[
+            "--lineage",
+            "absent_odb12",
+            "--no-auto-download-db",
+            "--completeness-out",
+            "sum",
+        ],
+        "no valid cached",
+    );
+    let check = |extras: &[&str], message| {
+        let mut args = vec![
+            "--lineage",
+            "source",
+            "--no-auto-download-db",
+            "--completeness-out",
+            "sum",
+        ];
+        args.extend(extras);
+        fail(&args, message);
+    };
+    check(&["--orf-starts", "table"], "--orf-starts");
+    check(&["--marker-out", "reads"], "aliases");
+    check(&["--marker-out", "source/dataset.cfg"], "overlaps");
+    check(
+        &["--db-dir", "cache", "--marker-out", "cache/locks/foo"],
+        "overlaps",
+    );
+    check(
+        &["--representatives", "rep", "--representative-map", "./sum"],
+        "aliases",
+    );
+    check(
+        &[
+            "--quant-out",
+            "fit",
+            "--bootstraps",
+            "2",
+            "--bootstrap-out",
+            "sum",
+        ],
+        "aliases",
+    );
+    check(&["--long", "reads", "--long-evidence", "sum"], "aliases");
+    check(&["--max-memory", "1"], "budget");
+}
+
+#[test]
+fn short_hybrid_and_long_only_score_the_final_primary_catalog_without_orfs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    alternative_reads(dir);
+    lineage(dir, true);
+    for input in [
+        &["-i", "reads", "--no-orf-branches"][..],
+        &[
+            "-i",
+            "reads",
+            "--long",
+            "reads",
+            "--long-combined",
+            "extra.gz",
+        ],
+        &["--long", "reads", "--long-platform", "ont-drna"],
+    ] {
+        let mut args = vec![
+            "assemble",
+            "-o",
+            "full.fa.gz",
+            "--lineage",
+            "source",
+            "--genetic-code",
+            "4",
+            "--completeness-out",
+            "sum.gz",
+            "--marker-out",
+            "hits.gz",
+        ];
+        args.extend(input);
+        run(dir, &args, true);
+        run(
+            dir,
+            &[
+                "completeness",
+                "-i",
+                "full.fa.gz",
+                "--lineage",
+                "source",
+                "--genetic-code",
+                "4",
+                "-o",
+                "check",
+                "--marker-out",
+                "check-hits",
+            ],
+            true,
+        );
+        let summary = read(dir, "sum.gz");
+        assert_eq!(summary.lines().count(), 2);
+        assert_eq!(summary, read(dir, "check"));
+        assert_eq!(read(dir, "hits.gz"), read(dir, "check-hits"));
+    }
 }

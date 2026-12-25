@@ -1078,6 +1078,136 @@ mod sra {
     }
 
     #[test]
+    fn long_quant_uses_ena_for_rescue_and_representatives_with_explicit_override() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        serve_run(dir, "ERR42", "long", "5911", "6");
+        let orf = format!("ATGTAATAG{}TGA", "GCT".repeat(97));
+        fs::write(dir.join("catalog"), format!(">candidate\n{orf}\n")).unwrap();
+        let run = |extra: &[&str], aa: usize| {
+            ok(mintx(
+                dir,
+                &[
+                    "long-quant",
+                    "--long",
+                    "ERR42",
+                    "--transcripts",
+                    "catalog",
+                    "-o",
+                    "counts",
+                    "--representatives",
+                    "rep",
+                    "--representative-map",
+                    "map",
+                    "--coding-rescue",
+                    "rescued.gz",
+                ],
+            )
+            .env("XDG_CACHE_HOME", dir)
+            .args(extra)
+            .output()
+            .unwrap());
+            let map = fs::read_to_string(dir.join("map")).unwrap();
+            assert!(
+                map.ends_with(&format!("candidate\tcandidate\t303\t{aa}\n")),
+                "{map}"
+            );
+            assert_eq!(gunzip(dir, "rescued.gz").contains(">candidate "), aa == 100);
+        };
+        run(&[], 100);
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        run(&["--genetic-code", "1"], 0);
+        run(&[], 100);
+        assert!(!dir.join("invoked").exists());
+    }
+
+    #[test]
+    fn completeness_uses_run_code_even_with_no_orf_pass() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        serve_run(dir, "ERR42", "long", "5911", "6");
+        serve_run(dir, "DRR42", "abcdef", "3702", "1");
+        let src = dir.join("source");
+        fs::create_dir_all(src.join("hmms")).unwrap();
+        fs::write(
+            src.join("dataset.cfg"),
+            "name=toy_odb12\ncreation_date=2026-01-01\nnumber_of_BUSCOs=1\n",
+        )
+        .unwrap();
+        fs::write(src.join("scores_cutoff"), "m 50\n").unwrap();
+        let protein = "MKVQTLYDLRMPVGWEYHQSTFAGNIEQRHCPFQDYASTIGMELQV";
+        fs::write(src.join("ancestral"), format!(">m\n{protein}\n")).unwrap();
+        let mut hmm = format!(
+            "HMMER3/f\nNAME m\nLENG {}\nALPH amino\nHMM A C D E F G H I K L M N P Q R S T V W Y\n",
+            protein.len()
+        );
+        let mut insert = String::new();
+        for (i, aa) in protein.bytes().enumerate() {
+            hmm.push_str(&(i + 1).to_string());
+            for &c in b"ACDEFGHIKLMNPQRSTVWY" {
+                hmm.push_str(if c == aa { " 0.01" } else { " 7.56" });
+            }
+            hmm.push('\n');
+            let codon = (0..64)
+                .map(|n| [n / 16, n / 4 % 4, n % 4].map(|j| b"TCAG"[j]))
+                .find(|c| mintx_v3::genetic_code::GeneticCode::Ciliate.translate(c) == Some(aa))
+                .unwrap();
+            insert.push_str(std::str::from_utf8(&codon).unwrap());
+        }
+        fs::write(src.join("hmms/m.hmm"), format!("{hmm}//\n")).unwrap();
+        let seq = format!("{}{}", &INSERT[..80], insert);
+        fs::write(dir.join("short"), format!(">x\n{seq}\n>y\n{seq}\n")).unwrap();
+        let hybrid = |input, extra: &[&str]| {
+            let mut flags = vec![
+                "--long",
+                "ERR42",
+                "--lineage",
+                "source",
+                "--no-auto-download-db",
+                "--completeness-out",
+                "summary",
+                "--marker-out",
+                "markers",
+            ];
+            flags.extend(extra);
+            assemble(dir, input, &flags)
+        };
+        let result = || {
+            let summary = fs::read_to_string(dir.join("summary")).unwrap();
+            let fields: Vec<_> = summary.lines().nth(1).unwrap().split('\t').collect();
+            (
+                fields[5].parse::<u8>().unwrap(),
+                fields[8].parse::<usize>().unwrap(),
+            )
+        };
+        ok(hybrid("short", &[]));
+        assert_eq!(result(), (6, 1));
+        ok(hybrid("short", &["--genetic-code", "1"]));
+        assert_eq!(result(), (1, 0));
+        let conflict = hybrid("DRR42", &[]);
+        assert!(
+            !conflict.status.success()
+                && String::from_utf8_lossy(&conflict.stderr).contains("conflicting genetic codes"),
+            "{conflict:?}"
+        );
+        ok(hybrid("DRR42", &["--genetic-code", "11"]));
+        assert_eq!(result().0, 11);
+        ok(assemble(
+            dir,
+            "SRR123456",
+            &[
+                "--no-orf-branches",
+                "--lineage",
+                "source",
+                "--no-auto-download-db",
+                "--completeness-out",
+                "summary",
+            ],
+        ));
+        assert_eq!(result().0, 6);
+    }
+
+    #[test]
     fn hybrid_uses_long_run_code_for_representatives_and_requires_a_choice_on_conflict() {
         let tmp = public_runs();
         let dir = tmp.path();

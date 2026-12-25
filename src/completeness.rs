@@ -1,10 +1,13 @@
-//! Standalone FASTA front end and tabular reporting.
+//! Shared native marker evaluation and reporting for assembly and saved catalogs.
+#[path = "completeness_replay.rs"]
+mod replay;
 use crate::db;
 use anyhow::{ensure, Context, Result};
 use mintx_io::{output::Output, paths::validate_paths, Reader, Record};
 use mintx_v3::{
-    completeness::{check_memory, Call, Evidence, Transcript, FORMAT},
+    completeness::{check_memory, Assessment, Call, Evidence, Transcript, FORMAT},
     genetic_code::GeneticCode,
+    representatives::Choice,
     MemoryLimit,
 };
 use sha2::{Digest, Sha256};
@@ -33,12 +36,20 @@ pub struct Args {
     /// NCBI translation table.
     #[arg(long, default_value = "1", value_name = "ID")]
     genetic_code: GeneticCode,
-    /// Shared MinTx DB directory.
-    #[arg(long)]
-    db_dir: Option<PathBuf>,
-    /// Use only local lineage sources or cached indexes.
-    #[arg(long)]
-    no_auto_download_db: bool,
+    #[command(flatten)]
+    database: Database,
+    /// Saved MinTx group TSV[.gz] for replay.
+    #[arg(long, conflicts_with = "representatives", requires_all = ["representative_selection", "representatives_out", "representative_map_out"])]
+    representative_map: Option<PathBuf>,
+    /// Replay the saved selection or recover complete markers within groups.
+    #[arg(long, requires = "representative_map")]
+    representative_selection: Option<Selection>,
+    /// Selected full records in input order.
+    #[arg(long, requires = "representative_map")]
+    representatives_out: Option<PathBuf>,
+    /// Updated group TSV[.gz].
+    #[arg(long, requires = "representative_map")]
+    representative_map_out: Option<PathBuf>,
     /// Worker thread budget.
     #[arg(short,long,default_value_t=NonZeroUsize::new(mintx_v3::DEFAULT_THREADS).unwrap())]
     threads: NonZeroUsize,
@@ -51,6 +62,154 @@ pub struct Args {
     /// Per-marker evidence TSV[.gz].
     #[arg(long)]
     marker_out: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, clap::ValueEnum)]
+pub enum Selection {
+    Standard,
+    MarkerAware,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct Database {
+    /// Shared MinTx DB directory.
+    #[arg(long, requires = "lineage")]
+    db_dir: Option<PathBuf>,
+    /// Use only local lineage sources or cached indexes.
+    #[arg(long, requires = "lineage")]
+    no_auto_download_db: bool,
+}
+
+pub struct Plan<'a> {
+    lineage: &'a str,
+    local: Option<&'a Path>,
+    root: PathBuf,
+    index: PathBuf,
+    locks: PathBuf,
+    offline: bool,
+    output: &'a Path,
+    markers: Option<&'a Path>,
+    settings: Settings,
+}
+
+pub struct Settings {
+    pub code: GeneticCode,
+    pub threads: usize,
+    pub memory: MemoryLimit,
+    pub aware: bool,
+}
+
+impl Database {
+    pub fn plan<'a>(
+        &self,
+        lineage: &'a str,
+        output: &'a Path,
+        markers: Option<&'a Path>,
+        settings: Settings,
+    ) -> Result<Plan<'a>> {
+        let root = crate::swissprot::resolve_db_root(self.db_dir.as_deref())?;
+        let path = Path::new(lineage);
+        let local = path.try_exists()?.then_some(path);
+        ensure!(local.is_some() || mintx_v3::completeness::valid_name(lineage),
+            "expected a local lineage directory, tar.gz, or versioned lineage name ending in _odb12 or _odb12.2");
+        Ok(Plan {
+            lineage,
+            local,
+            index: root.join("completeness"),
+            locks: root.join("locks"),
+            root,
+            offline: self.no_auto_download_db,
+            output,
+            markers,
+            settings,
+        })
+    }
+}
+
+impl Plan<'_> {
+    fn load(&self) -> Result<db::Resource> {
+        db::ensure(
+            self.lineage,
+            Some(&self.root),
+            self.offline,
+            Duration::from_secs(600),
+            Duration::from_millis(500),
+            self.settings.memory,
+        )
+    }
+}
+
+const BATCH: usize = 1024;
+const BASES: usize = 4 << 20;
+
+impl Assessment for Plan<'_> {
+    fn inputs(&self) -> [(&str, Option<&Path>); 3] {
+        [
+            ("lineage", self.local),
+            ("index", Some(&self.index)),
+            ("locks", Some(&self.locks)),
+        ]
+    }
+
+    fn outputs(&self) -> [(&str, Option<&Path>); 2] {
+        [
+            ("completeness-out", Some(self.output)),
+            ("marker-out", self.markers),
+        ]
+    }
+
+    fn evaluate(
+        &self,
+        sequences: &mut dyn Iterator<Item = &[u8]>,
+        choices: Option<&mut [Choice]>,
+    ) -> Result<()> {
+        let mut sequences = sequences.peekable();
+        ensure!(
+            sequences.peek().is_some(),
+            "empty assembly, cannot estimate completeness"
+        );
+        let db = self.load()?;
+        let mut evidence = Evidence::new(&db.index, self.settings.code);
+        let mut count = 0;
+        let mut ids = self.settings.aware.then(Vec::new);
+        loop {
+            let mut batch = Vec::new();
+            let mut bases = 0;
+            while batch.len() < BATCH && bases < BASES {
+                let Some(seq) = sequences.next() else { break };
+                let selected = choices
+                    .as_ref()
+                    .is_some_and(|c| c[count].representative == count);
+                count += 1;
+                bases += seq.len();
+                batch.push((format!("tx{count}"), seq, selected));
+            }
+            if batch.is_empty() {
+                break;
+            }
+            let tx: Vec<_> = batch
+                .iter()
+                .map(|(id, sequence, representative)| Transcript {
+                    id,
+                    sequence,
+                    representative: *representative,
+                })
+                .collect();
+            evidence.extend(&tx, self.settings.threads, self.settings.memory)?;
+            if let Some(ids) = &mut ids {
+                ids.extend(batch.into_iter().map(|(id, _, _)| id));
+            }
+        }
+        let subset = choices.is_some();
+        if let Some(ids) = ids {
+            evidence.rerank(
+                &ids,
+                choices.context("marker-aware selection requires --representatives")?,
+                self.settings.memory,
+            )?;
+        }
+        self.report(&db, &evidence, subset)
+    }
 }
 
 fn next(reader: &mut Reader) -> Result<Option<Record>> {
@@ -75,23 +234,41 @@ fn next(reader: &mut Reader) -> Result<Option<Record>> {
 }
 
 pub fn run(args: Args) -> Result<()> {
-    let lineage = Path::new(&args.lineage);
-    let root = crate::swissprot::resolve_db_root(args.db_dir.as_deref())?;
-    validate_paths(
-        &[
-            ("input", Some(&args.input)),
-            ("representatives", args.representatives.as_deref()),
-            ("lineage", lineage.try_exists()?.then_some(lineage)),
-            ("index", Some(&root.join("completeness"))),
-            ("locks", Some(&root.join("locks"))),
-        ],
-        &[
-            ("output", Some(&args.output)),
-            ("marker-out", args.marker_out.as_deref()),
-        ],
-        None,
-    )?;
     let memory = args.max_memory.unwrap_or_default();
+    let plan = args.database.plan(
+        &args.lineage,
+        &args.output,
+        args.marker_out.as_deref(),
+        Settings {
+            code: args.genetic_code,
+            threads: args.threads.get(),
+            memory,
+            aware: args.representative_selection == Some(Selection::MarkerAware),
+        },
+    )?;
+    let mut inputs = plan.inputs().to_vec();
+    inputs.extend([
+        ("input", Some(args.input.as_path())),
+        ("representatives", args.representatives.as_deref()),
+        ("representative-map", args.representative_map.as_deref()),
+    ]);
+    let mut outputs = plan.outputs().to_vec();
+    outputs.extend([
+        ("representatives-out", args.representatives_out.as_deref()),
+        (
+            "representative-map-out",
+            args.representative_map_out.as_deref(),
+        ),
+    ]);
+    validate_paths(&inputs, &outputs, None)?;
+    let mut replay = args
+        .representative_map
+        .as_ref()
+        .map(|_| replay::Catalog::default());
+    ensure!(
+        replay.is_none() || args.input.is_file(),
+        "map replay requires a regular FASTA file"
+    );
     check_memory(memory, "completeness startup")?;
     let mut reader = Reader::from_path(&args.input)?;
     let mut first = Some(next(&mut reader)?.context("empty input FASTA")?);
@@ -112,21 +289,12 @@ pub fn run(args: Args) -> Result<()> {
         }
         ensure!(!subset.is_empty(), "empty representative FASTA");
     }
-    let nrep = subset.len();
-    let db = db::ensure(
-        &args.lineage,
-        args.db_dir.as_deref(),
-        args.no_auto_download_db,
-        Duration::from_secs(600),
-        Duration::from_millis(500),
-        memory,
-    )?;
+    let db = plan.load()?;
     let mut evidence = Evidence::new(&db.index, args.genetic_code);
-    let mut count = 0;
     loop {
         let mut batch = Vec::new();
         let mut bases = 0;
-        while batch.len() < 1024 && bases < 4 << 20 {
+        while batch.len() < BATCH && bases < BASES {
             let r = match first.take() {
                 Some(r) => r,
                 None => match next(&mut reader)? {
@@ -134,6 +302,9 @@ pub fn run(args: Args) -> Result<()> {
                     None => break,
                 },
             };
+            if let Some(catalog) = &mut replay {
+                catalog.push(&r);
+            }
             let label = subset.remove(&r.id);
             if let Some(hash) = label {
                 ensure!(
@@ -157,77 +328,92 @@ pub fn run(args: Args) -> Result<()> {
             })
             .collect();
         evidence.extend(&tx, args.threads.get(), memory)?;
-        count += tx.len();
     }
     if let Some(id) = subset.keys().min() {
         anyhow::bail!("representative {id} is absent from input FASTA");
     }
-    let full = evidence.calls(false);
-    let reps = args.representatives.as_ref().map(|_| evidence.calls(true));
-    check_memory(memory, "summarizing completeness")?;
-    let mut summary = Output::new(&args.output)?;
-    write!(
-        summary,
-        "set\testimator\tlineage\tcreation_date\tsource_sha256\tgenetic_code\ttranscripts\tn"
+    let staged = replay
+        .map(|catalog| catalog.select(&args, &mut evidence, &plan))
+        .transpose()?;
+    plan.report(
+        &db,
+        &evidence,
+        staged.is_some() || args.representatives.is_some(),
     )?;
-    write!(
-        summary,
-        "\tC\tS\tD\tF\tM\tC_pct\tS_pct\tD_pct\tF_pct\tM_pct\tcomplete_lost\tto_missing"
-    )?;
-    for a in STATES {
-        for b in STATES {
-            write!(summary, "\t{a}_to_{b}")?;
-        }
+    if let Some((fasta, map)) = staged {
+        fasta.finish()?;
+        map.finish()?;
     }
-    writeln!(summary, "\tmintx_version")?;
-    for (set, n, calls) in [
-        ("full", count, Some(&full)),
-        ("representatives", nrep, reps.as_ref()),
-    ] {
-        let Some(calls) = calls else {
-            continue;
-        };
+    Ok(())
+}
+
+impl Plan<'_> {
+    fn report(&self, db: &db::Resource, evidence: &Evidence<'_>, subset: bool) -> Result<()> {
+        let count = evidence.transcript_count(false);
+        let full = evidence.calls(false);
+        let reps = subset.then(|| evidence.calls(true));
+        check_memory(self.settings.memory, "summarizing completeness")?;
+        let mut summary = Output::new(self.output)?;
         write!(
             summary,
-            "{set}\t{FORMAT}-estimate\t{}\t{}\t{}\t{}\t{n}\t{}",
-            db.index.name(),
-            db.index.creation_date(),
-            db.source,
-            args.genetic_code.number(),
-            calls.len()
+            "set\testimator\tlineage\tcreation_date\tsource_sha256\tgenetic_code\ttranscripts\tn"
         )?;
-        counts(&mut summary, calls, &full)?;
-    }
-    if let Some(path) = &args.marker_out {
-        let mut out = Output::new(path)?;
-        write!(out, "marker_id")?;
-        for label in ["full", "representatives"]
-            .into_iter()
-            .take(1 + usize::from(reps.is_some()))
-        {
-            write!(
-                out,
-                "\t{label}_status\t{label}_hit_ids\t{label}_coverage\t{label}_score"
-            )?;
-        }
-        writeln!(out, "\testimator")?;
-        for (i, c) in full.iter().enumerate() {
-            write!(out, "{}", db.index.marker_id(i))?;
-            marker(&mut out, c)?;
-            if let Some(subset) = &reps {
-                marker(&mut out, &subset[i])?;
+        write!(
+            summary,
+            "\tC\tS\tD\tF\tM\tC_pct\tS_pct\tD_pct\tF_pct\tM_pct\tcomplete_lost\tto_missing"
+        )?;
+        for a in STATES {
+            for b in STATES {
+                write!(summary, "\t{a}_to_{b}")?;
             }
-            writeln!(out, "\t{FORMAT}-estimate")?;
         }
-        out.finish().context("writing marker table")?;
+        writeln!(summary, "\tmintx_version")?;
+        let subset = reps
+            .as_ref()
+            .map(|calls| ("representatives", evidence.transcript_count(true), calls));
+        for (set, n, calls) in std::iter::once(("full", count, &full)).chain(subset) {
+            write!(
+                summary,
+                "{set}\t{FORMAT}-estimate\t{}\t{}\t{}\t{}\t{n}\t{}",
+                db.index.name(),
+                db.index.creation_date(),
+                db.source,
+                self.settings.code.number(),
+                calls.len()
+            )?;
+            counts(&mut summary, calls, &full)?;
+        }
+        if let Some(path) = self.markers {
+            let mut out = Output::new(path)?;
+            write!(out, "marker_id")?;
+            for label in ["full", "representatives"]
+                .into_iter()
+                .take(1 + usize::from(reps.is_some()))
+            {
+                write!(
+                    out,
+                    "\t{label}_status\t{label}_hit_ids\t{label}_coverage\t{label}_score"
+                )?;
+            }
+            writeln!(out, "\testimator")?;
+            for (i, c) in full.iter().enumerate() {
+                write!(out, "{}", db.index.marker_id(i))?;
+                marker(&mut out, c)?;
+                if let Some(subset) = &reps {
+                    marker(&mut out, &subset[i])?;
+                }
+                writeln!(out, "\t{FORMAT}-estimate")?;
+            }
+            out.finish().context("writing marker table")?;
+        }
+        summary.finish()?;
+        eprintln!(
+            "mintx: native completeness estimate for {count} transcripts with {} ({} markers)",
+            db.index.name(),
+            full.len()
+        );
+        Ok(())
     }
-    summary.finish()?;
-    eprintln!(
-        "mintx: native completeness estimate for {count} transcripts with {} ({} markers)",
-        db.index.name(),
-        full.len()
-    );
-    Ok(())
 }
 
 const STATES: [char; 4] = ['S', 'D', 'F', 'M'];

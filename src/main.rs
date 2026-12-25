@@ -180,7 +180,7 @@ enum Command {
         /// Sum full-catalog long-read counts and CPM by representative.
         #[arg(long, requires = "representatives")]
         representative_quant: Option<std::path::PathBuf>,
-        /// NCBI code for ORF scoring (default 1).
+        /// NCBI code for ORF scoring (default public run's nuclear code or 1).
         #[arg(long, requires = "long_orfs")]
         genetic_code: Option<mintx_v3::representatives::GeneticCode>,
         /// Start codons for ORF scoring.
@@ -267,10 +267,11 @@ fn main() -> Result<()> {
             threads,
             max_memory,
         } => {
-            let code = genetic_code.unwrap_or(mintx_v3::representatives::GeneticCode::Standard);
+            let long = download.resolve_with_code(long)?;
+            let code = genetic_code.or(long.genetic_code).unwrap_or_default();
             let stats = mintx_v3::long::quant::quantify(
                 &transcripts,
-                &download.resolve(long)?,
+                &long.path,
                 &output,
                 mintx_v3::long::quant::Options {
                     platform: long_platform,

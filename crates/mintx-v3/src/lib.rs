@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use anyhow::{ensure, Result};
-use mintx_io::paths::validate_paths;
+use completeness::{validate_paths, Assessment};
 pub use mintx_io::reads::ReadLimit;
 
 use compact::Compact;
@@ -222,7 +222,12 @@ impl Config {
         }
     }
 
-    fn validate(&self, options: &AssemblyOptions, features: quant::Features<'_>) -> Result<()> {
+    fn validate(
+        &self,
+        options: &AssemblyOptions,
+        features: quant::Features<'_>,
+        assessment: Option<&dyn Assessment>,
+    ) -> Result<()> {
         let long = options.long;
         let representatives = self.representatives.as_ref();
         ensure!(self.threads > 0, "v3 thread count must be positive");
@@ -305,7 +310,7 @@ impl Config {
                     representatives.and_then(|r| r.map.as_deref()),
                 ),
             ],
-            None,
+            assessment,
         )
     }
 }
@@ -647,6 +652,19 @@ pub fn assemble_with_quantification(
     quant_limit: Option<ReadLimit>,
     features: quant::Features<'_>,
 ) -> Result<Stats> {
+    assemble_with_assessment(config, options, assembly_limit, quant_limit, features, None)
+}
+
+/// Evaluate the final primary catalog after grouping and before publishing
+/// representatives or attributing the full-catalog abundance estimates.
+pub fn assemble_with_assessment(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+) -> Result<Stats> {
     let AssemblyOptions {
         memory,
         long,
@@ -665,7 +683,7 @@ pub fn assemble_with_quantification(
             && (library.left == Path::new("-") || library.right == Some(Path::new("-")))),
         "only one input can use stdin"
     );
-    config.validate(&options, features)?;
+    config.validate(&options, features, assessment)?;
     ensure!(
         !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
         "--long-map-only conflicts with --long-resolved and --long-combined"
@@ -727,7 +745,7 @@ pub fn assemble_with_quantification(
         .map(|r| long::map(r, &graph, &mut assembly, config.min_len, threads, memory))
         .transpose()?;
     let inference_ms = stage.elapsed().as_millis();
-    let selection = config.representatives.as_ref().map(|_| {
+    let mut selection = config.representatives.as_ref().map(|_| {
         representatives::select(
             &graph,
             &assembly.transcripts,
@@ -736,6 +754,12 @@ pub fn assemble_with_quantification(
         )
     });
     memory.check("representative selection")?;
+    if let Some(assessment) = assessment {
+        assessment.evaluate(
+            &mut assembly.transcripts.iter().map(|tx| tx.sequence.as_slice()),
+            selection.as_deref_mut(),
+        )?;
+    }
     let filtered = audit.finish()?;
     let mut stats = Stats {
         long: long_stats,

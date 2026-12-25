@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
+use crate::completeness::{validate_paths, Assessment};
 use anyhow::{ensure, Result};
-use mintx_io::{paths::validate_paths, reads::Reads};
+use mintx_io::reads::Reads;
 use mintx_kmer::reverse_complement_sequence;
 
 use super::align::{consensus, partial_consensus, Aligner, Change, Overlap};
@@ -357,6 +358,41 @@ pub fn assemble_with_options(
     memory: MemoryLimit,
     options: ConsensusOptions,
 ) -> Result<ConsensusStats> {
+    assemble_with_assessment(
+        input,
+        ConsensusOutput {
+            fasta: output,
+            report,
+            assessment: None,
+        },
+        min_len,
+        threads,
+        memory,
+        options,
+    )
+}
+
+/// Outputs for a long-only run, with optional final catalog assessment.
+pub struct ConsensusOutput<'a> {
+    pub fasta: &'a Path,
+    pub report: Option<&'a Path>,
+    pub assessment: Option<&'a dyn Assessment>,
+}
+
+/// Optionally score the final, polished consensus catalog.
+pub fn assemble_with_assessment(
+    input: &LongReads,
+    destinations: ConsensusOutput<'_>,
+    min_len: usize,
+    threads: usize,
+    memory: MemoryLimit,
+    options: ConsensusOptions,
+) -> Result<ConsensusStats> {
+    let ConsensusOutput {
+        fasta: output,
+        report,
+        assessment,
+    } = destinations;
     let ends = options.ends;
     ensure!(
         !options.polish || input.platform == Platform::OntDrna,
@@ -386,7 +422,7 @@ pub fn assemble_with_options(
             ("report", report),
             ("long-evidence", input.evidence.as_deref()),
         ],
-        None,
+        assessment,
     )?;
     memory.check("long-read startup")?;
     let threads = threads.min(std::thread::available_parallelism().map_or(1, usize::from));
@@ -409,6 +445,9 @@ pub fn assemble_with_options(
             .filter(|(a, b)| a != b)
             .count();
         stats.output_bases = catalog.iter().map(|(seq, _)| seq.len()).sum();
+    }
+    if let Some(assessment) = assessment {
+        assessment.evaluate(&mut catalog.iter().map(|(seq, _)| seq.as_slice()), None)?;
     }
     let k = seed_length(input.platform);
     if let Some(file) = &input.evidence {

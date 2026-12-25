@@ -168,17 +168,19 @@ can supply missing metadata. Local paths, including archive filenames,
 explicit paths into the cache and local `prefetch` directories, never
 trigger inference.
 
-For short-read and hybrid `assemble`, **`--genetic-code ID` takes precedence**.
-Otherwise, MinTx uses the code from either library, or code 1 if neither
-provides one. If two runs specify different codes and the assembly uses
-ORFs or representatives, supply `--genetic-code` to resolve the conflict.
+For `assemble` and `long-quant`, **`--genetic-code ID` takes precedence**.
+Otherwise MinTx uses the nuclear code from either library, falling back
+to code 1. Conflicting public run codes require an explicit choice when
+hybrid assembly uses ORFs, representatives or [marker completeness](completeness.md).
 Choose the table explicitly for organellar data or mixed samples.
 
-The selected code applies to ORF branching, extension and representative
-selection. Starts default to `atg` for code 1 and `table` for other codes
-unless you set `--orf-starts`. With any of these stages active, `--report`
-records the effective `genetic_code` and `orf_starts`. The separate
-`long-quant` command still defaults to code 1 for ORF scoring.
+Assembly applies that code to ORF branching, extension, representatives
+and completeness, including long-only consensus scoring. For `long-quant`
+it controls representative ORFs and `--coding-rescue`. ORF starts default
+to `atg` for code 1 and `table` for other codes unless you set `--orf-starts`.
+The v3 assembly report records both settings when scoring ORFs. The
+completeness summary always records the translation table. For standalone
+FASTA analysis or replay, pass the same `--genetic-code` if it differs from 1.
 
 ## SRA qualities and pairing
 

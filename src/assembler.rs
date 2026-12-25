@@ -1,8 +1,10 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
+use crate::completeness::{Database, Selection, Settings};
 use anyhow::{bail, ensure, Result};
 use clap::Args;
+use mintx_v3::completeness::Assessment;
 use mintx_v3::representatives::{GeneticCode, OrfStarts};
 use mintx_v3::{
     Config, Correction, FragmentStorage, HighDepth, Organism, ReadLimit, RepresentativeOutput,
@@ -319,13 +321,41 @@ pub struct AssembleArgs {
     )]
     representative_quant: Option<PathBuf>,
 
-    /// Override the NCBI code for ORFs and representatives (1-6, 9-16, 21-33, default public run's nuclear code or 1).
+    /// Keep standard choices or recover complete markers within groups (marker-aware requires --lineage).
     #[arg(
         long,
-        requires = "left",
-        value_name = "ID",
-        help_heading = "ORF settings"
+        requires = "representatives",
+        help_heading = "Representative transcripts"
     )]
+    representative_selection: Option<Selection>,
+
+    /// Versioned BUSCO lineage name, local directory or tar.gz. Requires --completeness-out.
+    #[arg(
+        long,
+        requires = "completeness_out",
+        value_name = "NAME_OR_PATH",
+        help_heading = "Completeness"
+    )]
+    lineage: Option<String>,
+
+    /// Native estimates for the primary catalog and any representatives.
+    #[arg(
+        long,
+        requires = "lineage",
+        value_name = "TSV",
+        help_heading = "Completeness"
+    )]
+    completeness_out: Option<PathBuf>,
+
+    /// Per-marker evidence TSV[.gz].
+    #[arg(long, requires = "completeness_out", help_heading = "Completeness")]
+    marker_out: Option<PathBuf>,
+
+    #[command(flatten, next_help_heading = "Completeness")]
+    database: Database,
+
+    /// Override the NCBI code for ORFs and completeness (1-6, 9-16, 21-33, default public run's nuclear code or 1).
+    #[arg(long, value_name = "ID", help_heading = "ORF settings")]
     genetic_code: Option<GeneticCode>,
 
     /// ORF starts (default atg for code 1, table for other codes).
@@ -338,7 +368,12 @@ pub struct AssembleArgs {
     orf_starts: Option<OrfStarts>,
 
     /// Estimate fragment counts and TPM for the final FASTA in a second pass over the short reads.
-    #[arg(long, value_name = "TSV", requires = "left")]
+    #[arg(
+        long,
+        value_name = "TSV",
+        requires = "left",
+        help_heading = "Quantification"
+    )]
     quant_out: Option<PathBuf>,
 
     #[command(flatten, next_help_heading = "Quantification")]
@@ -376,14 +411,42 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let orf_branches = args.orf_branches
         || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
     // An implicit branch pass also consumes translation settings.
-    let uses_code = orf_branches || args.extend_orfs || args.representatives.is_some();
-    if !uses_code {
-        ensure!(
-            args.genetic_code.is_none() && args.orf_starts.is_none(),
-            "--genetic-code and --orf-starts require --representatives, --extend-orfs or --orf-branches"
-        );
-    }
+    let uses_orfs = orf_branches || args.extend_orfs || args.representatives.is_some();
+    let uses_code = uses_orfs || args.lineage.is_some();
+    ensure!(
+        uses_code || args.genetic_code.is_none(),
+        "--genetic-code requires ORF scoring, --representatives or --lineage"
+    );
+    ensure!(
+        uses_orfs || args.orf_starts.is_none(),
+        "--orf-starts requires --representatives, --extend-orfs or --orf-branches"
+    );
+    let aware = args.representative_selection == Some(Selection::MarkerAware);
+    ensure!(
+        !aware || args.lineage.is_some(),
+        "--representative-selection marker-aware requires --lineage"
+    );
     let memory = args.max_memory.unwrap_or_default();
+    let threads = args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS);
+    let plan = |code| {
+        args.lineage
+            .as_deref()
+            .zip(args.completeness_out.as_deref())
+            .map(|(lineage, output)| {
+                args.database.plan(
+                    lineage,
+                    output,
+                    args.marker_out.as_deref(),
+                    Settings {
+                        code,
+                        threads,
+                        memory,
+                        aware,
+                    },
+                )
+            })
+            .transpose()
+    };
     let long = args
         .long
         .map(|path| args.download.resolve_with_code(path))
@@ -421,12 +484,16 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         options.sort = args.long_sort.resolve(options.sort);
         options.ends.overlap = args.long_overlap.resolve(options.ends.overlap);
         options.ends.trim_polya = args.long_trim_polya.resolve(options.ends.trim_polya);
-        let stats = mintx_v3::long::assemble_with_options(
+        let plan = plan(args.genetic_code.or(long_code).unwrap_or_default())?;
+        let stats = mintx_v3::long::assemble_with_assessment(
             reads,
-            &args.output,
-            args.report.as_deref(),
+            mintx_v3::long::ConsensusOutput {
+                fasta: &args.output,
+                report: args.report.as_deref(),
+                assessment: plan.as_ref().map(|p| p as &dyn Assessment),
+            },
             args.min_len,
-            args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS),
+            threads,
             memory,
             options,
         )?;
@@ -468,7 +535,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         gfa: args.gfa,
         k: args.k,
         min_len: args.min_len,
-        threads: args.threads.unwrap_or(defaults.threads),
+        threads,
         trim_quality: args.trim_quality,
         correction: args.correction.unwrap_or(defaults.correction),
         keep_short_fragments: args.keep_short_fragments,
@@ -484,7 +551,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
-    let stats = mintx_v3::assemble_with_quantification(
+    let plan = plan(genetic_code)?;
+    let stats = mintx_v3::assemble_with_assessment(
         &config,
         mintx_v3::AssemblyOptions {
             memory,
@@ -496,6 +564,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
         pass_limit(common, args.quant_max_reads, args.quant_max_bases),
         features,
+        plan.as_ref().map(|p| p as &dyn Assessment),
     )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",

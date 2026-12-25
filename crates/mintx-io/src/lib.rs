@@ -291,7 +291,8 @@ fn normalize_base(base: u8) -> u8 {
     }
 }
 
-fn normalize_sequence(seq: &mut [u8]) {
+/// Apply the same base normalization as FASTA/FASTQ input.
+pub fn normalize_sequence(seq: &mut [u8]) {
     for base in seq {
         *base = normalize_base(*base);
     }

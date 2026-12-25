@@ -7,9 +7,39 @@ mod profile;
 #[path = "completeness_scan.rs"]
 mod scan;
 
+use crate::representatives::Choice;
 use crate::{genetic_code::GeneticCode, parallel, MemoryLimit};
 use anyhow::{ensure, Result};
 use std::collections::HashMap;
+use std::path::Path;
+
+/// Additional files and analysis for the final in-memory assembly. The caller
+/// can defer loading a lineage until after graph inference and release it
+/// before quantification. Sequences are in FASTA order (tx1, tx2, ...).
+pub trait Assessment {
+    fn inputs(&self) -> [(&str, Option<&Path>); 3];
+    fn outputs(&self) -> [(&str, Option<&Path>); 2];
+    fn evaluate(
+        &self,
+        sequences: &mut dyn Iterator<Item = &[u8]>,
+        choices: Option<&mut [Choice]>,
+    ) -> Result<()>;
+}
+
+pub(crate) fn validate_paths(
+    inputs: &[(&str, Option<&Path>)],
+    outputs: &[(&str, Option<&Path>)],
+    assessment: Option<&dyn Assessment>,
+) -> Result<()> {
+    let Some(assessment) = assessment else {
+        return mintx_io::paths::validate_paths(inputs, outputs, None);
+    };
+    let mut inputs = inputs.to_vec();
+    let mut outputs = outputs.to_vec();
+    inputs.extend(assessment.inputs());
+    outputs.extend(assessment.outputs());
+    mintx_io::paths::validate_paths(&inputs, &outputs, None)
+}
 
 pub use index::FORMAT;
 pub use profile::{valid_date, valid_name, Builder};
@@ -77,6 +107,12 @@ pub struct Hit {
     pub coverage: f64,
 }
 
+impl Hit {
+    fn competitive(&self, best_score: i32) -> bool {
+        self.score * 100 >= best_score * 80
+    }
+}
+
 pub struct Record {
     pub representative: bool,
     /// One best hit per supported marker, before relative copy filtering.
@@ -100,6 +136,15 @@ impl<'a> Evidence<'a> {
             index,
             code,
             records: HashMap::new(),
+        }
+    }
+
+    /// Count all scored transcripts or only those with the final label.
+    pub fn transcript_count(&self, representatives_only: bool) -> usize {
+        if representatives_only {
+            self.records.values().filter(|r| r.representative).count()
+        } else {
+            self.records.len()
         }
     }
 
@@ -195,9 +240,8 @@ impl<'a> Evidence<'a> {
             call.hits
                 .sort_unstable_by_key(|(id, h)| (!h.complete, -h.score, *id));
             if let Some(&(_, best)) = call.hits.first() {
-                call.hits.retain(|(_, h)| {
-                    h.complete == best.complete && h.score * 100 >= best.score * 80
-                });
+                call.hits
+                    .retain(|(_, h)| h.complete == best.complete && h.competitive(best.score));
                 call.status = if !best.complete {
                     'F'
                 } else if call.hits.len() > 1 {
@@ -224,4 +268,93 @@ pub fn check_index_size(memory: MemoryLimit, bytes: u64) -> Result<()> {
         "--max-memory budget exhausted loading completeness index ({bytes} bytes on disk)"
     );
     Ok(())
+}
+
+impl Evidence<'_> {
+    /// Keep the original groups. Visit their anchors in catalog order, updating
+    /// support immediately so two groups cannot both abandon the last copy.
+    /// All complete hits count for protection, even those that would only
+    /// pass the relative score filter in a smaller subset.
+    pub fn rerank(
+        &mut self,
+        ids: &[String],
+        choices: &mut [Choice],
+        memory: MemoryLimit,
+    ) -> Result<()> {
+        ensure!(
+            ids.len() == choices.len() && ids.len() == self.records.len(),
+            "catalog and representative map differ"
+        );
+        let mut best = vec![0; self.index.marker_count()];
+        let mut copies = vec![0usize; best.len()];
+        let mut candidates = Vec::new();
+        let mut winners: Vec<_> = (0..ids.len()).collect();
+        for (i, id) in ids.iter().enumerate() {
+            let anchor = choices[i].representative;
+            ensure!(
+                choices
+                    .get(anchor)
+                    .is_some_and(|c| c.representative == anchor),
+                "invalid representative for {id}"
+            );
+            let Some(record) = self.record(id) else {
+                anyhow::bail!("unknown transcript {id}")
+            };
+            let mut complete = false;
+            for h in record.hits.iter().filter(|h| h.complete) {
+                complete = true;
+                best[h.marker] = best[h.marker].max(h.score);
+                if anchor == i {
+                    copies[h.marker] += 1;
+                }
+            }
+            if complete && anchor != i {
+                candidates.push((anchor, i));
+            }
+        }
+        memory.check("ranking representatives")?;
+        candidates.sort_unstable();
+        let hits = |i: usize| self.records[&ids[i]].hits.iter().filter(|h| h.complete);
+        let credible = |h: &Hit| h.competitive(best[h.marker]);
+        for group in candidates.chunk_by(|a, b| a.0 == b.0) {
+            let anchor = group[0].0;
+            for h in hits(anchor) {
+                copies[h.marker] -= 1;
+            }
+            let mut gain = 0;
+            for &(_, i) in group {
+                // No new duplicate support. Don't swap a unique, credible
+                // complete hit for a weak one, even on a multi-marker path.
+                if hits(i)
+                    .any(|h| copies[h.marker] > 0 && !hits(anchor).any(|a| a.marker == h.marker))
+                    || hits(anchor).any(|a| {
+                        copies[a.marker] == 0
+                            && !hits(i)
+                                .any(|h| h.marker == a.marker && (!credible(a) || credible(h)))
+                    })
+                {
+                    continue;
+                }
+                let added = hits(i)
+                    .filter(|h| {
+                        copies[h.marker] == 0
+                            && credible(h)
+                            && !hits(anchor).any(|a| a.marker == h.marker)
+                    })
+                    .count();
+                if added > gain {
+                    winners[anchor] = i;
+                    gain = added;
+                }
+            }
+            for h in hits(winners[anchor]) {
+                copies[h.marker] += 1;
+            }
+        }
+        for (i, (id, choice)) in ids.iter().zip(choices).enumerate() {
+            choice.representative = winners[choice.representative];
+            self.label(id, i == choice.representative)?;
+        }
+        Ok(())
+    }
 }

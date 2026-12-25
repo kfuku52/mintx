@@ -105,12 +105,16 @@ impl Builder {
             self.profiles.len()
         );
 
-        let lengths = rows(get("lengths_cutoff")?)?;
+        let lengths = if modern || self.tables.contains_key("lengths_cutoff") {
+            Some(rows(get("lengths_cutoff")?)?)
+        } else {
+            None
+        };
         // Validate the official thresholds and inventory, but these bit
         // cutoffs are specific to HMMER and never enter native scoring.
         let cutoffs = rows(get("scores_cutoff")?)?;
         ensure!(
-            lengths.len() == count && cutoffs.len() == count,
+            lengths.as_ref().is_none_or(|rows| rows.len() == count) && cutoffs.len() == count,
             "lineage cutoff count mismatch"
         );
         let mut markers = Vec::with_capacity(count);
@@ -122,24 +126,30 @@ impl Builder {
                 score.len() == 1 && score[0] > 0.0,
                 "invalid score cutoff for {id}"
             );
-            let row = lengths
-                .get(id.as_str())
-                .with_context(|| format!("missing length for {id}"))?;
-            let (center, spread) = match (modern, row.as_slice()) {
-                (true, &[median, dispersion]) => (median, dispersion),
-                (false, &[_, sigma, mean]) => (mean, sigma),
-                _ => bail!("wrong lengths_cutoff format for {name} marker {id}"),
+            let minimum = if let Some(lengths) = &lengths {
+                let row = lengths
+                    .get(id.as_str())
+                    .with_context(|| format!("missing length for {id}"))?;
+                let (center, spread) = match (modern, row.as_slice()) {
+                    (true, &[median, dispersion]) => (median, dispersion),
+                    (false, &[_, sigma, mean]) => (mean, sigma),
+                    _ => bail!("wrong lengths_cutoff format for {name} marker {id}"),
+                };
+                ensure!(
+                    center > 0. && spread >= 0. && center <= u16::MAX as f64,
+                    "invalid length for {id}"
+                );
+                // The legacy mean and sigma describe aligned lengths. Modern
+                // protein lengths can include many residues outside HMM match
+                // states. Preserve the raw lower bound for the DNA length
+                // check and cap the required aligned pairs at scoring time.
+                let deviations = if modern { 3.0 } else { 2.0 };
+                (center - deviations * spread).max(center * 0.6).ceil() as usize
+            } else {
+                // odb12 may omit lengths_cutoff. Use the same minimum for
+                // aligned pairs and the DNA length gate on codon rescue.
+                (matrix.len() * 4).div_ceil(5)
             };
-            ensure!(
-                center > 0. && spread >= 0. && center <= u16::MAX as f64,
-                "invalid length for {id}"
-            );
-            // The legacy mean and sigma describe aligned lengths. Modern
-            // protein lengths can include many residues outside HMM match
-            // states. Preserve the raw lower bound for the DNA length
-            // check and cap the required aligned pairs at scoring time.
-            let deviations = if modern { 3.0 } else { 2.0 };
-            let minimum = (center - deviations * spread).max(center * 0.6).ceil() as usize;
             markers.push(Marker {
                 id,
                 matrix,

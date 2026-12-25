@@ -5,8 +5,8 @@ mod denovo;
 mod polish;
 pub mod quant;
 pub use denovo::{
-    assemble, assemble_with_ends, assemble_with_options, ConsensusOptions, ConsensusStats,
-    EndOptions,
+    assemble, assemble_with_assessment, assemble_with_ends, assemble_with_options,
+    ConsensusOptions, ConsensusOutput, ConsensusStats, EndOptions,
 };
 
 use std::collections::{BTreeMap, HashMap, HashSet};
