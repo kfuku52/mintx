@@ -9,6 +9,10 @@
 
 **MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
 
+<p align="center">
+  <img src="docs/assets/workflow.svg" alt="MinTx assembles RNA-seq reads from SRA or local files into a transcript FASTA catalog. Optional analyses include representative selection, completeness evaluation, Swiss-Prot annotation and quantification." width="100%">
+</p>
+
 MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
 
 ## Key features

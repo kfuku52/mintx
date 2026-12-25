@@ -1,6 +1,6 @@
 [package]
 name = "mintx"
-version = "0.4.3"
+version = "0.4.4"
 edition = "2021"
 description = "MinTx (min-tex): low-memory de novo transcriptome assembler"
 license = "MIT"

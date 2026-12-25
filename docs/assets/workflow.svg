@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 920 400" width="920" height="400"
+     role="img" aria-labelledby="title description" font-family="Arial, Helvetica, Liberation Sans, sans-serif"
+     fill="#213747" stroke-linecap="round" stroke-linejoin="round">
+  <title id="title">MinTx RNA-seq workflow</title>
+  <desc id="description">
+    Download a public SRR, ERR or DRR run from SRA or supply local FASTQ, FASTA,
+    BAM or SRA reads. De novo assembly produces a transcript FASTA catalog.
+    Optional analyses are independent and include completeness evaluation.
+    Representative selection keeps one transcript per inferred isoform group.
+    Annotation uses DIAMOND to find Swiss-Prot matches. Quantification uses
+    sample reads and the catalog to estimate fragment counts and TPM.
+  </desc>
+  <defs>
+    <style>
+      .heading { font-size: 19px; letter-spacing: -0.3px; font-weight: bold; }
+      .detail { font-size: 16.5px; fill: #385462; }
+      .flow { fill: none; stroke: #385462; stroke-width: 2.4; marker-end: url(#arrow); }
+      @media (prefers-color-scheme: dark) {
+        [fill="#213747"] { fill: #e1edf5; }
+        [stroke="#213747"] { stroke: #e1edf5; }
+        .detail, [fill="#385462"] { fill: #b8cdd7; }
+        .flow, [stroke="#385462"] { stroke: #b8cdd7; }
+        [stroke="#b7cabe"] { stroke: #58747a; }
+        [fill="#00625f"] { fill: #83e4d7; }
+        [fill="#007d79"] { fill: #46d5c7; }
+        [stroke="#007d79"] { stroke: #46d5c7; }
+        [fill="#739d81"] { fill: #a2cc94; }
+        [stroke="#739d81"] { stroke: #a2cc94; }
+        [fill="#29465b"] { fill: #8dbfe9; }
+        [stroke="#29465b"] { stroke: #8dbfe9; }
+        [fill="#bd6315"] { fill: #ffb562; }
+        [fill="#d7e8dc"] { fill: #284747; }
+        [fill="#f7fbf3"] { fill: #3c6060; }
+        [stroke="white"] { stroke: #103533; }
+      }
+    </style>
+    <marker id="arrow" viewBox="0 0 11 12" markerWidth="11" markerHeight="12"
+            refX="10" refY="6" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 11 6 0 12Z" fill="#385462"/>
+    </marker>
+  </defs>
+
+  <!-- Alternative inputs merge before assembly. -->
+  <g id="inputs" text-anchor="middle">
+    <g id="sra">
+      <!-- Archive and download tray -->
+      <g stroke="#213747" stroke-width="2.5">
+        <path d="M70 51a28 9 0 0 1 56 0v43a28 9 0 0 1-56 0Z" fill="#d7e8dc"/>
+        <ellipse cx="98" cy="51" rx="28" ry="9" fill="#f7fbf3"/>
+        <path d="M70 65a28 9 0 0 0 56 0M70 80a28 9 0 0 0 56 0" fill="none"/>
+      </g>
+      <g fill="#007d79">
+        <circle cx="81" cy="65" r="2.2"/>
+        <circle cx="81" cy="79.5" r="2.2"/>
+        <circle cx="81" cy="94" r="2.2"/>
+      </g>
+      <path d="M145 55V90m-12-12 12 12 12-12M130 97v7h30v-7"
+            fill="none" stroke="#007d79" stroke-width="4.5"/>
+      <text class="heading" x="116" y="137">Download from SRA</text>
+      <text class="detail" x="116" y="161">Public run accessions</text>
+      <text class="detail" x="116" y="183">SRR, ERR, DRR</text>
+    </g>
+    <path d="M40 213h52m48 0h52" stroke="#b7cabe" stroke-width="1.5"/>
+    <text x="116" y="218" font-size="17" font-weight="bold" fill="#385462">or</text>
+    <g id="local-reads">
+      <g fill="none" stroke-width="5" stroke-linecap="square">
+        <path d="M74 247h24m35 0h17M90 267h28m20 10h31M64 287h19" stroke="#213747"/>
+        <path d="M109 247h14M61 257h25m49 10h24M97 287h29m10 10h15" stroke="#007d79"/>
+        <path d="M101 257h26m20 0h23M75 277h21m12 0h16M83 297h23" stroke="#83aa91"/>
+      </g>
+      <text class="heading" x="116" y="333">Local reads</text>
+      <text class="detail" x="116" y="358">FASTQ, FASTA, BAM, SRA</text>
+    </g>
+    <path d="M179 78C245 78 211 207 231 207M187 272C226 272 211 207 231 207"
+          fill="none" stroke="#385462" stroke-width="2.4"/>
+    <path class="flow" d="M231 207H244"/>
+  </g>
+
+  <!-- Shared segments split and rejoin before the three transcript tracks. -->
+  <g id="assembly" text-anchor="middle">
+    <text x="366" y="96" font-size="23" font-weight="bold">De novo assembly</text>
+    <defs>
+      <g id="junction">
+        <circle r="8.25" fill="none" stroke-width="2.7"/>
+        <circle r="4" fill="#bd6315" stroke="none"/>
+      </g>
+      <!-- Separate rails keep the space between them transparent. -->
+      <path id="outer-track" d="M0-3H7C17-3 19-13 31-13S45-3 55-3H58
+                                M0 3H7C20 3 22-7 31-7S42 3 55 3H58"/>
+    </defs>
+
+    <!-- Edges end on the junction rings. Nodes are about 30 units apart along each path. -->
+    <g fill="none" stroke-width="3.5">
+      <path stroke="#739d81" d="M268.7 201C287.9 180.6 286 147.7 313 141.9
+                                M331 141H412
+                                M330 145C352 159 352 189 374 203"/>
+      <path stroke="#007d79" stroke-width="4" d="M271 207H313M331 207H373M391 207H412"/>
+      <path stroke="#29465b" d="M268.7 213C289.8 235.5 285.5 273 322 273H373
+                                M330 211C352 225 352 255 374 269
+                                M391 273H412"/>
+    </g>
+    <g fill="none" stroke-width="3">
+      <use xlink:href="#outer-track" transform="translate(412 141)" stroke="#739d81"/>
+      <path stroke="#007d79" d="M412 204H416C422 204 425 200 433 200C443 200 446 208 453 208S463 204 470 204
+                                M412 210H416C424 210 427 206 433 206C440 206 443 214 453 214S464 210 470 210"/>
+      <use xlink:href="#outer-track" transform="translate(412 273) scale(1 -1)" stroke="#29465b"/>
+    </g>
+
+    <g fill="#739d81">
+      <circle cx="280.8" cy="182.2" r="5.5"/>
+      <circle cx="294.7" cy="154" r="5.5"/>
+      <use xlink:href="#junction" x="322" y="141" stroke="#739d81"/>
+      <circle cx="352" cy="141" r="5.5"/>
+      <circle cx="382" cy="141" r="5.5"/>
+      <circle cx="412" cy="141" r="6.5"/>
+      <circle cx="344.7" cy="160.5" r="5.5"/>
+      <circle cx="359.3" cy="187.5" r="5.5"/>
+    </g>
+    <g fill="#007d79">
+      <use xlink:href="#junction" x="262" y="207" stroke="#007d79"/>
+      <circle cx="292" cy="207" r="6"/>
+      <use xlink:href="#junction" x="322" y="207" stroke="#007d79"/>
+      <circle cx="352" cy="207" r="6"/>
+      <use xlink:href="#junction" x="382" y="207" stroke="#007d79"/>
+      <circle cx="412" cy="207" r="6.5"/>
+    </g>
+    <g fill="#29465b">
+      <circle cx="280.8" cy="231.8" r="5.5"/>
+      <circle cx="294.7" cy="260" r="5.5"/>
+      <circle cx="322" cy="273" r="5.5"/>
+      <circle cx="352" cy="273" r="5.5"/>
+      <use xlink:href="#junction" x="382" y="273" stroke="#29465b"/>
+      <circle cx="412" cy="273" r="6.5"/>
+      <circle cx="344.7" cy="226.5" r="5.5"/>
+      <circle cx="359.3" cy="253.5" r="5.5"/>
+    </g>
+    <text x="366" y="326" font-size="18" font-weight="bold" fill="#00625f">Transcript FASTA catalog</text>
+  </g>
+
+  <!-- Each analysis is an independent branch of the same assembly. -->
+  <g id="analyses">
+    <text x="555" y="34" fill="#00625f" font-size="16" font-weight="bold"
+          letter-spacing="1.4">OPTIONAL ANALYSES</text>
+    <path d="M783 28H894" stroke="#b7cabe" stroke-width="1.5"/>
+    <g class="flow">
+      <path d="M484 207C507 200 492 87 529 87H542"/>
+      <path d="M484 207C506 207 506 167 529 167H542"/>
+      <path d="M484 207C506 207 506 247 529 247H542"/>
+      <path d="M484 207C507 214 492 327 529 327H542"/>
+    </g>
+
+    <g id="representative-selection" transform="translate(555 87)">
+      <!-- Related isoforms with a single selected transcript -->
+      <g fill="#95afa5">
+        <path d="M1-24h13v10H1zM27-24h8v10h-8zM46-24h12v10H46z
+                 M1 14h13v10H1zM25 14h16v10H25zM46 14h12v10H46z"/>
+        <path d="M2-19h55M2 19h55" stroke="#95afa5" stroke-width="2"/>
+      </g>
+      <path d="M1-5h13V5H1zM25-5h15V5H25z" fill="#007d79"/>
+      <path d="M2 0h46" stroke="#007d79" stroke-width="2"/>
+      <circle cx="53" cy="0" r="11" fill="#007d79"/>
+      <path d="m48 0 3.5 3.5 6.5-7" fill="none" stroke="white" stroke-width="2.6"/>
+      <text class="heading" x="78" y="-15">Representative selection</text>
+      <text class="detail" x="78" y="8">One transcript per</text>
+      <text class="detail" x="78" y="29">inferred isoform group</text>
+    </g>
+
+    <g id="completeness" transform="translate(555 167)">
+      <!-- Open gauge, without a score or a scale -->
+      <g transform="translate(0 4)">
+        <g fill="none" stroke-width="7">
+          <path d="M7 15A27 27 0 0 1 43-21" stroke="#88ad94"/>
+          <path d="M51-15A27 27 0 0 1 55 15" stroke="#d38a30" stroke-dasharray="4 10"/>
+        </g>
+        <path d="M31 3l10-13" stroke="#213747" stroke-width="3.5"/>
+        <circle cx="31" cy="3" r="5" fill="#213747"/>
+      </g>
+      <text class="heading" x="78" y="6">Completeness evaluation</text>
+    </g>
+
+    <g id="annotation" transform="translate(555 247)">
+      <!-- Matching segments in two aligned sequences -->
+      <path d="M1-16h54M8 16h54" stroke="#213747" stroke-width="3"/>
+      <path d="M10-16h17m8 0h12M10 16h17m8 0h12" stroke="#007d79" stroke-width="9"/>
+      <path d="M10-6v12m7-12v12m7-12v12m13-12v12m7-12v12m7-12v12"
+            stroke="#739d81" stroke-width="3"/>
+      <text class="heading" x="78" y="-6">Annotation</text>
+      <text class="detail" x="78" y="18">Swiss-Prot via DIAMOND</text>
+    </g>
+
+    <g id="quantification" transform="translate(555 327)">
+      <rect x="3" y="1" width="9" height="20" rx="1.5" fill="#739d81"/>
+      <rect x="16" y="-24" width="9" height="45" rx="1.5" fill="#007d79"/>
+      <rect x="29" y="-10" width="9" height="31" rx="1.5" fill="#29465b"/>
+      <rect x="42" y="6" width="9" height="15" rx="1.5" fill="#739d81"/>
+      <rect x="55" y="-16" width="9" height="37" rx="1.5" fill="#007d79"/>
+      <path d="M0 22h67" stroke="#213747" stroke-width="2.5"/>
+      <text class="heading" x="78" y="-15">Quantification</text>
+      <text class="detail" x="78" y="8">Fragment counts and TPM</text>
+      <text class="detail" x="78" y="29">from sample reads + catalog</text>
+    </g>
+  </g>
+</svg>
