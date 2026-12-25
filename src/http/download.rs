@@ -214,7 +214,18 @@ enum Outcome {
     Complete,
     More,
     Interrupted(anyhow::Error),
+    Transport(anyhow::Error),
     Restart,
+}
+
+impl Outcome {
+    fn interrupted(error: anyhow::Error, before_body: bool) -> Self {
+        if transport_failure(&error, before_body) {
+            Self::Transport(error)
+        } else {
+            Self::Interrupted(error)
+        }
+    }
 }
 
 impl Partial {
@@ -261,10 +272,11 @@ impl Partial {
                 if response.body_only && self.prefix.offset > 0 && n > left {
                     return Ok(Outcome::Restart);
                 }
-                return Ok(Outcome::Interrupted(
+                return Ok(Outcome::interrupted(
                     read.err()
                         .map(Into::into)
                         .unwrap_or_else(|| anyhow::anyhow!("excessive response body")),
+                    false,
                 ));
             }
             self.file.write_all(buffer)?;
@@ -281,17 +293,18 @@ impl Partial {
                 continue;
             }
             if read.is_err() || (total.is_some() && self.prefix.offset != end) {
-                if self.prefix.offset == before.offset {
+                let empty = self.prefix.offset == before.offset;
+                if empty {
                     self.prefix = before;
                 } else if self.resumable() {
                     self.save()?;
                 } else {
                     self.reset()?;
                 }
-                let error = read.err().unwrap_or_else(|| {
-                    io::Error::new(io::ErrorKind::UnexpectedEof, "short HTTPS body")
+                return Ok(match read {
+                    Err(e) => Outcome::interrupted(e.into(), empty),
+                    Ok(_) => Outcome::Interrupted(anyhow::anyhow!("short HTTPS body")),
                 });
-                return Ok(Outcome::Interrupted(error.into()));
             }
             if total.is_some_and(|t| end < t) {
                 self.save()?;
@@ -369,7 +382,7 @@ impl Download<'_> {
                         if permanent && self.urls.len() == 1 {
                             return Err(e);
                         }
-                        Outcome::Interrupted(e)
+                        Outcome::interrupted(e, !received)
                     }
                 }
             };
@@ -377,7 +390,7 @@ impl Download<'_> {
             if stalled == 0 {
                 stall_limit = BACKOFF.len();
             }
-            if !matches!(&outcome, Outcome::Interrupted(e) if transport_failure(e)) {
+            if !matches!(outcome, Outcome::Transport(_)) {
                 stall_limit = MAX_STALLS;
             }
             match outcome {
@@ -418,7 +431,7 @@ impl Download<'_> {
                     restarted = true;
                     eprintln!("mintx: server refused resume for {name}, restarting");
                 }
-                Outcome::Interrupted(e) => {
+                Outcome::Interrupted(e) | Outcome::Transport(e) => {
                     if start != 0 {
                         window = (window / 2).max(MIB);
                     }
@@ -468,6 +481,89 @@ mod tests {
             size: Some(size),
             md5: Some("unused"),
         }
+    }
+
+    struct UnexpectedEof;
+
+    impl Read for UnexpectedEof {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::UnexpectedEof.into())
+        }
+    }
+
+    #[test]
+    fn disconnect_then_resets_and_refusals_retry_the_exact_suffix() -> Result<()> {
+        use io::ErrorKind::{ConnectionRefused, ConnectionReset};
+
+        const SUFFIX: u64 = 512 << 10;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        let mut data = b"abc".to_vec();
+        data.resize(3 + SUFFIX as usize, b'd');
+        let size = data.len() as u64;
+        let spec = Download {
+            urls: &["mirror".into()],
+            md5: Some(&format!("{:x}", md5::compute(&data))),
+            ..reads(size)
+        };
+        let disconnect = |kind: io::ErrorKind| Err(ureq::Error::Io(kind.into()).into());
+        for before_headers in [true, false] {
+            fs::write(&path, b"abc")?;
+            Partial::open(&path, &spec)?.save()?;
+            let mut calls = 0;
+            let mut delays = Vec::new();
+            spec.fetch_with(
+                &path,
+                |_, range, _| {
+                    let r = range.unwrap();
+                    assert_eq!((r.start, r.end, r.total), (3, size - 1, size));
+                    assert_eq!(fs::read(&path)?, b"abc");
+                    calls += 1;
+                    match calls {
+                        1 if before_headers => disconnect(io::ErrorKind::UnexpectedEof),
+                        1 => reply(range, UnexpectedEof),
+                        2 | 4 => disconnect(ConnectionReset),
+                        3 | 5 => disconnect(ConnectionRefused),
+                        6 => reply(range, io::repeat(b'd').take(SUFFIX)),
+                        _ => panic!("unexpected retry"),
+                    }
+                },
+                |delay| delays.push(delay.as_secs()),
+            )?;
+            assert_eq!(delays, [1, 2, 4, 8, 16]);
+            assert_eq!(fs::read(&path)?, data);
+            assert!(!path.with_extension("part.resume").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn clean_empty_body_and_eof_after_a_full_buffer_keep_the_four_stall_limit() -> Result<()> {
+        let spec = Download {
+            urls: &["mirror".into()],
+            ..reads(MIB)
+        };
+        let truncated = io::repeat(0).take(BUFFER as u64).chain(UnexpectedEof);
+        for response in [reply(None, io::empty())?, reply(None, truncated)?] {
+            let dir = tempfile::tempdir()?;
+            let mut first = Some(response);
+            let mut calls = 0;
+            let error = spec
+                .fetch_with(
+                    &dir.path().join("reads.part"),
+                    |_, _, _| {
+                        calls += 1;
+                        first
+                            .take()
+                            .ok_or_else(|| ureq::Error::ConnectionFailed.into())
+                    },
+                    |_| {},
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains("4 consecutive attempts"));
+            assert_eq!(calls, 4);
+        }
+        Ok(())
     }
 
     #[test]
