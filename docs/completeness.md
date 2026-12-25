@@ -16,10 +16,10 @@ mintx completeness -i transcripts.fa.gz --representatives representatives.fa.gz 
   -o summary.tsv --marker-out markers.tsv.gz
 ```
 
-For a local directory or an existing archive, pass its path directly. This works offline with an empty cache.
+If a BUSCO download times out, replace the lineage name after `--lineage` with the path to a verified local `.tar.gz` archive or lineage directory. This works offline with an empty cache for both `assemble` and `completeness`. The [timed accession example](../README.md#sra-accession-workflow) used the archive below.
 
 ```bash
-mintx completeness -i transcripts.fa --lineage ./embryophyta.tar.gz \
+mintx completeness -i transcripts.fa --lineage ./embryophyta_odb12.2.2026-05-13.tar.gz \
   --db-dir db --no-auto-download-db -t 4 -o summary.tsv.gz
 ```
 
@@ -45,6 +45,12 @@ Short and hybrid assemblies can report both sets. Hybrid estimates cover `-o` on
 
 For public runs the [ENA nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) applies even with ORF passes disabled. Supply `--genetic-code ID` to override it or resolve conflicting run codes. Marker scoring does not require an ORF start.
 
+### Adding Swiss-Prot annotation
+
+With `--annotation-out swissprot.tsv`, MinTx searches only the final representatives when requested, otherwise the full primary FASTA. Completeness still covers both sets when available. Annotation runs afterwards, uses the assembly thread budget (`-t`) and genetic code, and leaves assembly, selection and marker calls unchanged. The evidence file must be plain TSV, even when the marker reports use gzip.
+
+The default `--annotation-mode diamond` requires DIAMOND. Use `--annotation-mode native` for built-in alignment with an in-memory index. Both `--db-dir` and `--no-auto-download-db` apply to the lineage and Swiss-Prot. For the offline example above, first cache Swiss-Prot with `mintx db ensure swissprot --db-dir db` or supply `--swissprot-fasta PATH`. See [search methods and limitations](protein_search.md).
+
 ## Marker-aware selection and replay
 
 The default `standard` choice uses [graph overlap, ORFs and depth](v3.md#representative-transcripts). To change winners, add `--representative-selection marker-aware` to the assembly example with `--representatives` and a lineage. To try it on an existing catalog, use the original full FASTA and its MinTx group map.
@@ -62,6 +68,14 @@ mintx completeness -i full.fa.gz --lineage embryophyta_odb12.2 \
 * Both paths keep exactly one original transcript per group. In original representative FASTA order, MinTx looks for the largest gain in previously uncovered complete markers. A gain requires a complete hit scoring at least 80% of the full catalog's best complete hit for that marker. Fragments cannot win a switch. Zero gain keeps the original choice. Equal positive gains favor earlier FASTA records.
 * Each switch must preserve every previously covered complete marker. MinTx updates copy counts immediately, counts even weaker complete hits for protection and rejects extra copies of markers already covered by other groups. This greedy rule can miss gains that need several coordinated changes.
 * The full catalog, full abundance fit and group totals stay fixed. The representative FASTA, map, group name, representative's TPM share and subset report follow the final winner. To quantify after replay, pass the new map with the **full** FASTA to `mintx quant`.
+
+To update the protein matches after replay, [annotate the new representatives](guide.md#optional-swiss-prot-annotation) with the original Swiss-Prot release and genetic code. For DIAMOND, replace `--mode native` with `--mode annotate` (the standalone default).
+
+```bash
+mintx swissprot annotate --query reranked.fa.gz --mode native \
+  --db-dir db --no-auto-download-db --genetic-code 1 --threads 4 \
+  --evidence-out reranked.swissprot.tsv
+```
 
 **Selection bias.** Scoring the same markers used to select representatives is circular. A higher estimate shows retention of that evidence. Use independent evidence to assess biological accuracy and report the selection mode alongside the lineage.
 
@@ -89,7 +103,7 @@ The shared root follows `--db-dir`, then `MINTX_DB_DIR`, then the MinTx XDG or h
 
 A valid cached named lineage is reused without a network check. To evaluate a newer release under the same name, use a fresh cache root or specify the new archive. Local sources have separate content keys. Keep passing the directory or archive path so MinTx can check it for changes.
 
-On a named cache miss, MinTx uses curl over HTTPS to read [file_versions.tsv](https://busco-data.ezlab.org/v5/data/file_versions.tsv) and the corresponding `lineages/NAME.DATE.tar.gz` under the same base URL. It verifies the published MD5, name and date. `--no-auto-download-db` prohibits both requests. Evaluation uses Rust and requires no BUSCO, HMMER or DIAMOND executable.
+If a named lineage is missing, MinTx uses its built-in HTTPS client to fetch [file_versions.tsv](https://busco-data.ezlab.org/v5/data/file_versions.tsv) and the corresponding `lineages/NAME.DATE.tar.gz` under the same base URL. It verifies the published MD5, name and date. `--no-auto-download-db` prevents both requests. Marker evaluation requires no BUSCO, HMMER or DIAMOND executable.
 
 A directory contains `dataset.cfg`, `scores_cutoff`, `ancestral`, optional `ancestral_variants` and `hmms/*.hmm`. The `lengths_cutoff` table is optional for `_odb12` and required for `_odb12.2`. MinTx validates it whenever present. An archive may contain these files directly or beneath one root. MinTx streams selected entries without extracting paths and rejects links and unsafe names. It checks the marker inventory, model lengths, amino acid order, cutoff formats and profile identities. The HMM filename supplies the marker ID, since the internal NAME may omit the taxon suffix.
 

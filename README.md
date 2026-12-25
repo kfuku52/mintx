@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/readme-header.png" alt="MinTx — de novo transcriptome assembly" width="100%">
+  <img src="docs/assets/readme-header.png" alt="MinTx de novo transcriptome assembly" width="100%">
 </p>
 
 # MinTx
@@ -10,20 +10,20 @@
 **MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
 
 <p align="center">
-  <img src="docs/assets/workflow.svg" alt="MinTx assembles SRA or local reads into transcripts. Optional analyses select representatives, assess marker completeness in both sets, quantify all transcripts and annotate representatives with Swiss-Prot matches." width="100%">
+  <img src="docs/assets/workflow.svg" alt="MinTx assembles ENA FASTQ, SRA or local reads into transcripts. Optional steps select representatives, assess marker completeness in both sets, quantify transcripts and groups, and annotate representatives with DIAMOND or native Swiss-Prot search." width="100%">
 </p>
 
 MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
 
 ## Key features
 
-- **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip-compressed files. MinTx also accepts BAM, SRA, SRA Lite and public run accessions.
+- **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip-compressed files. MinTx also accepts BAM, SRA and SRA Lite. For public short-read accessions, it can fetch ENA FASTQ without VDB.
 - **Automatic settings.** MinTx chooses the k-mer length, detects overlaps between mates and decides when to correct substitution errors.
 - **[Optional memory budget](docs/guide.md#memory-and-temporary-files).** Set `--max-memory` on Linux or macOS to let short-read assembly and quantification spill large tables to disk.
 - **[Assembly outputs](docs/guide.md#outputs).** Export the graph and transcript paths in GFA format and save one representative transcript per inferred isoform group.
 - **[Experimental long reads](docs/long_reads.md).** Use long reads to resolve branches in a hybrid assembly or assemble long reads on their own.
 - **[Short-read quantification](docs/quantification.md).** Estimate fragment counts and TPM. MinTx automatically tests for end-sequence and GC bias and applies supported corrections. Phred weighting and bootstraps are optional.
-- **[Optional Swiss-Prot annotation](docs/guide.md#optional-swiss-prot-annotation).** Use DIAMOND to report protein matches in a separate table.
+- **[Optional Swiss-Prot annotation](docs/guide.md#optional-swiss-prot-annotation).** Search representatives or the full assembly with DIAMOND (default) or MinTx's native search. MinTx writes protein matches to a separate table.
 
 ## Install
 
@@ -48,24 +48,19 @@ MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and s
 
 ## SRA accession workflow
 
-[DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127) is a paired-end *Arabidopsis thaliana* RNA-seq run. Start in an empty directory with [libncbi-vdb](docs/read_inputs.md#sra-setup) installed and `curl` and DIAMOND on `PATH`.
-
-MinTx fetches the full SRA Lite archive (~662 MB, simplified quality scores), BUSCO lineage and Swiss-Prot on demand.
+Only MinTx is needed for the full paired-end *Arabidopsis thaliana* RNA-seq run [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). Start in an empty directory. On first use, MinTx needs internet access to cache both ENA FASTQ files (about 2.0 GB compressed), the BUSCO lineage and Swiss-Prot.
 
 ```bash
-mintx assemble -i DRR016127 --sra-lite -t 4 \
+mintx assemble -i DRR016127 --read-source ena -t 4 \
   -o transcripts.fa --representatives reps.fa --representative-map groups.tsv \
   --lineage embryophyta_odb12.2 --completeness-out completeness.tsv \
-  --quant-out counts.tsv --representative-quant group-counts.tsv &&
-mintx swissprot annotate --query reps.fa --evidence-out swissprot.tsv \
-  --diamond-threads 4
+  --quant-out counts.tsv --representative-quant group-counts.tsv \
+  --annotation-out swissprot.tsv --annotation-mode native
 ```
 
-`assemble` selects one representative per group, estimates marker completeness for both sets, quantifies the full catalogue and sums counts and TPM by group. `swissprot annotate` reports Swiss-Prot matches for representatives.
+`groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports marker completeness for both sets. `counts.tsv` gives fragment counts and TPM per transcript and `group-counts.tsv` sums them by group. `swissprot.tsv` lists matches for representatives only. See [native search and the DIAMOND default](docs/protein_search.md).
 
-With downloads excluded, the two commands took 92 s including index construction (MinTx 0.5.0, DIAMOND 2.2.6, four threads on an Apple M2 Max). This run used a local BUSCO lineage archive.
-
-If the first lineage download times out, replace `embryophyta_odb12.2` with the [path to the downloaded `.tar.gz` file](docs/completeness.md).
+With cached FASTQs and Swiss-Prot, one run took 195.75 s (about 3 min 16 s) including fresh index builds (MinTx `a2cc1e75`, Apple M2 Max, four threads). After a BUSCO download timeout, the run used the [path to a verified local `.tar.gz` archive](docs/completeness.md#run-an-estimate) dated 2026-05-13 in place of `embryophyta_odb12.2`. Of 47,743 transcripts, 29,511 were representatives and 22,368 of those had Swiss-Prot matches.
 
 ## Comparison on real RNA-seq data
 

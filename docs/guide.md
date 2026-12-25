@@ -20,7 +20,9 @@ cargo build --locked --release
 target/release/mintx --help
 ```
 
-MinTx needs no external programs to assemble FASTA or FASTQ reads. It reads BAM directly, though coordinate-sorted short-read BAM requires `samtools collate`. Only SRA and SRA Lite need the `libncbi-vdb` shared library. Public run downloads also use `curl`.
+MinTx needs no external programs to assemble FASTA or FASTQ reads. It reads BAM directly, though coordinate-sorted short-read BAM requires `samtools collate`. Only SRA and SRA Lite need the `libncbi-vdb` shared library.
+
+MinTx uses built-in HTTPS for public reads, BUSCO lineages and Swiss-Prot. Neither `curl` nor `wget` is required. To use `curl` explicitly, set `MINTX_CURL` to its absolute path. The [accession example](../README.md#sra-accession-workflow) uses ENA FASTQ and native annotation, so MinTx alone suffices.
 
 Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. Depending on the workflow, benchmarking and annotation may also use Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity or TransLiG.
 
@@ -38,6 +40,8 @@ mintx assemble -t 4 \
 ```
 
 Use `-i reads.bam` or `-i reads.sralite` for a library that records its own pairing. For a [public run](read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. See [read inputs](read_inputs.md) for gzip, stdin, interleaved pairs and archive setup.
+
+For short reads, `--read-source auto` (default) chooses SRA when MinTx can load VDB and ENA FASTQ otherwise. Use `--read-source ena` to request ENA even with VDB installed, or `--read-source sra` to require SRA. `--sra-lite` selects SRA Lite and conflicts with ENA. Public `--long` accessions always require VDB. See [source selection](read_inputs.md#choosing-a-source) for availability and cache rules.
 
 MinTx builds a sparse graph and uses fragments that span alternative paths to reconstruct transcripts. By default it uses up to four threads, chooses the k-mer length, detects paired overlaps and estimates whether to correct substitutions. The minimum output length is 150 bases. The default `--high-depth auto` checks local fragment support for short, incomplete paths.
 
@@ -69,7 +73,7 @@ Use [`mintx long-quant`](long_reads.md#long-read-counts-and-partial-transcripts)
 
 ## Outputs
 
-Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any result from `assemble`, `completeness`, `quant`, `long-quant`, `select` or `representatives` to stream gzip output. Other paths stay plain. MinTx finishes each file before replacing its destination.
+Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzip output for `assemble`, `completeness`, `quant`, `long-quant`, `select` and `representatives`, except that `--annotation-out` requires plain TSV. Other paths stay plain. MinTx finishes each file before replacing its destination.
 
 | Assembly option | Output |
 |---|---|
@@ -84,6 +88,7 @@ Run `mintx assemble --help` for the full option list. Add a `.gz` suffix to any 
 | `--marker-out` | Per-marker calls and hits. Requires `--completeness-out`. |
 | `--quant-out` | Fragment counts and transcripts per million (TPM) for the final assembly. |
 | `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
+| `--annotation-out` | [Swiss-Prot matches](#optional-swiss-prot-annotation) for the representatives if requested, otherwise for the primary FASTA. Plain TSV only. |
 
 For per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
 
@@ -141,26 +146,39 @@ Omit the last option for standard selection. [Marker-aware selection and replay]
 
 ## Optional Swiss-Prot annotation
 
-Swiss-Prot annotation writes a separate evidence table and leaves transcript selection unchanged. Install DIAMOND, prepare the shared database and annotate the FASTA from the [short-read example](#assemble-short-reads).
+Add `--annotation-out swissprot.tsv` to `mintx assemble` to search the final `--representatives` FASTA if requested, otherwise the full `-o` FASTA. Annotation runs after assembly and quantification. It changes neither the assembly nor the choice of representatives. Both `--annotation-out` and standalone `--evidence-out` require plain, headerless TSV. A `.gz` suffix is an error.
+
+| Search | During assembly | On an existing FASTA |
+|---|---|---|
+| DIAMOND blastx (default) | `--annotation-mode diamond` | `--mode annotate` |
+| Built-in alignment | `--annotation-mode native` | `--mode native` |
+
+DIAMOND requires `diamond` on `PATH` or `--diamond-bin PATH` and reuses a disk index. Native search needs only MinTx and the protein FASTA. It builds an index in RAM on each invocation, outside the assembly `--max-memory` budget. Native search took longer in the [fly benchmark](protein_search.md#paired-timing). When both searches excluded the fly species from Swiss-Prot, the [top accessions agreed](protein_search.md#agreement-on-assembled-transcripts) for 961 of 1,171 clear DIAMOND hits.
+
+Assembly passes its `-t` budget and [genetic code](#alternative-transcripts-and-genetic-codes) to the search. To repeat annotation without reassembling, use the same query FASTA, Swiss-Prot release and translation table. These commands search the representatives from the [accession example](../README.md#sra-accession-workflow). Substitute `transcripts.fa` to search the full assembly.
 
 ```bash
-mintx db ensure swissprot --diamond-db
-
-mintx swissprot annotate \
-  --query work/mintx-v3/transcripts.fa \
-  --evidence-out work/mintx-v3/swissprot.tsv \
-  --diamond-threads 8
+mintx swissprot annotate --query reps.fa --mode native \
+  --threads 4 --genetic-code 1 --evidence-out native.tsv
+mintx swissprot annotate --query reps.fa --mode annotate \
+  --diamond-threads 4 --genetic-code 1 --evidence-out diamond.tsv
 ```
 
-Use `--genetic-code ID` for all query and candidate FASTAs in one invocation. MinTx translates all six frames with that table to build its peptide sketch. Definite stops and ambiguous codons break peptide k-mers, which can change sketch hits even with code 1.
+For `swissprot annotate`, `--threads` is an alias for `--diamond-threads` in both searches. The default is one thread and `0` selects available parallelism. `--genetic-code ID` defaults to 1 and applies to the query and all additional `--candidate-fasta LABEL=PATH` inputs. Use `--candidate-summary PATH` to name their summary.
 
 MinTx passes nonstandard tables to [DIAMOND blastx](https://github.com/bbuchfink/diamond/wiki/3.-Command-line-options) with `--query-gencode`. If DIAMOND reports an invalid code (observed for 15 and 27–33 with DIAMOND 2.2.8), MinTx issues a warning, translates all six frames into a temporary protein FASTA and runs DIAMOND blastp. Other DIAMOND errors stop the run.
 
-After blastp, MinTx restores nucleotide query coordinates and signed frames and keeps the best hit per subject for up to five subjects per transcript. Filtering and E-values apply to each protein frame and can differ from a native blastx search.
+After blastp, MinTx restores nucleotide query coordinates and signed frames and keeps the best hit per subject for up to five subjects per transcript. Filtering and E-values apply to each protein frame and can differ from blastx.
+
+Standalone `--mode sketch` is a legacy approximation based on shared peptide 5-mers across six frames. Definite stops and ambiguous codons break the words. `--sketch-max-query-fanout` skips words shared by more than the specified number of queries (0 disables the limit). The sketch's synthetic coordinates, identity, scores and E-values are unsuitable for alignment statistics. `--mode off` skips annotation.
+
+See the [14 evidence fields](protein_search.md#evidence-fields) for column order and coordinate units.
 
 ### Shared database cache
 
-Set `MINTX_DB_DIR` or use `--db-dir` to choose the cache directory. Use `--no-auto-download-db` for offline runs or `--swissprot-fasta` for an existing Swiss-Prot FASTA.
+Use `--db-dir DIR` or set `MINTX_DB_DIR` for the shared [lineage](completeness.md#lineages-and-cache) and Swiss-Prot cache. `--no-auto-download-db` prevents downloads of either database. Public read downloads use a [separate cache](read_inputs.md#cache-and-resume).
+
+Run `mintx db ensure swissprot` to cache the FASTA in advance, or `mintx db ensure swissprot --diamond-db` to prepare the DIAMOND index too. Both annotation commands accept `--swissprot-fasta PATH` for a local plain or gzipped FASTA. Keep each version in a separate directory because MinTx reuses an existing `uniprot_sprot.dmnd` beside the FASTA.
 
 Cache writers take an operating system file lock. Finish older MinTx writers before upgrading a shared cache and leave the persistent `.flock` file in place. On first reuse, MinTx checks existing FASTA archives through the gzip trailer and records their file identity.
 
