@@ -496,9 +496,8 @@ impl AssembleArgs {
                 inputs.push((label, Some(run.path.as_path())));
                 inputs.push(("right", run.right.as_deref()));
                 if requested != Some(&run.path) {
-                    // Public runs resolve to an archive or one or two FASTQs.
-                    // Their directory also holds the verification data and lock.
-                    inputs.push(("accession", requested.map(PathBuf::as_path)));
+                    // A run ID can also name an unrelated output directory.
+                    // Protect the resolved cache or prefetch directory and its metadata.
                     inputs.push(("run cache", run.path.parent()));
                 }
             }

@@ -313,8 +313,9 @@ fn cached_run_supplies_the_translation_table_and_protects_resolved_reads() {
         r#"{"run_accession":"ERR42","tax_id":5911,"geneticCode":6}"#,
     )
     .unwrap();
-    let base = "assemble -i ERR42 --read-source ena --sra-cache sra --no-orf-branches \
-               -o full.fa.gz --annotation-mode native --no-auto-download-db --annotation-out";
+    let assemble = "assemble -i ERR42 --read-source ena --sra-cache sra --no-orf-branches \
+                    --annotation-mode native --no-auto-download-db";
+    let base = &format!("{assemble} -o full.fa.gz --annotation-out");
     let err = run(dir, &[base, "sra/ena/ERR42/filereport.json", LOCAL], false);
     assert!(err.contains("overlaps"), "{err}");
     assert!(!dir.join("full.fa.gz").exists());
@@ -330,6 +331,19 @@ fn cached_run_supplies_the_translation_table_and_protects_resolved_reads() {
     let err = run(dir, &[base, "results/hits.tsv", LOCAL], true);
     assert!(err.contains("nuclear genetic code 6"), "{err}");
     check_hits(dir, "full.fa.gz");
+
+    fs::create_dir(dir.join("ERR42")).unwrap();
+    run(
+        dir,
+        &[
+            assemble,
+            "-o ERR42/tx.fa --annotation-out ERR42/hits.tsv",
+            LOCAL,
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "ERR42/tx.fa"), read(dir, "full.fa.gz"));
+    assert_eq!(read(dir, "ERR42/hits.tsv"), read(dir, "results/hits.tsv"));
 }
 
 #[cfg(unix)]
