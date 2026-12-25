@@ -12,6 +12,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use flate2::read::MultiGzDecoder;
 use mintx_v3::genetic_code::GeneticCode;
 
+mod native;
 mod translated;
 
 pub const DEFAULT_SWISSPROT_RELEASE: &str = "current";
@@ -77,6 +78,8 @@ pub enum SwissProtGuideMode {
     Annotate,
     /// Annotate with an internal translated k-mer sketch instead of DIAMOND.
     Sketch,
+    /// Search Swiss-Prot in process with six-frame translation and gapped alignment.
+    Native,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -160,7 +163,7 @@ pub struct SwissProtArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 enum SwissProtCommand {
-    /// Annotate a query FASTA and optional candidate FASTAs with Swiss-Prot/DIAMOND hits.
+    /// Annotate a query FASTA and optional candidate FASTAs with Swiss-Prot hits.
     Annotate(SwissProtAnnotateArgs),
 }
 
@@ -170,7 +173,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long)]
     query: PathBuf,
 
-    /// Swiss-Prot evidence mode. annotate uses DIAMOND; sketch uses MinTx's internal translated sketch.
+    /// Swiss-Prot evidence mode. The default uses DIAMOND BLASTX.
     #[arg(long, value_enum, default_value_t = SwissProtGuideMode::Annotate)]
     mode: SwissProtGuideMode,
 
@@ -214,8 +217,8 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value = "diamond")]
     diamond_bin: PathBuf,
 
-    /// DIAMOND threads used for BLASTX annotation.
-    #[arg(long, default_value_t = 1)]
+    /// Thread budget for DIAMOND or native search. Zero selects available parallelism.
+    #[arg(long, visible_alias = "threads", default_value_t = 1)]
     diamond_threads: usize,
 
     /// Minimum top-hit bitscore margin used to mark candidate hits as unambiguous.
@@ -679,7 +682,14 @@ pub fn annotate_output_with_swissprot(
                 evidence_path,
             }),
     );
-    if mode == SwissProtGuideMode::Sketch {
+    if mode == SwissProtGuideMode::Native {
+        native::search(
+            &annotations,
+            &resource.fasta_path,
+            options.genetic_code,
+            options.diamond_threads,
+        )?;
+    } else if mode == SwissProtGuideMode::Sketch {
         run_swissprot_sketch_batch(
             &annotations,
             &resource.fasta_path,
