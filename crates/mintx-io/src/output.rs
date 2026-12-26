@@ -1,7 +1,7 @@
 //! Stage each result beside its destination. Select compression by the final
 //! name and finish the stream before atomically replacing the destination.
 use std::fs::{create_dir_all, File, FileType};
-use std::io::{self, BufWriter, Write};
+use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -63,6 +63,26 @@ struct StagedFile {
 }
 
 impl StagedFile {
+    fn check_len(&self, destination: &Path) -> Result<()> {
+        // We write sequentially, so the cursor counts bytes already on disk,
+        // including gzip framing. A separate handle can change the length
+        // without moving this cursor. Same-length edits are undetectable here.
+        let context = || {
+            format!(
+                "cannot verify staged file size for {}",
+                destination.display()
+            )
+        };
+        let expected = (&self.file).stream_position().with_context(context)?;
+        let actual = self.file.metadata().with_context(context)?.len();
+        ensure!(
+            actual == expected,
+            "staged file for {} changed size (expected {expected} bytes, found {actual})",
+            destination.display()
+        );
+        Ok(())
+    }
+
     // TempPath unlinks by name on drop. Disarm it until we verify the entry.
     fn take_checked_path(&mut self) -> Result<TempPath> {
         let mut path = self.path.take().unwrap();
@@ -142,6 +162,12 @@ impl Output {
     }
 
     pub fn finish(self) -> Result<()> {
+        // Draining a buffer or writing the gzip trailer can mask a size change.
+        let file = match &self.stream {
+            Stream::Plain(writer) => writer.get_ref(),
+            Stream::Gzip(writer) => writer.get_ref().get_ref(),
+        };
+        file.check_len(&self.path)?;
         let mut temp = match self.stream {
             Stream::Plain(writer) => writer.into_inner().map_err(|e| e.into_error())?,
             Stream::Gzip(writer) => writer.into_inner().map_err(|e| e.into_error())?.finish()?,
@@ -151,6 +177,7 @@ impl Output {
         let current = destination_entry(&self.path)?;
         // Report staging errors first because a hard link at the staging path
         // can also change the destination's ctime. Neither name is locked.
+        temp.check_len(&self.path)?;
         let staged = temp
             .take_checked_path()
             .with_context(|| format!("cannot verify staged file for {}", self.path.display()))?;
@@ -196,24 +223,31 @@ mod tests {
     use std::fs;
     use std::process::Command;
 
+    fn staging_path(path: &Path) -> Result<PathBuf> {
+        Ok(fs::read_dir(path.parent().unwrap())?
+            .map(|e| e.unwrap().path())
+            .find(|p| p != path)
+            .unwrap())
+    }
+
     fn staged_output(path: &Path) -> Result<(Output, PathBuf)> {
         fs::write(path, "previous")?;
         let mut output = Output::new(path)?;
         output.write_all(b"current")?;
         output.flush()?;
-        let staged = fs::read_dir(path.parent().unwrap())?
-            .map(|e| e.unwrap().path())
-            .find(|p| p != path)
-            .unwrap();
-        Ok((output, staged))
+        Ok((output, staging_path(path)?))
     }
 
-    fn assert_rejected(output: Output, path: &Path) -> Result<()> {
+    fn assert_staging_error(output: Output, path: &Path) {
         let err = output.finish().unwrap_err().to_string();
         assert!(
             err.contains("staged") && err.contains(&path.display().to_string()),
             "{err}"
         );
+    }
+
+    fn assert_rejected(output: Output, path: &Path) -> Result<()> {
+        assert_staging_error(output, path);
         assert_eq!(fs::read(path)?, b"previous");
         Ok(())
     }
@@ -471,6 +505,87 @@ mod tests {
         fs::remove_file(&staged)?;
         assert_rejected(output, &path)?;
         assert!(!staged.try_exists()?);
+        Ok(())
+    }
+
+    fn check_staged_size_change(change: impl Fn(&Path) -> io::Result<()>) -> Result<()> {
+        for name in ["result", "result.gz"] {
+            for buffered in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join(name);
+                let (mut output, staged) = staged_output(&path)?;
+                assert!(staged.metadata()?.len() > 1);
+                change(&staged)?;
+                if buffered {
+                    output.write_all(b"tail")?;
+                }
+                assert_rejected(output, &path)?;
+                assert!(!staged.try_exists()?);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_rejects_truncated_staging_file() -> Result<()> {
+        check_staged_size_change(|path| File::options().write(true).open(path)?.set_len(1))
+    }
+
+    #[test]
+    fn finish_rejects_extended_staging_file() -> Result<()> {
+        check_staged_size_change(|path| {
+            File::options()
+                .append(true)
+                .open(path)?
+                .write_all(&[b'x'; 2000])
+        })
+    }
+
+    #[test]
+    fn finish_rejects_append_before_first_flush() -> Result<()> {
+        for name in ["result", "result.gz"] {
+            for buffered in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join(name);
+                let mut output = Output::new(&path)?;
+                if buffered {
+                    output.write_all(b"tail")?;
+                }
+                // Draining the buffer or writing the gzip header can hide this append.
+                let staged = staging_path(&path)?;
+                File::options()
+                    .append(true)
+                    .open(&staged)?
+                    .write_all(b"x")?;
+                assert_staging_error(output, &path);
+                assert!(!path.try_exists()?);
+                assert!(!staged.try_exists()?);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_publishes_empty_and_buffered_outputs() -> Result<()> {
+        use std::io::Read;
+
+        for name in ["result", "result.gz"] {
+            for (prefix, tail) in [("", ""), ("current", "tail")] {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join(name);
+                let mut output = Output::new(&path)?;
+                if !prefix.is_empty() {
+                    output.write_all(prefix.as_bytes())?;
+                    output.flush()?;
+                }
+                output.write_all(tail.as_bytes())?;
+                output.finish()?;
+                let mut contents = String::new();
+                crate::open_text(&path)?.read_to_string(&mut contents)?;
+                assert_eq!(contents, format!("{prefix}{tail}"));
+                assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+            }
+        }
         Ok(())
     }
 
