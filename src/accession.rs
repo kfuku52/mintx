@@ -417,8 +417,33 @@ impl Archive {
     }
 
     fn matches(&self, path: &Path) -> Result<bool> {
-        Ok(regular_size(path)? == Some(self.size) && digest(path)? == self.md5)
+        Ok(self.verified_metadata(path)?.is_some())
     }
+
+    fn verified_metadata(&self, path: &Path) -> Result<Option<fs::Metadata>> {
+        if regular_size(path)? != Some(self.size) {
+            return Ok(None);
+        }
+        // A replacement during hashing must not become the installer's baseline.
+        let meta = path.symlink_metadata()?;
+        Ok((digest(path)? == self.md5).then_some(meta))
+    }
+}
+
+// Reading a payload (including the digest above) can update its access time.
+fn same_payload(before: &fs::Metadata, now: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if before.dev() != now.dev()
+            || before.ino() != now.ino()
+            || before.ctime() != now.ctime()
+            || before.ctime_nsec() != now.ctime_nsec()
+        {
+            return false;
+        }
+    }
+    before.len() == now.len() && before.modified().ok() == now.modified().ok()
 }
 
 fn install(
@@ -429,15 +454,15 @@ fn install(
     record: &[u8],
 ) -> Result<()> {
     // A transfer can outlast any earlier checks, including those of the other mate.
-    let recheck = |installed: usize| -> Result<()> {
+    let recheck = |installed: &[fs::Metadata]| -> Result<()> {
         verify_run_lock(lock, &dir.join(".lock"))?;
         regular_size(marker)?;
         for (i, (name, file)) in files.iter().enumerate() {
             let path = dir.join(name);
             let size = regular_size(&path)?;
-            if i < installed {
+            if let Some(before) = installed.get(i) {
                 ensure!(
-                    size == Some(file.size),
+                    size == Some(file.size) && same_payload(before, &path.symlink_metadata()?),
                     "cached file changed: {}",
                     path.display()
                 );
@@ -446,9 +471,12 @@ fn install(
         Ok(())
     };
 
-    for (i, (name, file)) in files.iter().enumerate() {
+    let mut installed = Vec::with_capacity(files.len());
+    for (name, file) in files {
         let path = dir.join(name);
-        if !file.matches(&path)? {
+        let meta = if let Some(meta) = file.verified_metadata(&path)? {
+            meta
+        } else {
             let partial = dir.join(format!(".{name}.{}-{}.part", file.size, file.md5));
             http::Download {
                 name,
@@ -457,14 +485,17 @@ fn install(
                 urls: &file.urls,
             }
             .fetch(&partial)?;
-            recheck(i)?;
-            fs::rename(partial, path)?;
-        }
+            recheck(&installed)?;
+            fs::rename(partial, &path)?;
+            // Renaming the verified partial can itself change its ctime.
+            path.symlink_metadata()?
+        };
+        installed.push(meta);
     }
     // Publish the record last, even when all payloads were already in place.
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(record)?;
-    recheck(files.len())?;
+    recheck(&installed)?;
     tmp.persist(marker)?;
     Ok(())
 }
