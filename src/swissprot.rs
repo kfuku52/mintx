@@ -993,6 +993,23 @@ fn validate_gzip_nonempty(path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn manifest_url(url: &str) -> String {
+    let Some((scheme, rest)) = url
+        .split_once("://")
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+    else {
+        // Local paths and file:// mirrors can have literal '?' and '#' in their names.
+        return url.to_owned();
+    };
+    let base = rest.split_once(['?', '#']).map_or(rest, |(base, _)| base);
+    // Only an '@' in the authority separates userinfo from the host.
+    let (authority, path) = base.split_at(base.find('/').unwrap_or(base.len()));
+    let host_port = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}://{host_port}{path}")
+}
+
 fn write_manifest(
     path: &Path,
     release: &str,
@@ -1003,9 +1020,13 @@ fn write_manifest(
     let mut file =
         File::create(path).with_context(|| format!("failed to create {}", path.display()))?;
     writeln!(file, "resource\tswissprot")?;
-    writeln!(file, "release\t{release}")?;
-    writeln!(file, "url\t{url}")?;
-    writeln!(file, "fasta_path\t{}", fasta_path.display())?;
+    writeln!(file, "release\t{}", sanitize_tsv(release))?;
+    writeln!(file, "url\t{}", sanitize_tsv(&manifest_url(url)))?;
+    writeln!(
+        file,
+        "fasta_path\t{}",
+        sanitize_tsv(&fasta_path.to_string_lossy())
+    )?;
     writeln!(file, "bytes\t{bytes}")?;
     writeln!(file, "created_unix\t{}", unix_seconds())?;
     Ok(())
@@ -2633,6 +2654,63 @@ mod tests {
         contents.pop();
         std::fs::write(&path, contents).unwrap();
         assert!(validate_gzip_nonempty(&path).is_err());
+    }
+
+    #[test]
+    fn manifest_omits_only_private_https_components() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("manifest.tsv");
+        let public = "https://mirror.invalid:8443/db@2026/proteins%3F%23.fa.gz";
+        let local = "data@home/proteins?release#1.fa.gz";
+        let file = "file:///data@home/proteins?release#1.fa.gz";
+        for (source, expected) in [
+            (public, public),
+            (local, local),
+            (file, file),
+            ("https://reader@mirror.invalid", "https://mirror.invalid"),
+            (
+                "https://mirror.invalid?signature=fake/dir@host",
+                "https://mirror.invalid",
+            ),
+            (
+                "https://mirror.invalid/db#private?key=fake",
+                "https://mirror.invalid/db",
+            ),
+            (
+                "HTTPS://reader@team:p%40ss@[2001:db8::1]:8443/a@b#private",
+                "HTTPS://[2001:db8::1]:8443/a@b",
+            ),
+        ] {
+            write_manifest(&path, "test", source, Path::new("db.fa.gz"), 42).unwrap();
+            let manifest = std::fs::read_to_string(&path).unwrap();
+            let (fields, created) = manifest.split_once("created_unix\t").unwrap();
+            assert_eq!(
+                fields,
+                format!(
+                    "resource\tswissprot\nrelease\ttest\nurl\t{expected}\nfasta_path\tdb.fa.gz\nbytes\t42\n"
+                )
+            );
+            assert!(created.trim_end().parse::<u64>().is_ok());
+        }
+    }
+
+    #[test]
+    fn manifest_keeps_each_value_in_one_tsv_field() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("manifest.tsv");
+        write_manifest(
+            &path,
+            "test\trelease",
+            "file://local\nmirror?1#2",
+            Path::new("db\rfile.gz"),
+            42,
+        )
+        .unwrap();
+        let manifest = std::fs::read_to_string(path).unwrap();
+        assert!(manifest.starts_with(
+            "resource\tswissprot\nrelease\ttest release\nurl\tfile://local mirror?1#2\n\
+             fasta_path\tdb file.gz\nbytes\t42\ncreated_unix\t"
+        ));
     }
 
     #[test]

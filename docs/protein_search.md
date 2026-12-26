@@ -6,6 +6,12 @@
 - **Native search** (`--annotation-mode native` or standalone `--mode native`) needs no external program. It builds a protein index in memory on each invocation. It took longer in the [paired timing](#paired-timing) and missed the [agreement target](#agreement-on-assembled-transcripts) when the query species was absent from Swiss-Prot.
 - **Sketch** (standalone `--mode sketch`) is a legacy approximation based on shared peptide 5-mers. Its synthetic fields are unsuitable for alignment statistics.
 
+## Swiss-Prot cache manifests
+
+MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.tsv` files, the `url` field keeps the HTTPS scheme, host, port and path. It omits the username and password, query and fragment. Local paths and `file://` names keep literal `?` and `#` characters. MinTx replaces tabs and line breaks in manifest values with spaces.
+
+Secrets in paths remain visible. Reusing a cache leaves its existing manifest unchanged, so check older manifests before sharing them.
+
 ## Evidence fields
 
 Both alignment methods report up to five subjects per transcript at E ≤ `1e-5`. The [MinTx wrapper](../src/swissprot.rs) requests `--max-target-seqs 5` from DIAMOND. Native search keeps the best alignment per subject ID and ranks subjects by decreasing bit score, breaking ties by ID.

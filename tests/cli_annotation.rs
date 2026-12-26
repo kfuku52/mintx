@@ -124,9 +124,18 @@ fn native_matches_standalone_on_final_representatives_without_changing_assembly(
 fn local_mirrors_populate_a_shared_offline_cache_for_all_assembly_inputs() {
     let tmp = fixture();
     let dir = tmp.path();
+    #[cfg(unix)]
+    gzip(
+        &dir.join("proteins@lab?release#1.fa.gz"),
+        PROTEINS.as_bytes(),
+    );
     for (cache, source) in [
         ("cache", "proteins.fa.gz"),
         ("mirror", "file://proteins.fa.gz"),
+        #[cfg(unix)]
+        ("local-name", "proteins@lab?release#1.fa.gz"),
+        #[cfg(unix)]
+        ("file-name", "file://proteins@lab?release#1.fa.gz"),
     ] {
         run(
             dir,
@@ -145,6 +154,8 @@ fn local_mirrors_populate_a_shared_offline_cache_for_all_assembly_inputs() {
             ),
             PROTEINS
         );
+        let manifest = read(dir, &format!("{cache}/swissprot/current/manifest.tsv"));
+        assert!(manifest.contains(&format!("\nurl\t{source}\n")));
     }
     fs::remove_file(dir.join("proteins.fa.gz")).unwrap();
     for base in [
@@ -351,6 +362,40 @@ fn executable(path: &Path, script: &str) {
     use std::os::unix::fs::PermissionsExt;
     fs::write(path, format!("#!/bin/sh\nset -eu\n{script}\n")).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_manifest_redacts_https_without_changing_the_request() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    let url = concat!(
+        "https://fake-user:fake-password@mirror.invalid:8443/db@2026/proteins.fa.gz",
+        "?X-Amz-Signature=fake-signature&part=1#fake-fragment"
+    );
+    let public = "https://mirror.invalid:8443/db@2026/proteins.fa.gz";
+    executable(
+        &dir.join("transport"),
+        r#"
+        for url do :; done
+        printf '%s' "$url" > request
+        /bin/cat proteins.fa.gz
+    "#,
+    );
+    let ensure = "db ensure swissprot --db-dir shared";
+    run(dir, &[ensure, "--swissprot-url", url], true);
+    assert_eq!(read(dir, "request"), url);
+
+    let path = dir.join("shared/swissprot/current/manifest.tsv");
+    let manifest = fs::read_to_string(&path).unwrap();
+    assert!(manifest.contains(&format!("\nurl\t{public}\n")));
+    assert!(!manifest.contains("fake-"));
+
+    // Reusing an older cache must leave its existing manifest alone.
+    let previous = manifest.replace(public, url);
+    fs::write(&path, &previous).unwrap();
+    run(dir, &[ensure, "--no-auto-download-db"], true);
+    assert_eq!(fs::read_to_string(path).unwrap(), previous);
 }
 
 #[cfg(unix)]
