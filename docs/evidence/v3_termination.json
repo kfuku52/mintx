@@ -1,0 +1,207 @@
+{
+  "files": [
+    "bench/v3_termination.py",
+    "bench/test_v3_termination.py",
+    "crates/mintx-v3/src/paths.rs",
+    "crates/mintx-v3/src/termination.rs",
+    "crates/mintx-v3/src/tests.rs",
+    "docs/v3.md",
+    "docs/v3_termination.md",
+    "docs/evidence/v3_termination.json",
+    "docs/evidence/v3_termination.tsv",
+    "docs/evidence/v3_termination_audit.tsv",
+    "tests/cli_v3.rs"
+  ],
+  "supplied_head": "6b43c5c72801c8a51a2bb805db26975c81e08632",
+  "base": "0d8bf556c8a5165f738918c3d0827fe5dd336b84c657f8e9d6a874c826224d12",
+  "freeze": {
+    "source": "3bea7660c9ce9100a312497f8de3b8b909b29415a7b73b0b37927ae1b46a0e84",
+    "binaries": {
+      "prior": "23f7fd06126364ee07b4d2616432595e49fcd41d5997f29e3cf2fa0c0e7e775e",
+      "current": "882f21b51be6c47ad855c5a8fb8ba78313578938e8a1dd70f9f0b797370de26d",
+      "candidate": "4a526d1a0abec68fcc7e9cd683b8dd5e751642acf70be21b1a44d26b7f841938"
+    },
+    "development": [
+      "SRR9945457"
+    ],
+    "frozen": "2026-12-26T14:37:19.444322+09:00"
+  },
+  "version": "0.7.0",
+  "pairs": 5000000,
+  "threads": 4,
+  "seed": 20261221,
+  "options": [
+    "assemble",
+    "--threads",
+    "4",
+    "--organism",
+    "eukaryote",
+    "--high-depth",
+    "auto",
+    "--fragment-storage",
+    "auto"
+  ],
+  "quant": false,
+  "system": [
+    "Darwin",
+    "27.3.1",
+    "arm64"
+  ],
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "python": "3.14.7",
+  "probe_sha256": "cfabee2af804d5c6170255ad6cbe1fd655a72efdf20548a885082245ad7f8448",
+  "order": [
+    "SRR9945457",
+    "SRR26924267",
+    "SRR31059543",
+    "SRR10584696",
+    "SRR6475615",
+    "SRR32097004",
+    "SRR12023559",
+    "SRR8306012"
+  ],
+  "candidate_first_warm": [
+    "SRR12023559",
+    "SRR9945457",
+    "SRR31059543",
+    "SRR6475615"
+  ],
+  "recheck": [
+    "SRR26924267",
+    "SRR31059543",
+    "SRR10584696",
+    "SRR32097004",
+    "SRR12023559"
+  ],
+  "snapshot": "3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1",
+  "package": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
+  "minimap2": "2.31-r1302",
+  "minimap2_source": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
+  "lineage": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
+  "tools": {
+    "minimap2_sha256": "9152c4a23cb84ccd12792194d8309cac6f3e2a970adee9c9e9ea71e35650c717",
+    "scorer_sha256": "882f21b51be6c47ad855c5a8fb8ba78313578938e8a1dd70f9f0b797370de26d"
+  },
+  "inputs": {
+    "SRR12023559": {
+      "mates": [
+        "80b7e4b5f85ad91f8234f0cc109b64f43c5d86ac94d801596fa168ac970e1950",
+        "35e821a223151d6d62c6542c1286ceb1b7fbcb0d71efcd9fd544ab8cdd77ad70"
+      ],
+      "input_sha256": "9778ebdd8f28dc34005eccb0e4205dda170bcd8a2f060aa2b732ff957bbbb7d2",
+      "eligible": "47305af97e220957975e515e456021f2b73b0a1d7cd70fb57e91aeedeece8943",
+      "references": {
+        "rna.fna.gz": "dadec37dbce9ad242ce06553262349d2f40831aee7a030ba5fb69f243dac8ef4",
+        "genomic.fna.gz": "4288799e64966b77f6e73346d1a68b4ae33bfcdcf43867db558faa0ab0a34ed4"
+      }
+    },
+    "SRR8306012": {
+      "mates": [
+        "e43c9957dc7503f364cb0ef27e22056ec136f35691d4b040183899d8551ac3fd",
+        "6d522375536a1b1aa7442086114c26f2013bb513e325cc18c3dc3a00a5a7d9c3"
+      ],
+      "input_sha256": "1f9bbde8645ec4c181c95ff45de47107e22410d4a792f3521f6ca98d3da6a20c",
+      "eligible": "9fdfdb9ceff1fd41527dcb6723d9a79c08160a403d19c87d014c7909dd19a3c2",
+      "references": {
+        "rna.fna.gz": "7ff7bf3ea164a10674b10e10db94efbb88c366abee67f3f3322b8a328afea8a3",
+        "genomic.fna.gz": "b82e27092efdea97f3b76532c81e5ba6d3b29d15ab2ad157af7290806bf85a2b"
+      }
+    },
+    "SRR9945457": {
+      "mates": [
+        "ed8d0b72e70c721862c15085189d1c8d76133a511420b3b7d84324a2df886759",
+        "0b9f63a15a6052822a86df5938d075c3b1ef920a15afdb08f02d2d6cc53f888f"
+      ],
+      "input_sha256": "fad61235496b11b38e38c9179f8b8ff1d87722f19c3511ef8ce9226d02d8470a",
+      "eligible": "12975e5c24de8a7051e1d9e911d2131cd24a153084d92fba4cd48c757b8386db",
+      "references": {
+        "rna.fna.gz": "49543c709c64ef538766fcc88d85140dc57e605df09ce90087d59f70354da3d7",
+        "genomic.fna.gz": "fbc6cd23b8358fb3ebc5777952f33576db7a21b065a2738431e42f85e15a27bb"
+      }
+    },
+    "SRR26924267": {
+      "mates": [
+        "c439d5e11c44165f7936c7457f7422e99c4481f2c0db17e876811082bdde3204",
+        "e65dc72542bcc68371306d0c026a3881d798858d6fef0d94c7ab225b48c9e139"
+      ],
+      "input_sha256": "68e5a92952276f0b5a472a7824bcdc9b673589911d3fdfbeaef74152d44dc12b",
+      "eligible": "8068791179b29bdc3cb2e759b2e777c757d6319f05583e155992836cf16adf1c",
+      "references": {
+        "rna.fna.gz": "49b85ad0d50842c889953db2192a15d3371f93a60c9ba7c1b14075c44a47ebbc",
+        "genomic.fna.gz": "75bf0ffb6283ff1687e82624f99471ed9f5bd2dcb95356577db71982c73d99bf"
+      }
+    },
+    "SRR31059543": {
+      "mates": [
+        "fe4ab284291da98cd9824d5fd20287887914199be9cff80c39ef766722c4d337",
+        "214f9d7f860ea6e40c1d88a33833ba2f62353a73384029048885afda65ea142d"
+      ],
+      "input_sha256": "d31a3430c182d640b730887405208e9448208fe5dbd1efd33ae2317571cbd057",
+      "eligible": "c3942c32f72796eb739c6af165abd8e4a3e1ea1bfd657bdbb1bbb63e7fbebe85",
+      "references": {
+        "rna.fna.gz": "8b4f14ac9abbb275447ef1b4ff51343f2c81920dbf0ca4a603b0a09943ad76d9",
+        "genomic.fna.gz": "6f8307eb5ff78950071f2460d554bf790b3f7c36819bc7c0bf3631db751ff055"
+      }
+    },
+    "SRR10584696": {
+      "mates": [
+        "7228ffd6061a0b01c28b022fd4f91339e6d74d5c6d2c8b5345056d4e4630efac",
+        "93b6f44cee4342de02286470f8c5c9a1f242dc194848f4bb4c3415351fe5772d"
+      ],
+      "input_sha256": "cac0afe548fa2b45fdbc902ef0332aeb812f4f4ef7a41f716a4a6df2ff241541",
+      "eligible": "be6e3d072ad923a521fcd03d94101bd78f8062406d403b4d6631e40b0caea79b",
+      "references": {
+        "rna.fna.gz": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3",
+        "genomic.fna.gz": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944"
+      }
+    },
+    "SRR6475615": {
+      "mates": [
+        "ddc708e3785b3ef4a194b8d2aa94a4a0bdf96c3eb354dfaf7d13d726c7a89b62",
+        "ebb15396236a2e56416be6234f77cec4a6eaedfb650de19285d3c8b11caad9bd"
+      ],
+      "input_sha256": "28685abd5c50ef435cf09542cd6cab817b52d628a820cb9a4ddc6e8088b13020",
+      "eligible": "2b413f66965b57e50f8982993743596cea9df10a579654f4bf0ac7dea3bd3b1e",
+      "references": {
+        "rna.fna.gz": "f9aa9d600c103375b6212f8b339e5b71c9592e13f09e9c13b0b361da8f17f36c",
+        "genomic.fna.gz": "73f3da5868d89711d27a84115a6f2e0ca23b128a1d27aa203b47f6ea0e975e47"
+      }
+    },
+    "SRR32097004": {
+      "mates": [
+        "76f1cf44420bd99a205bb49aade3c123c9a27c1a524189427dd3f5803afa419d",
+        "0f40bea7baa0685079b78d9ed729d3fb229d00c75f5d690fe678066b0714c8d8"
+      ],
+      "input_sha256": "10d80ef25aca1a87be31f8e5d6f7d5de12187c55143a8a94ec30b94359988ab6",
+      "eligible": "838f2c0361ce770d1c7054c6fc9a309df3f4f3be51a21a8346802820ba565e9f",
+      "references": {
+        "rna.fna.gz": "e4802e31a317f20f39ecccec0395dfe6f1dacb2e02c6413819d478382410a3ac",
+        "genomic.fna.gz": "b95145971c4fb44ceedb2baa702485716f6b2497dfcc4a83a0dc328b275b414c"
+      }
+    }
+  },
+  "tables": {
+    "v3_termination.tsv": {
+      "rows": 32,
+      "sha256": "41f09afaba355db6ac9262856ce48ef012589a2f177c042d7572287ece345170"
+    },
+    "v3_termination_audit.tsv": {
+      "rows": 339,
+      "sha256": "2c117d1b4df7fe9852a21caab6df6f09d260ed2ab6a1e7203dcbbe93297d67bf"
+    }
+  },
+  "fragment_evidence": "aa96531b0a51ec378379c68bdb514b11f7483a46f2be57855428e4232502aa60",
+  "scripts": {
+    "v3_termination.py": "d43703cfee8932118c2bbf05719486e23ce88090d25900ba002ff8f41ad34933",
+    "v3_fragment_recovery.py": "1de112ff569f9f2d3147b85a5750c935a108a3e5ca5458f65ccb45cf4b616b24",
+    "v3_redundancy.py": "7c8cf63931e7c4d6384184be14f7375f0d467c33613dbe1bf472fcc28bf4df9e",
+    "phase1_worker.py": "99cb0e5bc5be756f14776657fb9e9d944375b38d58a96655efacaaa7b04139a7"
+  },
+  "post_freeze": {
+    "source": "7089fbd044eaeb3aad229ddbfeb8956f7be8fa8fd0ad08acfc4897c14afca266",
+    "executable": "4a29a11ed0f0f1ee2a25d6fa5270546b06f5e02e06d10295d34fca38cc8ce38b",
+    "change": "Moved one blank line after mod splice to keep the existing zero-fuzz low-expression probe applicable.",
+    "verification": "Both code signatures verified. All bytes outside LC_UUID payload and code signature match.",
+    "mach_o_without_uuid_and_signature": "0fca1e56623cebfc6deb892d7ab334460d66b6be86ac270716e105d3b4724e93"
+  }
+}

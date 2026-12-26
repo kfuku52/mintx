@@ -2413,3 +2413,107 @@ fn crowded_pairs_need_reciprocal_support_and_local_depth() {
         unchanged
     );
 }
+
+#[test]
+fn terminal_depth_change_needs_weak_oriented_continuation() {
+    // The last k-mer of this UTR is a selected syncmer.
+    let body = [coding_sequence(3001, 720), bases(21, 240)].concat();
+    let full = [body.clone(), bases(821, 320)].concat();
+    let rare = [body.clone(), bases(822, 320)].concat();
+    let build = |reverse: bool, pile: usize, paired: usize, inward: bool, fork: bool| {
+        let mut b = Builder::new(25);
+        let mut load = |seq: &[u8], copies| {
+            for i in 0..copies {
+                let read = &seq[i % 2..];
+                if reverse {
+                    add(&mut b, 1, &[&rc(read)]);
+                } else {
+                    add(&mut b, 1, &[read]);
+                }
+            }
+        };
+        load(&body[..810], pile);
+        load(&full, 5);
+        let merge = [bases(822, 150), full[body.len() - 25..].to_vec()].concat();
+        load(if fork { &rare } else { &merge }, 2);
+        // These fragments change the links without covering the fork.
+        let left = &body[..100];
+        let right = &full[1150..];
+        if reverse {
+            add(&mut b, paired, &[&rc(right), &rc(left)]);
+        } else if inward {
+            add(&mut b, paired, &[left, right]);
+        } else {
+            add(&mut b, paired, &[right, left]);
+        }
+        b
+    };
+    let spelled = |b| sequences(&assemble_with_pairs(b, Some(100)).0);
+    let original = full.clone().min(rc(&full));
+    let shorter = body.clone().min(rc(&body));
+    for reverse in [false, true] {
+        let stopped = spelled(build(reverse, 24, 0, true, false));
+        assert!(
+            stopped.contains(&shorter),
+            "{:?}",
+            stopped.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+        assert!(!stopped.contains(&original));
+        assert!(spelled(build(reverse, 0, 0, true, false)).contains(&original));
+        assert!(spelled(build(reverse, 24, 16, true, false)).contains(&original));
+    }
+    assert_eq!(
+        spelled(build(false, 24, 0, true, true)),
+        expected(&[&full, &rare])
+    );
+    assert!(spelled(build(false, 24, 16, false, false)).contains(&shorter));
+    let weak = || build(false, 24, 0, true, false);
+    assert!(sequences(&assemble(weak()).0).contains(&original));
+    let prok = Config {
+        organism: Organism::Prokaryote,
+        ..test_config()
+    };
+    let long = long::LongReads {
+        path: "unused".into(),
+        platform: long::Platform::Auto,
+        evidence: None,
+        map_only: true,
+        resolved: None,
+        combined: None,
+    };
+    let mixed = AssemblyOptions {
+        long: Some(&long),
+        ..AssemblyOptions::default()
+    };
+    let min = Config {
+        min_len: body.len() + 1,
+        ..test_config()
+    };
+    for assembly in [
+        assemble_with_model(weak(), Some(100), &prok).0,
+        assemble_with_model(weak(), Some(100), &min).0,
+        assemble_with_settings(weak(), Some(100), &test_config(), &mixed).0,
+    ] {
+        assert!(sequences(&assembly).contains(&original));
+    }
+}
+
+#[test]
+fn a_depth_dip_alone_cannot_shorten_a_short_or_uncoded_walk() {
+    for coding in [coding_sequence(3001, 300), bases(3001, 720)] {
+        let body = [coding, bases(21, 240)].concat();
+        let full = [body.clone(), bases(821, 320)].concat();
+        let merge = [bases(822, 150), full[body.len() - 25..].to_vec()].concat();
+        let mut builder = Builder::new(25);
+        for i in 0..24 {
+            add(&mut builder, 1, &[&body[i % 2..body.len() - 80]]);
+        }
+        for i in 0..5 {
+            add(&mut builder, 1, &[&full[i % 2..]]);
+        }
+        add(&mut builder, 1, &[&merge]);
+        add(&mut builder, 1, &[&merge[1..]]);
+        let tx = assemble_with_pairs(builder, Some(100)).0;
+        assert!(sequences(&tx).contains(&full.clone().min(rc(&full))));
+    }
+}

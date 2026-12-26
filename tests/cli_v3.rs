@@ -2328,16 +2328,52 @@ fn quant_scratch_validation_precedes_publication() {
         .contains("tx\t"));
 }
 
+fn dna(mut state: u64, n: usize) -> String {
+    (0..n)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect()
+}
+
+fn paired_catalogs(dir: &Path, threads: &str, storage: &str) -> [String; 7] {
+    let output = assemble(
+        dir,
+        &[
+            "-2",
+            "mates.fa",
+            "-k",
+            "25",
+            "--threads",
+            threads,
+            "--fragment-storage",
+            storage,
+            "--gfa",
+            "graph",
+            "--component-confidence",
+            "conf",
+            "--representatives",
+            "rep",
+            "--representative-map",
+            "map",
+            "--quant-out",
+            "quant",
+            "--representative-quant",
+            "totals",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    ["out.fa", "graph", "conf", "rep", "map", "quant", "totals"]
+        .map(|name| fs::read_to_string(dir.join(name)).unwrap())
+}
+
 #[test]
 fn paired_flanks_phase_ten_paths_through_a_crowded_repeat() {
-    fn dna(mut state: u64, n: usize) -> String {
-        (0..n)
-            .map(|_| {
-                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-                b"ACGT"[(state >> 62) as usize] as char
-            })
-            .collect()
-    }
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     // Each transcript has a distinct combination of two long arms around
@@ -2360,41 +2396,8 @@ fn paired_flanks_phase_ten_paths_through_a_crowded_repeat() {
     fs::write(dir.join("reads.fa"), left).unwrap();
     fs::write(dir.join("mates.fa"), right).unwrap();
     let read = |name| fs::read_to_string(dir.join(name)).unwrap();
-    let run = |threads, storage| {
-        let output = assemble(
-            dir,
-            &[
-                "-2",
-                "mates.fa",
-                "-k",
-                "25",
-                "--threads",
-                threads,
-                "--fragment-storage",
-                storage,
-                "--gfa",
-                "graph",
-                "--component-confidence",
-                "conf",
-                "--representatives",
-                "rep",
-                "--representative-map",
-                "map",
-                "--quant-out",
-                "quant",
-                "--representative-quant",
-                "totals",
-            ],
-        );
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        ["out.fa", "graph", "conf", "rep", "map", "quant", "totals"].map(read)
-    };
-    let catalogs = run("1", "memory");
-    assert_eq!(catalogs, run("4", "disk"));
+    let catalogs = paired_catalogs(dir, "1", "memory");
+    assert_eq!(catalogs, paired_catalogs(dir, "4", "disk"));
     let [full, graph, conf, rep, map, quant, totals] = catalogs;
     let mut observed = full
         .split('>')
@@ -2425,4 +2428,71 @@ fn paired_flanks_phase_ten_paths_through_a_crowded_repeat() {
     }
     assert_eq!(quant.matches("\t6.000000\t6\t0\n").count(), 10);
     assert_eq!(totals.matches("\t1\t6.000000\t").count(), 10);
+}
+
+#[test]
+fn a_terminal_shift_keeps_the_other_transcript_and_updates_both_quant_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cds = dna(3001, 720).into_bytes();
+    for codon in cds.as_chunks_mut::<3>().0 {
+        if matches!(&*codon, b"TAA" | b"TAG" | b"TGA" | b"ATG") {
+            codon[0] = b'C';
+        }
+    }
+    cds[..3].copy_from_slice(b"ATG");
+    cds[717..].copy_from_slice(b"TAA");
+    let body = String::from_utf8(cds).unwrap() + &dna(21, 240);
+    let full = body.clone() + &dna(821, 320);
+    // The last syncmer of the abundant unit merges into another transcript.
+    let other = dna(822, 150) + &full[body.len() - 25..];
+    let (mut left, mut right) = (String::new(), String::new());
+    let mut id = 0;
+    for (sequence, step) in [(&body[..810], 4), (full.as_str(), 20), (other.as_str(), 40)] {
+        let end = sequence.len() - 170;
+        for start in (0..end).step_by(step).chain([end]) {
+            id += 1;
+            let fragment = &sequence[start..start + 170];
+            left.push_str(&format!(">r{id}/1\n{}\n", &fragment[..100]));
+            right.push_str(&format!(">r{id}/2\n{}\n", reverse(&fragment[70..])));
+        }
+    }
+    fs::write(dir.path().join("reads.fa"), left).unwrap();
+    fs::write(dir.path().join("mates.fa"), right).unwrap();
+    let keep = assemble(
+        dir.path(),
+        &[
+            "-2",
+            "mates.fa",
+            "-k",
+            "25",
+            "--threads",
+            "4",
+            "--keep-short-fragments",
+        ],
+    );
+    assert!(keep.status.success(), "{keep:?}");
+    let mut untrimmed = Reader::from_path(&dir.path().join("out.fa")).unwrap();
+    assert_eq!(
+        untrimmed.next_record().unwrap().unwrap().seq,
+        full.as_bytes()
+    );
+
+    let catalogs = paired_catalogs(dir.path(), "4", "disk");
+    assert_eq!(catalogs, paired_catalogs(dir.path(), "4", "memory"));
+    let [fasta, graph, conf, rep, map, quant, totals] = catalogs;
+    assert_eq!(fasta, rep);
+    let seqs: Vec<_> = fasta
+        .split('>')
+        .skip(1)
+        .map(|record| record.lines().skip(1).collect::<String>())
+        .collect();
+    assert_eq!(seqs, [body, reverse(&other)]);
+    assert_eq!(graph.matches("\nP\t").count(), 2);
+    assert!(conf.contains("\ntx1\t960\t1\t0\t"));
+    assert!(map.contains("\ntx1\ttx1\t960\t239\n"));
+    for (name, len, reads) in [("tx1", 960, 201), ("tx2", 495, 20)] {
+        assert!(quant.contains(&format!("\n{name}\t{len}\t")));
+        assert!(quant.contains(&format!("\t{reads}.000000\t{reads}\t0\n")));
+        assert!(totals.contains(&format!("\n{name}\t{len}\t1\t{reads}.000000\t")));
+    }
 }

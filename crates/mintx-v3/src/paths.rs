@@ -13,6 +13,8 @@ mod redundancy;
 mod rephase;
 mod splice;
 
+#[path = "termination.rs"]
+mod termination;
 use std::cmp::Reverse;
 
 use self::bridges::Bridges;
@@ -979,8 +981,17 @@ impl Extender<'_> {
             retry_paths = transcripts.len() - before_retry;
         }
         let phased_paths = phased - initial;
-        if paired_read_len.is_some() && options.long.is_none() {
+        if let Some(read_len) = paired_read_len.filter(|_| options.long.is_none()) {
             let original = transcripts.len() - phased_paths - splice_paths - retry_paths;
+            if eukaryote {
+                emitted.fill(false);
+                for tx in &transcripts {
+                    for h in &tx.path {
+                        emitted[h.index()] = true;
+                    }
+                }
+                self.terminate(&mut transcripts[..original], &emitted, read_len, config);
+            }
             self.remove_redundant_walks(&mut transcripts, original, eukaryote);
         }
         let orf_extensions = if options.extend_orfs {
