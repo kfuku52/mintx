@@ -7,6 +7,7 @@ import argparse
 import csv
 import io
 import json
+import math
 import stat
 from itertools import zip_longest
 from pathlib import Path
@@ -183,7 +184,9 @@ def main() -> int:
             "Summary headers must be unique and nonblank, including a 'tool' column "
             "with a nonblank value in every row. Rows may omit trailing optional "
             "cells but cannot exceed the header width. The JSON root and its "
-            "optional 'metadata' field must be objects."
+            "optional 'metadata' field must be objects. Keys must be unique within "
+            "each JSON object after decoding escapes. JSON numbers must be finite. "
+            "Exponent overflow is rejected."
         ),
     )
     parser.add_argument("--out", required=True)
@@ -277,13 +280,28 @@ def read_utf8(path: Path, *, newline: str | None = None) -> io.StringIO:
         raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
 
 
-def reject_json_constant(value: str) -> None:
-    raise ValueError(f"unexpected constant {value}")
+def parse_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
+
+
+def parse_json_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("non-finite number")
+    return number
 
 
 def read_metadata(path: Path) -> dict[str, str]:
     try:
-        data = json.load(read_utf8(path), parse_constant=reject_json_constant)
+        data = json.load(
+            read_utf8(path),
+            object_pairs_hook=parse_json_object,
+            parse_float=parse_json_float,
+            parse_constant=parse_json_float,
+        )
     except json.JSONDecodeError as exc:
         raise SystemExit(f"{path}:{exc.lineno}: invalid JSON at column {exc.colno}: {exc.msg}") from exc
     except (ValueError, RecursionError) as exc:

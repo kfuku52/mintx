@@ -259,9 +259,8 @@ class SummarizePublicPanelTest(unittest.TestCase):
 
     def test_invalid_metadata_in_either_mode(self) -> None:
         cases = [
-            (b'{\n"metadata": }\n', 2, "invalid JSON"),
-            (b'{\r"metadata": }\r', 2, "invalid JSON"),
-            (b'{"pairs_written": NaN}', None, "invalid JSON"),
+            (b'{\n"metadata": }\n', 2, "invalid JSON at column 13"),
+            (b'{\r"metadata": }\r', 2, "invalid JSON at column 13"),
             (b'{"accession": "\\ud800"}', None, "invalid Unicode in accession"),
             (b"[]", None, "JSON object"),
             (b'{"metadata": null}', None, "metadata must be an object"),
@@ -272,7 +271,25 @@ class SummarizePublicPanelTest(unittest.TestCase):
             with self.subTest(data=data):
                 self.assert_invalid_input("metadata.json", data, line, reason)
 
-    def assert_invalid_input(self, name: str, data: bytes, line: int | None, reason: str) -> None:
+    def test_duplicate_keys_and_nonfinite_numbers_in_either_mode(self) -> None:
+        cases = [
+            (b'{"accession": "first", "accession": "second"}', "duplicate key"),
+            (b'{"metadata": {}, "metadata": {"run_accession": "second"}}', "duplicate key"),
+            (b'{"metadata": {"scientific_name": "first", "scientific_name": "second"}}', "duplicate key"),
+            (br'{"unused": [{"id": 1, "\u0069d": 2}]}', "duplicate key"),
+            (b'{"pairs_written": 1e400}', "non-finite number"),
+            (b'{"unused": [{"value": -1.5E+400}]}', "non-finite number"),
+            (b'{"pairs_written": NaN}', "non-finite number"),
+            (b'{"pairs_written": Infinity}', "non-finite number"),
+            (b'{"pairs_written": -Infinity}', "non-finite number"),
+        ]
+        for data, reason in cases:
+            with self.subTest(data=data):
+                self.assert_invalid_input("metadata.json", data, None, f"invalid JSON: {reason}", exact=True)
+
+    def assert_invalid_input(
+        self, name: str, data: bytes, line: int | None, reason: str, *, exact: bool = False
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             metadata, summary = root / "good.json", root / "good.tsv"
@@ -297,12 +314,42 @@ class SummarizePublicPanelTest(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0)
                         self.assertEqual(result.stdout, "")
                         self.assertNotIn("Traceback", result.stderr)
-                        self.assertIn(source, result.stderr)
-                        self.assertIn(reason, result.stderr)
+                        if exact:
+                            self.assertEqual(result.stderr, f"{source} {reason}\n")
+                        else:
+                            self.assertIn(source, result.stderr)
+                            self.assertIn(reason, result.stderr)
                         if existing:
                             self.assertEqual(out.read_bytes(), b"previous panel\n")
                         else:
                             self.assertFalse(out.parent.exists())
+
+    def test_metadata_preserves_numbers_text_and_separate_key_scopes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            aggregate, single = root / "aggregate.json", root / "single.json"
+            summary, out = root / "summary.tsv", root / "panel.tsv"
+            large_integer = 10**400 + 1
+            data = {
+                "accession": "1e400",
+                "pairs_written": large_integer,
+                "scientific_name": "ignored",
+                "metadata": {"run_accession": "fallback", "scientific_name": "nested"},
+            }
+            aggregate.write_text(json.dumps(data), encoding="utf-8-sig")
+            single.write_text('{"pairs_written": 1.25e2, "unused": [{"id": 1}, {"id": 2}]}')
+            write_tsv(summary, [{"tool": "demo"}])
+            result = run_panel(
+                out,
+                "--aggregate", "A", aggregate, summary,
+                "--single", "B", single, summary, "demo",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            repeated, once = read_tsv(out)
+            self.assertEqual(repeated["accession"], "1e400")
+            self.assertEqual(repeated["scientific_name"], "nested")
+            self.assertEqual(repeated["pairs_written"], str(large_integer))
+            self.assertEqual(once["pairs_written"], "125.0")
 
     def test_bom_and_optional_fields_across_summaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
