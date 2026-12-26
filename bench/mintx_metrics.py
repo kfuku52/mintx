@@ -1,4 +1,4 @@
-"""Shared file handling for MinTx run comparisons and summaries."""
+"""Shared formatting and file handling for MinTx run comparisons and summaries."""
 
 from __future__ import annotations
 
@@ -12,6 +12,15 @@ from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TextIO
+
+
+def format_threshold(value: float) -> str:
+    """Keep the compact display format only if it round-trips the finite threshold."""
+    value = float(value)
+    if value.is_integer():
+        return str(int(value))
+    compact = f"{value:.12g}"
+    return compact if float(compact) == value else repr(value)
 
 
 def summary_filter_hint(group_by: list[str], key: tuple[str, ...]) -> str:

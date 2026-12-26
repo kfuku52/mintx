@@ -8,9 +8,21 @@ import math
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from .mintx_metrics import (
+        format_threshold,
+        output_conflict,
+        read_wide_tsv,
+        summary_filter_hint,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from mintx_metrics import (
+        format_threshold,
+        output_conflict,
+        read_wide_tsv,
+        summary_filter_hint,
+        write_report_tsv,
+    )
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -452,16 +464,18 @@ def delta_requirement_row(
         and math.isfinite(delta_mean)
         and delta_requirement_passes(delta_sum, operator, threshold)
     )
+    comparison = f"{operator}{format_threshold(threshold)}"
+    requirement = f"{metric}{comparison}"
     return make_row(
         group,
         row_type,
         source,
         metric,
         column,
-        f"delta{operator}{format_number(threshold)}",
-        f"{metric}{operator}{format_number(threshold)}" if source == "summary" else "",
-        f"{metric}{operator}{format_number(threshold)}" if source == "summary" else "",
-        f"{metric}{operator}{format_number(threshold)}" if source == "eval" else "",
+        f"delta{comparison}",
+        requirement if source == "summary" else "",
+        requirement if source == "summary" else "",
+        requirement if source == "eval" else "",
         "",
         passes,
         len(paired),
@@ -507,17 +521,18 @@ def report_requirement_row(
         and math.isfinite(total)
         and total + 1e-12 >= minimum
     )
+    comparison = f">={format_threshold(minimum)}"
     return make_row(
         group,
         "report_sum",
         "report",
         metric,
         column,
-        f"sum>={format_number(minimum)}",
+        f"sum{comparison}",
         "",
         "",
         "",
-        f"{metric}>={format_number(minimum)}",
+        f"{metric}{comparison}",
         passes,
         paired_rows,
         len(missing_base),
