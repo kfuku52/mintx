@@ -129,12 +129,19 @@ for one command. MinTx does not save this setting to disk.
 ## Public runs and interrupted transfers
 
 Use a bare run accession (`SRR`, `ERR` or `DRR` followed by digits).
-An existing file of that name takes precedence. Without `--sra-cache`,
-MinTx also checks for a local `prefetch` directory named after the run
-before choosing a source. For accession `RUN` it expects `RUN/RUN.sra`
-or, with `--sra-lite`, `RUN/RUN.sralite`. Use an explicit path to select
-a particular local copy. For controlled data or archives needing other
-credentials or dependencies, prepare the files with the SRA Toolkit first.
+For both `-i` and `--long`, MinTx checks the current directory first and
+follows symlinks. A local file, named pipe or other non-directory input
+takes precedence, even with `--sra-cache`. If MinTx cannot inspect the
+entry or resolve a symlink (for example, a dangling link or a loop),
+it reports a local error without attempting a public lookup.
+
+If the name resolves to a directory, MinTx expects the `prefetch` layout
+of `RUN/RUN.sra` or, with `--sra-lite`, `RUN/RUN.sralite`. A missing
+archive is an error. Specifying `--sra-cache DIR` bypasses this directory
+check and treats the name as a public run, just as when no local entry
+exists. Use an explicit path such as `./ERR42` to require a local input.
+For controlled data or archives needing other credentials or dependencies,
+prepare the files with the SRA Toolkit first.
 
 MinTx uses its built-in HTTPS client for lookups and downloads. `curl`
 is optional. To use it, set `MINTX_CURL` to the absolute path of the

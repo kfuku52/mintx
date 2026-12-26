@@ -1541,6 +1541,102 @@ mod sra {
     }
 
     #[test]
+    fn accession_symlink_errors_stay_local() {
+        for target in ["missing", "ERR42"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            symlink(target, dir.join("ERR42")).unwrap();
+            check_local_failure(dir, &[], "failed to inspect local input ERR42");
+        }
+    }
+
+    #[test]
+    fn accession_fifo_stays_local() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        ok(Command::new("mkfifo")
+            .arg(dir.join("ERR42"))
+            .output()
+            .unwrap());
+        // Conflicting outputs stop assembly after resolution, before opening the FIFO.
+        check_local_failure(dir, &["--report", "out"], "aliases output");
+    }
+
+    fn check_local_failure(dir: &Path, flags: &[&str], expected: &str) {
+        tool(dir, "curl", "echo unexpected > invoked; exit 1");
+        fs::write(dir.join("out"), b"keep").unwrap();
+        for input in [
+            &["-i", "ERR42", "--read-source", "ena"][..],
+            &["--long", "ERR42"],
+        ] {
+            let out = mintx(dir, &["assemble"])
+                .args(input)
+                .args(["--sra-cache", "cache", "-o", "out"])
+                .args(flags)
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains(expected), "{out:?}");
+            assert!(!err.contains("MINTX_VDB_LIBRARY"), "{err}");
+            assert!(!dir.join("invoked").exists());
+            assert!(!dir.join("cache").exists());
+            assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
+        }
+    }
+
+    #[test]
+    fn accession_files_and_links_stay_local() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        fs::rename(dir.join("1.fq"), dir.join("ERR42")).unwrap();
+        symlink("ERR42", dir.join("SRR43")).unwrap();
+        for (input, counts) in [("ERR42", "file.tsv"), ("SRR43", "link.tsv")] {
+            ok(assemble(
+                dir,
+                input,
+                &["-2", "2.fq", "--sra-cache", "cache"],
+            ));
+            same(dir, "ref.fa", "tx.fa");
+            ok(mintx(dir, &["long-quant", "--long", input])
+                .args([
+                    "--transcripts",
+                    "ref.fa",
+                    "--sra-cache",
+                    "cache",
+                    "-o",
+                    counts,
+                ])
+                .output()
+                .unwrap());
+        }
+        same(dir, "file.tsv", "link.tsv");
+        assert!(!dir.join("cache").exists());
+    }
+
+    #[test]
+    fn accession_directory_yields_to_explicit_cache() {
+        let tmp = setup();
+        let dir = tmp.path();
+        reference(dir);
+        serve_fastq(dir, true);
+        fs::create_dir(dir.join("prefetch")).unwrap();
+        symlink("prefetch", dir.join("DRR016127")).unwrap();
+        let out = assemble(dir, "DRR016127", &["--read-source", "ena"]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("missing DRR016127/DRR016127.sra"));
+        assert!(!dir.join("requests").exists());
+        assert!(!dir.join("mintx/sra").exists());
+        ok(assemble(
+            dir,
+            "DRR016127",
+            &["--read-source", "ena", "--sra-cache", "cache"],
+        ));
+        same(dir, "ref.fa", "tx.fa");
+        assert!(dir.join("cache/ena/DRR016127").is_dir());
+    }
+
+    #[test]
     fn local_inputs_neither_use_run_metadata_nor_contact_ena() {
         let tmp = public_runs();
         let dir = tmp.path();

@@ -77,6 +77,33 @@ fn accession(path: &Path) -> Option<String> {
     .then_some(name)
 }
 
+struct Run<'a> {
+    name: String,
+    directory: Option<&'a Path>,
+}
+
+fn run_candidate(input: &Path) -> Result<Option<Run<'_>>> {
+    let Some(name) = accession(input) else {
+        return Ok(None);
+    };
+    // Distinguish an absent entry from a symlink with a missing target.
+    let meta = match input.symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(Some(Run {
+                name,
+                directory: None,
+            }));
+        }
+        Ok(meta) if meta.is_symlink() => input.metadata(),
+        result => result,
+    }
+    .with_context(|| format!("failed to inspect local input {}", input.display()))?;
+    Ok(meta.is_dir().then_some(Run {
+        name,
+        directory: Some(input),
+    }))
+}
+
 impl ShortDownload {
     pub fn resolve(
         &self,
@@ -85,7 +112,7 @@ impl ShortDownload {
         interleaved: bool,
         trim_quality: bool,
     ) -> Result<Resolved> {
-        let Some(run) = accession(&input).filter(|_| !input.is_file()) else {
+        let Some(run) = run_candidate(&input)? else {
             return Ok(Resolved {
                 right,
                 ..Resolved::local(input)
@@ -103,20 +130,21 @@ impl ShortDownload {
             !self.common.sra_lite || self.read_source != ReadSource::Ena,
             "--sra-lite cannot be combined with --read-source ena"
         );
-        self.common.resolve_run(&input, &run, self.read_source)
+        self.common.resolve_run(run, self.read_source)
     }
 }
 
 impl Download {
     pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
-        match accession(&input) {
-            Some(run) if !input.is_file() => self.resolve_run(&input, &run, ReadSource::Sra),
-            _ => Ok(Resolved::local(input)),
+        match run_candidate(&input)? {
+            Some(run) => self.resolve_run(run, ReadSource::Sra),
+            None => Ok(Resolved::local(input)),
         }
     }
 
-    fn resolve_run(&self, input: &Path, run: &str, source: ReadSource) -> Result<Resolved> {
-        if self.sra_cache.is_none() && input.is_dir() {
+    fn resolve_run(&self, candidate: Run<'_>, source: ReadSource) -> Result<Resolved> {
+        let run = candidate.name.as_str();
+        if let (None, Some(input)) = (&self.sra_cache, candidate.directory) {
             // Accept the directory layout produced by prefetch.
             let archive = input.join(format!("{run}.{}", self.extension()));
             ensure!(
