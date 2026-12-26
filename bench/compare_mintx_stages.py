@@ -32,6 +32,21 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _file_identity(path: Path) -> tuple[int, ...]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _check_files(identities: dict[Path, tuple[int, ...]]) -> None:
+    for path, expected in identities.items():
+        try:
+            current = _file_identity(path)
+        except FileNotFoundError as error:
+            raise ValueError(f"benchmark file removed: {path}") from error
+        if current != expected:
+            raise ValueError(f"benchmark file changed: {path}")
+
+
 def resident_kib(pid: int) -> int | None:
     if sys.platform == "darwin":
         result = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True)
@@ -149,6 +164,7 @@ def compare(baseline: Path, candidate: Path, left: Path, right: Path | None, thr
     command = ["assemble", "-1", str(left)]
     if right is not None:
         command.extend(["-2", str(right)])
+    identities = {path: _file_identity(path) for path in [*inputs, *binaries.values()]}
     result = {
         "platform": platform.platform(),
         "inputs": [sha256(path) for path in inputs],
@@ -158,7 +174,9 @@ def compare(baseline: Path, candidate: Path, left: Path, right: Path | None, thr
     }
     for label in "ab" + order:
         warmup = label.islower()
+        _check_files(identities)
         metrics, outputs = run(binaries[label.upper()], command + options, warmup)
+        _check_files(identities)
         if outputs != result.setdefault("outputs", outputs):
             raise ValueError(f"output or non-timing report mismatch at run {len(result['runs']) + 1} ({label})")
         result["runs"].append(dict(build=label.upper(), warmup=warmup, **metrics))

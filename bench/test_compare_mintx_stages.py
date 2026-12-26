@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -144,7 +145,13 @@ pathlib.Path('report.tsv').write_text('build_ms\\t{build}\\nsimplify_ms\\t0\\nco
             final.write_text(program.format(python=sys.executable, build=2))
             for binary in (base, final):
                 binary.chmod(0o700)
-            result = stages.compare(base, final, reads, None, 1, "ABBA")
+            with patch.object(stages, "sha256", wraps=stages.sha256) as digest:
+                result = stages.compare(base, final, reads, None, 1, "ABBA")
+            hashed = [call.args[0] for call in digest.call_args_list]
+            for path in (reads, base, final):
+                self.assertEqual(hashed.count(path), 1)
+            self.assertEqual(result["inputs"], [stages.sha256(reads)])
+            self.assertEqual(result["binaries"], {"A": stages.sha256(base), "B": stages.sha256(final)})
             json.dumps(result)
             self.assertEqual([r["build"] for r in result["runs"]], list("ABABBA"))
             self.assertEqual([r["times"]["build_ms"] for r in result["runs"]], [1, 2, 1, 2, 2, 1])
@@ -157,6 +164,56 @@ pathlib.Path('report.tsv').write_text('build_ms\\t{build}\\nsimplify_ms\\t0\\nco
                 final.write_text(program.format(python=sys.executable, build=1) + suffix)
                 with self.assertRaisesRegex(ValueError, "mismatch"):
                     stages.compare(base, final, reads, reads, 4, "ABBA")
+
+    def test_change_during_initial_hashing_stops_before_warmup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reads = Path(tmp) / "reads.fq"
+            binary = Path(tmp) / "mintx"
+            reads.write_bytes(b"test")
+            binary.write_bytes(b"original")
+            sha256 = stages.sha256
+
+            def digest(path):
+                if path == reads:
+                    binary.write_bytes(b"new")
+                return sha256(path)
+
+            with patch.object(stages, "sha256", digest), patch.object(stages, "run") as run:
+                run.side_effect = AssertionError("unexpected warmup")
+                with self.assertRaisesRegex(ValueError, "changed.*mintx"):
+                    stages.compare(binary, binary, reads, None, 1, "ABBA")
+
+    def test_cli_rejects_changes_with_identical_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            root = Path(tmp).resolve()
+            base, final, copy = root / "base", root / "final", root / "copy"
+            left, right = root / "left", root / "right"
+            argv = ["compare", "--baseline", str(base), "--candidate", str(final),
+                    "-1", str(left), "-2", str(right), "--order", "ABBA"]
+            for step, path, change in [
+                (1, left, lambda: left.write_bytes(b"edit")),
+                (2, right, right.unlink),
+                (6, final, lambda: copy.replace(final)),
+            ]:
+                with self.subTest(step=step), patch.object(stages, "run") as run:
+                    # Match the two copies' mtimes and make the same-size edit observable.
+                    for file in (base, final, left, right, copy):
+                        file.write_bytes(b"test")
+                        os.utime(file, (1, 1))
+
+                    def constant_run(binary, arguments, warmup):
+                        if run.call_count == step:
+                            change()
+                        return {"wall_s": 1, "peak_kib": 1}, {}
+
+                    run.side_effect = constant_run
+                    stdout = io.StringIO()
+                    with patch.object(sys, "argv", argv), contextlib.redirect_stdout(stdout):
+                        with self.assertRaises(ValueError) as caught:
+                            stages.main()
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertEqual(run.call_count, step)
+                    self.assertEqual(stdout.getvalue(), "")
 
     @patch.object(sys, "platform", "linux")
     def test_procfs_and_exit_during_poll(self):
