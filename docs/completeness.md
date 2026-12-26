@@ -2,7 +2,7 @@
 
 `mintx completeness` estimates how many conserved markers a transcript FASTA contains and how representative selection changes the result. You can also request the same estimates during assembly. The estimates use BUSCO lineage data and a MinTx alignment model. Use the official BUSCO workflow when a comparison requires BUSCO scores.
 
-Both reports identify the current estimator as `mintx-completeness-v2-estimate`. Version 2 adds a [profile-specific score floor for fragments](#fragment-calibration). With the same inputs and lineage, weak fragments can become missing. Complete evidence and representative choices stay the same as in v1.
+Assembly and standalone scans write `mintx-completeness-v3-estimate` to both the summary and marker reports. V3 reuses the unchanged `mintx-completeness-v2` index. Recovered complete hits can change [marker-aware selection](#marker-aware-selection-and-replay). The default `standard` selection is independent of completeness.
 
 ## Run an estimate
 
@@ -127,34 +127,62 @@ Before reading a cached index, MinTx compares the remaining `--max-memory` budge
 ## How MinTx estimates a hit
 
 1. Index six-residue words from ancestral proteins, available variants and profile consensus. Exclude low-diversity words and ignore very frequent postings. Vote for marker and diagonal using at most one vote per marker per query position.
-2. For each stop-delimited peptide, align up to six candidates with banded affine-gap Smith–Waterman. Match emissions come from the profile's negative log probabilities and background amino acid frequencies. MinTx scores alignments in eighths of a log2 unit and reports the score divided by eight.
-3. A partial hit on a long enough transcript can trigger a single banded codon alignment on the same strand. The path can pay for up to two one-base frame changes. Gap positions, ambiguous residues and stop codons do not contribute to aligned length. Separate fragments are never pooled.
-4. Require at least 20 paired residues, a score of 28 and 18% of the profile's maximum emission sum. Complete calls require at least 36% of that sum and sufficient length. For odb12 without a length table, use 80% of the HMM length rounded up for both aligned pairs and the DNA length check before codon rescue (three bases per residue). For legacy four-column odb12 tables, use the mean minus twice the standard deviation. The custom MinTx estimate for three-column odb12.2 tables uses the central length minus three times the reported spread. For either table, floor the result at 60% of the central length and round up. Use this minimum for the rescue length check and cap required aligned pairs at 80% of the model length rounded up.
-5. Keep the strongest candidate per peptide. After codon rescue and deduplication across strands, keep at most one hit per marker per transcript, preferring complete hits. Apply the fragment floor only if that final hit is incomplete. A weak partial match can still seed a complete rescue.
-6. Within each set, prefer complete evidence and retain hits scoring at least 80% of the best in that class. Removing a stronger hit can expose a weaker one in a subset. The fragment floor applies equally to both sets.
+2. Shortlist up to six markers per stop-delimited peptide. Candidates with at least three votes within 32 residues rank first and undergo banded affine-gap Smith–Waterman alignment. Match emissions come from the profile's negative log probabilities and background amino acid frequencies. MinTx scores alignments in eighths of a log2 unit and reports the score divided by eight.
+3. The index maps ancestral positions linearly to profile columns. Extensions and insertions can split the votes or shift the true alignment outside the voted band. V3 screens failed or incomplete alignments for a wider search. Split votes (at least two spanning 6–64 residues) can qualify a marker for a remaining shortlist slot if the peptide is long enough for a complete hit.
+4. MinTx probes up to eight evenly spaced 12-residue profile segments. Two ordered, nonoverlapping matches must each start with a positive emission and average at least one bit per residue. At least one must fall outside any previously searched band. The probes contribute no score or coverage. The retry spans at most one profile length on either side of the vote, capped at ±384 residues and restricted to diagonals that allow enough paired residues. MinTx skips widening if the original band covers that range. A retry must yield a single complete ORF alignment that outscores any prior hit and clears the [fragment floor](#fragment-calibration).
+5. Keep the strongest candidate per peptide. A partial hit on a long enough transcript can trigger a single banded codon alignment on the same strand. The path can pay for up to two one-base frame changes. Gap positions, ambiguous residues and stop codons do not contribute to aligned length. Separate fragments are never pooled.
+6. Require at least 20 paired residues, a score of 28 and 18% of the profile's maximum emission sum. Complete calls require at least 36% of that sum and sufficient length. For odb12 without a length table, use 80% of the HMM length rounded up for both aligned pairs and the DNA length check before codon rescue (three bases per residue). For legacy four-column odb12 tables, use the mean minus twice the standard deviation. The custom MinTx estimate for three-column odb12.2 tables uses the central length minus three times the reported spread. For either table, floor the result at 60% of the central length and round up. Use this minimum for the rescue length check and cap required aligned pairs at 80% of the model length rounded up.
+7. After codon rescue and deduplication across strands, keep at most one hit per marker per transcript, preferring complete hits. Discard surviving fragments below the floor. A weak partial match from the original band can still seed a complete rescue.
+8. Within each set, prefer complete evidence and retain hits scoring at least 80% of the best in that class. Removing a stronger hit can expose a weaker one in a subset. The fragment floor applies equally to both sets.
 
 ### Fragment calibration
+
+V2 introduced the profile-specific fragment floor. Relative to v1 it could change weak fragments to missing while preserving complete evidence and representative choices. V3 keeps the v2 score, length and copy thresholds.
 
 For a marker with published `scores_cutoff` value `c`, a fragment must score **at least 1.10 × c** in native log2 units. The integer threshold is `ceil(44 × c / 5)` eighths. For example, a cutoff of 95 admits a score of 104.500 and excludes 104.375. Each profile must have one positive, finite cutoff whose scaled threshold fits a positive signed 32-bit integer.
 
 The factor is an empirical approximation. It assumes that a profile's published cutoff helps distinguish weak local matches from real fragments. Native alignment scores and HMMER bit scores use different models and are not interchangeable. Four public Arabidopsis transcriptomes informed the factor. It may exclude genuine short fragments, and its accuracy on other lineages is uncertain.
 
-This is a fast heuristic. Divergence, very short coding regions, stops, large indels and repetitive sequence can hide matches. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
+Sparse seeds, divergence, short domains, stops, large indels and repetitive sequence can still hide matches. The [development diagnosis](evidence/completeness_diagnosis.md) traces two bacterial misses. The initial band was already wider than the 27-column profile for `9805455at2`. For `9809052at2`, neither of two separated matches supplied enough aligned pairs on one path. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
 
 ## Completeness across full assemblies
 
-The scatter plot shows one point per full MinTx transcript assembly in the [evidence table](evidence/completeness_pairs.tsv) (16 runs, 14 species). [Phase 1](phase1_completeness.md) contributed 12 runs (8 eukaryotic species and 4 bacteria, 5 million read pairs each, assembler 0.3.11). Four existing [hold runs](selection_recovery.md#four-hold-runs) used assembler 0.7.0 (3 Arabidopsis, 1 Drosophila).
+The [v3 pairs](evidence/completeness_v3_pairs.tsv) cover 16 full MinTx transcript assemblies from 14 species. [Phase 1](phase1_completeness.md) contributed 12 runs (8 eukaryotic species and 4 bacteria, 5 million read pairs each, assembler 0.3.11). Four existing [hold runs](selection_recovery.md#four-hold-runs) used assembler 0.7.0 (3 Arabidopsis, 1 Drosophila).
 
-The MinTx 0.7.2 native estimator and official BUSCO 6.0.0 (offline transcriptome mode) rescored each FASTA using the same lineage release and genetic code (6 for Tetrahymena).
+The v2 (`f03317fd`) and v3 (`e4257e7b`) estimator binaries both reported MinTx 0.7.2 at test time. Each scored the same unchanged FASTAs. Both comparisons use the same official BUSCO 6.0.0 calls (offline transcriptome mode), matching lineage releases and genetic codes (1 for most eukaryotes, 6 for Tetrahymena, 11 for bacteria). See the historical [v2 plot](assets/completeness_comparison.svg) and [v2 pairs](evidence/completeness_pairs.tsv).
 
-![Complete marker percentages by run](assets/completeness_comparison.svg)
+![Complete markers per full assembly, MinTx v3 versus official BUSCO by lineage](assets/completeness_v3.svg)
 
-Separate panels show `eukaryota_odb12.2` (125 markers) and `bacteria_odb12` (116). Each run counts equally toward the mean signed difference (MinTx minus BUSCO) and mean absolute error in percentage points for complete markers (C = S + D). Arabidopsis suffixes show the final digits of run IDs. The overlapping Bacillus and Streptomyces coelicolor points tie exactly.
+Each point represents one run. Arabidopsis suffixes show the last digits of run IDs. Drosophila and Guillardia tie at 81/125 complete markers by BUSCO and 83/125 by MinTx v3, so their points overlap.
 
-Generate PNG, SVG and PDF from the repository root with Matplotlib and NumPy.
+For each run, the signed difference is MinTx C% minus BUSCO C% (**C = S + D**). The mean signed difference and mean absolute error (MAE) give each run equal weight within its lineage. All differences are in percentage points (pp).
+
+| Lineage | Runs | Markers | Mean signed difference (pp), v2 → v3 | MAE (pp), v2 → v3 |
+| --- | ---: | ---: | ---: | ---: |
+| `eukaryota_odb12.2` | 12 | 125 | −4.33 → −0.80 | 4.60 → 1.47 |
+| `bacteria_odb12` | 4 | 116 | −4.31 → −3.66 | 4.31 → 3.66 |
+
+BUSCO calls can depend on the setup. An independent local check of Chlamydomonas SRR8306012 found 55/125 complete markers with BUSCO 6.1.0 versus 44/125 with 6.0.0. The MetaEuk split memory limit also differed, so the cause is unclear.
+
+**Marker agreement.** Six runs guided development. The ten reserved for this change include six Phase 1 runs and all four original hold runs. Their v2 scores were already known. The [paired comparison](evidence/completeness_v3_comparison.tsv) counts each run and marker ID once. Arrows show v2 → v3. C errors count missed and extra complete calls relative to BUSCO.
+
+| Runs | BUSCO C | MinTx C, v2 → v3 | Missed C | Extra C | C errors | Exact S/D/F/M calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 development | 603 | 558 → 588 | 53 → 23 | 8 → 8 | 61 → 31 | 643 → 674 |
+| 10 reserved | 828 | 788 → 814 | 63 → 38 | 23 → 24 | 86 → 62 | 1,088 → 1,114 |
+
+Across the 16 runs, C errors fell from 147 to 93. V3 recovered 55 BUSCO C calls and lost no C calls. The one new MinTx-only C was Tetrahymena `5002334at2759` (BUSCO M).
+
+All 30 [new D classifications](evidence/completeness_v3_changes.tsv) agreed with BUSCO D. Missed D calls fell from 58 to 28 and the 25 extra D calls persisted. A shared D label can mask large differences in support. For Bacillus DRR191208 marker `9782003at2`, MinTx reported 36 supporting transcript IDs and BUSCO reported 3.
+
+**Arabidopsis cross-check.** The tables also cover 15 archived full assemblies from three Arabidopsis runs × five assemblers. With `embryophyta_odb12.2` (1,658 markers), C errors fell from 459 to 426 and per-assembly MAE from 0.25 to 0.18 pp. D errors stayed at 196, with one correction and one new extra D. The three runs also contributed to the hold cohort and v2 fragment calibration, so these observations are not independent.
+
+**Cached scan time.** The [timings](evidence/completeness_v3_timing.tsv) cover seven selected inputs on a Mac with an M2 Max and Rust 1.100.1. Each binary used a local cached index and `-t 4`, with one warmup per input followed by four paired repetitions in alternating order. Each binary reproduced its own reports across repetitions. Summing per-input medians gave 8.575 → 8.666 s wall time (+1.1%) and 18.711 → 19.498 s process CPU time (+4.2%). Per-input wall times changed by −3.4% to +9.2%. The small overall difference is inconclusive given the noise.
+
+Generate the v3 plot in PNG, SVG and PDF from the repository root with Matplotlib and NumPy.
 
 ```sh
-python3 -B bench/plot_completeness.py --input docs/evidence/completeness_pairs.tsv --out comparison
+python3 -B bench/plot_completeness.py --input docs/evidence/completeness_v3_pairs.tsv --out comparison
 ```
 
 ## The v2 marker estimator and BUSCO on DRR186133
