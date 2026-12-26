@@ -4,6 +4,10 @@ version = "0.3.0"
 edition = "2021"
 license = "MIT"
 
+[features]
+# Offline experiment in bench/v3_short_study.py.
+short-study = []
+
 [dependencies]
 anyhow = "1.0"
 mintx-io = { path = "../mintx-io" }

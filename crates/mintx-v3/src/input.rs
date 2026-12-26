@@ -1,5 +1,8 @@
 mod correct;
 mod inline;
+#[cfg(any(test, feature = "short-study"))]
+#[path = "short_study.rs"]
+pub(crate) mod short_study;
 mod spectrum;
 mod stored;
 
@@ -450,6 +453,14 @@ pub(crate) fn load(
             .iter()
             .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
     );
+    #[cfg(feature = "short-study")]
+    let pairs = {
+        let mut pairs = pairs;
+        if config.organism == crate::Organism::Eukaryote && !config.keep_short_fragments {
+            pairs.terminal_tag = short_study::Tag::detect(&sample);
+        }
+        pairs
+    };
     let mut stats = InputStats {
         correction: match config.correction {
             Correction::Auto => estimate.noisy(),
@@ -753,6 +764,13 @@ fn merge(
     pairs: &overlap::Sample,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
+    #[cfg(feature = "short-study")]
+    let mut observe = |seq: &[u8], last| {
+        observe(
+            pairs.terminal_tag.as_ref().map_or(seq, |tag| tag.clip(seq)),
+            last,
+        )
+    };
     merge_fragments(records, overlap, pairs, |left, right| {
         observe(left.seq, right.is_none());
         if let Some(right) = right {
