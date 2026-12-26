@@ -174,8 +174,12 @@ def main() -> int:
         action="append",
         default=[],
         help=(
-            "append nonempty values to the tool label, e.g. compare_variant. "
-            "Repeatable. Each column must appear in at least one summary."
+            "append a column value (e.g. compare_variant) to tool with ':'. "
+            "Repeat to append more values in order. "
+            "Missing, empty, 'default' and '.' values are equivalent and omitted. "
+            "Each column must appear in at least one summary. Without this option, "
+            "a nonempty tool_label overrides tool. The report rejects the same label "
+            "for different tools or values at any position, even across groups and summaries."
         ),
     )
     parser.add_argument(
@@ -331,11 +335,19 @@ def collapse_tool_groups(
     metric_specs: list[tuple[str, str]],
 ) -> list[dict[str, object]]:
     grouped: dict[tuple[str, tuple[str, ...]], list[dict[str, str]]] = {}
+    label_sources: dict[str, tuple[tuple[str, ...], str]] = {}
     for row in rows:
-        tool = row.get("tool", "")
-        if not tool:
+        if not row.get("tool"):
             continue
-        label = tool_label(row, label_columns)
+        label, parts = _tool_label_and_identity(row, label_columns)
+        path = row.get("_summary_path", "")
+        first_parts, first_path = label_sources.setdefault(label, (parts, path))
+        if first_parts != parts:
+            raise SystemExit(
+                f"ambiguous tool label {label!r}: "
+                f"{_label_source(first_path, first_parts, label_columns)} conflicts with "
+                f"{_label_source(path, parts, label_columns)}"
+            )
         identity = tuple(row.get(column, "") for column in group_columns)
         grouped.setdefault((label, identity), []).append(row)
 
@@ -501,14 +513,30 @@ def mean_rank(
 
 
 def tool_label(row: dict[str, str], label_columns: list[str]) -> str:
-    if row.get("tool_label") and not label_columns:
-        return row["tool_label"]
-    parts = [row.get("tool", "")]
+    return _tool_label_and_identity(row, label_columns)[0]
+
+
+def _tool_label_and_identity(
+    row: dict[str, str], label_columns: list[str]
+) -> tuple[str, tuple[str, ...]]:
+    tool = row.get("tool", "")
+    if not label_columns:
+        return row.get("tool_label") or tool, (tool,)
+
+    # Empty positions matter for identity even though the label omits them.
+    values = []
     for column in label_columns:
         value = row.get(column, "")
-        if value and value not in {"default", "."}:
-            parts.append(value)
-    return ":".join(parts)
+        values.append("" if value in {"default", "."} else value)
+    label = ":".join([tool] + [value for value in values if value])
+    return label, (tool, *values)
+
+
+def _label_source(path: str, parts: tuple[str, ...], label_columns: list[str]) -> str:
+    fields = ", ".join(
+        f"{column}={value!r}" for column, value in zip(("tool", *label_columns), parts)
+    )
+    return f"--summary {path} ({fields})"
 
 
 def row_status(row: dict[str, str]) -> str:

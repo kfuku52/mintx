@@ -183,6 +183,78 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             labels = [row["tool_label"] for row in read_tsv(out)]
             self.assertEqual(labels, ["base:v", "other", "base"])
 
+    def test_rejects_ambiguous_label_parts_before_averaging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "leaderboard.tsv"
+            out.write_bytes(b"previous results\n")
+            for first, second, label in (
+                (("base", "test", "level:2"), ("base", "test:level", "2"), "base:test:level:2"),
+                (("base", "test", ""), ("base", "", "test"), "base:test"),
+                (("base", "test", ""), ("base:test", "", ""), "base:test"),
+            ):
+                with self.subTest(first=first, second=second):
+                    rows = [
+                        {"tool": tool, "a": a, "b": b, "status": "ok", "seconds": seconds}
+                        for (tool, a, b), seconds in ((first, "1"), (second, "9"))
+                    ]
+                    write_tsv(summary, rows)
+                    result = self.run_cli(
+                        "--summary", summary, "--label-column", "a", "--label-column", "b",
+                        "--out", out, expect_error=True,
+                    )
+                    self.assertIn(f"ambiguous tool label {label!r}", result.stderr)
+                    self.assertIn(f"--summary {summary}", result.stderr)
+                    for tool, a, b in (first, second):
+                        self.assertIn(f"tool={tool!r}, a={a!r}, b={b!r}", result.stderr)
+                    self.assertEqual(out.read_bytes(), b"previous results\n")
+
+    def test_rejects_label_collisions_across_groups_and_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "first.tsv", root / "second.tsv"
+            out = root / "new" / "leaderboard.tsv"
+            first.write_text("tool\ttool_label\tdataset\tstatus\ta\nbase\tshared\td1\tok\ttest\n")
+            for tool, args, label in (
+                ("base", ["--label-column", "a", "--label-column", "b"], "base:test"),
+                ("other", [], "shared"),
+            ):
+                with self.subTest(tool=tool):
+                    second.write_text(
+                        f"tool\ttool_label\tdataset\tstatus\tb\n{tool}\tshared\td2\tok\ttest\n"
+                    )
+                    result = self.run_cli(
+                        "--summary", first, "--summary", second, "--out", out,
+                        "--group-column", "dataset", *args, expect_error=True, module=True,
+                    )
+                    self.assertIn(f"ambiguous tool label {label!r}", result.stderr)
+                    for source in (first, second):
+                        self.assertIn(f"--summary {source}", result.stderr)
+                    self.assertFalse(out.parent.exists())
+
+    def test_equivalent_label_values_preserve_repeats_and_label_precedence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "first.tsv", root / "second.tsv", root / "leaderboard.tsv"
+            first.write_text(
+                "tool\ttool_label\tdataset\tstatus\ta\tseconds\nbase\tone\td\tok\tx:y\t1\n"
+            )
+            second.write_text(
+                "tool\ttool_label\tdataset\tstatus\ta\tb\tseconds\n"
+                "base\tone\td\tok\tx:y\t\t3\n"
+                "base\ttwo\td\tok\tx:y\tdefault\t5\n"
+                "base\ttwo\td\tok\tx:y\t.\t7\n"
+            )
+            args = ["--summary", first, "--summary", second, "--out", out]
+            self.run_cli(*args)
+            self.assertEqual(
+                [(r["tool_label"], r["mean_seconds"]) for r in read_tsv(out)],
+                [("one", "2"), ("two", "6")],
+            )
+            self.run_cli(*args, "--label-column", "a", "--label-column", "b")
+            (item,) = read_tsv(out)
+            self.assertEqual((item["tool_label"], item["mean_seconds"]), ("base:x:y", "4"))
+            self.assertEqual(item["source_paths"], f"{first},{second}")
+
     def test_unencodable_metric_preserves_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
