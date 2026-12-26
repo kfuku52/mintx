@@ -110,3 +110,15 @@ Use the reference Salmon `quant.sf` for hold. For base and nested replace `--sal
 On macOS arm64 (Apple M2 Max), we timed only the release build of `select`, including reading `--assembly-report` and writing uncompressed FASTA and `--ranking`. Timings exclude assembly, quantification and evaluation. Repeats and matching explicit translation flags reproduced the report-based FASTAs and rankings byte for byte.
 
 For each base run and mode we rotated the three choices over five timed repetitions after one warmup. Summed per-run medians with counts were 1.642 s off, 1.665 s balanced (+1.4%) and 1.662 s sensitive (+1.2%). Nested and hold had one timed repetition after warmup. These local timings are descriptive.
+
+## Prospective eukaryote panel
+
+The [next MinTx comparison](v3_multispecies_plan.md#次回の真核生物パネル) leaves the results above unchanged.
+`legacy` lists the original six used for `base` and `nested`. The four [hold runs](#inputs-and-scoring) stay separate, including fly SRR27930027.
+For `core`, mouse and fly replace *Salpingoeca* and *Emiliania*. The six include three multicellular species (rice, mouse and fly).
+`extended` keeps all eight [Phase 1 eukaryotes](evidence/phase1_lock.json) and adds the three animals.
+
+Run `python3 -B bench/eukaryote_panel.py animals` to list mouse SRR32903297, fly DRR351377 and zebrafish SRR2029856.
+Use `core`, `extended` or `legacy` for the other lists. Add `--json` for [panel](../bench/eukaryote_panel.tsv) metadata, candidate GCFs and [ENA fields](v3_multispecies_candidates.tsv).
+For the animal extension, we plan a single trial per run and depth with each [Phase 1](phase1.md) tool (MinTx v3, rnaSPAdes, TransLiG and RNA-Bloom).
+All four will use the same 5M passing pairs and nested 1M per run (seed `20261221`). Public FASTQ and reference checks are pending for this extension. There are no extension results yet.

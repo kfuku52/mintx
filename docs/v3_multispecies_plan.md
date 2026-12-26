@@ -277,3 +277,17 @@ CDS長別の結果を点検し、短い配列向けの整列設定でも感度�
 F1またはCDS復元率と実行時間の関係図、BUSCO遷移表、失敗一覧とする。
 [既存のSOTA判定](https://github.com/kfuku52/mintx/blob/ecc4232ed84b7114eeeb492aab9426f96594162f/docs/sota_evidence_protocol.md)は[v2専用](../bench/validate_sota_evidence.py)。
 この比較の目的は、v3の利点と損失がどの生物種・条件で再現するかを示すことに置く。
+
+## 次回の真核生物パネル
+
+次回のMinTx比較では、[パネル表](../bench/eukaryote_panel.tsv)の旧6種（`legacy`）から
+*Salpingoeca* と *Emiliania* をマウスとキイロショウジョウバエに入れ替える。
+新しい `core` 6種のうち多細胞生物はイネ、マウス、ハエの3種とする。
+`extended` は[Phase 1の真核8種](evidence/phase1_lock.json)に動物3種を加えた11種とする。
+過去の試料構成と集計は変更せず、[選別評価のhold](selection_recovery.md#prospective-eukaryote-panel)のハエは別のRun（SRR27930027）として区別する。
+
+動物の追加試験（`animals`）はマウス SRR32903297、ハエ DRR351377、ゼブラフィッシュ SRR2029856 を予定する。
+各Runで検査に合格したペアからシード `20261221` で500万組とその部分集合100万組を抽出し、
+[Phase 1](phase1.md)と同じMinTx v3、rnaSPAdes、TransLiG、RNA-Bloomで各深度1回ずつ比較する。
+`python3 -B bench/eukaryote_panel.py animals --json` でENAの候補情報と参照候補のGCFを取得できる。
+追加試験の公開FASTQと参照は実行前に検証する。測定結果はまだない。
