@@ -64,7 +64,12 @@ def measure(command: list[str], cwd: Path, warmup: bool) -> tuple[dict, list]:
     def sample():
         try:
             while not stop.wait(POLL_SECONDS):
-                rss = resident_kib(proc.pid)
+                try:
+                    rss = resident_kib(proc.pid)
+                except PermissionError:
+                    print(f"warning: stopping RSS sampling for warmup PID {proc.pid} (permission denied)",
+                          file=sys.stderr)
+                    return
                 if rss is not None:
                     samples.append(((time.monotonic() - start) * 1000, rss))
         except Exception as error:
@@ -94,18 +99,45 @@ def measure(command: list[str], cwd: Path, warmup: bool) -> tuple[dict, list]:
     }, samples
 
 
+def _read_report(path: Path) -> tuple[dict[str, str], dict[str, int]]:
+    report = {}
+    times = {}
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        where = f"{path.name} line {number}"
+        field, separator, value = line.partition("\t")
+        if not field or field != field.strip():
+            raise ValueError(f"{where}: empty or whitespace-padded field name {field!r}")
+        if not separator or "\t" in value or not value.strip():
+            raise ValueError(f"{where}: expected one nonempty tab-separated value for {field!r}")
+        if field in report or field in times:
+            raise ValueError(f"{where}: duplicate field {field!r}")
+        if not field.endswith("_ms"):
+            report[field] = value
+            continue
+        if not value.isascii() or not value.isdecimal():
+            raise ValueError(f"{where}: {field} must be a nonnegative integer, got {value!r}")
+        try:
+            times[field] = int(value)
+        except ValueError as error:
+            raise ValueError(f"{where}: {field}: {error}") from error
+
+    missing = [name + "_ms" for name in STAGES if name + "_ms" not in times]
+    if missing:
+        raise ValueError(f"{path.name}: missing required timings: {', '.join(missing)}")
+    return report, times
+
+
 def run(binary: Path, arguments: list[str], warmup: bool) -> tuple[dict, dict]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         metrics, samples = measure([str(binary), *arguments], root, warmup)
-        report = dict(line.split("\t", 1) for line in (root / "report.tsv").read_text().splitlines())
-        times = {k: int(v) for k, v in report.items() if k.endswith("_ms")}
+        report, times = _read_report(root / "report.tsv")
         metrics["times"] = times
         if warmup:
             metrics["sampled_stages"] = stage_peaks(samples, times)
         return metrics, {
             "sha256": {name: sha256(root / name) for name in ("transcripts.fa", "graph.gfa", "confidence.tsv")},
-            "report": {k: v for k, v in report.items() if k not in times},
+            "report": report,
         }
 
 

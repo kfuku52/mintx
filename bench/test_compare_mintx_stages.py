@@ -5,13 +5,70 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 from bench import compare_mintx_stages as stages
 
 
+REPORT = "build_ms\t1\nsimplify_ms\t0\ncompact_ms\t2\ninference_ms\t3\noutput_records\t01\n"
+
+
 class CompareStagesTests(unittest.TestCase):
+    def run_report(self, report, warmup):
+        def measure(command, root, warmup):
+            (root / "report.tsv").write_text(report)
+            for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
+                (root / name).write_bytes(b"constant")
+            return {}, [(1, 42)]
+
+        with patch.object(stages, "measure", measure):
+            return stages.run(Path("dummy"), [], warmup)
+
+    def test_optional_timings_and_report_values(self):
+        for warmup in (True, False):
+            with self.subTest(warmup=warmup):
+                metrics, outputs = self.run_report(REPORT + "extra_ms\t0\ntotal_ms\t8\n", warmup)
+                self.assertEqual(metrics["times"], dict(
+                    build_ms=1, simplify_ms=0, compact_ms=2, inference_ms=3, extra_ms=0, total_ms=8,
+                ))
+                self.assertEqual(outputs["report"], {"output_records": "01"})
+                self.assertEqual("sampled_stages" in metrics, warmup)
+                if warmup:
+                    self.assertEqual(metrics["sampled_stages"]["compact"], {"samples": 1, "peak_kib": 42})
+
+    def test_missing_stage_timings(self):
+        for stage in stages.STAGES:
+            field = stage + "_ms"
+            report = "".join(f"{name}_ms\t0\n" for name in stages.STAGES if name != stage)
+            for warmup in (True, False):
+                with self.subTest(warmup=warmup, field=field):
+                    with self.assertRaisesRegex(ValueError, f"missing.*{field}"):
+                        self.run_report(report, warmup)
+
+    def test_invalid_report_rows(self):
+        cases = [
+            (REPORT + "build_ms\t9\n", "line 6.*duplicate.*build_ms"),
+            (REPORT + "output_records\t01\n", "line 6.*duplicate.*output_records"),
+            (REPORT + "extra_ms\t0\nextra_ms\t1\n", "line 7.*duplicate.*extra_ms"),
+            (REPORT.replace("compact_ms\t2", "compact_ms\t-2"), "line 3.*compact_ms.*nonnegative integer"),
+            (REPORT + "extra_ms\t-1\n", "line 6.*extra_ms.*nonnegative integer"),
+            (REPORT + "total_ms\t1.5\n", "line 6.*total_ms.*nonnegative integer"),
+            (REPORT + "extra_ms\t1_0\n", "line 6.*extra_ms.*nonnegative integer"),
+            (REPORT + "bad_row\n", "line 6.*bad_row"),
+            (REPORT + "note\tone\ttwo\n", "line 6.*note"),
+            (REPORT + "\tvalue\n", "line 6.*field"),
+            (REPORT + "build_ms \t9\n", "line 6.*field.*build_ms"),
+            (REPORT + "note\t\n", "line 6.*note"),
+            (REPORT + "\n", "line 6.*field"),
+        ]
+        for report, error in cases:
+            for warmup in (True, False):
+                with self.subTest(warmup=warmup, report=report):
+                    with self.assertRaisesRegex(ValueError, error):
+                        self.run_report(report, warmup)
+
     def test_stage_boundaries_and_empty_intervals(self):
         times = dict(build_ms=70, simplify_ms=0, compact_ms=20, inference_ms=30, total_ms=140)
         samples = [(40, 14), (60, 6), (70, 15), (90, 13), (120, 999)]
@@ -27,6 +84,49 @@ class CompareStagesTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError) as caught:
                 stages.measure([sys.executable, "-c", "raise SystemExit(8)"], Path(tmp), False)
             self.assertEqual(caught.exception.returncode, 8)
+
+    @patch.object(stages, "threading", Thread=threading.Thread)
+    def test_rss_permission_denied_stops_only_the_affected_warmup(self, threads):
+        command = [sys.executable, "-c", "pass"]
+        stderr = io.StringIO()
+        polls = [PermissionError("denied"), 42, PermissionError("denied")]
+        with patch.object(stages, "resident_kib", side_effect=polls) as read_rss, contextlib.redirect_stderr(stderr):
+            # Script the poll intervals so even a short-lived child gets a sampling attempt.
+            threads.Event.return_value.wait.side_effect = [False, False, True]
+            metrics, samples = stages.measure(command, Path.cwd(), True)
+            read_rss.assert_called_once()
+            self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+            self.assertGreater(metrics["peak_kib"], 0)
+            peaks = stages.stage_peaks(samples, {s + "_ms": 1 for s in stages.STAGES})
+            self.assertEqual(peaks, {s: {"samples": 0, "peak_kib": None} for s in stages.STAGES})
+
+            threads.Event.return_value.wait.side_effect = [False, False, False, True]
+            _, samples = stages.measure(command, Path.cwd(), True)
+            self.assertEqual([rss for _, rss in samples], [42])
+            _, samples = stages.measure(command, Path.cwd(), False)
+            self.assertEqual(samples, [])
+            self.assertEqual(read_rss.call_count, 3)
+
+        warnings = stderr.getvalue().splitlines()
+        self.assertEqual(len(warnings), 2)
+        for warning in warnings:
+            self.assertRegex(warning, "(?i)warning.*RSS.*warmup.*denied")
+
+    @patch.object(sys, "platform", "darwin")
+    @patch.object(stages, "threading", Thread=threading.Thread)
+    def test_other_rss_errors_propagate(self, threads):
+        threads.Event.return_value.wait.side_effect = [False, True]
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError("missing ps")):
+            with self.assertRaisesRegex(FileNotFoundError, "missing ps"):
+                stages.measure([sys.executable, "-c", "pass"], Path.cwd(), True)
+
+    def test_permission_errors_outside_sampling_propagate(self):
+        with patch.object(subprocess, "Popen", side_effect=PermissionError("cannot launch")):
+            with self.assertRaisesRegex(PermissionError, "cannot launch"):
+                stages.measure(["dummy"], Path.cwd(), True)
+        with patch.object(Path, "read_text", side_effect=PermissionError("cannot read report")):
+            with self.assertRaisesRegex(PermissionError, "cannot read report"):
+                self.run_report(REPORT, True)
 
     def test_execution_order_and_checks(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
