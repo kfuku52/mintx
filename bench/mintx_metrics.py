@@ -13,10 +13,10 @@ import stat
 import sys
 import tempfile
 from collections.abc import Collection, Iterable, Iterator
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from itertools import chain
 from pathlib import Path
-from typing import Optional, TextIO
+from typing import NoReturn, Optional, TextIO
 
 
 def markdown_cell(text: str) -> str:
@@ -104,14 +104,31 @@ def _file_path(value: str) -> Path:
     return Path(_file_path_string(value))
 
 
+def _stdout_failure(stream: TextIO, exc: OSError) -> NoReturn:
+    # A failed flush can leave buffered bytes for Python to retry at shutdown
+    # (exit 120). Close only the interpreter's own failed stdout wrapper.
+    if stream is sys.__stdout__:
+        with suppress(OSError):
+            stream.close()
+    raise SystemExit(f"stdout: {exc.strerror or exc}") from None
+
+
+def print_report_stdout(text: str) -> None:
+    stream = sys.stdout
+    try:
+        print(text, file=stream, flush=True)
+    except OSError as exc:
+        _stdout_failure(stream, exc)
+
+
 def print_output_path(path: Path) -> None:
     """Announce a completed report, honoring stdout's configured error policy first."""
     text = str(path)
     try:
-        print(text)
+        print_report_stdout(text)
     except UnicodeEncodeError:
         encoding = sys.stdout.encoding
-        print(text.encode(encoding, "backslashreplace").decode(encoding))
+        print_report_stdout(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
 ReportDestination = tuple[Path, Optional[tuple[int, ...]]]
@@ -408,7 +425,13 @@ class _LFRecordWriter:
 
     def write(self, record: str) -> int:
         # csv writes one complete record at a time. Preserve embedded CRLF.
-        return self.stream.write(record.removesuffix("\r\n") + "\n")
+        line = record.removesuffix("\r\n") + "\n"
+        if self.stream is not sys.stdout:
+            return self.stream.write(line)
+        try:
+            return self.stream.write(line)
+        except OSError as exc:
+            _stdout_failure(self.stream, exc)
 
 
 def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
@@ -430,6 +453,11 @@ def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str,
     writer = csv.DictWriter(_LFRecordWriter(stream), fieldnames, delimiter="\t", lineterminator="\r\n")
     writer.writeheader()
     writer.writerows(rows)
+    if stream is sys.stdout:
+        try:
+            stream.flush()
+        except OSError as exc:
+            _stdout_failure(stream, exc)
 
 
 def _report_destination(path: Path, flag: str = "--out") -> ReportDestination:
