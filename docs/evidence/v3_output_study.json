@@ -1,0 +1,250 @@
+{
+  "assembly": {
+    "source": "bee01994ae69c4c38812755e21c210615943ef9616911968d3d6713a71ca5fb3",
+    "binary": "fde14bb363cfad9f5e64cf201233ddc12478fbe0e1190a8b668035fd3938c2e1",
+    "mintx": "mintx 0.7.0",
+    "args": [
+      "assemble",
+      "--threads",
+      "2",
+      "--scratch-dir",
+      ".",
+      "-o",
+      "full.fa",
+      "--representatives",
+      "rep.fa",
+      "--representative-map",
+      "map.tsv",
+      "--report",
+      "report.tsv",
+      "--filtered",
+      "filtered.fa"
+    ],
+    "libraries": {
+      "SRR5285482": {
+        "wall_s": 28.6111,
+        "cpu_s": 12.1859,
+        "load1": 171.96,
+        "pairs": 1335786,
+        "records": 15036,
+        "representatives": 11654,
+        "full": "3bb5e07a8a1bfb15a11587322425f0e42353edc9345ac9fde9c2633d8e27295e",
+        "rep": "866f9e5d8424f512ccfaa6541f5bb23d5a86a90c01404b49ba71d740ee1a15d1",
+        "map": "b7e53073fd9df9c0de2c10570d9bdb169205367388d2c1f9179948cc46050c08",
+        "k": "25",
+        "fragment_storage": "memory",
+        "high_depth_mode": "auto",
+        "reference": {
+          "cdna": 48359,
+          "quantified": 48268,
+          "shorter": 14,
+          "missing_with_copy": 91
+        }
+      },
+      "SRR11214545": {
+        "wall_s": 36.2071,
+        "cpu_s": 14.1746,
+        "load1": 184.16,
+        "pairs": 1237322,
+        "records": 24809,
+        "representatives": 21336,
+        "full": "68db23b6b843d7efd3d4acf46e311dbe843edd47f83ae2ec6dc38a5a0b36920a",
+        "rep": "739bb1764fb028740dfffb04b814d27e543bf420316869eb0935a553f9c7b779",
+        "map": "e301599c443a50212e55aaf818b29e015321d85630e85ef1607ff124e686664e",
+        "k": "25",
+        "fragment_storage": "memory",
+        "high_depth_mode": "auto",
+        "reference": {
+          "cdna": 48359,
+          "quantified": 48268,
+          "shorter": 14,
+          "missing_with_copy": 91
+        }
+      },
+      "SRR15294172": {
+        "wall_s": 33.9079,
+        "cpu_s": 13.8839,
+        "load1": 185.12,
+        "pairs": 1570385,
+        "records": 21134,
+        "representatives": 19148,
+        "full": "28a01c8921b9e0af357eb7529b6e04b95333166f11690fdaeffedfd3bdca9804",
+        "rep": "76475e526e2b447333ea3502ec9fc0cfa652d2c4c6878c69d3ddec40e9b9125c",
+        "map": "29a21cabb2ffa6b26b0ad91bdaf0e6437e9da1846fe8e2164ed152920b2e66ca",
+        "k": "23",
+        "fragment_storage": "memory",
+        "high_depth_mode": "auto",
+        "reference": {
+          "cdna": 48359,
+          "quantified": 48268,
+          "shorter": 14,
+          "missing_with_copy": 91
+        }
+      },
+      "SRR27930027": {
+        "wall_s": 34.6564,
+        "cpu_s": 15.5251,
+        "load1": 175.49,
+        "pairs": 1000000,
+        "records": 16204,
+        "representatives": 12017,
+        "full": "0670f31f98c1b1d3d96aad5f745efbc075226479814da53fed77b54b924038f1",
+        "rep": "ed023020137c03e911a276d47b0171745199b6a92d0498bdf8fdabe161d3ffe5",
+        "map": "feb369a2b313f6396c53fe32b2d0152c96ec2c20594680864cfe8a1633a86f80",
+        "k": "31",
+        "fragment_storage": "memory",
+        "high_depth_mode": "auto",
+        "reference": {
+          "cdna": 31168,
+          "quantified": 30281,
+          "shorter": 8,
+          "missing_with_copy": 887
+        },
+        "tie": {
+          "sequence_sha256": "6935b73a3ac8564e94564870a75f1c35961f44d2b9270630b281efdc94f59384",
+          "original": 21,
+          "swapped": 21,
+          "gained": [
+            "FBtr0084066",
+            "FBtr0084070",
+            "FBtr0084074",
+            "FBtr0307760"
+          ],
+          "lost": [
+            "FBtr0084060",
+            "FBtr0084064",
+            "FBtr0084067",
+            "FBtr0114361"
+          ],
+          "target": "FBtr0307760",
+          "tpm": 134.586656,
+          "length": 1363,
+          "span": 1344
+        }
+      }
+    }
+  },
+  "alignments": {
+    "minimap2": "2.31-r1302",
+    "binary": "9e353c8cf544cf0b89b0b3a01c5a14e30149b3d7ee56c46a4d9e4827fcf4f02d",
+    "options": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20",
+      "-t",
+      "2"
+    ],
+    "indexes": {
+      "dd9d4675c1181f459d6bd7e594d365e6257f7c8bac7a8c74955d88154c35c9cd": {
+        "wall_s": 3.8077,
+        "cpu_s": 2.103,
+        "load1": 187.06,
+        "sha256": "a2bfe08eac918d0b134837811eac6edb49fbfd65d0c6d79495f0e80446720d98"
+      },
+      "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82": {
+        "wall_s": 5.3404,
+        "cpu_s": 2.1752,
+        "load1": 153.0,
+        "sha256": "b2fedc53869739f6b4ff5157fc04d133a1f68c652965e31f622667711a1145fe"
+      }
+    },
+    "genome": {
+      "wall_s": 61.3041,
+      "cpu_s": 30.6131,
+      "load1": 85.04,
+      "options": [
+        "-x",
+        "splice:hq",
+        "-u",
+        "b",
+        "-C5",
+        "-c",
+        "--secondary=yes",
+        "-N",
+        "20",
+        "-t",
+        "2"
+      ],
+      "paf_sha256": "47cebf898bccc27ad010ed5d8cf67b300de135bf8705a243d00506cb3587439d",
+      "genome_aligned_sequences": "16192",
+      "chimera_candidate_sequences": "16",
+      "chimera_candidate_rate": "0.00098741"
+    }
+  },
+  "direct_controls": 8,
+  "system": [
+    "Darwin",
+    "27.3.0",
+    "arm64",
+    12
+  ],
+  "python": "3.14.7",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "inputs": {
+    "recovery_inputs.tsv": "15d67789c37c9bbca0e788ff31665cae95b884b940d9d5593856b69e4c6f8a51",
+    "phase1_lock.json": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+    "v3_termination.tsv": "41f09afaba355db6ac9262856ce48ef012589a2f177c042d7572287ece345170",
+    "v3_termination.json": "11e0daf1300dd228fb247b5b0ac949161bada5e4ee6f168619683f943d4780f5",
+    "phase1_completeness.tsv": "691181608987ed4c9241c56bd0f4be1851d18694c7f7940762013fdbbfac5dbb",
+    "phase1_completeness.json": "08581c082b47850fdfb2c6066fac0c7eaf9f7882b8a9ffe7eb0833cd68581250",
+    "v3_fragment_recovery.json": "2f55db6fcf4fbc58129d62a6ef1f3155ac7b1cdec500d67ffde5b091ad7f3fef",
+    "v3_fragment_panel.tsv": "021a220dba3bd3a5ba482f507bac2d6197f646fac5ce30dcdbad1d3e9e20c301"
+  },
+  "scripts": {
+    "v3_output_study.py": "1ef5d29a528d9462c1b268f0ec7d220c4c170115762385d4498974e180dc8022",
+    "v3_output_study_classify.py": "e1507f5b5563b2769272efb471425cf52417f4156037e1c8641430e09eda16a4",
+    "transcript_output.py": "b66545fa2bbf652ce47a740afb8454d97f88917a207a0ac28a1cd4df941ef458",
+    "one_to_one_recovery.py": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+    "evaluate_real_rnaseq_assemblies.py": "0d07d6d0a9df255a45b2a85333e0c60796c47b24763112bd4d04fb868b6d8800",
+    "phase1_plan.py": "4388962886397d8c9cd510b31dd3b9ce082adf6493ae1b17242af897f79e1f48",
+    "phase1_representatives.py": "b80f1138c1a8b04f8437811a997cd27a2c9259055b66392059a200e38af7090f"
+  },
+  "tables": {
+    "v3_output_study_panel.tsv": {
+      "rows": 48,
+      "sha256": "c973bfbfdb27014099f3eeb879fa5e981afb190b28a569e4e0d48e3a4aa77f2d"
+    },
+    "v3_output_study_scores.tsv": {
+      "rows": 52,
+      "sha256": "3a2a9c3079d1451cd8e7eef4d5bfee0db2861e72a8387a609c6a769da9ff8b53"
+    },
+    "v3_output_study_partition.tsv": {
+      "rows": 16,
+      "sha256": "3f32f3fc18e18fa7238ffb8f472b0cc6730a63522ca679e1ad63310602ec1776"
+    }
+  },
+  "public_replay": {
+    "measured_commit": "8caa3acb645383693e9000ba5ee1f82608b8a643",
+    "commit": "02bded409c88d8f3ef0ac430b7b2621d8487b31f",
+    "base_files_sha256": "61755018ff1363ca9d91e2945364649a8ed93ab19accf8661b4b256013bbc836",
+    "changes": {
+      "docs/evidence/phase1_lock.json": {
+        "recorded_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+        "public_sha256": "dd5fb7fe02c9908d6addf1b25e0c1fd50e6f4ff3e72dcdd7aba01710b7773151"
+      },
+      "docs/evidence/v3_fragment_recovery.json": {
+        "recorded_sha256": "2f55db6fcf4fbc58129d62a6ef1f3155ac7b1cdec500d67ffde5b091ad7f3fef",
+        "public_sha256": "9aaa62876195ef92118cc0a288d788c3db940d35fb5c30aee59e4b9cc32ee144"
+      },
+      "bench/evaluate_real_rnaseq_assemblies.py": {
+        "recorded_sha256": "0d07d6d0a9df255a45b2a85333e0c60796c47b24763112bd4d04fb868b6d8800",
+        "public_sha256": "178ea410fc6c5ae3644b09df2594bed6c91b7adadca1450883490e7640ed8597"
+      },
+      "bench/phase1_plan.py": {
+        "recorded_sha256": "4388962886397d8c9cd510b31dd3b9ce082adf6493ae1b17242af897f79e1f48",
+        "public_sha256": "0fea4ce7a45b148aabb6830c0f70ead5014230405aa3917fb021eb45ca263512"
+      },
+      "bench/phase1_representatives.py": {
+        "recorded_sha256": "b80f1138c1a8b04f8437811a997cd27a2c9259055b66392059a200e38af7090f",
+        "public_sha256": "0e7c85f4f822d9250ad682f4b76b8d638d491adba66ae94032ecd872d2c955e2"
+      },
+      "bench/v3_output_study.py": {
+        "recorded_sha256": "1ef5d29a528d9462c1b268f0ec7d220c4c170115762385d4498974e180dc8022",
+        "public_sha256": "584d5ae9cf21535a2ce4e3b4765ea4f2aa4d7e1c59e50844b1abb243aecda995"
+      }
+    }
+  }
+}
