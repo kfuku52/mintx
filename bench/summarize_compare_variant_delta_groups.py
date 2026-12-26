@@ -118,7 +118,11 @@ def main() -> int:
         action="append",
         default=[],
         metavar="KEY<=VALUE",
-        help="aggregate candidate-baseline raw summary sum-delta requirement; may be repeated",
+        help=(
+            "Require a raw summary sum delta (candidate minus baseline). May be repeated. "
+            "An unprefixed KEY falls back to summary_KEY if KEY is missing from any input. "
+            "Replay gates use the resolved column name."
+        ),
     )
     parser.add_argument(
         "--require-report-sum",
@@ -478,7 +482,8 @@ def delta_requirement_row(
         and delta_requirement_passes(delta_sum, operator, threshold)
     )
     comparison = f"{operator}{format_threshold(threshold)}"
-    requirement = f"{metric}{comparison}"
+    requirement_key = column if source == "summary" else metric
+    requirement = f"{requirement_key}{comparison}"
     return make_row(
         group,
         row_type,
