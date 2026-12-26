@@ -94,6 +94,12 @@ FIELDNAMES = [
 ]
 
 
+def _metric_key(value: str) -> str:
+    if value == "":
+        raise argparse.ArgumentTypeError("metric name must not be empty")
+    return value
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-pattern", required=True, help="baseline run path pattern; may contain {seed}")
@@ -138,6 +144,7 @@ def main() -> int:
     parser.add_argument(
         "--counter-key",
         action="append",
+        type=_metric_key,
         default=[],
         help=(
             "report metric to match per seed (defaults to common output counters). "
@@ -147,6 +154,7 @@ def main() -> int:
     parser.add_argument(
         "--phase-key",
         action="append",
+        type=_metric_key,
         default=[],
         help=(
             "report phase metric to sum across seeds (defaults to common phase timings). "

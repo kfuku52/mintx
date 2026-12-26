@@ -316,6 +316,42 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(out.read_bytes(), b"previous comparison\n")
 
+    def test_empty_metric_keys_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root / "base-1", "pair_link_edges\t1\nms\t3\n")
+            write_report(root / "new-1", "pair_link_edges\t2\nms\t3\n")
+            out = root / "comparison.tsv"
+            common = ("--seed", "1", "--fail-on-mismatch", "--out", str(out))
+            for option in ("--counter-key", "--phase-key"):
+                for args in (
+                    (option, "", "--phase-key", "ms"),
+                    (f"{option}=",),
+                    (option, "ms", f"{option}="),
+                    (option, "", option, "ms", "--base-pattern", "{unknown}"),
+                ):
+                    with self.subTest(args=args):
+                        out.write_bytes(b"keep")
+                        result = self.invoke_cli(root, *common, *args)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"argument {option}:", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_metric_keys_preserve_whitespace(self) -> None:
+        for key in (" ", " padded "):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_report(root / "base-1", f"{key}\t1\n")
+                write_report(root / "new-1", f"{key}\t2\n")
+                counter, _, phase = self.run_cli(
+                    root, "--seed", "1", "--counter-key", key, "--phase-key", key, "--fail-on-mismatch",
+                    expected_exit=1,
+                )
+                self.assertEqual((counter["item"], counter["status"]), (key, "different"))
+                self.assertEqual((phase["item"], phase["base"], phase["new"]), (key, "1", "2"))
+
     def test_run_file_options_reject_directory_spellings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
