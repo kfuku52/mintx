@@ -164,7 +164,13 @@ PREFERRED_COLUMNS = [
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description=(
+            "Merge public summaries into a panel TSV. Both --aggregate and --single "
+            "set dataset, summary_kind and summary_path from the command line, "
+            "overriding any values in the input rows."
+        )
+    )
     parser.add_argument("--out", required=True)
     parser.add_argument(
         "--aggregate",
@@ -178,14 +184,18 @@ def main() -> int:
         nargs=4,
         action="append",
         metavar=("DATASET", "METADATA_JSON", "SUMMARY_TSV", "TOOL"),
-        help="add one tool row from a non-aggregate summary.tsv",
+        help="add one row from a non-aggregate summary.tsv, which must contain exactly one row for TOOL",
     )
     parser.add_argument(
         "--tool-variant",
         nargs=3,
         action="append",
         metavar=("SUMMARY_TSV", "TOOL", "VARIANT"),
-        help="label a specific tool row from a specific summary path, e.g. mintx public_remap",
+        help=(
+            "override tool_variant and tool_label for the matching summary path and tool. "
+            "Otherwise, keep nonempty input values and use 'default' for a missing variant. "
+            "Overridden or missing labels use TOOL for 'default' and TOOL:VARIANT otherwise."
+        ),
     )
     args = parser.parse_args()
 
@@ -203,6 +213,10 @@ def main() -> int:
         matches = [row for row in read_tsv(Path(summary_path)) if row.get("tool") == tool]
         if not matches:
             raise SystemExit(f"{summary_path}: no row for tool {tool!r}")
+        if len(matches) > 1:
+            raise SystemExit(
+                f"{summary_path}: multiple rows for tool {tool!r} (found {len(matches)}, expected one)"
+            )
         rows.append(
             public_row(
                 dataset,
@@ -374,17 +388,20 @@ def public_row(
     variant_rules: dict[tuple[str, str], str],
 ) -> dict[str, str]:
     tool = row.get("tool", "")
-    variant = variant_rules.get((str(summary_path), tool), "default")
-    merged = {
+    key = (str(summary_path), tool)
+    variant = variant_rules.get(key, row.get("tool_variant") or "default")
+    label = row.get("tool_label")
+    if key in variant_rules or not label:
+        label = tool if variant == "default" else f"{tool}:{variant}"
+    return {
+        **metadata,
+        **row,
         "dataset": dataset,
         "summary_kind": summary_kind,
         "summary_path": str(summary_path),
         "tool_variant": variant,
-        "tool_label": f"{tool}:{variant}" if variant != "default" else tool,
-        **metadata,
+        "tool_label": label,
     }
-    merged.update(row)
-    return merged
 
 
 if __name__ == "__main__":
