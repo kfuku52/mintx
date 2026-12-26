@@ -1061,6 +1061,34 @@ fn diamond_index(fasta: &Path) -> PathBuf {
     fasta.with_file_name(format!("{SWISSPROT_DB_PREFIX_NAME}.dmnd"))
 }
 
+// Only a missing entry or a plain empty file is safe to replace.
+fn diamond_index_ready(path: &Path) -> Result<bool> {
+    let entry = match symlink_metadata(path) {
+        Ok(entry) => entry,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => {
+            return Err(error).with_context(|| format!("failed to stat {}", path.display()))
+        }
+    };
+    if entry.is_symlink() {
+        let target = path
+            .metadata()
+            .with_context(|| format!("failed to resolve DIAMOND index link {}", path.display()))?;
+        ensure!(
+            target.is_file() && target.len() > 0,
+            "DIAMOND index link {} must point to a non-empty regular file",
+            path.display()
+        );
+        return Ok(true);
+    }
+    ensure!(
+        entry.is_file(),
+        "DIAMOND index {} is not a regular file",
+        path.display()
+    );
+    Ok(entry.len() > 0)
+}
+
 fn diamond_lock(root: &Path, release: &str) -> PathBuf {
     root.join("locks").join(format!(
         "swissprot_{}_diamond.lock",
@@ -1080,14 +1108,13 @@ fn ensure_diamond_db(
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| resource.db_root.join("swissprot").join(&resource.release));
-    let prefix_path = release_dir.join(SWISSPROT_DB_PREFIX_NAME);
-    let db_path = diamond_index(&resource.fasta_path);
-    if db_path.exists() && db_path.metadata()?.len() > 0 {
-        return Ok(DiamondDbBuild {
-            db_prefix_path: prefix_path,
-            db_path,
-            created: false,
-        });
+    let mut db = DiamondDbBuild {
+        db_prefix_path: release_dir.join(SWISSPROT_DB_PREFIX_NAME),
+        db_path: diamond_index(&resource.fasta_path),
+        created: false,
+    };
+    if diamond_index_ready(&db.db_path)? {
+        return Ok(db);
     }
 
     let lock_dir = resource.db_root.join("locks");
@@ -1095,12 +1122,8 @@ fn ensure_diamond_db(
         .with_context(|| format!("failed to create {}", lock_dir.display()))?;
     let lock_path = diamond_lock(&resource.db_root, &resource.release);
     let _lock = acquire_cache_lock(&lock_path, lock_timeout, lock_poll)?;
-    if db_path.exists() && db_path.metadata()?.len() > 0 {
-        return Ok(DiamondDbBuild {
-            db_prefix_path: prefix_path,
-            db_path,
-            created: false,
-        });
+    if diamond_index_ready(&db.db_path)? {
+        return Ok(db);
     }
 
     let staging = tempfile::tempdir_in(&release_dir)?;
@@ -1117,18 +1140,23 @@ fn ensure_diamond_db(
     }
     run_checked_command(command, "diamond makedb")?;
     let built = staged.with_extension("dmnd");
-    if !built.is_file() || built.metadata()?.len() == 0 {
-        bail!(
-            "diamond makedb finished but {} was not created",
-            db_path.display()
-        );
+    let output = symlink_metadata(&built).with_context(|| {
+        format!(
+            "failed to inspect diamond makedb output {}",
+            built.display()
+        )
+    })?;
+    ensure!(
+        output.is_file() && output.len() > 0,
+        "diamond makedb did not produce a non-empty regular file at {}",
+        built.display()
+    );
+    // The destination may have changed while the external tool was running.
+    if !diamond_index_ready(&db.db_path)? {
+        rename(built, &db.db_path)?;
+        db.created = true;
     }
-    rename(built, &db_path)?;
-    Ok(DiamondDbBuild {
-        db_prefix_path: prefix_path,
-        db_path,
-        created: true,
-    })
+    Ok(db)
 }
 
 fn run_diamond_blastx(

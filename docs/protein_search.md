@@ -12,6 +12,10 @@ MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.
 
 Secrets in paths remain visible. Reusing a cache leaves its existing manifest unchanged, so check older manifests before sharing them.
 
+## DIAMOND indexes
+
+`mintx db ensure swissprot --diamond-db` and DIAMOND annotation reuse `uniprot_sprot.dmnd` beside the FASTA if it is a non-empty regular file or a symbolic link to one. MinTx builds a missing index and rebuilds a plain empty file. It leaves directories, special files and links to missing, empty or non-regular targets in place and reports an error. MinTx publishes the staged `diamond makedb` output only if the file itself is regular and non-empty. Staged symbolic links are rejected.
+
 ## Evidence fields
 
 Both alignment methods report up to five subjects per transcript at E ≤ `1e-5`. The [MinTx wrapper](../src/swissprot.rs) requests `--max-target-seqs 5` from DIAMOND. Native search keeps the best alignment per subject ID and ranks subjects by decreasing bit score, breaking ties by ID.

@@ -645,6 +645,107 @@ fn invalid_bitscore_margins_fail_before_cache_or_output_writes() {
     }
 }
 
+const ENSURE_DIAMOND: &str = "db ensure swissprot --db-dir db --no-auto-download-db \
+                              --diamond-db --diamond-bin ./tool";
+
+fn diamond_cache_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    gzip(&dir.join("mirror.gz"), PROTEINS.as_bytes());
+    run(
+        dir,
+        &["db ensure swissprot --db-dir db --swissprot-url mirror.gz"],
+        true,
+    );
+    let index = dir.join("db/swissprot/current/uniprot_sprot.dmnd");
+    (tmp, index)
+}
+
+#[test]
+fn diamond_cache_rejects_directory_before_locking() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    fs::create_dir(&index).unwrap();
+    fs::write(index.join("keep"), "original").unwrap();
+    let err = run(dir, &[ENSURE_DIAMOND], false);
+    assert!(
+        err.contains("uniprot_sprot.dmnd") && err.contains("regular file"),
+        "{err}"
+    );
+    assert_eq!(read(&index, "keep"), "original");
+    assert!(!dir
+        .join("db/locks/swissprot_current_diamond.flock")
+        .exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_preserves_special_files_and_reuses_only_valid_links() {
+    use std::os::unix::fs::{symlink, FileTypeExt};
+
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    executable(&dir.join("tool"), "echo called > called");
+    assert!(Command::new("mkfifo")
+        .arg(&index)
+        .status()
+        .unwrap()
+        .success());
+    run(dir, &[ENSURE_DIAMOND], false);
+    assert!(index.symlink_metadata().unwrap().file_type().is_fifo());
+    fs::remove_file(&index).unwrap();
+
+    symlink("shared.dmnd", &index).unwrap();
+    let target = index.with_file_name("shared.dmnd");
+    run(dir, &[ENSURE_DIAMOND], false);
+    assert_eq!(fs::read_link(&index).unwrap(), Path::new("shared.dmnd"));
+    fs::write(&target, "").unwrap();
+    run(dir, &[ENSURE_DIAMOND], false);
+    assert_eq!(fs::read(&target).unwrap(), b"");
+    fs::write(&target, "original").unwrap();
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
+    assert_eq!(fs::read_link(&index).unwrap(), Path::new("shared.dmnd"));
+    assert_eq!(fs::read(&index).unwrap(), b"original");
+    assert!(!dir.join("called").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_publishes_only_nonempty_regular_makedb_output() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    fs::write(&index, "").unwrap();
+    let tool = dir.join("tool");
+    let makedb = |body: &str| {
+        let args = r#"test "$1" = makedb
+            while [ "$1" != --db ]; do shift; done"#;
+        executable(&tool, &format!("{args}\n{body}"));
+    };
+    for body in [
+        r#"printf index > "$2.data"; /bin/ln -s "${2##*/}.data" "$2.dmnd""#,
+        r#": > "$2.dmnd""#,
+    ] {
+        makedb(body);
+        let err = run(dir, &[ENSURE_DIAMOND], false);
+        assert!(
+            err.contains("makedb") && err.contains("regular file"),
+            "{err}"
+        );
+        assert!(index.symlink_metadata().unwrap().is_file());
+        assert_eq!(fs::read(&index).unwrap(), b"");
+    }
+    assert_eq!(
+        read(index.parent().unwrap(), "uniprot_sprot.fasta.gz"),
+        PROTEINS
+    );
+
+    makedb(r#"printf index > "$2.dmnd""#);
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=true"));
+    fs::remove_file(tool).unwrap();
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
+    assert_eq!(fs::read(&index).unwrap(), b"index");
+}
+
 #[cfg(unix)]
 fn diamond_rows_fixture() -> tempfile::TempDir {
     let tmp = fixture();
