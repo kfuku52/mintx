@@ -29,6 +29,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, TextIO
 
+if __package__:
+    from .atomic_output import staged_output
+else:
+    from atomic_output import staged_output
+
 
 GENCODE_BASES = {
     "human": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/latest_release/",
@@ -405,13 +410,17 @@ def fetch_to_cache(source: str | None, cache_dir: Path) -> Path | None:
         if not name:
             raise SystemExit(f"could not derive file name from URL: {source}")
         dest = cache_dir / name
-        if dest.exists():
+        if dest.is_file():
             return dest
-        tmp = dest.with_suffix(dest.suffix + ".tmp")
+        if dest.exists() or dest.is_symlink():
+            raise SystemExit(f"cache path is not a regular file: {dest}")
         print(f"downloading {source}", file=sys.stderr)
-        with urllib.request.urlopen(source, timeout=120) as response, tmp.open("wb") as handle:
+        with (
+            staged_output(dest) as staged,
+            urllib.request.urlopen(source, timeout=120) as response,
+            staged.open("wb") as handle,
+        ):
             shutil.copyfileobj(response, handle)
-        tmp.replace(dest)
         return dest
     return Path(source)
 
