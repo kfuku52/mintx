@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,139 @@ SCRIPT = Path(__file__).with_name("summarize_tool_leaderboard.py")
 
 
 class SummarizeToolLeaderboardTest(unittest.TestCase):
+    def run_cli(
+        self, *args: str | Path, expect_error: bool = False, module: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        target = ["-m", "bench.summarize_tool_leaderboard"] if module else [str(SCRIPT)]
+        result = subprocess.run(
+            [sys.executable, *target, *args],
+            cwd=SCRIPT.parent.parent,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if expect_error:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("Traceback", result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+        return result
+
+    def test_rejects_output_over_any_summary_or_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, last = root / "first.tsv", root / "last.tsv"
+            write_tsv(first, [aggregate_row("mintx", "0.30", "1")])
+            write_tsv(last, [aggregate_row("trinity", "0.25", "7")])
+            originals = {path: path.read_bytes() for path in (first, last)}
+            symlink, hardlink = root / "sym.tsv", root / "hard.tsv"
+            symlink.symlink_to(last)
+            hardlink.hardlink_to(first)
+
+            for out, source in ((first, first), (last, last), (symlink, last), (hardlink, first)):
+                with self.subTest(out=out):
+                    result = self.run_cli(
+                        "--summary", first, "--summary", last, "--out", out, expect_error=True
+                    )
+                    self.assertIn(f"--out {out} conflicts with input file {source}", result.stderr)
+                    for path, original in originals.items():
+                        self.assertEqual(path.read_bytes(), original)
+
+    def test_rejects_special_outputs_and_reports_path_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            write_tsv(summary, [aggregate_row("mintx", "0.30", "1")])
+            original = summary.read_bytes()
+            fifo, link, loop = root / "fifo", root / "link", root / "loop"
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            loop.symlink_to(loop)
+
+            for out in (root, fifo, link, loop, summary / "out.tsv"):
+                with self.subTest(out=out):
+                    result = self.run_cli("--summary", summary, "--out", out, expect_error=True)
+                    self.assertIn(f"--out {out}", result.stderr)
+                    if out in (root, fifo, link):
+                        self.assertIn("regular file", result.stderr)
+                    self.assertEqual(summary.read_bytes(), original)
+
+    def test_unreadable_summary_preserves_existing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "leaderboard.tsv"
+            out.write_bytes(b"previous results\n")
+            invalid = root / "invalid.tsv"
+            invalid.write_bytes(b"tool\n\xff\n")
+            for path in (root / "missing.tsv", root, invalid):
+                with self.subTest(path=path):
+                    result = self.run_cli("--summary", path, "--out", out, expect_error=True)
+                    self.assertIn(f"--summary {path}", result.stderr)
+                    self.assertEqual(out.read_bytes(), b"previous results\n")
+
+    def test_writes_through_symlink_to_unrelated_regular_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            write_tsv(summary, [aggregate_row("mintx", "0.30", "1")])
+            original = summary.read_bytes()
+            target = root / "existing.tsv"
+            target.write_bytes(b"previous results\n")
+            out = root / "leaderboard.tsv"
+            out.symlink_to(target)
+
+            self.run_cli("--summary", summary, "--out", out)
+            self.assertTrue(out.is_symlink())
+            self.assertEqual(read_tsv(target)[0]["source_paths"], str(summary))
+            self.assertEqual(summary.read_bytes(), original)
+
+    def test_repeated_summaries_and_aliases_do_not_change_ranks_or_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "first.tsv", root / "second.tsv"
+            write_tsv(first, [row("d", "mintx", "0.8", "1", "100", "500")])
+            write_tsv(
+                second,
+                [
+                    row("d", "mintx", "0.8", "7", "100", "500"),
+                    row("d", "trinity", "0.8", "3", "100", "500"),
+                ],
+            )
+            symlink, hardlink = root / "z-alias.tsv", root / "hard.tsv"
+            symlink.symlink_to(first)
+            hardlink.hardlink_to(first)
+            out = root / "nested" / "leaderboard.tsv"
+            args = ["--summary", symlink, "--summary", second, "--out", out]
+            result = self.run_cli(*args, module=True)
+            self.assertEqual(result.stdout, f"{out}\n")
+            baseline = out.read_bytes()
+            rows = {item["tool"]: item for item in read_tsv(out)}
+            self.assertEqual(rows["mintx"]["mean_seconds"], "4")
+            self.assertEqual(rows["mintx"]["mean_seconds_rank"], "2")
+            self.assertEqual(rows["mintx"]["source_paths"], f"{second},{symlink}")
+
+            for repeats in (["--summary", symlink], ["--summary", first, "--summary", hardlink]):
+                with self.subTest(repeats=repeats):
+                    out.write_bytes(b"replace me\n")
+                    self.run_cli(*args, *repeats)
+                    self.assertEqual(out.read_bytes(), baseline)
+
+    def test_keeps_distinct_identical_files_and_repeated_observations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, copy = root / "first.tsv", root / "second.tsv"
+            write_tsv(first, [aggregate_row("mintx", "0.30", seconds) for seconds in ("1", "1", "7")])
+            copy.write_bytes(first.read_bytes())
+            out = root / "leaderboard.tsv"
+            self.run_cli("--summary", first, "--summary", copy, "--summary", first, "--out", out)
+
+            (item,) = read_tsv(out)
+            self.assertEqual(item["groups"], "2")
+            self.assertEqual(item["mean_seconds"], "3")
+            self.assertEqual(item["source_paths"], f"{first},{copy}")
+
     def test_ranks_tools_across_matched_summary_groups(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -31,10 +165,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                 ],
             )
             out = root / "leaderboard.tsv"
-            subprocess.run(
-                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
-                check=True,
-            )
+            self.run_cli("--summary", summary, "--out", out)
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
             self.assertEqual(rows["mintx"]["quality_metric"], "eval_path_full_recall")
@@ -69,19 +200,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                 ],
             )
             out = root / "leaderboard.tsv"
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(SCRIPT),
-                    "--summary",
-                    str(summary),
-                    "--out",
-                    str(out),
-                    "--label-column",
-                    "compare_variant",
-                ],
-                check=True,
-            )
+            self.run_cli("--summary", summary, "--out", out, "--label-column", "compare_variant")
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
             self.assertIn("mintx_multimin:high", rows)
@@ -101,10 +220,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                 ],
             )
             out = root / "leaderboard.tsv"
-            subprocess.run(
-                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
-                check=True,
-            )
+            self.run_cli("--summary", summary, "--out", out)
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
             self.assertEqual(rows["mintx_adaptive"]["quality_metric"], "remap_overall_alignment_rate")
@@ -139,10 +255,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             )
             write_tsv(summary, [mintx, rnaspades])
             out = root / "leaderboard.tsv"
-            subprocess.run(
-                [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
-                check=True,
-            )
+            self.run_cli("--summary", summary, "--out", out)
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
             self.assertEqual(rows["mintx"]["mean_eval_interval_covered_recall"], "0.9")
@@ -213,18 +326,9 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             )
             write_tsv(summary, [mintx, trinity])
             out = root / "leaderboard.tsv"
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(SCRIPT),
-                    "--summary",
-                    str(summary),
-                    "--out",
-                    str(out),
-                    "--quality-metric",
-                    "eval_gene_isoform_multi_isoform_gene_complete_call_recall",
-                ],
-                check=True,
+            self.run_cli(
+                "--summary", summary, "--out", out,
+                "--quality-metric", "eval_gene_isoform_multi_isoform_gene_complete_call_recall",
             )
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
@@ -271,19 +375,7 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             write_tsv(second, [trinity_row])
             out = root / "leaderboard.tsv"
 
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(SCRIPT),
-                    "--summary",
-                    str(first),
-                    "--summary",
-                    str(second),
-                    "--out",
-                    str(out),
-                ],
-                check=True,
-            )
+            self.run_cli("--summary", first, "--summary", second, "--out", out)
 
             rows = {item["tool_label"]: item for item in read_tsv(out)}
             self.assertEqual(rows["trinity"]["quality_win_groups"], "1")
