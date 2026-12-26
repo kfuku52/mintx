@@ -95,6 +95,21 @@ def resolve_source_metric_column(
     return next(iter(columns.values()), metric)
 
 
+class _RunPattern(argparse.Action):
+    """Reject empty arguments before repeated options or summary mode can hide them."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str,
+        option_string: str | None = None,
+    ) -> None:
+        if values == "":
+            parser.exit(2, f"{parser.prog}: error: argument {option_string}: pattern must not be empty\n")
+        setattr(namespace, self.dest, values)
+
+
 def expand_pattern(pattern: str, seed: str) -> Path:
     try:
         expanded = pattern.format(seed=seed)
@@ -104,6 +119,8 @@ def expand_pattern(pattern: str, seed: str) -> Path:
         raise SystemExit(
             f"invalid pattern {pattern!r}. Use {{seed}} for the seed string and double literal braces."
         ) from exc
+    if expanded == "":
+        raise SystemExit(f"invalid pattern {pattern!r}: expands to an empty path for seed {seed!r}")
     return Path(expanded)
 
 

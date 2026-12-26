@@ -101,6 +101,9 @@ values in short rows count as missing. Malformed quoting or extra fields
 beyond the header width (two fields for headerless data) stop the command
 before it writes `--out`. The error gives the input path and line number.
 
+When comparing run directories, `--base-pattern` and `--new-pattern` must
+be nonempty before and after seed formatting. Use `.` for the current directory.
+
 By default, both commands write TSV to stdout. They check for encoding
 errors before printing the header. If stdout cannot encode the data,
 prefix the command with `PYTHONIOENCODING=utf-8`.
