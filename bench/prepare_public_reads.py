@@ -118,8 +118,10 @@ def main() -> int:
         if args.dry_run:
             existing = current.exists() or any((outdir / name).exists() for name in names)
             destination = outdir / ("metadata.preview.json" if existing else meta.name)
+            validate_destination(destination)
             os.replace(meta, destination)
         elif args.atomic_generation:
+            validate_destination(current)
             with TemporaryDirectory(dir=outdir) as switch:
                 pointer = Path(switch) / "CURRENT"
                 pointer.write_text(stage.name + "\n")
@@ -134,6 +136,9 @@ def main() -> int:
                     raise
             destination = meta
         else:
+            # Check all three paths first. Flat replacements are still sequential.
+            for name in names:
+                validate_destination(outdir / name)
             for name in names:
                 os.replace(stage / name, outdir / name)
             destination = outdir / meta.name
@@ -142,6 +147,11 @@ def main() -> int:
         if not published_generation:
             rmtree(stage)
     return 0
+
+
+def validate_destination(path: Path) -> None:
+    if (path.exists() or path.is_symlink()) and not path.is_file():
+        raise SystemExit(f"{path}: destination is not a regular file")
 
 
 def fetch_ena_metadata(accession: str, timeout: int) -> tuple[dict[str, str], str]:

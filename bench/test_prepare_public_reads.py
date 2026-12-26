@@ -2,6 +2,7 @@ import contextlib
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +10,28 @@ import unittest
 from unittest.mock import patch
 
 from bench import prepare_public_reads as prep
+
+
+ENA_ROW = {
+    "run_accession": "test",
+    "library_layout": "PAIRED",
+    "library_strategy": "RNA-Seq",
+    "fastq_ftp": "example.invalid/1;example.invalid/2",
+}
+
+
+def prepare(folder, *flags, responses=None):
+    argv = ["prepare", "--accession", "test", "--outdir", str(folder), *flags]
+    if responses is None:
+        responses = [json.dumps([ENA_ROW]).encode()]
+        if "--dry-run" not in flags:
+            responses.extend(gzip.compress(f"@x/{i}\nACGT\n+\n!!!!\n".encode()) for i in (1, 2))
+    with (
+        patch.object(sys, "argv", argv),
+        patch.object(prep.urllib.request, "urlopen", side_effect=map(io.BytesIO, responses)),
+        contextlib.redirect_stdout(io.StringIO()),
+    ):
+        return prep.main()
 
 
 class PublicReadPublicationTest(unittest.TestCase):
@@ -58,28 +81,86 @@ class PublicReadPublicationTest(unittest.TestCase):
             with self.subTest(record=record), self.assertRaisesRegex(RuntimeError, reason):
                 prep.read_fastq_record(io.StringIO(record))
 
+    def test_flat_conflict_preserves_previous_files(self):
+        names = ("reads_1.fq.gz", "reads_2.fq.gz", "metadata.json")
+        for name, create_conflict in (
+            ("metadata.json", Path.mkdir),
+            ("metadata.json", os.mkfifo),
+            ("reads_2.fq.gz", lambda path: path.symlink_to(".")),
+            ("reads_1.fq.gz", lambda path: path.symlink_to("missing")),
+        ):
+            with self.subTest(name=name, conflict=create_conflict), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                conflict = folder / name
+                create_conflict(conflict)
+                saved = {folder / n: f"previous {n}".encode() for n in names if n != name}
+                for path, content in saved.items():
+                    path.write_bytes(content)
+                with self.assertRaisesRegex(SystemExit, name):
+                    prepare(folder, "--force")
+                self.assertEqual(set(folder.iterdir()), {*saved, conflict})
+                self.assertFalse(conflict.is_file())
+                for path, content in saved.items():
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_flat_subset_after_dry_run_and_force_over_regular_link(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            meta = folder / "metadata.json"
+            self.assertEqual(prepare(folder, "--dry-run"), 0)
+            self.assertEqual(json.loads(meta.read_bytes())["pairs_written"], 0)
+            (folder / "CURRENT").mkdir()
+            self.assertEqual(prepare(folder), 0)
+            self.assertEqual(json.loads(meta.read_bytes())["pairs_written"], 1)
+            with self.assertRaisesRegex(SystemExit, "subset already exists"):
+                prepare(folder)
+            left = folder / "reads_1.fq.gz"
+            target = folder / "old"
+            target.write_bytes(b"original")
+            left.unlink()
+            left.symlink_to(target)
+            self.assertEqual(prepare(folder, "--force"), 0)
+            self.assertTrue(left.is_file())
+            self.assertFalse(left.is_symlink())
+            self.assertEqual(target.read_bytes(), b"original")
+
+    def test_preview_and_generation_only_check_their_own_destinations(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "metadata.json").mkdir()
+            preview = folder / "metadata.preview.json"
+            current = folder / "CURRENT"
+            current.symlink_to("missing")
+            self.assertEqual(prepare(folder, "--dry-run"), 0)
+            self.assertEqual(json.loads(preview.read_bytes())["pairs_written"], 0)
+            preview.unlink()
+            os.mkfifo(folder / "pipe")
+            preview.symlink_to("pipe")
+            saved = set(folder.iterdir())
+            for flag, path in (("--dry-run", preview), ("--atomic-generation", current)):
+                with self.subTest(flag=flag):
+                    with self.assertRaisesRegex(SystemExit, path.name):
+                        prepare(folder, flag, "--force")
+                    self.assertEqual(set(folder.iterdir()), saved)
+            self.assertTrue(preview.is_fifo())
+            self.assertTrue(current.is_symlink())
+            current.unlink()
+            self.assertEqual(prepare(folder, "--atomic-generation"), 0)
+            self.assertTrue((folder / current.read_text().strip() / "metadata.json").is_file())
+
     def test_failed_retry_preserves_all_three_outputs_in_both_modes(self):
         raw = b"@x/1\nACGT\n+\n!!!!\n"
         mate = raw.replace(b"/1", b"/2")
-        meta = {"run_accession": "test", "library_layout": "PAIRED", "library_strategy": "RNA-Seq",
-                "fastq_ftp": "example.invalid/1;example.invalid/2"}
-        report = json.dumps([meta]).encode()
-
-        def prepare(argv, *bodies):
-            with (
-                patch.object(sys, "argv", argv),
-                patch.object(prep.urllib.request, "urlopen", side_effect=map(io.BytesIO, bodies)),
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                return prep.main()
+        report = json.dumps([ENA_ROW]).encode()
 
         with tempfile.TemporaryDirectory() as root:
             for flag in ([], ["--atomic-generation"]):
                 folder = Path(root) / ("generations" if flag else "flat")
-                argv = ["prepare", "--accession", "test", "--outdir", str(folder), "--force", *flag]
+                flags = ["--force", *flag]
                 left = gzip.compress(raw + raw)
                 right = gzip.compress(mate + mate.replace(b"!!!!", b"!"))
-                self.assertEqual(prepare([*argv, "--max-pairs", "1"], report, left, right), 0)
+                initial = (report, left, right)
+                self.assertEqual(prepare(folder, *flags, "--max-pairs", "1", responses=initial), 0)
                 published = set(folder.iterdir())
                 current = folder / "CURRENT"
                 first = current.read_text().strip() if flag else "."
@@ -88,7 +169,7 @@ class PublicReadPublicationTest(unittest.TestCase):
                 self.assertEqual(json.loads(saved[2])["pairs_written"], 1)
                 self.assertEqual([gzip.decompress(data) for data in saved[:2]], [raw, mate])
                 for responses, error, reason in (
-                    ((json.dumps([meta, meta]).encode(),), SystemExit, "ambiguous"),
+                    ((json.dumps([ENA_ROW, ENA_ROW]).encode(),), SystemExit, "ambiguous"),
                     ((report, gzip.compress(raw), gzip.compress(mate)[:-4]), EOFError, "end-of-stream"),
                     ((report, left, right), RuntimeError, "length"),
                     ((report, gzip.compress(b""), gzip.compress(b"")), RuntimeError, "empty"),
@@ -97,7 +178,7 @@ class PublicReadPublicationTest(unittest.TestCase):
                 ):
                     with self.subTest(mode=flag, reason=reason):
                         with self.assertRaisesRegex(error, reason):
-                            prepare(argv, *responses)
+                            prepare(folder, *flags, responses=responses)
                         self.assertEqual(set(folder.iterdir()), published)
                         self.assertEqual([p.read_bytes() for p in paths], saved)
                         if flag:
