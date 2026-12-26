@@ -14,9 +14,23 @@ from collections.abc import Iterable
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from .mintx_metrics import (
+        _file_path,
+        format_threshold,
+        output_conflict,
+        read_wide_tsv,
+        summary_filter_hint,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import _file_path, output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from mintx_metrics import (
+        _file_path,
+        format_threshold,
+        output_conflict,
+        read_wide_tsv,
+        summary_filter_hint,
+        write_report_tsv,
+    )
 
 
 FIELDNAMES = [
@@ -277,7 +291,7 @@ def _summarize_group(
         "group": group,
         "metric": metric,
         "metric_column": metric_column,
-        "min_sum": format_number(min_sum),
+        "min_sum": format_threshold(min_sum),
         "passes_min_sum": str(passes_min_sum).lower(),
         "rows": str(len(rows)),
         "numeric_rows": str(len(values)),
