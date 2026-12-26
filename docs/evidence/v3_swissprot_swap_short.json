@@ -1,0 +1,579 @@
+{
+  "freeze": {
+    "methods": {
+      "original": "b4d3bdde64370a4237a46cf0cd702f96bdca5b09e0c419a87972cd881f97ab2b",
+      "helper": "c6ceaba0f0c1a2dfc6730a4e46cfb819f7694d583c9e79fb0bec1e49467832b3",
+      "translation": "0500a3264505509415c3e349b8d1e25789890bfd32c5bf5a4a382d3d8fc83bf9",
+      "report": "d9c80a09addd1d771c735dd6eab5dde171410f936a998e5544dd08add65894f9"
+    },
+    "samples": {
+      "SRR32251897": {
+        "swaps": {
+          "tx74": "tx7325"
+        },
+        "missing_aa_by_round": [
+          {
+            "tx365": [
+              66
+            ],
+            "tx7268": [
+              59,
+              126,
+              149
+            ],
+            "tx7336": [
+              32,
+              34,
+              37,
+              41,
+              44
+            ],
+            "tx7537": [
+              31,
+              127,
+              135
+            ],
+            "tx7390": [
+              34,
+              93,
+              127
+            ],
+            "tx7431": [
+              31,
+              38,
+              81,
+              117,
+              120
+            ]
+          }
+        ],
+        "fasta_sha256": "88052b3df2fdf64a11044e186fe1379c0d59c8995fa65884bc461e19f9448e0b",
+        "protected": {
+          "tx365": 43,
+          "tx74": 90,
+          "tx7268": 38,
+          "tx7336": 128,
+          "tx7537": 123,
+          "tx7390": 164,
+          "tx7431": 168
+        },
+        "balanced": {
+          "tx365": "tx775",
+          "tx74": "tx7325",
+          "tx7268": "tx226",
+          "tx7336": "tx6631",
+          "tx7537": "tx205",
+          "tx7390": "tx256",
+          "tx7431": "tx6550"
+        },
+        "first_s": 12.616433,
+        "warm_s": 13.282895
+      },
+      "DRR191208": {
+        "swaps": {
+          "tx3504": "tx2760"
+        },
+        "missing_aa_by_round": [
+          {
+            "tx2831": [
+              41,
+              101
+            ],
+            "tx2370": [
+              37
+            ],
+            "tx305": [
+              31,
+              31,
+              34,
+              36,
+              38,
+              38,
+              41,
+              42,
+              42,
+              46,
+              48,
+              49,
+              51,
+              54,
+              56,
+              61,
+              66
+            ],
+            "tx2568": [
+              30,
+              31,
+              37,
+              40,
+              43,
+              43,
+              46,
+              48,
+              51
+            ],
+            "tx1267": [
+              105,
+              118
+            ],
+            "tx1859": [
+              68
+            ],
+            "tx79": [
+              32,
+              33,
+              55,
+              58,
+              59,
+              61,
+              88
+            ],
+            "tx1372": [
+              40,
+              69,
+              115
+            ],
+            "tx2710": [
+              33,
+              39,
+              42,
+              54,
+              76
+            ],
+            "tx1867": [
+              127
+            ],
+            "tx2416": [
+              86,
+              117
+            ],
+            "tx2307": [
+              31,
+              72,
+              107
+            ],
+            "tx1708": [
+              157
+            ]
+          }
+        ],
+        "fasta_sha256": "71debe2ef75eab224252d1a057a6bd6619e3910a8c1b2104a8af926e36fe46f6",
+        "protected": {
+          "tx2831": 469,
+          "tx2370": 22,
+          "tx305": 53,
+          "tx2568": 21,
+          "tx1267": 4,
+          "tx1859": 7,
+          "tx79": 105,
+          "tx1372": 4,
+          "tx2710": 82,
+          "tx1867": 79,
+          "tx2416": 68,
+          "tx2307": 26,
+          "tx1708": 121,
+          "tx3504": 120
+        },
+        "balanced": {
+          "tx2831": "tx2994",
+          "tx2370": "tx2905",
+          "tx305": "tx2958",
+          "tx2568": "tx2377",
+          "tx1267": "tx1247",
+          "tx1859": "tx812",
+          "tx79": "tx3220",
+          "tx1372": "tx1890",
+          "tx2710": "tx2784",
+          "tx1867": "tx3442",
+          "tx2416": "tx375",
+          "tx2307": "tx289",
+          "tx1708": "tx55",
+          "tx3504": "tx2760"
+        },
+        "first_s": 8.687031,
+        "warm_s": 7.840749
+      },
+      "SRR14352896": {
+        "swaps": {},
+        "missing_aa_by_round": [
+          {
+            "tx13924": [
+              60,
+              138
+            ],
+            "tx13088": [
+              51,
+              72,
+              77,
+              177,
+              187
+            ],
+            "tx14266": [
+              82
+            ],
+            "tx14250": [
+              78,
+              79
+            ]
+          }
+        ],
+        "fasta_sha256": "e42aaa13ef3c0c223c703cd51a8c2f70ba522e2c1fe44b8af3f558d3b691493d",
+        "protected": {
+          "tx13924": 44,
+          "tx13088": 9,
+          "tx14266": 70,
+          "tx14250": 58
+        },
+        "balanced": {
+          "tx13924": "tx1258",
+          "tx13088": "tx7318",
+          "tx14266": "tx58",
+          "tx14250": "tx21"
+        },
+        "first_s": 4.452917,
+        "warm_s": 4.850664
+      },
+      "SRR24874357": {
+        "swaps": {
+          "tx234": "tx6578",
+          "tx144": "tx7765"
+        },
+        "missing_aa_by_round": [],
+        "fasta_sha256": "0478c1e510b0a9eef9ca4592a9fb459649193953218ed290119c1ca6f7c039cc",
+        "protected": {
+          "tx234": 138,
+          "tx144": 137
+        },
+        "balanced": {
+          "tx234": "tx6578",
+          "tx144": "tx7765"
+        },
+        "first_s": 7.126648,
+        "warm_s": 8.70768
+      }
+    }
+  },
+  "samples": {
+    "SRR32251897": {
+      "metrics": {
+        "records": 7767,
+        "bases": 20771342,
+        "short": 2457,
+        "targets": 4152,
+        "cds": 3887,
+        "short_targets": 413,
+        "short_hits": 389,
+        "chimera": 1,
+        "multi": 942,
+        "overlapping_multi": 596,
+        "essential_multi": 48,
+        "duplicate_cds": 156,
+        "incidences": 12182,
+        "genome_paf_sha256": "2adfebafde1a29488f91c841e278136d09d2884d6948ee3aa9210547ec15ea7b",
+        "recovered_sha256": "d81a25abeb2adc0296748c1d562067a23fd425c35419124e728329a24f792dd8",
+        "short_sha256": "802ae47391d17fd5051707d5371c2a4b9d5e2ef559bc3216a2798972eca04d81",
+        "chimera_sha256": "4a751c732c7cb63c7a1d8348dd8f9139eb4e2f7be01c9156de2fa5db9a8d7a96",
+        "C": 109,
+        "D": 34,
+        "n": 116,
+        "summary_sha256": "052ed096d211f2fa49ad3c63b9e98dec339583261bcf98d7bd76f8c6e53ea058",
+        "marker_sha256": "1379f10053275d8cb84dd3aa5140c08a13fab9860222ccb9941922829f90a42d",
+        "fasta_sha256": "88052b3df2fdf64a11044e186fe1379c0d59c8995fa65884bc461e19f9448e0b",
+        "sets_sha256": "606dc68e140a9bd35f692225528ff519b0ccf8ba39b75294641f2c8f7a97f49e"
+      },
+      "seconds": 6.333936,
+      "freeze_sha256": "f531c5aa43369b07b7f2e726f04637f5f4139d9cd7f6213a96e408138d469114",
+      "short_duplicates": 31,
+      "vs_rep": {
+        "recovered": {
+          "lost": [
+            "cds-YP_588445.1"
+          ],
+          "gained": []
+        },
+        "small": {
+          "lost": [
+            "cds-YP_588445.1"
+          ],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "vs_balanced": {
+        "recovered": {
+          "lost": [
+            "cds-NP_416490.1"
+          ],
+          "gained": [
+            "cds-NP_415369.1"
+          ]
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [
+            "cds-NP_416492.1",
+            "cds-NP_416493.1"
+          ],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      }
+    },
+    "DRR191208": {
+      "metrics": {
+        "records": 1847,
+        "bases": 13775122,
+        "short": 94,
+        "targets": 3693,
+        "cds": 3152,
+        "short_targets": 503,
+        "short_hits": 421,
+        "chimera": 3,
+        "multi": 988,
+        "overlapping_multi": 480,
+        "essential_multi": 81,
+        "duplicate_cds": 231,
+        "incidences": 16838,
+        "genome_paf_sha256": "0e5aa2618734f255b8e88f3950e89623dc49b0e257bbde0104449efd20de9e93",
+        "recovered_sha256": "51a437892a575599f64cb11f496cd0f784e6d41db1c5899c12e1106921f97da0",
+        "short_sha256": "fbf6652f22cfdbe41d08d37db8f5a07c7bc11aab7b1173a92db7dbe77786f498",
+        "chimera_sha256": "6f7f1959c17973df47dbd52dd4937f554721599887499d6ada84496cd2ead650",
+        "C": 109,
+        "D": 47,
+        "n": 116,
+        "summary_sha256": "9483c3083f48b26a38d96ae1bbf1df69c2437cd48efe77ba36a42725e11711d0",
+        "marker_sha256": "4ca187bd994145dd7e9be2520482ae06b49c88887554e057e1b359a24fac0368",
+        "fasta_sha256": "71debe2ef75eab224252d1a057a6bd6619e3910a8c1b2104a8af926e36fe46f6",
+        "sets_sha256": "b8594dcaead9ff14526f7a5f6507994d7815b94259185797139c786bd0a33977"
+      },
+      "seconds": 4.636476,
+      "freeze_sha256": "f531c5aa43369b07b7f2e726f04637f5f4139d9cd7f6213a96e408138d469114",
+      "short_duplicates": 48,
+      "vs_rep": {
+        "recovered": {
+          "lost": [],
+          "gained": []
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {
+          "9807878at2": "DS"
+        },
+        "duplicate": {
+          "gained": [],
+          "lost": [
+            "cds-NP_389479.1",
+            "cds-NP_389480.1",
+            "cds-NP_389481.1"
+          ]
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": [
+            "cds-NP_389481.1"
+          ]
+        }
+      },
+      "vs_balanced": {
+        "recovered": {
+          "lost": [
+            "cds-NP_391944.1"
+          ],
+          "gained": [
+            "cds-YP_009514014.1"
+          ]
+        },
+        "small": {
+          "lost": [],
+          "gained": [
+            "cds-YP_009514014.1"
+          ]
+        },
+        "marker_changes": {
+          "9799262at2": "SD",
+          "9802309at2": "SD",
+          "9803667at2": "SD",
+          "9804305at2": "SD",
+          "9811804at2": "SD"
+        },
+        "duplicate": {
+          "gained": [
+            "cds-NP_389545.1",
+            "cds-NP_389547.1",
+            "cds-NP_389548.1",
+            "cds-NP_389549.1",
+            "cds-NP_389550.1",
+            "cds-NP_389551.1",
+            "cds-NP_389552.1",
+            "cds-NP_389553.2"
+          ],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [
+            "cds-NP_389550.1"
+          ],
+          "lost": []
+        }
+      }
+    },
+    "SRR14352896": {
+      "metrics": {
+        "records": 13418,
+        "bases": 8223090,
+        "short": 5625,
+        "targets": 2872,
+        "cds": 2161,
+        "short_targets": 348,
+        "short_hits": 295,
+        "chimera": 0,
+        "multi": 518,
+        "overlapping_multi": 25,
+        "essential_multi": 19,
+        "duplicate_cds": 27,
+        "incidences": 2188,
+        "genome_paf_sha256": "9e68fc89c9c1e56d7dfe11810ac87118c2b36f533d1729658832a4950d743ad4",
+        "recovered_sha256": "ee682b72ff980d4ec1e3e6cbc7a2a345c87e6af106e7068f81480b71de8d07c3",
+        "short_sha256": "4273a3efbb15fe32d30a9130cd26daece4483a090ab01217b95ced8dc7224be8",
+        "chimera_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+        "C": 100,
+        "D": 71,
+        "n": 116,
+        "summary_sha256": "52b4a179ae983563f32f7da5c6d21d473bf0ca5f68c688eb3119acede3cf3b35",
+        "marker_sha256": "7d329e8fd5385a13f58416c1857a0e9ef720bd2576813f6e887cf9ba1df23f35",
+        "fasta_sha256": "e42aaa13ef3c0c223c703cd51a8c2f70ba522e2c1fe44b8af3f558d3b691493d",
+        "sets_sha256": "d427bc98eebfd0ff4741cbd301c7818f3cc5fcd867e07be137ee8f2126b09d2b"
+      },
+      "seconds": 1.534552,
+      "freeze_sha256": "f531c5aa43369b07b7f2e726f04637f5f4139d9cd7f6213a96e408138d469114",
+      "short_duplicates": 9,
+      "vs_rep": {
+        "recovered": {
+          "lost": [],
+          "gained": []
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "vs_balanced": {
+        "recovered": {
+          "lost": [],
+          "gained": []
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      }
+    },
+    "SRR24874357": {
+      "metrics": {
+        "records": 3594,
+        "bases": 13527378,
+        "short": 516,
+        "targets": 7091,
+        "cds": 6423,
+        "short_targets": 492,
+        "short_hits": 476,
+        "chimera": 1,
+        "multi": 1527,
+        "overlapping_multi": 648,
+        "essential_multi": 150,
+        "duplicate_cds": 420,
+        "incidences": 11749,
+        "genome_paf_sha256": "ee78f8cb48e2ab96d364200f954a88c94cc2b0a97f41f19160a83ba25d725b5f",
+        "recovered_sha256": "4ea060078d3ab74c6a647397d7e31c4e226f04e8a60d67d9b748da59f4cd519e",
+        "short_sha256": "d693dd585cd0f3b4a192cf61b8bd29dc39396fb873ff1390df087d87228a30d5",
+        "chimera_sha256": "2040d5da3f8f013a8f668dc4c5c24a7e8604e6f85ee59c4c7f0e75bf332ce916",
+        "C": 110,
+        "D": 31,
+        "n": 116,
+        "summary_sha256": "abb512a609cd990bfbc51ada0cd15df122c67a9997fbb20e4f96634dc26d7024",
+        "marker_sha256": "90db9b3790bc54d4ffea8d497e0613c842c4a52abb377710cecf876441139c0c",
+        "fasta_sha256": "0478c1e510b0a9eef9ca4592a9fb459649193953218ed290119c1ca6f7c039cc",
+        "sets_sha256": "56fc2c32a4f471f73dbf8a2a2b09c6d9719759ee6058c64999bb9fba1f9e5fb6"
+      },
+      "seconds": 3.992412,
+      "freeze_sha256": "f531c5aa43369b07b7f2e726f04637f5f4139d9cd7f6213a96e408138d469114",
+      "short_duplicates": 40,
+      "vs_rep": {
+        "recovered": {
+          "lost": [],
+          "gained": []
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [],
+          "lost": [
+            "cds-WP_003973835.1",
+            "cds-WP_016327205.1"
+          ]
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      },
+      "vs_balanced": {
+        "recovered": {
+          "lost": [],
+          "gained": []
+        },
+        "small": {
+          "lost": [],
+          "gained": []
+        },
+        "marker_changes": {},
+        "duplicate": {
+          "gained": [],
+          "lost": []
+        },
+        "short_duplicate": {
+          "gained": [],
+          "lost": []
+        }
+      }
+    }
+  }
+}
