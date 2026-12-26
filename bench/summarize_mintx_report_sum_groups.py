@@ -14,9 +14,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 
 
 FIELDNAMES = [
@@ -274,10 +274,7 @@ def summarize_group(
         "mean": format_number(total / len(values) if values else math.nan),
         "min": format_number(min(values) if values else math.nan),
         "max": format_number(max(values) if values else math.nan),
-        "summary_filters": " ".join(
-            f"--variant-delta-summary-filter {column}={value}"
-            for column, value in zip(group_by, key)
-        ),
+        "summary_filters": summary_filter_hint(group_by, key),
         "source_paths": ",".join(source_paths),
     }
 

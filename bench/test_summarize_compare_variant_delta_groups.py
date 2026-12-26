@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,39 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             (item,) = read_tsv(root / "output")
             self.assertEqual(item["source_paths"], str(summary))
             self.assertEqual(item["candidate_sum"], "1")
+            self.assertEqual(item["summary_filters"], "")
+
+    def test_summary_filters_round_trip(self) -> None:
+        tags = ["two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]"]
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        "tag": tag,
+                        "other key": "Y",
+                        "compare_variant": variant,
+                        "seed": "1",
+                        "count": "1",
+                    }
+                    for tag in tags
+                    for variant in ("base", "guarded")
+                ],
+            )
+            result = run_summary(
+                summary, out, *COUNT_GATE, "--group-by", "tag", "--group-by", "other key"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            groups = read_tsv(out)
+
+        option = "--variant-delta-summary-filter"
+        for tag, group in zip(sorted(tags), groups, strict=True):
+            with self.subTest(tag=tag):
+                self.assertEqual(group["group"], f"tag={tag},other key=Y")
+                expected = [option, f"tag={tag}", option, "other key=Y"]
+                self.assertEqual(shlex.split(group["summary_filters"]), expected)
+                self.assertEqual(group["summary_filters"], shlex.join(expected))
 
     def test_passing_flags_distinguish_groups_with_the_same_display_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

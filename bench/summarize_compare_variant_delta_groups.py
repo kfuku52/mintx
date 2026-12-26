@@ -8,9 +8,9 @@ import math
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, write_lf_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_lf_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, write_lf_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_lf_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -610,13 +610,6 @@ def format_group(key: tuple[str, ...], group_by: list[str]) -> str:
 
 def format_pair_key(pair_key: list[str], key: tuple[str, ...]) -> str:
     return ",".join(f"{column}={value}" for column, value in zip(pair_key, key))
-
-
-def summary_filter_hint(group_by: list[str], key: tuple[str, ...]) -> str:
-    return " ".join(
-        f"--variant-delta-summary-filter {column}={value}"
-        for column, value in zip(group_by, key)
-    )
 
 
 def parse_float(value: str) -> float | None:
