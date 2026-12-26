@@ -252,6 +252,45 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
         rows[0]["mean_report_x"] = "8"
         self.assertEqual(cycle.snapshot_metric(snapshot, "A", "report_x"), 6)
 
+    def test_tool_names_are_checked_per_exact_label_and_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline = root / "baseline.tsv"
+            previous = root / "previous.tsv"
+            current = root / "current.tsv"
+            header = "tool\ttool_label\tseconds\n"
+            baseline.write_text(header + "old\tsame\t7\n")
+            previous.write_text(header + "prior\tsame\t5\nB\tother\t8\n")
+            current.write_text(
+                header + "\tsame\t1\n"
+                "A\tSame\t11\n"
+                "A\tsame\t3\n"
+                "\tother\t9\n"
+                "A\tsame\t5\n"
+                "C\tsame \t13\n"
+            )
+            out = root / "report.tsv"
+            md = root / "report.md"
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT),
+                    "--snapshot", f"base={baseline}", "--snapshot", f"prev={previous}",
+                    "--snapshot", f"now={current}", "--out", str(out), "--markdown-out", str(md),
+                ],
+                check=True, capture_output=True, timeout=CLI_TIMEOUT,
+            )
+            rows = read_tsv(out)
+            self.assertEqual(
+                [(r["tool_label"], r["tool"], r["current_groups"], r["current_seconds"]) for r in rows],
+                [
+                    ("Same", "A", "1", "11"),
+                    ("other", "B", "1", "9"),
+                    ("same", "A", "3", "3"),
+                    ("same ", "C", "1", "13"),
+                ],
+            )
+            self.assertIn("| same | seconds | 7s | 5s | 3s | -2s | -4s |", md.read_text())
+
     def test_explicit_empty_tool_label_has_metrics_but_no_summary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -294,6 +333,12 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
 
             for source, data, error in (
                 (bad, b"", "missing TSV header"),
+                (bad, b"id\tseconds\nA\t1\n", "missing tool or tool_label header"),
+                (bad, b"Tool\tTool_Label\n", "missing tool or tool_label header"),
+                (
+                    bad, b"tool\ttool_label\tseconds\nA\tsame\t1\nB\tsame\t99\n",
+                    "tool_label 'same' has conflicting tools: 'A', 'B'",
+                ),
                 (bad, b"tool\t \nA\t1\n", "blank header in column 2"),
                 (bad, b"tool\tseconds\tseconds\nA\t1\t2\n", "duplicate header 'seconds'"),
                 (bad, b"tool\tseconds\nA\t1\nB\n", "line 3: expected 2 columns, got 1"),
@@ -319,6 +364,40 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     )
                     self.assertEqual(out.read_bytes(), b"old TSV")
                     self.assertEqual(md.read_bytes(), b"old Markdown")
+
+    def test_rejects_invalid_tool_identity_before_creating_output_folders(self) -> None:
+        header = b"tool\ttool_label\tseconds\n"
+        conflict = "tool_label 'same' has conflicting tools: 'A', 'B'"
+        for data, error in (
+            (b"id\tseconds\n", "missing tool or tool_label header"),
+            (header + b"A\tsame\t1\nB\tsame\t99\n", conflict),
+            (header + b"B\tsame\t99\nA\tsame\t1\n", conflict),
+            (
+                header + b"A\t\t1\n\tA\t3\na\tA\t5\n",
+                "tool_label 'A' has conflicting tools: 'A', 'a'",
+            ),
+            (
+                header + b"A\tsame\t1\nA \tsame\t2\n",
+                "tool_label 'same' has conflicting tools: 'A', 'A '",
+            ),
+            (
+                header + b'"A\n1"\t"same\r\nlabel"\t1\n"B\r2"\t"same\r\nlabel"\t99\n',
+                r"tool_label 'same\r\nlabel' has conflicting tools: 'A\n1', 'B\r2'",
+            ),
+        ):
+            with self.subTest(data=data), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "bad\nsnapshot.tsv"
+                source.write_bytes(data)
+                out = root / "tables" / "report.tsv"
+                md = root / "notes" / "report.md"
+                self.assert_rejected(
+                    "--snapshot", f"only={source}", "--tool-label", "same",
+                    "--out", str(out), "--markdown-out", str(md),
+                    error=f"{str(source)!r}: {error}",
+                )
+                self.assertFalse(out.parent.exists())
+                self.assertFalse(md.parent.exists())
 
     def test_escapes_table_cells_only_in_markdown(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -740,6 +819,10 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
         )
         help_text = " ".join(help_text.lower().split()).replace("- ", "-")
         self.assertIn("labels must be unique", help_text)
+        self.assertIn("tool or tool_label header", help_text)
+        self.assertIn("tool_label if nonempty, otherwise tool", help_text)
+        self.assertIn("at most one distinct nonempty tool name", help_text)
+        self.assertIn("case-sensitive", help_text)
         self.assertEqual(help_text.count("first-seen order"), 2)
         self.assertEqual(help_text.count("exact duplicates are ignored"), 2)
         self.assertIn("built-in fields", help_text)
