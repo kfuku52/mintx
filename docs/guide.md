@@ -211,7 +211,11 @@ Cache writers take an operating system file lock. Finish older MinTx writers bef
 
 After an interrupted Swiss-Prot HTTPS download, rerun the command with the same cache, release label and URL. Keep the hidden `.part` file and its `.part.resume` checkpoint together. Resuming requires a known size and a strong ETag. MinTx checks the saved prefix and requests the next byte range with `If-Range`. Without a usable validator, it starts from the beginning. A local mirror is copied in full.
 
-MinTx checks the FASTA header and reads through the gzip trailers before installing the archive. It records the file identity for reuse. A damaged archive cannot be used offline. If the cache also contains a DIAMOND index, prepare a fresh directory to avoid pairing that index with a different FASTA.
+MinTx checks the FASTA header and reads through the gzip trailers before installing the archive. It records the file identity for reuse. A damaged archive cannot be used offline.
+
+If `uniprot_sprot.fasta.gz` is missing from the managed cache, MinTx checks `uniprot_sprot.dmnd` before copying or downloading a new FASTA. A reusable index or an invalid entry such as a broken link stops installation, even without `--diamond-db`, because a later search could reuse the wrong index. A plain empty index file is safe to rebuild.
+
+If an index prevents recovery of a missing or damaged FASTA, leave the old cache intact and use a new directory. For example, run `mintx db ensure swissprot --db-dir fresh-db --diamond-db` and use `--db-dir fresh-db` for subsequent searches.
 
 ## Benchmarks
 

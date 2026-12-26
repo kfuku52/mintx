@@ -647,18 +647,98 @@ fn invalid_bitscore_margins_fail_before_cache_or_output_writes() {
 
 const ENSURE_DIAMOND: &str = "db ensure swissprot --db-dir db --no-auto-download-db \
                               --diamond-db --diamond-bin ./tool";
+const ENSURE_MIRROR: &str = "db ensure swissprot --db-dir db --swissprot-url mirror.gz";
 
 fn diamond_cache_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     gzip(&dir.join("mirror.gz"), PROTEINS.as_bytes());
-    run(
-        dir,
-        &["db ensure swissprot --db-dir db --swissprot-url mirror.gz"],
-        true,
-    );
+    run(dir, &[ENSURE_MIRROR], true);
     let index = dir.join("db/swissprot/current/uniprot_sprot.dmnd");
     (tmp, index)
+}
+
+#[test]
+fn diamond_cache_missing_fasta_preserves_index_and_metadata() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    fs::write(&index, "old index").unwrap();
+    fs::write(cache.join("manifest.tsv"), "old manifest").unwrap();
+    fs::write(cache.join("gzip-verified-v1"), "old stamp").unwrap();
+    fs::remove_file(&fasta).unwrap();
+
+    let err = run(dir, &[ENSURE_DIAMOND], false);
+    assert!(err.contains("automatic DB download is disabled"), "{err}");
+    for flags in ["--diamond-db", ""] {
+        let err = run(dir, &[ENSURE_MIRROR, flags], false);
+        assert!(
+            err.contains("FASTA is missing")
+                && err.contains("uniprot_sprot.dmnd")
+                && err.contains("--db-dir"),
+            "{err}"
+        );
+        assert!(!fasta.exists());
+        assert_eq!(fs::read(&index).unwrap(), b"old index");
+        assert_eq!(read(cache, "manifest.tsv"), "old manifest");
+        assert_eq!(read(cache, "gzip-verified-v1"), "old stamp");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_missing_fasta_rejects_dangling_link_before_download() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    fs::remove_file(&fasta).unwrap();
+    std::os::unix::fs::symlink("missing.dmnd", &index).unwrap();
+    let partial = cache.join(".uniprot_sprot.fasta.gz.part");
+    let checkpoint = partial.with_extension("part.resume");
+    fs::write(&partial, "prefix").unwrap();
+    fs::write(&checkpoint, "checkpoint").unwrap();
+    executable(&dir.join("transport"), "echo called > called");
+
+    let err = run(dir, &["db ensure swissprot --db-dir db"], false);
+    assert!(
+        err.contains("uniprot_sprot.dmnd") && err.contains("link") && err.contains("--db-dir"),
+        "{err}"
+    );
+    assert!(!dir.join("called").exists());
+    assert!(!fasta.exists());
+    assert_eq!(fs::read_link(&index).unwrap(), Path::new("missing.dmnd"));
+    assert_eq!(fs::read(partial).unwrap(), b"prefix");
+    assert_eq!(fs::read(checkpoint).unwrap(), b"checkpoint");
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_missing_fasta_allows_rebuilding_a_plain_empty_index() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    fs::remove_file(cache.join("uniprot_sprot.fasta.gz")).unwrap();
+    fs::write(&index, "").unwrap();
+    executable(
+        &dir.join("tool"),
+        r#"test "$1" = makedb
+        while [ "$1" != --db ]; do shift; done
+        printf rebuilt > "$2.dmnd""#,
+    );
+    let log = run(
+        dir,
+        &[ENSURE_MIRROR, "--diamond-db --diamond-bin ./tool"],
+        true,
+    );
+    assert!(
+        log.contains("downloaded=true") && log.contains("created=true"),
+        "{log}"
+    );
+    assert_eq!(read(cache, "uniprot_sprot.fasta.gz"), PROTEINS);
+    assert_eq!(fs::read(&index).unwrap(), b"rebuilt");
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
 }
 
 #[test]

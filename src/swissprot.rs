@@ -668,7 +668,27 @@ fn ensure_cached_fasta(
         return Ok((bytes, false, waited));
     }
     let downloaded = match http::regular_size(&paths.fasta_path)? {
-        None => true,
+        None => {
+            ensure!(
+                options.auto_download,
+                "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
+                paths.fasta_path.display()
+            );
+            // Check even without --diamond-db because a later search could reuse the index.
+            let index = diamond_index(&paths.fasta_path);
+            let conflict = || {
+                format!(
+                    "Swiss-Prot FASTA is missing at {}. Use --db-dir with a fresh cache directory \
+                     to avoid pairing a new FASTA with DIAMOND index {}",
+                    paths.fasta_path.display(),
+                    index.display()
+                )
+            };
+            if diamond_index_ready(&index).with_context(conflict)? {
+                bail!(conflict());
+            }
+            true
+        }
         Some(_) => match validate_gzip_nonempty(&paths.fasta_path) {
             Ok(()) => false,
             Err(error) => {
@@ -687,11 +707,6 @@ fn ensure_cached_fasta(
         },
     };
     if downloaded {
-        ensure!(
-            options.auto_download,
-            "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
-            paths.fasta_path.display()
-        );
         let local = local_source(&options.url);
         if local.is_none() {
             http::Download {
