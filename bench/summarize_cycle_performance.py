@@ -150,9 +150,9 @@ def main() -> int:
         args.tool_label,
     )
     _write_reports(rows, metrics, out=args.out, markdown_out=args.markdown_out, preflight=preflight)
-    print(args.out)
+    mintx_metrics.print_output_path(args.out)
     if args.markdown_out:
-        print(args.markdown_out)
+        mintx_metrics.print_output_path(args.markdown_out)
     return 0
 
 

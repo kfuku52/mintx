@@ -67,6 +67,58 @@ class ReportInputPaths(unittest.TestCase):
             cwd=self.root, capture_output=True, encoding="utf-8",
         )
 
+    def encoded_cli(self, script, args, encoding):
+        return subprocess.run(
+            [sys.executable, "-B", BENCH / f"{script}.py", *args],
+            cwd=self.root, capture_output=True, env={**os.environ, "PYTHONIOENCODING": encoding},
+        )
+
+    def test_summary_output_paths(self):
+        for name, args in CASES.items():
+            with self.subTest(name=name):
+                reference = self.cli(name, args)
+                self.assertEqual(reference.returncode, 0, reference.stderr)
+                outputs = {"report.tsv": "./測定.é"}
+                if name == "cycle_performance":
+                    outputs["report.md"] = "./測定.é.md"
+                args = [outputs.get(arg, arg) for arg in [*args, "--out", "report.tsv"]]
+                for path in outputs.values():
+                    (self.root / path).unlink(missing_ok=True)
+                result = self.encoded_cli(f"summarize_{name}", args, "ascii:strict")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, b"")
+                expected = "".join(f"{Path(path)}\n" for path in outputs.values())
+                self.assertEqual(result.stdout, expected.encode("ascii", "backslashreplace"))
+                for original, path in outputs.items():
+                    self.assertEqual((self.root / path).read_bytes(), (self.root / original).read_bytes())
+
+    def test_compare_output_path_and_mismatch(self):
+        for run, count in [("base", 1), ("new", 2)]:
+            directory = self.root / run / "bucket"
+            directory.mkdir(parents=True)
+            (directory / "mintx.report.tsv").write_text(f"count\t{count}\n", encoding="utf-8")
+        args = [
+            "--base-pattern", "base", "--new-pattern", "new", "--seed", "1",
+            "--counter-key", "count", "--phase-key", "count", "--fail-on-mismatch",
+        ]
+        streamed = self.encoded_cli("compare_mintx_runs", args, "ascii:strict")
+        self.assertEqual(streamed.returncode, 1, streamed.stderr)
+        self.assertIn(b"counter_mismatch\t", streamed.stdout)
+        output = self.root / "測定.é"
+        for encoding, expected in [
+            ("utf-8:strict", "測定.é\n".encode()),
+            ("ascii:strict", b"\\u6e2c\\u5b9a.\\xe9\n"),
+            ("latin-1:strict", b"\\u6e2c\\u5b9a.\xe9\n"),
+            ("ascii:replace", b"??.?\n"),
+        ]:
+            with self.subTest(encoding=encoding):
+                output.unlink(missing_ok=True)
+                result = self.encoded_cli("compare_mintx_runs", [*args, "--out", "./測定.é"], encoding)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, b"")
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(output.read_bytes(), streamed.stdout.replace(b"\n", b"\r\n"))
+
     def test_invalid_input_leaves_outputs_untouched(self):
         outputs = [self.root / "report.tsv", self.root / "report.md"]
         for name, args, path in invalid_inputs():

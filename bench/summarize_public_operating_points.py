@@ -15,9 +15,9 @@ from reprlib import Repr
 from typing import NamedTuple, Optional
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
 else:
-    from mintx_metrics import _file_path, output_conflict, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
 
 
 DEFAULT_GROUP_COLUMNS = [
@@ -285,7 +285,7 @@ def main() -> int:
     failures = core_win_failures(out_rows) if args.require_all_core_win else []
     for message in failures:
         print(message, file=sys.stderr)
-    print(args.out)
+    print_output_path(args.out)
     return 1 if failures else 0
 
 

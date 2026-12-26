@@ -327,7 +327,7 @@ def main() -> int:
     if conflict:
         raise SystemExit(conflict)
     write_tsv(args.out, summary_rows, metrics)
-    print(args.out)
+    mintx_metrics.print_output_path(args.out)
     return 0
 
 

@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import stat
+import sys
 import tempfile
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
@@ -93,6 +94,16 @@ def _file_path_string(value: str) -> str:
 
 def _file_path(value: str) -> Path:
     return Path(_file_path_string(value))
+
+
+def print_output_path(path: Path) -> None:
+    """Announce a completed report, honoring stdout's configured error policy first."""
+    text = str(path)
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        encoding = sys.stdout.encoding
+        print(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
 def output_conflict(

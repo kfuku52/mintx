@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, read_wide_tsv, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, print_output_path, read_wide_tsv, write_report_tsv
 else:
-    from mintx_metrics import _file_path, output_conflict, read_wide_tsv, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, print_output_path, read_wide_tsv, write_report_tsv
 
 
 IDENTITY_COLUMNS = [
@@ -219,7 +219,7 @@ def main() -> int:
     grouped_rows = collapse_tool_groups(rows, group_columns, args.label_column, metric_specs)
     leaderboard = summarize_leaderboard(grouped_rows, metric_specs, quality_metric)
     write_tsv(args.out, leaderboard, metric_specs)
-    print(args.out)
+    print_output_path(args.out)
     return 0
 
 
