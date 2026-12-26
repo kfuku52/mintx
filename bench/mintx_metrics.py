@@ -540,13 +540,25 @@ def write_report_tsv(
         raise SystemExit(f"--out {path}: {reason}") from None
 
 
+def _regular_input_opener(name: str, flags: int) -> int:
+    # A FIFO substituted after stat must not block open before we can check the descriptor.
+    fd = os.open(name, flags | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def read_wide_tsv(source: str | Path) -> tuple[list[str], list[dict[str, str]]]:
     """Read a header and complete rows before any filtering or aggregation."""
     path = Path(source)
     try:
         if not stat.S_ISREG(path.stat().st_mode):
             raise SystemExit(f"{source}: not a regular file")
-        with path.open(encoding="utf-8-sig", newline="") as handle:
+        with open(path, encoding="utf-8-sig", newline="", opener=_regular_input_opener) as handle:
             reader = csv.reader(handle, delimiter="\t", strict=True)
             headers = next(reader, [])
             if not headers:
@@ -603,7 +615,7 @@ def _metric_rows(path: Path) -> Iterator[tuple[int, list[str]]]:
             return
         if not stat.S_ISREG(mode):
             raise SystemExit(f"{path}: not a regular file")
-        with path.open(encoding="utf-8-sig", newline="") as handle:
+        with open(path, encoding="utf-8-sig", newline="", opener=_regular_input_opener) as handle:
             reader = csv.reader(handle, delimiter="\t", strict=True)
             for fields in reader:
                 if fields:

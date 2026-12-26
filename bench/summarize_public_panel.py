@@ -13,9 +13,21 @@ from itertools import zip_longest
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, preflight_report, print_output_path, write_report_tsv
+    from .mintx_metrics import (
+        _file_path,
+        _regular_input_opener,
+        preflight_report,
+        print_output_path,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import _file_path, preflight_report, print_output_path, write_report_tsv
+    from mintx_metrics import (
+        _file_path,
+        _regular_input_opener,
+        preflight_report,
+        print_output_path,
+        write_report_tsv,
+    )
 
 
 PREFERRED_COLUMNS = [
@@ -275,7 +287,8 @@ def read_utf8(path: Path, *, newline: str | None = None) -> io.StringIO:
     try:
         if not stat.S_ISREG(path.stat().st_mode):
             raise SystemExit(f"{path}: not a regular file")
-        return io.StringIO(path.read_bytes().decode("utf-8-sig"), newline=newline)
+        with open(path, "rb", opener=_regular_input_opener) as handle:
+            return io.StringIO(handle.read().decode("utf-8-sig"), newline=newline)
     except UnicodeDecodeError as exc:
         prefix = exc.object[:exc.start].replace(b"\r\n", b"\n")
         line = 1 + prefix.count(b"\n") + prefix.count(b"\r")
