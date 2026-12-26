@@ -23,6 +23,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             cwd=root,
             capture_output=True,
             text=True,
+            timeout=10,
         )
 
     def invoke_run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -237,6 +238,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             (root / "new").mkdir()
             (root / "base" / "mintx.report.tsv").write_text("count\t7\n")
             for report, value, status, code in (
+                ("key\tvalue\ncount\n", "", "missing", 1),
                 ("metric\tother\tvalue\ncount\t7\t\n", "", "missing", 1),
                 ("other\tvalue\tmetric\ncount\t7\t\n", "", "missing", 1),
                 ("metric\tother\tvalue\ncount\t1\t7\n", "7", "ok", 0),
@@ -336,6 +338,11 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
     def test_invalid_run_inputs_preserve_output(self) -> None:
         oversized = b"x" * (csv.field_size_limit() + 1)
         for name, content, diagnostic in (
+            ("new/mintx.report.tsv", b'count\t"42', "1: invalid TSV"),
+            ("new/mintx.report.tsv", b'count\t"4"2\n', "1: invalid TSV"),
+            ("new/mintx.report.tsv", b"metric\tvalue\ncount\t42\t0\n", "2: expected 2 columns, got 3"),
+            ("base/mintx.eval.tsv", b'key\tvalue\nscore\t"42\n', "2: invalid TSV"),
+            ("new/mintx.eval.tsv", b"score\t42\nother\t1\t2\n", "2: expected 2 columns, got 3"),
             ("new/mintx.report.tsv", b"metric\tvalue\tvalue\ncount\t2\t42\n", "1: duplicate header 'value'"),
             ("base/mintx.eval.tsv", b"\nvalue\tkey\tkey\n1\tother\trecall\n", "2: duplicate header 'key'"),
             ("new/mintx.report.tsv", b"metric\tn\tn\ncount\t2\t42\n", "1: duplicate header 'n'"),
@@ -349,18 +356,57 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
         ):
             with self.subTest(name=name, diagnostic=diagnostic), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                path = root / name
-                path.parent.mkdir()
-                path.write_bytes(content)
+                for side in ("base", "new"):
+                    (root / side).mkdir()
+                    (root / side / "mintx.report.tsv").write_bytes(b"count\t42\n")
+                (root / name).write_bytes(content)
                 out = root / "summary.tsv"
                 out.write_bytes(b"previous summary\n")
                 result = self.invoke_run_cli(root, "--require-new-report", "count=42", "--out", str(out))
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertIn(name, result.stderr)
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(out.read_bytes(), b"previous summary\n")
+
+    def test_run_metric_paths_distinguish_links_and_nonregular_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "new"
+            run.mkdir()
+            (run / "data.tsv").write_text('value\tkey\n"two\nlines"\tnote\n42\tcount\n')
+            (run / "linked.tsv").symlink_to("data.tsv")
+            out = root / "summary.tsv"
+            result = self.invoke_run_cli(
+                root, "--report-name", "linked.tsv", "--eval-name", "linked.tsv",
+                "--require-new-report", "note=two\nlines", "--eval-metric", "count", "--out", str(out),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = read_tsv(out)
+            metric = next(row for row in rows if row["row_type"] == "seed_metric" and row["source"] == "eval")
+            self.assertEqual((metric["metric"], metric["new"]), ("count", "42"))
+            requirement = next(row for row in rows if row["row_type"] == "new_report_requirement")
+            self.assertEqual(requirement["new"], "two\nlines")
+
+            (run / "directory").mkdir()
+            os.mkfifo(run / "fifo")
+            (run / "broken").symlink_to("absent")
+            out.write_bytes(b"keep")
+            for option in ("--report-name", "--eval-name"):
+                for name, reason in (
+                    ("directory", "not a regular file"),
+                    ("fifo", "not a regular file"),
+                    ("broken", "broken symlink"),
+                    ("broken/data.tsv", "broken symlink"),
+                ):
+                    with self.subTest(option=option, name=name):
+                        result = self.invoke_run_cli(root, option, name, "--out", str(out))
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr, f"new/{name}: {reason}\n")
+                        self.assertEqual(out.read_bytes(), b"keep")
 
     def test_duplicate_run_metrics_rejected_before_writing_output(self) -> None:
         for name, content, line, metric in (

@@ -209,6 +209,7 @@ class CompareMinTxRunsTest(unittest.TestCase):
             root = Path(tmp)
             write_report(root / "base-31", "count\t7\n")
             for report in (
+                "metric\tvalue\ncount\n",
                 "metric\tother\tvalue\ncount\t7\t\n",
                 "other\tvalue\tmetric\ncount\t7\t\n",
                 "key\tother\tvalue\ncount\t7\n",
@@ -243,6 +244,11 @@ class CompareMinTxRunsTest(unittest.TestCase):
     def test_invalid_report_inputs_preserve_output(self) -> None:
         oversized = b"x" * (csv.field_size_limit() + 1)
         for content, diagnostic in (
+            (b'count\t"42', "1: invalid TSV"),
+            (b'count\t"4"2\n', "1: invalid TSV"),
+            (b"metric\tvalue\ncount\t42\t0\n", "2: expected 2 columns, got 3"),
+            (b'count\t42\nnote\t"two\nlines"\t\n', "3: expected 2 columns, got 3"),
+            (b"label\tamount\tunit\ncount\t42\tx\ty\n", "2: expected 3 columns, got 4"),
             (b"metric\tvalue\tvalue\ncount\t2\t42\n", "1: duplicate header 'value'"),
             (b"\xef\xbb\xbf\nmetric\tvalue\tmetric\nother\t42\tcount\n", "2: duplicate header 'metric'"),
             (b"key\tkey\tvalue\nother\tcount\t42\n", "1: duplicate header 'key'"),
@@ -265,10 +271,43 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(result.stdout, "")
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertIn(str(path), result.stderr)
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(out.read_bytes(), b"previous comparison\n")
+
+    def test_report_paths_distinguish_links_and_nonregular_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                report = write_report(root / f"{side}-1", 'note\t"one\t""two""\nthree"\ncount\t42\n')
+                report.with_name("linked.tsv").symlink_to(report.name)
+            args = ("--seed", "1", "--counter-key", "note", "--phase-key", "count")
+            seed, total = self.run_cli(
+                root, *args, "--report-name", "linked.tsv", "--principal-file", "linked.tsv",
+                "--require-all", "--fail-on-mismatch",
+            )
+            self.assertEqual((seed["status"], total["new"]), ("ok", "42"))
+
+            run = root / "new-1" / "bucket"
+            (run / "directory").mkdir()
+            os.mkfifo(run / "fifo")
+            (run / "broken").symlink_to("absent")
+            out = root / "comparison.tsv"
+            out.write_bytes(b"keep")
+            for name, reason in (
+                ("directory", "not a regular file"),
+                ("fifo", "not a regular file"),
+                ("broken", "broken symlink"),
+                ("broken/report.tsv", "broken symlink"),
+            ):
+                with self.subTest(name=name):
+                    result = self.invoke_cli(root, *args, "--report-name", name, "--out", str(out))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr, f"{run / name}: {reason}\n")
+                    self.assertEqual(out.read_bytes(), b"keep")
 
     def test_duplicate_metrics_rejected_before_writing_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

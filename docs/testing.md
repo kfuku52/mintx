@@ -77,6 +77,13 @@ differences alone do not fail the comparison. A missing, nonnumeric or
 nonfinite `total_ms` in any report causes exit 1 and marks the row
 `missing` even if it shows partial sums.
 
+Run reports and evaluations in `compare_mintx_runs.py` and
+`summarize_mintx_run_deltas.py` may be absent. Existing paths must resolve
+to readable regular files. Quoted fields may span lines, and omitted
+values in short rows count as missing. Malformed quoting or extra fields
+beyond the header width (two fields for headerless data) stop the command
+before it writes `--out`. The error gives the input path and line number.
+
 ## CI
 
 For pushes and pull requests to `main` or `master`, CI checks formatting, tests

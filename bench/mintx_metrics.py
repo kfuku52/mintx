@@ -192,12 +192,32 @@ def read_wide_tsv(source: str | Path) -> tuple[list[str], list[dict[str, str]]]:
         raise SystemExit(f"{source}: line {reader.line_num}: invalid TSV: {exc}") from exc
 
 
+def optional_input_mode(path: Path) -> int | None:
+    # A dangling link can cause ENOENT anywhere in the path. Find the
+    # nearest existing entry and follow it before treating a file as absent.
+    for entry in (path, *path.parents):
+        try:
+            mode = entry.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(mode):
+            try:
+                mode = entry.stat().st_mode
+            except FileNotFoundError:
+                raise SystemExit(f"{path}: broken symlink") from None
+        return mode if entry == path else None
+    return None
+
+
 def _metric_rows(path: Path) -> Iterator[tuple[int, list[str]]]:
     try:
-        if not path.is_file():
+        mode = optional_input_mode(path)
+        if mode is None:
             return
+        if not stat.S_ISREG(mode):
+            raise SystemExit(f"{path}: not a regular file")
         with path.open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.reader(handle, delimiter="\t")
+            reader = csv.reader(handle, delimiter="\t", strict=True)
             for fields in reader:
                 if fields:
                     yield reader.line_num, fields
@@ -206,7 +226,7 @@ def _metric_rows(path: Path) -> Iterator[tuple[int, list[str]]]:
     except csv.Error as exc:
         raise SystemExit(f"{path}:{reader.line_num}: invalid TSV: {exc}") from exc
     except OSError as exc:
-        raise SystemExit(f"{path}: {exc.strerror}") from exc
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
 
 
 def read_metric_tsv(path: Path) -> dict[str, str]:
@@ -230,6 +250,9 @@ def read_metric_tsv(path: Path) -> dict[str, str]:
                         raise SystemExit(fallback_error)
                 continue
 
+        # Short rows can omit values, but zip would silently discard extra fields.
+        if len(fields) > len(columns):
+            raise SystemExit(f"{path}:{line}: expected {len(columns)} columns, got {len(fields)}")
         item = dict(zip(columns, fields))
         key = item.get("metric") or item.get("key")
         value = item.get("value", "")

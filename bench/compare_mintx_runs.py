@@ -13,9 +13,21 @@ from collections.abc import Iterator
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report, write_report_tsv
+    from .mintx_metrics import (
+        expand_pattern,
+        optional_input_mode as principal_mode,
+        output_conflict,
+        read_metric_tsv as read_report,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report, write_report_tsv
+    from mintx_metrics import (
+        expand_pattern,
+        optional_input_mode as principal_mode,
+        output_conflict,
+        read_metric_tsv as read_report,
+        write_report_tsv,
+    )
 
 
 DEFAULT_PRINCIPAL_FILES = [
@@ -321,23 +333,6 @@ def run_output_dir(root: Path, variant: str) -> Path:
     if variant in {"", "."}:
         return root
     return root / variant
-
-
-def principal_mode(path: Path) -> int | None:
-    # A dangling link can cause ENOENT anywhere in the path. Find the
-    # nearest existing entry and follow it before treating a file as absent.
-    for entry in (path, *path.parents):
-        try:
-            mode = entry.lstat().st_mode
-        except FileNotFoundError:
-            continue
-        if stat.S_ISLNK(mode):
-            try:
-                mode = entry.stat().st_mode
-            except FileNotFoundError:
-                raise SystemExit(f"{path}: broken symlink") from None
-        return mode if entry == path else None
-    return None
 
 
 def principal_sha256(path: Path) -> str:
