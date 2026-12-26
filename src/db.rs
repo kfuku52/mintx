@@ -1,5 +1,5 @@
 //! BUSCO lineage acquisition and content-addressed local imports.
-use crate::swissprot::{acquire_cache_lock, resolve_db_root};
+use crate::swissprot::{acquire_cache_lock, resolve_db_root, verify_cache_lock};
 use anyhow::{ensure, Context, Result};
 use flate2::read::MultiGzDecoder;
 use mintx_v3::{
@@ -39,6 +39,29 @@ fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error).with_context(|| format!("failed to inspect {}", path.display())),
     }
+}
+
+fn index_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    let Some(meta) = entry_metadata(path)? else {
+        return Ok(None);
+    };
+    ensure!(
+        meta.is_file(),
+        "expected regular index file {}",
+        path.display()
+    );
+    Ok(Some(meta))
+}
+
+fn matches_locked_index(locked: &fs::Metadata, current: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if locked.dev() != current.dev() || locked.ino() != current.ino() {
+            return false;
+        }
+    }
+    locked.len() == current.len()
 }
 
 pub(crate) fn local_lineage(lineage: &str) -> Result<Option<&Path>> {
@@ -84,18 +107,14 @@ pub fn ensure(
     let path = cache.join(format!("{key}.idx"));
     // Atomic replacement lets readers use a valid, even read-only, index
     // without waiting for a lock. Retry under lock on a miss.
-    let cached = |locked: bool| -> Result<Option<Resource>> {
-        let Some(meta) = entry_metadata(&path)? else {
+    let cached = |meta: Option<&fs::Metadata>, locked: bool| -> Result<Option<Resource>> {
+        let Some(meta) = meta else {
             return Ok(None);
         };
-        ensure!(
-            meta.is_file(),
-            "expected regular index file {}",
-            path.display()
-        );
+        let bytes = meta.len();
         // A budget failure should never trigger a download.
-        check_index_size(memory, meta.len())?;
-        match read_cache(&path, &key, meta.len()) {
+        check_index_size(memory, bytes)?;
+        match read_cache(&path, &key, bytes) {
             Ok(resource) => {
                 check_memory(memory, "loading completeness index")?;
                 Ok(Some(resource))
@@ -111,16 +130,14 @@ pub fn ensure(
             }
         }
     };
-    if let Some(resource) = cached(false)? {
+    if let Some(resource) = cached(index_metadata(&path)?.as_ref(), false)? {
         return Ok(resource);
     }
     fs::create_dir_all(&locks)?;
-    let _lock = acquire_cache_lock(
-        &locks.join(format!("completeness_{key}.lock")),
-        timeout,
-        poll,
-    )?;
-    if let Some(resource) = cached(true)? {
+    let lock_path = locks.join(format!("completeness_{key}.lock"));
+    let lock = acquire_cache_lock(&lock_path, timeout, poll)?;
+    let locked_index = index_metadata(&path)?;
+    if let Some(resource) = cached(locked_index.as_ref(), true)? {
         return Ok(resource);
     }
     fs::create_dir_all(&cache)?;
@@ -154,7 +171,25 @@ pub fn ensure(
     let checksum = body.sha.finalize();
     temp.write_all(&checksum)?;
     temp.as_file().sync_all()?;
-    temp.persist(&path)?;
+    // Building can take a long time. Only replace the index that failed the locked read.
+    verify_cache_lock(&lock, &lock_path)?;
+    if let Some(current) = index_metadata(&path)? {
+        let locked = locked_index.with_context(|| {
+            format!(
+                "completeness index appeared during build: {}",
+                path.display()
+            )
+        })?;
+        ensure!(
+            matches_locked_index(&locked, &current),
+            "completeness index changed during build: {}",
+            path.display()
+        );
+        temp.persist(&path)?;
+    } else {
+        temp.persist_noclobber(&path)
+            .with_context(|| format!("failed to install completeness index {}", path.display()))?;
+    }
     eprintln!(
         "mintx: installed {} {} ({} markers) at {}",
         index.name(),

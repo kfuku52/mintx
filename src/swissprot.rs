@@ -2749,7 +2749,7 @@ fn acquire_cache_lock_with(
 }
 
 // The kernel locks the open file. Its directory entry can change even while locked.
-fn verify_cache_lock(file: &File, old_path: &Path) -> Result<()> {
+pub(crate) fn verify_cache_lock(file: &File, old_path: &Path) -> Result<()> {
     reject_symlink(old_path)?;
     ensure!(
         !old_path.try_exists()?,

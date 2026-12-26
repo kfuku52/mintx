@@ -713,39 +713,56 @@ esac
 }
 
 #[cfg(unix)]
-#[test]
-fn named_lineage_checks_download_then_reuses_locked_cache() {
+fn toy_download(dir: &Path, before_archive: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
     lineage(dir, false);
     let file = archive(dir, false);
     let curl = dir.join("curl");
     // Only the explicitly selected stub may serve these requests.
-    fs::write(&curl,r#"#!/bin/sh
+    fs::write(
+        &curl,
+        format!(
+            r#"#!/bin/sh
+set -eu
 for url do :; done
 echo "$url" >> requests
 case "$url" in
   https://busco-data.ezlab.org/v5/data/file_versions.tsv) /bin/cat versions;;
-  https://busco-data.ezlab.org/v5/data/lineages/toy_odb12.2026-01-21.tar.gz) /bin/cat lineage.tar.gz;;
+  https://busco-data.ezlab.org/v5/data/lineages/toy_odb12.2026-01-21.tar.gz)
+    {before_archive}
+    /bin/cat lineage.tar.gz;;
   *) exit 1;;
 esac
-"#).unwrap();
+"#
+        ),
+    )
+    .unwrap();
     fs::set_permissions(curl, fs::Permissions::from_mode(0o700)).unwrap();
+    format!("{:x}", md5::compute(fs::read(file).unwrap()))
+}
+
+#[cfg(unix)]
+fn toy_versions(dir: &Path, hash: &str) {
+    fs::write(
+        dir.join("versions"),
+        format!("toy_odb12\t2026-01-21\t{hash}\tEukaryota\tlineages\n"),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn named_lineage_checks_download_then_reuses_locked_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let hash = toy_download(dir, "");
     let args = ["db", "ensure", "completeness", "--lineage", "toy_odb12"];
-    let versions = |hash: &str| {
-        fs::write(
-            dir.join("versions"),
-            format!("toy_odb12\t2026-01-21\t{hash}\tEukaryota\tlineages\n"),
-        )
-        .unwrap()
-    };
-    versions(&"0".repeat(32));
+    toy_versions(dir, &"0".repeat(32));
     let result = command(dir).args(args).output().unwrap();
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("MD5 mismatch"));
     run(dir, &args, false);
-    versions(&format!("{:x}", md5::compute(fs::read(file).unwrap())));
+    toy_versions(dir, &hash);
     let mut jobs: Vec<_> = (0..3)
         .map(|_| {
             command(dir)
@@ -763,9 +780,155 @@ esac
             String::from_utf8_lossy(&result.stderr)
         );
     }
+    // A valid hit must work even when acquiring the cache lock would fail.
+    fs::write(dir.join("db/locks/completeness_toy_odb12.lock"), "legacy").unwrap();
     run(dir, &args, true);
     assert!(command(dir).args(args).output().unwrap().status.success());
     assert_eq!(read(dir, "requests").lines().count(), 4);
+}
+
+#[cfg(unix)]
+fn toy_publication(dir: &Path, repair: bool, change: &str) -> (PathBuf, std::process::Output) {
+    let cache = dir
+        .join("db/completeness")
+        .join(mintx_v3::completeness::FORMAT);
+    let index = cache.join("toy_odb12.idx");
+    if repair {
+        fs::create_dir_all(&cache).unwrap();
+        fs::write(&index, "corrupt").unwrap();
+    }
+    // The archive request runs after the locked cache lookup, before installation.
+    toy_versions(dir, &toy_download(dir, change));
+    let result = command(dir)
+        .env("index", &index)
+        .args(["db", "ensure", "completeness", "--lineage", "toy_odb12"])
+        .output()
+        .unwrap();
+    assert_eq!(read(dir, "requests").lines().count(), 2);
+    assert_eq!(fs::read_dir(cache).unwrap().count(), 1);
+    (index, result)
+}
+
+#[cfg(unix)]
+fn reject_toy_publication(dir: &Path, repair: bool, change: &str, message: &str) -> PathBuf {
+    let (index, result) = toy_publication(dir, repair, change);
+    let err = String::from_utf8(result.stderr).unwrap();
+    assert!(!result.status.success(), "{err}");
+    assert!(err.contains(message) && !err.contains("installed"), "{err}");
+    index
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_rejects_late_symlink() {
+    use std::os::unix::fs::symlink;
+
+    for repair in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let target = dir.join("target");
+        fs::write(&target, "keep").unwrap();
+        symlink(&target, dir.join("incoming")).unwrap();
+        let index = reject_toy_publication(
+            dir,
+            repair,
+            r#"/bin/mv incoming "$index""#,
+            "expected regular index file",
+        );
+        assert_eq!(fs::read_link(&index).unwrap(), target);
+        assert_eq!(fs::read(target).unwrap(), b"keep");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_rejects_late_fifo() {
+    use std::os::unix::fs::FileTypeExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        false,
+        r#"/usr/bin/mkfifo "$index""#,
+        "expected regular index file",
+    );
+    assert!(index.symlink_metadata().unwrap().file_type().is_fifo());
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_preserves_late_regular_file_on_miss() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        false,
+        r#"printf keep > "$index""#,
+        "index appeared",
+    );
+    assert_eq!(fs::read(index).unwrap(), b"keep");
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_preserves_same_size_replacement_on_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    // Both files are seven bytes long, so only the identity changes.
+    fs::write(dir.join("incoming"), b"updated").unwrap();
+    let index = reject_toy_publication(
+        dir,
+        true,
+        r#"/bin/mv incoming "$index""#,
+        "index changed during build",
+    );
+    assert_eq!(fs::read(index).unwrap(), b"updated");
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_preserves_resized_file_on_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        true,
+        r#"printf x >> "$index""#,
+        "index changed during build",
+    );
+    assert_eq!(fs::read(index).unwrap(), b"corruptx");
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_repairs_unchanged_corrupt_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (_, result) = toy_publication(dir, true, "");
+    let err = String::from_utf8(result.stderr).unwrap();
+    assert!(result.status.success(), "{err}");
+    assert!(
+        err.contains("unusable completeness index") && err.contains("installed"),
+        "{err}"
+    );
+    run(
+        dir,
+        &["db", "ensure", "completeness", "--lineage", "toy_odb12"],
+        true,
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_rechecks_held_lock_before_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let index = reject_toy_publication(
+        dir,
+        true,
+        "lock=db/locks/completeness_toy_odb12.flock; /bin/mv $lock held; printf keep > $lock",
+        "cache lock replaced",
+    );
+    assert_eq!(fs::read(index).unwrap(), b"corrupt");
+    assert_eq!(read(dir, "db/locks/completeness_toy_odb12.flock"), "keep");
 }
 
 #[test]

@@ -114,7 +114,9 @@ A directory contains `dataset.cfg`, `scores_cutoff`, `ancestral`, optional `ance
 
 When present, `OrthoDB_version` must be `12`, `12.0` or `12.1` for an `_odb12` lineage and `12.2` for `_odb12.2`. The 2026-05-22 `bacteria_odb12` archive reports 12.1 and omits `lengths_cutoff`. It uses the existing legacy fallback of 80% of the model length, rounded up.
 
-The source digest covers the compressed bytes for archives and the sorted relevant files with names and lengths for directories. A kernel lock serializes builders. Each installation uses a temporary file in the cache and atomic replacement. MinTx checks the index format, SHA-256 checksum and structural bounds on load. A damaged index can be rebuilt from a local source or downloaded again when permitted.
+The source digest covers the compressed bytes for archives and the sorted relevant files with names and lengths for directories. MinTx checks the index format, SHA-256 checksum and structural bounds on load. A damaged regular index file can be rebuilt from a local source or downloaded again when permitted.
+
+A kernel lock serializes builders. Before atomically installing the temporary index, MinTx rechecks the lock and the `.idx` path. It rejects a missing or replaced lock, a symlink, FIFO or other nonregular destination, or a file that appeared at a previously empty path. To replace a damaged regular file, MinTx requires the file size to match the size recorded under the lock. On Unix, the device and inode numbers must also match. If any check fails, MinTx reports an error, removes the temporary index and leaves the destination untouched.
 
 Starting with MinTx 0.5.1, reads and writes stream the same v2 cache format through a 64 KiB buffer. MinTx computes the checksum as the bytes pass through the buffer, so it no longer holds a second copy of the whole index in encoded form.
 
