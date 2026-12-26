@@ -5,7 +5,7 @@ use crate::db;
 use anyhow::{ensure, Context, Result};
 use mintx_io::{output::Output, paths::validate_paths, Reader, Record};
 use mintx_v3::{
-    completeness::{check_memory, Assessment, Call, Evidence, Transcript, FORMAT},
+    completeness::{check_memory, Assessment, Call, Evidence, Transcript},
     genetic_code::GeneticCode,
     representatives::Choice,
     MemoryLimit,
@@ -18,6 +18,9 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+// Scanning can change independently of the on-disk profile index.
+const ESTIMATOR: &str = "mintx-completeness-v3-estimate";
 
 #[derive(clap::Args, Debug)]
 #[command(
@@ -390,7 +393,7 @@ impl Plan<'_> {
         for (set, n, calls) in std::iter::once(("full", count, &full)).chain(subset) {
             write!(
                 summary,
-                "{set}\t{FORMAT}-estimate\t{}\t{}\t{}\t{}\t{n}\t{}",
+                "{set}\t{ESTIMATOR}\t{}\t{}\t{}\t{}\t{n}\t{}",
                 db.index.name(),
                 db.index.creation_date(),
                 db.source,
@@ -418,7 +421,7 @@ impl Plan<'_> {
                 if let Some(subset) = &reps {
                     marker(&mut out, &subset[i])?;
                 }
-                writeln!(out, "\t{FORMAT}-estimate")?;
+                writeln!(out, "\t{ESTIMATOR}")?;
             }
             out.finish().context("writing marker table")?;
         }

@@ -237,8 +237,10 @@ fn fragment_floors_are_profile_specific_and_survive_cache_reload() {
     assert!(after.lines().skip(3).eq(before.lines().skip(3)));
     assert!(rows
         .iter()
-        .all(|row| row.ends_with("mintx-completeness-v2-estimate")));
-    assert!(summary.contains("full\tmintx-completeness-v2-estimate\t"));
+        .all(|row| row.ends_with("mintx-completeness-v3-estimate")));
+    assert!(summary.contains("full\tmintx-completeness-v3-estimate\t"));
+    assert!(summary.contains("representatives\tmintx-completeness-v3-estimate\t"));
+    assert_eq!(mintx_v3::completeness::FORMAT, "mintx-completeness-v2");
     assert!(!run(dir, &args, true).contains("installed"));
     assert_eq!(read(dir, "hits"), after);
     assert_eq!(read(dir, "summary"), summary);

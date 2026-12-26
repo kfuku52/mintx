@@ -95,6 +95,84 @@ impl Scratch {
     }
 }
 
+const MAX_BAND: i32 = 384;
+const VOTE_SPAN: i32 = 32;
+
+impl Marker {
+    fn required_pairs(&self) -> usize {
+        self.minimum.min((self.matrix.len() * 4).div_ceil(5))
+    }
+
+    // The index projects ancestral positions linearly into match columns.
+    // Extensions and insertions can put even a tight vote cluster off the
+    // true path. Require two ordered, disjoint ungapped matches before
+    // retrying. Only the subsequent alignment scores the hit.
+    fn retry_band(&self, aa: &[u8], diagonal: i32, searched: Option<i32>) -> Option<(i32, i32)> {
+        const WIDTH: usize = 2 * index::K;
+        const PROBES: usize = 8;
+        let length = self.matrix.len();
+        let required = self.required_pairs();
+        let band = (length as i32).min(MAX_BAND);
+        if length < 2 * WIDTH || aa.len() < required.max(2 * WIDTH) {
+            return None;
+        }
+        // On any complete path, query minus profile position cannot
+        // exceed the number of unpaired residues on either side.
+        let low = (diagonal - band).max(required as i32 - length as i32);
+        let high = (diagonal + band).min((aa.len() - required) as i32);
+        if low > high || searched.is_some_and(|b| low >= diagonal - b && high <= diagonal + b) {
+            return None;
+        }
+        // Sample the midpoint of each of eight equal ranges of starts.
+        let mut first = None;
+        for k in 0..PROBES {
+            let row = (2 * k + 1) * (length - WIDTH) / (2 * PROBES);
+            let mut lo = (row as i32 + low).max(0) as usize;
+            if let Some((i, j)) = first {
+                if row < i + WIDTH {
+                    continue;
+                }
+                lo = lo.max(j + WIDTH);
+            }
+            let hi = ((row as i32 + high + WIDTH as i32).max(0) as usize).min(aa.len());
+            if lo >= hi {
+                continue;
+            }
+            let profile = &self.matrix[row..row + WIDTH];
+            // A favorable first pair, then at least one bit per residue
+            // on average. Charge four bits for X as in the full alignment.
+            let found = aa[lo..hi].windows(WIDTH).position(|word| {
+                profile[0].get(word[0] as usize).is_some_and(|&x| x > 0)
+                    && profile
+                        .iter()
+                        .zip(word)
+                        .map(|(scores, &residue)| {
+                            i32::from(scores.get(residue as usize).copied().unwrap_or(-32))
+                        })
+                        .sum::<i32>()
+                        >= WIDTH as i32 * 8
+            });
+            if let Some(offset) = found {
+                if let Some((i, j)) = first {
+                    // A pair entirely inside the original band gives no
+                    // evidence that placement caused the failure.
+                    let a = j as i32 - i as i32;
+                    let b = (lo + offset) as i32 - row as i32;
+                    if searched.is_some_and(|width| {
+                        (a - diagonal).abs().max((b - diagonal).abs()) <= width
+                    }) {
+                        continue;
+                    }
+                    // Round outwards to include every feasible diagonal.
+                    return Some(((low + high) / 2, (high - low + 1) / 2));
+                }
+                first = Some((row, lo + offset));
+            }
+        }
+        None
+    }
+}
+
 impl Search {
     fn orf(&mut self, index: &Index, aa: &[u8], origin: usize, hits: &mut Vec<(Hit, i32)>) {
         if aa.len() < 20 {
@@ -124,7 +202,7 @@ impl Search {
                     .push((seed.marker, pos as i32 - i32::from(seed.position)));
             }
         }
-        if self.votes.len() < 3 {
+        if self.votes.len() < 2 || (self.votes.len() == 2 && self.votes[0].0 != self.votes[1].0) {
             return;
         }
         self.votes.sort_unstable();
@@ -135,10 +213,10 @@ impl Search {
         shortlist.clear();
         while let Some(&(marker, _)) = votes.first() {
             let n = votes.partition_point(|v| v.0 == marker);
-            if n >= 3 {
+            if n >= 2 {
                 let (mut left, mut best, mut diagonal) = (0, 0, 0);
                 for right in 0..n {
-                    while votes[right].1 - votes[left].1 > 32 {
+                    while votes[right].1 - votes[left].1 > VOTE_SPAN {
                         left += 1;
                     }
                     let count = right + 1 - left;
@@ -147,7 +225,15 @@ impl Search {
                         diagonal = votes[(left + right) / 2].1;
                     }
                 }
-                if best >= 3 {
+                // Also consider split votes within twice the normal span.
+                // Require at least a word's displacement to exclude runs
+                // of overlapping words projecting to the same diagonal.
+                // These rank behind regular candidates in the same top six.
+                let spread = votes[n - 1].1 - votes[0].1;
+                if best >= 3
+                    || ((index::K as i32..=2 * VOTE_SPAN).contains(&spread)
+                        && aa.len() >= index.markers[marker as usize].required_pairs())
+                {
                     shortlist.push((Reverse(best), marker, diagonal));
                 }
             }
@@ -155,14 +241,42 @@ impl Search {
         }
         shortlist.sort_unstable();
         let mut best = None;
-        for &(Reverse(votes), i, diag) in shortlist.iter().take(6) {
+        for &(Reverse(votes), i, mut diag) in shortlist.iter().take(6) {
             let marker = &index.markers[i as usize];
             let band = if votes >= 10 {
-                (marker.matrix.len() as i32 / 4).clamp(64, 384)
+                (marker.matrix.len() as i32 / 4).clamp(64, MAX_BAND)
             } else {
                 36
             };
-            if let Some(h) = self.rows.align::<1>(aa, marker, i as usize, diag, band) {
+            let mut hit = if votes >= 3 {
+                self.rows.align::<1>(aa, marker, i as usize, diag, band)
+            } else {
+                None
+            };
+            // Only rescue a complete, better-scoring path that also
+            // clears the calibrated floor. Do not seed codon rescue with
+            // new fragments or combine evidence across paths.
+            if marker.matrix.len() > band as usize
+                && band < MAX_BAND
+                && hit.as_ref().is_none_or(|h| !h.complete)
+            {
+                let retry = marker
+                    .retry_band(aa, diag, (votes >= 3).then_some(band))
+                    .and_then(|(center, width)| {
+                        let h = self
+                            .rows
+                            .align::<1>(aa, marker, i as usize, center, width)?;
+                        (h.complete
+                            && h.score >= marker.fragment_floor
+                            && hit.as_ref().is_none_or(|old| h.score > old.score))
+                        .then_some((h, center))
+                    });
+                if let Some((h, center)) = retry {
+                    hit = Some(h);
+                    diag = center;
+                }
+            }
+            if let Some(h) = hit {
                 if best
                     .as_ref()
                     .is_none_or(|(b, _): &(Hit, i32)| h.score > b.score)
@@ -324,8 +438,7 @@ impl Rows {
         }
         Some(Hit {
             marker: id,
-            complete: aligned >= marker.minimum.min((length * 4).div_ceil(5))
-                && score * 100 >= marker.maximum * 36,
+            complete: aligned >= marker.required_pairs() && score * 100 >= marker.maximum * 36,
             score,
             aligned,
             coverage: aligned as f64 / length as f64,
@@ -336,6 +449,93 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displaced_seeds_require_independent_profile_support_and_a_complete_path() {
+        // A long ancestral extension projects words near the beginning
+        // of this protein far down the profile.
+        let mut state = 42u32;
+        let aa: Vec<_> = (0..160)
+            .map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                ((state >> 8) % 20) as u8
+            })
+            .collect();
+        let matrix: Vec<_> = aa
+            .iter()
+            .map(|&residue| {
+                let mut row = [-32; 20];
+                row[residue as usize] = 16;
+                row
+            })
+            .collect();
+        let scan = |words: &[(usize, usize)], query: &[u8], floor| {
+            let mut ancestor = vec![20; 3 * aa.len()];
+            for &(start, end) in words {
+                let offset = 2 * aa.len();
+                ancestor[offset + start..offset + end].copy_from_slice(&aa[start..end]);
+            }
+            let mut seeds = Vec::new();
+            index::Seed::append(&mut seeds, 0, aa.len(), &ancestor);
+            seeds.sort_unstable();
+            let marker = Marker::new("m".into(), matrix.clone(), 200, floor);
+            let index = Index::new(
+                "toy_odb12.2".into(),
+                "2026-01-01".into(),
+                vec![marker],
+                seeds,
+            )
+            .unwrap();
+            let mut hits = Vec::new();
+            Search::default().orf(&index, query, 0, &mut hits);
+            hits.into_iter().map(|(h, _)| h).collect::<Vec<_>>()
+        };
+        let dense = [(0, 48)];
+        let sparse = [(0, 6), (72, 78)];
+        let maximum = 16 * aa.len() as i32;
+        for words in [&dense[..], &sparse[..]] {
+            let hits = scan(words, &aa, maximum);
+            assert_eq!(hits.len(), 1);
+            assert!(hits[0].complete);
+            assert_eq!((hits[0].aligned, hits[0].score), (aa.len(), maximum));
+            assert!(scan(words, &aa, maximum + 1).is_empty());
+            assert!(scan(words, &aa[..100], 1).is_empty());
+            // The two anchors survive, but an unrelated tail cannot
+            // complete a partial domain, even on a long enough ORF.
+            let mut partial = aa.clone();
+            partial[100..].fill(0);
+            assert!(scan(words, &partial, 1).is_empty());
+        }
+        assert!(scan(&[(0, 6)], &aa, 1).is_empty());
+        assert!(scan(&[(0, 7)], &aa, 1).is_empty());
+    }
+
+    #[test]
+    fn retry_needs_ordered_profile_matches_within_the_feasible_band() {
+        let mut matrix = vec![[-32; 20]; 140];
+        // With 128 possible steps between window starts, probes begin
+        // at rows 8, 24, 40, ... . Give just two probes positive evidence.
+        for row in &mut matrix[40..52] {
+            row[0] = 16;
+        }
+        for row in &mut matrix[56..68] {
+            row[1] = 16;
+        }
+        let marker = Marker::new("m".into(), matrix, 140, 1);
+        let mut aa = vec![20; 140];
+        aa[40..52].fill(0);
+        assert_eq!(marker.retry_band(&aa, 0, None), None);
+        aa[56..68].fill(1);
+        // At least 112 pairs must fit, leaving 28 unpaired on either side.
+        assert_eq!(marker.retry_band(&aa, 0, None), Some((0, 28)));
+        assert_eq!(marker.retry_band(&aa, 200, None), None);
+        // Both anchors on the original diagonal are already accounted for.
+        assert_eq!(marker.retry_band(&aa, 0, Some(10)), None);
+        assert_eq!(marker.retry_band(&aa, 80, Some(10)), Some((0, 28)));
+        aa[40..52].fill(1);
+        aa[56..68].fill(0);
+        assert_eq!(marker.retry_band(&aa, 0, None), None);
+    }
 
     #[test]
     fn encoded_codons_match_internal_translation_for_every_code() {
