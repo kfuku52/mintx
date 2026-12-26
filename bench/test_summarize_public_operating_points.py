@@ -247,6 +247,77 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             self.assertIn("mintx_adaptive:component_density", result.stderr)
             self.assertIn("remap_density_ge_baseline=false", result.stderr)
 
+    def test_included_baseline_alone_cannot_satisfy_gate(self) -> None:
+        baseline = public_row("D", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1")
+        winner = public_row("D", "mintx", "winner", "9", "90", "500", "0.6", "2")
+        for rows, args in [
+            ([baseline], []),
+            ([baseline, winner], ["--candidate-tool", "other"]),
+        ]:
+            with self.subTest(args=args):
+                result, report = run_summary_cli(
+                    rows, "--include-baseline", "--require-all-core-win", *args
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("no public operating-point candidate rows were emitted", result.stderr)
+                self.assertEqual([row["tool_label"] for row in report], ["rnaspades"])
+
+    def test_included_baseline_cannot_displace_losing_candidate(self) -> None:
+        result, report = run_summary_cli(
+            [
+                public_row("D", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+                public_row("D", "mintx", "loss", "9", "90", "500", "0.6", "0.9"),
+            ],
+            "--include-baseline",
+            "--top-per-group", "1",
+            "--require-all-core-win",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("D loss", result.stderr)
+        self.assertIn("remap_density_ge_baseline=false", result.stderr)
+        self.assertCountEqual(
+            [(row["tool_label"], row["core_win_count"]) for row in report],
+            [("loss", "3"), ("rnaspades", "4")],
+        )
+
+    def test_included_baseline_is_extra_even_when_tied_with_winner(self) -> None:
+        report = run_summary(
+            [
+                public_row("D", "ref", "ref:first", "10", "100", "500", "0.5", "1"),
+                public_row("D", "ref", "ref:other", "8", "80", "500", "0.7", "2"),
+                public_row("D", "mintx", "winner", "9", "90", "500", "0.5", "1"),
+            ],
+            "--baseline-label", "ref",
+            "--include-baseline",
+            "--top-per-group", "1",
+            "--require-all-core-win",
+        )
+        self.assertCountEqual(
+            [(row["tool_label"], row["baseline_label"]) for row in report],
+            [("winner", "ref:first"), ("ref:first", "ref:first")],
+        )
+
+    def test_filter_and_top_apply_only_to_candidates_across_groups(self) -> None:
+        report = run_summary(
+            [
+                public_row("A", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+                public_row("A", "other", "excluded", "9", "90", "500", "0.7", "3"),
+                public_row("A", "mintx", "loss", "11", "90", "500", "0.5", "1"),
+                public_row("A", "mintx", "winner", "9", "90", "500", "0.6", "2"),
+                public_row("B", "rnaspades", "rnaspades", "10", "100", "500", "0.5", ""),
+                public_row("B", "other", "excluded", "9", "90", "500", "0.7", "3"),
+                public_row("C", "mintx", "unmatched", "9", "90", "500", "0.6", "2"),
+            ],
+            "--include-baseline",
+            "--candidate-tool", "mintx",
+            "--top-per-group", "1",
+            "--require-all-core-win",
+        )
+        self.assertCountEqual(
+            [(row["dataset"], row["tool_label"], row["all_core_win"]) for row in report],
+            [("A", "winner", "true"), ("A", "rnaspades", "true"), ("B", "rnaspades", "false")],
+        )
+
     def test_top_per_group_keeps_best_candidate_after_duplicate_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -372,16 +443,24 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
 
 
 def run_summary(rows: list[dict[str, str]], *args: str) -> list[dict[str, str]]:
+    result, report = run_summary_cli(rows, *args)
+    result.check_returncode()
+    return report
+
+
+def run_summary_cli(
+    rows: list[dict[str, str]], *args: str
+) -> tuple[subprocess.CompletedProcess[str], list[dict[str, str]]]:
     with tempfile.TemporaryDirectory() as tmp:
         summary = Path(tmp) / "public.tsv"
         out = Path(tmp) / "deltas.tsv"
         write_tsv(summary, rows)
-        subprocess.run(
+        result = subprocess.run(
             [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out), *args],
-            check=True,
-            stdout=subprocess.PIPE,
+            capture_output=True,
+            text=True,
         )
-        return read_tsv(out)
+        return result, read_tsv(out)
 
 
 def public_row(

@@ -211,15 +211,19 @@ def main() -> int:
     parser.add_argument(
         "--include-baseline",
         action="store_true",
-        help="also emit the baseline row paired against itself",
+        help=(
+            "also emit the selected baseline paired with itself once per matched group, "
+            "even with no candidates. This row is excluded from --candidate-tool "
+            "filtering, ranking, --top-per-group and --require-all-core-win"
+        ),
     )
     parser.add_argument(
         "--require-all-core-win",
         action="store_true",
         help=(
-            "return non-zero unless every emitted candidate beats or matches the "
-            "baseline on remap and remap density while also being faster and "
-            "lower-RSS; useful with --top-per-group 1"
+            "return non-zero if the report emits no candidates or if any emitted "
+            "candidate fails to match or beat the baseline on remap, remap density, "
+            "runtime or peak RSS"
         ),
     )
     args = parser.parse_args()
@@ -306,19 +310,21 @@ def summarize_pairs(
         baseline = select_baseline(identity_rows, baseline_label)
         if baseline is None:
             continue
-        group_rows: list[dict[str, str]] = []
+        candidates: list[dict[str, str]] = []
         for row in identity_rows:
             if row_status(row) != "ok":
                 continue
-            if baseline_match(row, baseline_label) and not include_baseline:
+            if baseline_match(row, baseline_label):
                 continue
             if candidate_tools and row.get("tool", "") not in candidate_tools:
                 continue
-            group_rows.append(pair_row(row, baseline))
-        group_rows.sort(key=pair_rank_key)
+            candidates.append(pair_row(row, baseline))
+        candidates.sort(key=pair_rank_key)
         if top_per_group > 0:
-            group_rows = group_rows[:top_per_group]
-        out.extend(group_rows)
+            candidates = candidates[:top_per_group]
+        out.extend(candidates)
+        if include_baseline:
+            out.append(pair_row(baseline, baseline))
     return sorted(out, key=global_rank_key)
 
 
@@ -487,11 +493,17 @@ def bool_text(value: bool | None) -> str:
     return "true" if value else "false"
 
 
+def is_baseline_pair(row: dict[str, str]) -> bool:
+    # Labels are unique within each group after collapse_duplicate_labels.
+    return row["tool_label"] == row["baseline_label"]
+
+
 def core_win_failures(rows: list[dict[str, str]]) -> list[str]:
-    if not rows:
+    candidates = [row for row in rows if not is_baseline_pair(row)]
+    if not candidates:
         return ["no public operating-point candidate rows were emitted"]
     failures = []
-    for row in rows:
+    for row in candidates:
         if row.get("all_core_win") == "true":
             continue
         group = (
@@ -517,7 +529,10 @@ def descending_delta_key(value: str | None) -> float:
     return -delta if delta is not None else math.inf
 
 
-def pair_rank_key(row: dict[str, str]) -> tuple[int, int, float, float, str]:
+PairRank = tuple[int, int, float, float, str]
+
+
+def pair_rank_key(row: dict[str, str]) -> PairRank:
     all_core = 0 if row.get("all_core_win") == "true" else 1
     core_count = -(int(row.get("core_win_count") or 0))
     remap_density_delta = descending_delta_key(row.get("remap_per_assembly_mbase_delta_vs_baseline"))
@@ -525,8 +540,10 @@ def pair_rank_key(row: dict[str, str]) -> tuple[int, int, float, float, str]:
     return (all_core, core_count, remap_density_delta, remap_delta, row.get("tool_label", ""))
 
 
-def global_rank_key(row: dict[str, str]) -> tuple[str, str, int, int, float, float, str]:
-    return (row.get("dataset", ""), row.get("accession", ""), *pair_rank_key(row))
+def global_rank_key(row: dict[str, str]) -> tuple[str, str, bool, PairRank | tuple[()]]:
+    baseline = is_baseline_pair(row)
+    rank = () if baseline else pair_rank_key(row)
+    return (row.get("dataset", ""), row.get("accession", ""), baseline, rank)
 
 
 def format_number(value: float) -> str:
