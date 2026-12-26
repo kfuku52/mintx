@@ -356,13 +356,18 @@ fn run_cache<'a>(requested: &Path, run: &'a accession::Resolved) -> Option<&'a P
     run.path.parent()
 }
 
+fn validate_cache_outputs(cache: &Path, outputs: &[(&str, Option<&Path>)]) -> Result<()> {
+    mintx_io::paths::validate_paths(&[("run cache", Some(cache))], outputs, None)
+        .context("keep result paths and their aliases outside the run cache")
+}
+
 fn validate_run_outputs(
     requested: &Path,
     run: &accession::Resolved,
     outputs: &[(&str, Option<&Path>)],
 ) -> Result<()> {
     if let Some(cache) = run_cache(requested, run) {
-        mintx_io::paths::validate_paths(&[("run cache", Some(cache))], outputs, None)?;
+        validate_cache_outputs(cache, outputs)?;
     }
     Ok(())
 }
@@ -406,7 +411,9 @@ fn main() -> Result<()> {
                 &outputs,
                 None,
             )?;
-            let reads = download.resolve_with_code(long.clone())?;
+            let reads = download
+                .plan_long(long.clone(), &outputs)?
+                .resolve(&download)?;
             validate_run_outputs(&long, &reads, &outputs)?;
             let code = genetic_code.or(reads.genetic_code).unwrap_or_default();
             let stats = mintx_v3::long::quant::quantify(
@@ -529,7 +536,9 @@ fn main() -> Result<()> {
                 &outputs,
                 None,
             )?;
-            let short = download.resolve(left.clone(), right, interleaved, trim_quality)?;
+            let short = download
+                .plan(left.clone(), right, interleaved, trim_quality, &outputs)?
+                .resolve(&download.common)?;
             validate_run_outputs(&left, &short, &outputs)?;
             let stats = mintx_v3::quant::quantify_with_settings(
                 &transcripts,

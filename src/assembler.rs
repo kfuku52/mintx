@@ -619,7 +619,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let long = args
         .long
         .clone()
-        .map(|path| download.plan_long(path))
+        .map(|path| download.plan_long(path, &outputs))
         .transpose()?;
     let short = args
         .left
@@ -630,6 +630,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
                 args.right.clone(),
                 args.interleaved,
                 args.trim_quality,
+                &outputs,
             )
         })
         .transpose()?;

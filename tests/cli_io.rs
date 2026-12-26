@@ -162,6 +162,47 @@ fn missing_parent_does_not_hide_a_directory_symlink() {
 }
 
 #[test]
+fn public_run_cache_conflicts_precede_creation_and_transfer() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("tx.fa"), b">tx\nACGT\n").unwrap();
+    fs::write(dir.join("out"), b"keep").unwrap();
+    for args in [
+        "assemble -i ERR42 --read-source ena --sra-cache cache -o cache/ena/ERR42/.lock",
+        "assemble -i err42 --read-source ena --sra-cache cache -o out --report cache/ena",
+        "assemble -i ERR42 --read-source sra --sra-cache cache -o cache/ERR42/report",
+        "assemble --long SRR12 --sra-cache cache -o out --long-evidence cache/SRR12/hits",
+        "assemble -i ERR42 --long SRR12 --read-source ena --sra-cache cache \
+         -o out --annotation-out cache/ena/ERR42/hits.tsv",
+        "assemble -i ERR42 --long SRR12 --read-source ena --sra-cache cache \
+         -o out --report cache/SRR12/report",
+        "quant -i ERR42 --read-source ena --transcripts tx.fa --sra-cache cache -o cache",
+        "quant -i err42 --read-source ena --transcripts tx.fa --sra-cache cache \
+         -o cache/other/../ena/ERR42/fit.tsv",
+        "quant -i ERR42 --transcripts tx.fa -o out --bootstraps 1 \
+         --bootstrap-out xdg/mintx/sra/ena/ERR42/boot.tsv",
+        "quant -i ERR42 --sra-lite --transcripts tx.fa -o xdg/mintx/sra/ERR42/.lock",
+        "long-quant --long DRR7 --transcripts tx.fa -o out --supported xdg/mintx/sra/DRR7/tx.fa",
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .env("MINTX_CURL", dir.join("no-network"))
+            .env("MINTX_VDB_LIBRARY", dir.join("no-vdb"))
+            .env("XDG_CACHE_HOME", dir.join("xdg"))
+            .args(args.split_ascii_whitespace())
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{args}");
+        assert!(err.contains("overlaps run cache"), "{args}: {err}");
+        assert!(!err.contains("MINTX_CURL"), "{args}: {err}");
+        assert!(!dir.join("cache").exists(), "{args}");
+        assert!(!dir.join("xdg").exists(), "{args}");
+        assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
+    }
+}
+
+#[test]
 fn cached_run_report_is_protected_without_annotation() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
@@ -194,6 +235,7 @@ fn cached_run_report_is_protected_without_annotation() {
         Command::new(env!("CARGO_BIN_EXE_mintx"))
             .current_dir(dir)
             .env("MINTX_CURL", dir.join("no-network"))
+            .env("MINTX_VDB_LIBRARY", dir.join("no-vdb"))
             .args([command, "-i", "ERR42"])
             .args(["--sra-cache", "sra", "--read-source", "ena"])
             .args(args)
@@ -212,8 +254,14 @@ fn cached_run_report_is_protected_without_annotation() {
         );
         assert_eq!(fs::read_to_string(dir.join(marker)).unwrap(), report);
         assert_eq!(fs::read(dir.join("old.fa")).unwrap(), b"previous assembly");
+        assert!(!cache.join(".lock").exists());
     }
 
+    for out in ["sra/ena/ERR420/fit.tsv", "sra/ERR42/fit.tsv"] {
+        let result = run("quant", &["--transcripts", "tx.fa", "-o", out]);
+        assert!(result.status.success(), "{result:?}");
+        assert!(dir.join(out).is_file());
+    }
     // The accession itself can name an unrelated results directory.
     let result = run("assemble", &["-l", "40", "-o", "ERR42/assembly.fa"]);
     assert!(result.status.success(), "{result:?}");
@@ -239,11 +287,14 @@ fn prefetch_outputs_are_checked_before_opening_the_archive() {
     fs::write(dir.join("tx.fa"), b">tx\nACGT\n").unwrap();
     for args in [
         "assemble --long SRR42 --long-evidence",
+        "assemble --long SRR42 -i ERR43 --read-source ena --report",
         "long-quant --long SRR42 --transcripts tx.fa --supported",
         "quant -i SRR42 --transcripts tx.fa --bootstraps 1 --bootstrap-out",
     ] {
         let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
             .current_dir(dir)
+            .env("MINTX_CURL", dir.join("no-network"))
+            .env("XDG_CACHE_HOME", dir.join("xdg"))
             .args(args.split_ascii_whitespace())
             .args(["SRR42/metadata", "-o", "result"])
             .output()
@@ -255,6 +306,7 @@ fn prefetch_outputs_are_checked_before_opening_the_archive() {
         );
         assert_eq!(fs::read(dir.join("SRR42/metadata")).unwrap(), b"original");
         assert!(!dir.join("result").exists());
+        assert!(!dir.join("xdg").exists());
     }
 }
 

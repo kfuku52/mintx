@@ -104,39 +104,35 @@ fn run_candidate(input: &Path) -> Result<Option<Run<'_>>> {
     }))
 }
 
-/// Classify each library once, deferring VDB, cache and network access.
+/// Select the source and its paths once, before either hybrid library transfers.
+pub(crate) struct RunCache {
+    root: PathBuf,
+    ena: Option<PathBuf>,
+    dir: PathBuf,
+}
+
 pub(crate) enum ReadPlan {
     Local(Resolved),
-    Public(String, ReadSource),
+    Public(String, RunCache),
 }
 
 impl ReadPlan {
     pub fn resolve(self, download: &Download) -> Result<Resolved> {
         match self {
             Self::Local(reads) => Ok(reads),
-            Self::Public(run, source) => download.resolve_run(&run, source),
+            Self::Public(run, cache) => download.resolve_run(&run, &cache),
         }
     }
 }
 
 impl ShortDownload {
-    pub fn resolve(
-        &self,
-        input: PathBuf,
-        right: Option<PathBuf>,
-        interleaved: bool,
-        trim_quality: bool,
-    ) -> Result<Resolved> {
-        self.plan(input, right, interleaved, trim_quality)?
-            .resolve(&self.common)
-    }
-
     pub fn plan(
         &self,
         input: PathBuf,
         right: Option<PathBuf>,
         interleaved: bool,
         trim_quality: bool,
+        outputs: &[(&str, Option<&Path>)],
     ) -> Result<ReadPlan> {
         let Some(run) = run_candidate(&input)? else {
             return Ok(ReadPlan::Local(Resolved {
@@ -156,23 +152,24 @@ impl ShortDownload {
             !self.common.sra_lite || self.read_source != ReadSource::Ena,
             "--sra-lite cannot be combined with --read-source ena"
         );
-        self.common.plan_run(run, self.read_source)
+        self.common.plan_run(run, self.read_source, outputs)
     }
 }
 
 impl Download {
-    pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
-        self.plan_long(input)?.resolve(self)
-    }
-
-    pub fn plan_long(&self, input: PathBuf) -> Result<ReadPlan> {
+    pub fn plan_long(&self, input: PathBuf, outputs: &[(&str, Option<&Path>)]) -> Result<ReadPlan> {
         match run_candidate(&input)? {
-            Some(run) => self.plan_run(run, ReadSource::Sra),
+            Some(run) => self.plan_run(run, ReadSource::Sra, outputs),
             None => Ok(ReadPlan::Local(Resolved::local(input))),
         }
     }
 
-    fn plan_run(&self, candidate: Run<'_>, source: ReadSource) -> Result<ReadPlan> {
+    fn plan_run(
+        &self,
+        candidate: Run<'_>,
+        source: ReadSource,
+        outputs: &[(&str, Option<&Path>)],
+    ) -> Result<ReadPlan> {
         let run = candidate.name.as_str();
         if let (None, Some(input)) = (&self.sra_cache, candidate.directory) {
             // Accept the directory layout produced by prefetch.
@@ -182,19 +179,15 @@ impl Download {
                 "missing {} in local run directory",
                 archive.display()
             );
+            crate::validate_cache_outputs(input, outputs)?;
             return Ok(ReadPlan::Local(Resolved::local(archive)));
         }
-        Ok(ReadPlan::Public(candidate.name, source))
-    }
 
-    fn resolve_run(&self, run: &str, source: ReadSource) -> Result<Resolved> {
+        // Only auto needs VDB discovery to identify the cache to protect.
         let use_ena = match source {
             ReadSource::Ena => true,
             ReadSource::Auto if !self.sra_lite => mintx_io::reads::check_vdb().is_err(),
-            _ => {
-                mintx_io::reads::check_vdb()?;
-                false
-            }
+            _ => false,
         };
         let root = self
             .sra_cache
@@ -207,21 +200,30 @@ impl Download {
                     .map(|p| p.join("mintx/sra"))
             })
             .context("set --sra-cache to a writable directory")?;
-        fs::create_dir_all(&root)?;
-        let root = if use_ena {
-            let subdir = root.join("ena");
-            private_dir(&subdir)?;
-            subdir
+        let ena = use_ena.then(|| root.join("ena"));
+        let dir = ena.as_ref().unwrap_or(&root).join(run);
+        crate::validate_cache_outputs(&dir, outputs)?;
+        Ok(ReadPlan::Public(
+            candidate.name,
+            RunCache { root, ena, dir },
+        ))
+    }
+
+    fn resolve_run(&self, run: &str, cache: &RunCache) -> Result<Resolved> {
+        if cache.ena.is_none() {
+            mintx_io::reads::check_vdb()?;
+        }
+        fs::create_dir_all(&cache.root)?;
+        if let Some(ena) = &cache.ena {
+            private_dir(ena)?;
+        }
+        let dir = &cache.dir;
+        private_dir(dir)?;
+        let _lock = lock_run(dir, run)?;
+        if cache.ena.is_some() {
+            ena::fetch(dir, run)
         } else {
-            root
-        };
-        let dir = root.join(run);
-        private_dir(&dir)?;
-        let _lock = lock_run(&dir, run)?;
-        if use_ena {
-            ena::fetch(&dir, run)
-        } else {
-            self.fetch(&dir, run)
+            self.fetch(dir, run)
         }
         .with_context(|| format!("could not obtain {run} in {}", dir.display()))
     }
