@@ -29,7 +29,11 @@ class ReportStdoutTest(unittest.TestCase):
         self.addCleanup(os.close, writer)
         readonly = os.open(os.devnull, os.O_RDONLY)
         self.addCleanup(os.close, readonly)
-        self.modes = list(product([("closed pipe", writer), ("read-only", readonly)], (False, True)))
+        self.stdout_fds = {"closed pipe": writer, "read-only": readonly}
+        self.modes = list(product(self.stdout_fds, (False, True)))
+        self.modes.append(("closed stream", False))
+        if os.name == "posix":
+            self.modes.append(("absent fd", False))
 
     def commands(self, label):
         (self.root / "cycle.tsv").write_bytes(f"cycle\n{label}\n".encode())
@@ -42,10 +46,21 @@ class ReportStdoutTest(unittest.TestCase):
             "render_cycle_comparison": ("cycle.tsv",),
         }
 
-    def cli(self, tool, args, stdout=subprocess.PIPE, unbuffered=False):
+    def cli(self, tool, args, mode=None, unbuffered=False):
         script = Path(__file__).with_name(tool + ".py")
+        command = [sys.executable, "-B", script, *args]
+        if mode == "absent fd":
+            command = ["/bin/sh", "-c", 'exec "$@" 1>&-', "sh", *command]
+        elif mode == "closed stream":
+            command[2:2] = ["-c", """
+import os, runpy, sys
+sys.argv.pop(0)
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+sys.stdout.close()
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""]
         return subprocess.run(
-            [sys.executable, "-B", script, *args], cwd=self.root, stdout=stdout,
+            command, cwd=self.root, stdout=self.stdout_fds.get(mode, subprocess.PIPE),
             stderr=subprocess.PIPE, timeout=5,
             env={**os.environ, "PYTHONIOENCODING": "ascii:strict", "PYTHONUNBUFFERED": "1" if unbuffered else ""},
         )
@@ -65,9 +80,9 @@ class ReportStdoutTest(unittest.TestCase):
             label = "x" * size
             for tool, args in self.commands(label).items():
                 self.assertIn(label.encode(), self.control(tool, args))
-                for (name, fd), unbuffered in self.modes:
+                for name, unbuffered in self.modes:
                     with self.subTest(tool=tool, size=size, stdout=name, unbuffered=unbuffered):
-                        self.assert_stdout_failure(self.cli(tool, args, fd, unbuffered))
+                        self.assert_stdout_failure(self.cli(tool, args, name, unbuffered))
 
     def test_saved_reports_survive_failed_path_announcement(self):
         for tool, args in self.commands("A").items():
@@ -78,10 +93,10 @@ class ReportStdoutTest(unittest.TestCase):
             self.assertEqual(self.control(tool, command), b"" if silent else announcement)
             expected = out.read_bytes()
             self.assertTrue(expected.endswith(b"\n"))
-            for (name, fd), unbuffered in self.modes:
+            for name, unbuffered in self.modes:
                 with self.subTest(tool=tool, stdout=name, unbuffered=unbuffered):
                     out.write_bytes(b"old")
-                    result = self.cli(tool, command, fd, unbuffered)
+                    result = self.cli(tool, command, name, unbuffered)
                     if silent:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(result.stderr, b"")
@@ -111,6 +126,9 @@ class ReportStdoutTest(unittest.TestCase):
 
         with redirect_stdout(stream), self.assertRaisesRegex(OSError, "input failed"):
             write_lf_tsv(stream, ["key"], rows())
+        stream.close()
+        with self.assertRaises(ValueError):
+            write_lf_tsv(stream, ["key"], [])
         with open(os.devnull, "r") as other, self.assertRaises(io.UnsupportedOperation):
             write_lf_tsv(other, ["key"], [])
 
