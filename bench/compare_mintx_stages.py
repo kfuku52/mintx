@@ -29,9 +29,9 @@ import threading
 import time
 
 if __package__:
-    from .mintx_metrics import _file_path
+    from .mintx_metrics import _file_path, _regular_input_opener
 else:
-    from mintx_metrics import _file_path
+    from mintx_metrics import _file_path, _regular_input_opener
 
 STAGES = ("build", "simplify", "compact", "inference")
 POLL_SECONDS = 0.05
@@ -48,7 +48,7 @@ def _regular_file_stat(path: Path) -> os.stat_result:
 def sha256(path: Path) -> str:
     _regular_file_stat(path)
     digest = hashlib.sha256()
-    with path.open("rb") as source:
+    with open(path, "rb", opener=_regular_input_opener) as source:
         for chunk in iter(lambda: source.read(MIB), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -139,7 +139,8 @@ def measure(command: list[str], cwd: Path, warmup: bool) -> tuple[dict, list]:
 def _read_report(path: Path) -> tuple[dict[str, str], dict[str, int]]:
     _regular_file_stat(path)
     try:
-        lines = path.read_text(encoding="utf-8-sig").splitlines()
+        with open(path, encoding="utf-8-sig", opener=_regular_input_opener) as source:
+            lines = source.read().splitlines()
     except UnicodeDecodeError as error:
         raise ValueError(f"{path}: {error}") from error
     report = {}
