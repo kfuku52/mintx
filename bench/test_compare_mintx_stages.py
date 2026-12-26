@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -221,3 +222,108 @@ pathlib.Path('report.tsv').write_text('build_ms\\t{build}\\nsimplify_ms\\t0\\nco
             self.assertEqual(stages.resident_kib(42), 164)
         with patch.object(Path, "read_bytes", side_effect=ProcessLookupError):
             self.assertIsNone(stages.resident_kib(42))
+
+
+class CompareStagesCliTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.launches = self.root / "launches"
+        self.paths = {"--baseline": self.root / "A", "--candidate": self.root / "B",
+                      "-1": self.root / "left.fq", "-2": self.root / "right.fq"}
+        self.paths["-1"].write_bytes(b"left")
+        self.paths["-2"].write_bytes(b"right")
+        self.write_binary("A")
+        self.write_binary("B")
+
+    def write_binary(self, label, suffix=""):
+        binary = self.root / label
+        binary.write_text(f"""#!{sys.executable}
+import os
+from pathlib import Path
+with open({str(self.launches)!r}, "a") as log:
+    log.write({label!r})
+Path("report.tsv").write_text({REPORT!r})
+for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
+    Path(name).write_bytes(b"constant")
+{suffix}
+""")
+        binary.chmod(0o700)
+
+    def cli(self, paths=None):
+        self.launches.write_text("")
+        args = [arg for item in (paths or self.paths).items() for arg in item]
+        return subprocess.run(
+            [sys.executable, stages.__file__, *args, "--order", "ABBA"],
+            capture_output=True, text=True, timeout=5,
+        )
+
+    def assert_failure(self, result, launches, *details):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertNotIn("Traceback", result.stderr)
+        for detail in details:
+            self.assertIn(detail, result.stderr)
+        self.assertEqual(self.launches.read_text(), launches)
+
+    def test_invalid_candidate_stops_before_any_hash(self):
+        with patch.object(stages, "sha256", side_effect=AssertionError("unexpected hash")):
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                stages.compare(self.paths["--baseline"], self.root, self.paths["-1"], None, 1, "ABBA")
+
+    def test_fifo_in_each_user_path_prevents_launch(self):
+        fifo = self.root / "blocked.pipe"
+        os.mkfifo(fifo, 0o700)
+        for option in self.paths:
+            with self.subTest(option=option):
+                result = self.cli(self.paths | {option: fifo})
+                self.assert_failure(result, "", "regular file", str(fifo))
+
+    def test_fifo_in_each_child_file(self):
+        for name in ("report.tsv", "transcripts.fa", "graph.gfa", "confidence.tsv"):
+            with self.subTest(name=name):
+                self.write_binary("A", f"Path({name!r}).unlink()\nos.mkfifo({name!r})")
+                self.assert_failure(self.cli(), "A", "regular file", name)
+
+    def test_invalid_candidate_prevents_launch(self):
+        candidate = self.paths["--candidate"]
+        candidate.chmod(0o600)
+        self.assert_failure(self.cli(), "", str(candidate), "executable")
+        candidate.unlink()
+        self.assert_failure(self.cli(), "", str(candidate))
+        candidate.symlink_to(candidate)
+        self.assert_failure(self.cli(), "", str(candidate))
+
+    def test_child_failure_context(self):
+        for suffix, details in [
+            ('Path("confidence.tsv").unlink()', ("confidence.tsv",)),
+            ('Path("report.tsv").write_text("build_ms\\tbad\\n")',
+             ("report.tsv line 1", "build_ms", "nonnegative integer")),
+            ('Path("report.tsv").write_bytes(b"\\xff")', ("report.tsv", "decode")),
+            ('Path("graph.gfa").write_bytes(b"changed")', ("mismatch at run 2 (b)",)),
+            ('with open("report.tsv", "a") as f: f.write("note\\tchanged\\n")', ("mismatch at run 2 (b)",)),
+            ("raise SystemExit(8)", (str(self.paths["--candidate"]), "exit status 8")),
+        ]:
+            with self.subTest(suffix=suffix):
+                self.write_binary("B", suffix)
+                self.assert_failure(self.cli(), "AB", *details)
+
+    def test_abba_with_symlinks_to_regular_files(self):
+        links = {}
+        for option, path in self.paths.items():
+            links[option] = path.with_suffix(".link")
+            links[option].symlink_to(path)
+        result = self.cli(links)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.launches.read_text(), "ABABBA")
+        data = json.loads(result.stdout)
+        self.assertEqual(data["inputs"], [hashlib.sha256(b).hexdigest() for b in (b"left", b"right")])
+        self.assertEqual(data["binaries"], {
+            label: hashlib.sha256((self.root / label).read_bytes()).hexdigest() for label in "AB"
+        })
+        self.assertEqual(data["outputs"], {
+            "sha256": {name: hashlib.sha256(b"constant").hexdigest()
+                       for name in ("transcripts.fa", "graph.gfa", "confidence.tsv")},
+            "report": {"output_records": "01"},
+        })
+        self.assertEqual([r["build"] for r in data["runs"]], list("ABABBA"))
+        self.assertEqual([r["warmup"] for r in data["runs"]], [True, True] + [False] * 4)

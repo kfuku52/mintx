@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Compare two MinTx builds on one input. Write one JSON result to stdout.
 
+Inputs and executables must be regular files (or symlinks to them). They are
+hashed once and reused for every run. The report and hashed outputs must
+also be regular files. Named pipes (FIFOs) are unsupported.
+
 Only warmups sample RSS. Stage membership is approximate: the four report
 durations start after configuration checks, while sampling starts at launch.
 Do not attribute startup, final selection or file publishing to a stage.
@@ -13,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import stat
 import subprocess
 import sys
 import tempfile
@@ -24,7 +29,15 @@ POLL_SECONDS = 0.05
 MIB = 1024 * 1024
 
 
+def _regular_file_stat(path: Path) -> os.stat_result:
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"expected a regular file: {path}")
+    return info
+
+
 def sha256(path: Path) -> str:
+    _regular_file_stat(path)
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(MIB), b""):
@@ -33,7 +46,7 @@ def sha256(path: Path) -> str:
 
 
 def _file_identity(path: Path) -> tuple[int, ...]:
-    info = path.stat()
+    info = _regular_file_stat(path)
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
@@ -115,9 +128,14 @@ def measure(command: list[str], cwd: Path, warmup: bool) -> tuple[dict, list]:
 
 
 def _read_report(path: Path) -> tuple[dict[str, str], dict[str, int]]:
+    _regular_file_stat(path)
+    try:
+        lines = path.read_text().splitlines()
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
     report = {}
     times = {}
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         where = f"{path.name} line {number}"
         field, separator, value = line.partition("\t")
         if not field or field != field.strip():
@@ -184,7 +202,15 @@ def compare(baseline: Path, candidate: Path, left: Path, right: Path | None, thr
     return result
 
 
-def main():
+def _resolve_file(path: Path, *, executable: bool = False) -> Path:
+    # Check the supplied path before resolving it so errors identify the argument.
+    _regular_file_stat(path)
+    if executable and not os.access(path, os.X_OK):
+        raise PermissionError(f"file is not executable: {path}")
+    return path.resolve()
+
+
+def main(*, check_executables: bool = False):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
@@ -197,10 +223,15 @@ def main():
         parser.error("resource measurements require Linux or macOS")
     if args.threads <= 0:
         parser.error("threads must be positive")
-    result = compare(args.baseline.resolve(), args.candidate.resolve(), args.left.resolve(),
-                     args.right.resolve() if args.right else None, args.threads, args.order)
+    result = compare(_resolve_file(args.baseline, executable=check_executables),
+                     _resolve_file(args.candidate, executable=check_executables),
+                     _resolve_file(args.left), _resolve_file(args.right) if args.right else None,
+                     args.threads, args.order)
     print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main(check_executables=True)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(f"{Path(sys.argv[0]).name}: error: {error}")
