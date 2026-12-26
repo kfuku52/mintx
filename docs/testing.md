@@ -144,6 +144,13 @@ With `count>=10` instead, the command writes `delta.tsv` with status
 key or malformed header stops the command before it creates or changes
 `delta.tsv`.
 
+Every occurrence of `--eval-metric`, `--report-metric`, `--summary-metric`,
+`--require-eval-nonnegative`, `--require-eval-nonincreasing` or
+`summarize_mintx_report_sum_groups.py`'s `--metric` needs a nonempty name.
+An empty name (`--eval-metric ''` or `--metric=`) causes exit 2 without
+writing to stdout or `--out`. Whitespace is significant, and `KEY=` still
+matches an empty value.
+
 Write TSV and Markdown cycle reports together.
 
 ```bash

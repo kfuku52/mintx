@@ -141,6 +141,41 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(result.stderr, "summary filter groups contain no candidate_delta_gate values\n")
             self.assertFalse((root / "results").exists())
 
+    def test_empty_metric_names_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("base.tsv", "new.tsv"):
+                write_summary_tsv(root / name, [{"eval_": "1", "report_": "2", "count": "3"}])
+            out = root / "delta.tsv"
+            for option in (
+                "--eval-metric", "--report-metric", "--summary-metric",
+                "--require-eval-nonnegative", "--require-eval-nonincreasing",
+            ):
+                for args in ((option, ""), (option, "count", f"{option}=")):
+                    with self.subTest(args=args):
+                        out.write_bytes(b"keep")
+                        result = self.invoke_cli(root, *SUMMARY_ARGS, "--out", str(out), *args)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"argument {option}: metric name must not be empty", result.stderr)
+                        self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_metric_names_preserve_whitespace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("base.tsv", "new.tsv"):
+                write_summary_tsv(root / name, [{"eval_ ": "1", "report_ ": "2", " padded ": "3"}])
+            result = self.invoke_cli(
+                root, *SUMMARY_ARGS, "--eval-metric", " ", "--report-metric= ", "--summary-metric", " padded ",
+                "--require-eval-nonnegative= ", "--require-eval-nonincreasing", " ",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = csv.DictReader(io.StringIO(result.stdout), delimiter="\t")
+            self.assertEqual(
+                [(r["source"], r["metric"], r["new"]) for r in rows if r["row_type"] == "summary_metric"],
+                [("eval", " ", "1"), ("report", " ", "2"), ("summary", " padded ", "3")],
+            )
+
     def test_valid_selections_share_metrics_and_gates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

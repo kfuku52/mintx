@@ -19,6 +19,7 @@ if __package__:
         _file_path,
         _file_path_string,
         _group_by_column,
+        _metric_key,
         format_threshold,
         preflight_report,
         print_output_path,
@@ -33,6 +34,7 @@ else:
         _file_path,
         _file_path_string,
         _group_by_column,
+        _metric_key,
         format_threshold,
         preflight_report,
         print_output_path,
@@ -86,6 +88,7 @@ def main() -> int:
     parser.add_argument(
         "--metric",
         action="append",
+        type=_metric_key,
         default=[],
         help="report metric to sum (repeatable)",
     )

@@ -43,6 +43,35 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             self.assertEqual(result.stderr, "")
             return read_tsv(out)
 
+    def test_empty_metric_names_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            write_tsv(summary, [{"report_": "1", "report_count": "2"}])
+            for args in (("--metric", ""), ("--metric", "count", "--metric=")):
+                with self.subTest(args=args):
+                    out.write_bytes(b"keep")
+                    result = subprocess.run(
+                        [
+                            sys.executable, str(SCRIPT), "--summary", str(summary),
+                            "--out", str(out), "--require-passing-group", *args,
+                        ],
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("argument --metric: metric name must not be empty", result.stderr)
+                    self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_metric_names_preserve_whitespace(self) -> None:
+        rows = self.summarize(
+            [{"report_": "1", "report_ ": "2", "report_ padded ": "3", "tag": ""}],
+            "--metric", "report_", "--metric= ", "--metric", " padded ", "--filter", "tag=",
+        )
+        self.assertCountEqual(
+            [(row["metric"], row["sum"]) for row in rows],
+            [("report_", "1"), (" ", "2"), (" padded ", "3")],
+        )
+
     def test_count_gate_requires_numeric_rows_and_a_finite_sum(self) -> None:
         for values, numeric, nonzero, total, passes in (
             (["2", "3"], "2", "2", "5", True),
