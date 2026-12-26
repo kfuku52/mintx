@@ -7,7 +7,7 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::http;
+use crate::http::{self, regular_metadata as cache_metadata};
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Subcommand, ValueEnum};
 use flate2::read::MultiGzDecoder;
@@ -597,20 +597,6 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
     })
 }
 
-fn cache_metadata(path: &Path) -> Result<Option<Metadata>> {
-    if http::regular_size(path)?.is_none() {
-        return Ok(None);
-    }
-    let metadata = symlink_metadata(path)
-        .with_context(|| format!("failed to inspect Swiss-Prot cache file {}", path.display()))?;
-    ensure!(
-        metadata.is_file(),
-        "not a regular cache file: {}",
-        path.display()
-    );
-    Ok(Some(metadata))
-}
-
 #[derive(PartialEq, Eq)]
 struct CacheIdentity {
     bytes: u64,
@@ -766,9 +752,6 @@ fn ensure_cached_fasta(
     let check_writes = |install_reason: Option<&str>| -> Result<()> {
         if let Some(reason) = install_reason {
             check_fasta_install(&paths.fasta_path, reason)?;
-            http::regular_size(&paths.fasta_path)?;
-            http::regular_size(&paths.manifest_path)?;
-            http::regular_size(stamp_path)?;
         }
         // Revalidating a cached FASTA writes only the stamp.
         if let Some(mirror) = local {
@@ -789,7 +772,7 @@ fn ensure_cached_fasta(
         Ok(())
     };
     let cached = cache_metadata(&paths.fasta_path)?;
-    let reason = if let Some(before) = &cached {
+    let (reason, previous_stamp) = if let Some(before) = &cached {
         let previous_stamp = cache_metadata(stamp_path)?;
         match validate_gzip_nonempty(&paths.fasta_path) {
             Ok(checked) => {
@@ -809,7 +792,7 @@ fn ensure_cached_fasta(
                 // mistake a changed cache entry for a file to repair.
                 recheck_cache_entry(&paths.fasta_path, Some(before))?;
                 recheck_cache_entry(stamp_path, previous_stamp.as_ref())?;
-                format!("{invalid}: {error:#}")
+                (format!("{invalid}: {error:#}"), previous_stamp)
             }
         }
     } else {
@@ -821,8 +804,9 @@ fn ensure_cached_fasta(
             options.auto_download,
             "{missing} and automatic DB download is disabled"
         );
-        missing
+        (missing, cache_metadata(stamp_path)?)
     };
+    let previous_manifest = cache_metadata(&paths.manifest_path)?;
     check_writes(Some(&reason))?;
     if cached.is_some() {
         eprintln!("mintx: {reason}, downloading again");
@@ -865,6 +849,9 @@ fn ensure_cached_fasta(
     // the whole installation before publishing even the manifest.
     verify_cache_lock(&lock, &paths.lock_path)?;
     check_writes(Some(&reason))?;
+    recheck_cache_entry(&paths.fasta_path, cached.as_ref())?;
+    recheck_cache_entry(&paths.manifest_path, previous_manifest.as_ref())?;
+    recheck_cache_entry(stamp_path, previous_stamp.as_ref())?;
     rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
     rename(&staged, &paths.fasta_path)?;
     let installed =

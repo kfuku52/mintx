@@ -18,13 +18,15 @@ MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.
 
 Secrets in paths remain visible. Reusing a cache leaves its existing manifest unchanged, so check older manifests before sharing them.
 
-When refreshing `gzip-verified-v1` for an existing FASTA, MinTx uses metadata from the file it opened for validation. Just before writing the stamp, it rechecks the held lock, the FASTA and the stamp destination. On Unix these checks include file identity and hard links. A detected change stops the refresh and leaves the cache entries in place. The stamp is a metadata shortcut. It cannot detect edits that preserve all checked metadata or prevent changes after the final check.
+For installation or repair, MinTx records the presence, size and modification time of `uniprot_sprot.fasta.gz`, `manifest.tsv` and `gzip-verified-v1` before downloading or copying the FASTA. On Unix it also checks device, inode, change time and hard links. After staging, MinTx rechecks the held lock, the DIAMOND index and all three destinations before the first rename. If a destination appears, disappears or changes, MinTx stops and leaves all three as found.
+
+When refreshing `gzip-verified-v1` for an existing FASTA, MinTx uses metadata from the file it opened for validation. It rechecks the held lock, FASTA and stamp destination before writing the stamp and ignores the manifest.
+
+Metadata checks cannot detect edits that preserve all checked fields or prevent changes between the final checks and renames.
 
 ## DIAMOND indexes
 
 MinTx downloads a missing or corrupt cached gzip FASTA only if `uniprot_sprot.dmnd` is absent or a plain empty file. This check runs even without `--diamond-db` because a later search could reuse an index built from a different FASTA. Any other entry, including a dangling or looping symlink or a link to an empty file, stops the download and leaves the cache files unchanged. Use `--db-dir` to select a fresh directory.
-
-After staging a download or local copy, MinTx rechecks the index, cache lock and all three destinations before publishing the manifest, FASTA or verification stamp. On Unix it also checks that the lock path still names the held file. A conflict leaves the existing entries in place.
 
 `mintx db ensure swissprot --diamond-db` and DIAMOND annotation reuse `uniprot_sprot.dmnd` beside the FASTA if it is a non-empty regular file or a symbolic link to one. MinTx builds a missing index and rebuilds a plain empty file. It leaves directories, special files and links to missing, empty or non-regular targets in place and reports an error. MinTx publishes the staged `diamond makedb` output only if the file itself is regular and non-empty. Staged symbolic links are rejected.
 
