@@ -16,8 +16,10 @@ from unittest import mock
 
 if __package__:
     from . import compare_mintx_runs as compare
+    from .mintx_metrics import write_report_tsv
 else:
     import compare_mintx_runs as compare
+    from mintx_metrics import write_report_tsv
 
 
 SCRIPT = Path(__file__).with_name("compare_mintx_runs.py")
@@ -158,6 +160,32 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(read_tsv(out), expected)
             for path, original in inputs.items():
                 self.assertEqual(path.read_bytes(), original)
+
+    def test_unencodable_seed_preserves_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                (root / side).mkdir()
+                (root / side / "mintx.report.tsv").write_bytes(b"metric\tvalue\ncount\t3\nms\t4\n")
+            out = root / "report.tsv"
+            for previous in (None, b"previous comparison\n"):
+                with self.subTest(previous=previous):
+                    if previous is not None:
+                        out.write_bytes(previous)
+                    result = self.invoke_cli(
+                        root, "--base-pattern", "base", "--new-pattern", "new", "--variant", ".",
+                        "--seed", os.fsdecode(b"bad-\xff"), "--principal-file", "x",
+                        "--counter-key", "count", "--phase-key", "ms", "--out", out.name,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertIn(f"--out {out.name}", result.stderr)
+                    self.assertIn("utf-8", result.stderr)
+                    if previous is None:
+                        self.assertFalse(out.exists())
+                    else:
+                        self.assertEqual(out.read_bytes(), previous)
 
     def test_headerless_first_row_engine_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -719,6 +747,81 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(total["row_type"], "phase_total")
             self.assertEqual((total["base"], total["new"]), ("20", "8"))
             self.assertEqual(total["note"], "base_seen=2;new_seen=1;seeds=2")
+
+
+class WriteReportTsvTest(unittest.TestCase):
+    def test_late_row_errors_preserve_output(self) -> None:
+        def rows_with_error_after_rollover():
+            # The header and line endings push 1 MiB of data past the spool limit.
+            for _ in range(256):
+                yield {"value": "x" * 4096}
+            yield {"value": "\udcff"}
+
+        for previous in (None, b"keep\n"):
+            for rows, reason in (
+                (({"value": value} for value in ("first", "\udcff")), "utf-8"),
+                (rows_with_error_after_rollover(), "utf-8"),
+                (iter([{"value": "first"}, {"extra": "second"}]), "'extra'"),
+                (iter([{"value": "first"}, ("second",)]), "invalid TSV row"),
+                (csv.DictReader(["value", "first", '"unfinished'], strict=True), "unexpected end of data"),
+            ):
+                with self.subTest(previous=previous, rows=rows), tempfile.TemporaryDirectory() as tmp:
+                    out = Path(tmp) / "report.tsv"
+                    if previous is not None:
+                        out.write_bytes(previous)
+                    with self.assertRaises(SystemExit) as error:
+                        write_report_tsv(out, ["value"], rows)
+                    self.assertIn(f"--out {out}", str(error.exception))
+                    self.assertIn(reason, str(error.exception))
+                    if previous is None:
+                        self.assertFalse(out.exists())
+                    else:
+                        self.assertEqual(out.read_bytes(), previous)
+
+    def test_rechecks_destination_after_consuming_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report.tsv"
+
+            def rows():
+                yield {"value": "first"}
+                out.mkdir()
+
+            with self.assertRaises(SystemExit) as error:
+                write_report_tsv(out, ["value"], rows())
+            self.assertEqual(str(error.exception), f"--out {out} is not a regular file")
+
+    def test_writes_exact_bytes_through_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.tsv"
+            target.write_bytes(b"old" * 100)
+            alias = target.with_name("alias.tsv")
+            os.link(target, alias)
+            link = target.with_name("link.tsv")
+            link.symlink_to(alias.name)
+            rows = [{"name": "café\t1", "value": 'a"b\r\nc'}, {"name": "empty"}]
+            write_report_tsv(link, ["name", "value"], rows)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue(alias.samefile(target))
+            self.assertEqual(target.read_bytes(), b'name\tvalue\r\n"caf\xc3\xa9\t1"\t"a""b\r\nc"\r\nempty\t\r\n')
+
+    def test_large_one_shot_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "nested" / "report.tsv"
+            payload = "café" * 1024
+
+            def rows():
+                row = {"payload": payload}
+                for i in range(1024):
+                    row["index"] = str(i)
+                    yield row
+                self.assertFalse(out.parent.exists())
+
+            write_report_tsv(out, ["index", "payload"], rows())
+            with out.open("rb") as handle:
+                self.assertEqual(handle.readline(), b"index\tpayload\r\n")
+                for i in range(1024):
+                    self.assertEqual(handle.readline(), f"{i}\t{payload}\r\n".encode())
+                self.assertEqual(handle.read(1), b"")
 
 
 def write_report(run_dir: Path, text: str) -> Path:
