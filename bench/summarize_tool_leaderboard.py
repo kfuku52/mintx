@@ -4,16 +4,15 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import math
-import stat
 import statistics
+from collections.abc import Sequence
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, write_report_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, write_report_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
 
 
 IDENTITY_COLUMNS = [
@@ -150,6 +149,8 @@ def main() -> int:
         required=True,
         help=(
             "summary.tsv, summary.aggregate.tsv, panel_summary.tsv, or real_read_summary.tsv. "
+            "Use UTF-8 TSV (optional BOM) with unique nonblank headers and matching row widths. "
+            "The tool column is required. _summary_path is reserved. "
             "Repeat for multiple files. Each regular file counts once, even via symlinks or "
             "hard links. The first path is kept for provenance and all rows are included."
         ),
@@ -172,13 +173,19 @@ def main() -> int:
         "--label-column",
         action="append",
         default=[],
-        help="append this nonempty row column to the tool label, e.g. compare_variant; may be repeated",
+        help=(
+            "append nonempty values to the tool label, e.g. compare_variant. "
+            "Repeatable. Each column must appear in at least one summary."
+        ),
     )
     parser.add_argument(
         "--group-column",
         action="append",
         default=[],
-        help="override default identity columns used to pair tools; may be repeated",
+        help=(
+            "override default identity columns used to pair tools. "
+            "Repeatable. Each column must appear in every summary."
+        ),
     )
     parser.add_argument(
         "--metric",
@@ -195,7 +202,9 @@ def main() -> int:
     if conflict:
         raise SystemExit(conflict)
 
-    rows = read_inputs(args.summary)
+    rows = read_inputs(
+        args.summary, group_columns=args.group_column, label_columns=args.label_column
+    )
     if not rows:
         raise SystemExit("no input rows")
     quality_metric = select_quality_metric(rows, args.quality_metric)
@@ -208,24 +217,41 @@ def main() -> int:
     return 0
 
 
-def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
+def read_inputs(
+    paths: list[Path], *, group_columns: Sequence[str] = (), label_columns: Sequence[str] = ()
+) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     seen: set[tuple[int, int]] = set()
+    all_headers: set[str] = set()
     for path in paths:
         try:
             info = path.stat()
-            if not stat.S_ISREG(info.st_mode):
-                raise SystemExit(f"cannot read --summary {path}: not a regular file")
-            identity = (info.st_dev, info.st_ino)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            with path.open(newline="") as handle:
-                for row in csv.DictReader(handle, delimiter="\t"):
-                    row["_summary_path"] = str(path)
-                    rows.append(row)
-        except (OSError, UnicodeError, csv.Error) as exc:
-            raise SystemExit(f"cannot read --summary {path}: {exc}") from exc
+        except OSError as exc:
+            raise SystemExit(f"cannot read --summary {path}: {exc.strerror or exc}") from exc
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        try:
+            headers, file_rows = read_wide_tsv(path)
+        except SystemExit as exc:
+            raise SystemExit(f"cannot read --summary {exc}") from exc
+        if "tool" not in headers:
+            raise SystemExit(f"--summary {path}: missing required header 'tool'")
+        if "_summary_path" in headers:
+            raise SystemExit(f"--summary {path}: reserved header '_summary_path'")
+        for column in group_columns:
+            if column not in headers:
+                raise SystemExit(f"--summary {path}: missing --group-column {column!r}")
+        all_headers.update(headers)
+        for row in file_rows:
+            row["_summary_path"] = str(path)
+        rows.extend(file_rows)
+
+    for column in label_columns:
+        if column not in all_headers:
+            sources = ", ".join(f"--summary {path}" for path in paths)
+            raise SystemExit(f"--label-column {column!r} missing from all headers: {sources}")
     return rows
 
 

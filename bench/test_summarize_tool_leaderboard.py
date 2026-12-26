@@ -97,6 +97,92 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                         self.assertIn("regular file", result.stderr)
                     self.assertEqual(out.read_bytes(), b"previous results\n")
 
+    def test_malformed_later_summary_preserves_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, bad, out = root / "first.tsv", root / "bad.tsv", root / "leaderboard.tsv"
+            header = "tool\tstatus\tdataset\tvariant\tseconds"
+            first.write_text(f"{header}\nbase\tok\td\t\t3\n")
+            out.write_bytes(b"previous results\n")
+            for content, reason in (
+                ("", "missing TSV header"),
+                ("name\tstatus\nfast\tok\n", "missing required header 'tool'"),
+                (f"{header}\t \n", "blank header"),
+                (f"{header}\t_summary_path\n", "reserved header '_summary_path'"),
+                (
+                    f"{header}\tseconds\nfast\tok\td\tv\t1\t9\nslow\tok\td\tv\t2\t1\n",
+                    "duplicate header 'seconds'",
+                ),
+                (f"{header}\nfast\tok\td\tv\n", "expected 5 columns, got 4"),
+                (f"{header}\nfast\tok\td\tv\t1\t\n", "expected 5 columns, got 6"),
+                (f'{header}\nfast\tok\td\t"v"x\t1\n', "invalid TSV"),
+                (f'{header}\nfast\tok\td\t"v\t1\n', "invalid TSV"),
+            ):
+                with self.subTest(content=content):
+                    bad.write_text(content)
+                    result = self.run_cli(
+                        "--summary", first, "--summary", bad, "--out", out, expect_error=True
+                    )
+                    self.assertIn(f"--summary {bad}", result.stderr)
+                    self.assertIn(reason, result.stderr)
+                    self.assertEqual(out.read_bytes(), b"previous results\n")
+
+    def test_rejects_missing_requested_columns_before_creating_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "first.tsv", root / "second.tsv"
+            first.write_text("tool\tstatus\tdataset\tvariant\nfast\tok\td\tv\n")
+            second.write_text("tool\tstatus\tdataset\n")
+            out = root / "new" / "leaderboard.tsv"
+            args = ["--summary", first, "--summary", second, "--out", out]
+            for flag, valid, missing in (
+                ("--group-column", "dataset", "variant"),
+                ("--label-column", "variant", "varaint"),
+            ):
+                with self.subTest(flag=flag):
+                    result = self.run_cli(*args, flag, valid, flag, missing, expect_error=True)
+                    self.assertIn(flag, result.stderr)
+                    self.assertIn(missing, result.stderr)
+                    self.assertIn("--summary", result.stderr)
+                    if flag == "--group-column":
+                        self.assertIn(str(second), result.stderr)
+                    self.assertFalse(out.parent.exists())
+
+    def test_bom_and_quoted_cells_preserve_labels_and_ranks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "leaderboard.tsv"
+            summary.write_text(
+                '\ufeff"tool"\tstatus\tdataset\tvariant\tseconds\r\n'
+                'slow\tok\t"d\t1"\t\t2\r\n'
+                'fast\tok\t"d\t1"\t"v""1\r\nnext"\t"1"\r\n',
+                encoding="utf-8",
+            )
+            self.run_cli(
+                "--summary", summary, "--group-column", "dataset",
+                "--label-column", "variant", "--out", out, module=True,
+            )
+            fast, slow = read_tsv(out)
+            self.assertEqual((fast["tool_label"], slow["tool_label"]), ('fast:v"1\r\nnext', "slow"))
+            self.assertEqual((fast["mean_seconds_rank"], slow["mean_seconds_rank"]), ("1", "2"))
+            self.assertEqual((fast["speed_win_groups"], slow["speed_win_groups"]), ("1", "0"))
+
+    def test_label_columns_can_appear_in_only_some_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, empty = root / "first.tsv", root / "second.tsv", root / "empty.tsv"
+            first.write_text("tool\tstatus\tdataset\tseconds\nbase\tok\td\t3\n")
+            second.write_text(
+                "tool\tstatus\tdataset\tseconds\tvariant\nother\tok\td\t2\t\nbase\tok\td\t1\tv\n"
+            )
+            empty.write_text("tool\tbatch\n")
+            out = root / "leaderboard.tsv"
+            self.run_cli(
+                "--summary", first, "--summary", second, "--summary", empty,
+                "--label-column", "variant", "--label-column", "batch", "--out", out,
+            )
+            labels = [row["tool_label"] for row in read_tsv(out)]
+            self.assertEqual(labels, ["base:v", "other", "base"])
+
     def test_unencodable_metric_preserves_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
