@@ -112,18 +112,28 @@ A discrepancy halts the campaign. All 16 QC jobs precede assembly.
 
 ## Reproducing the benchmark
 
-Host names and local paths in the benchmark examples are placeholders. Configure your own compute and storage hosts before use. The checkpoints describe historical runs. Private relay and job recovery instructions are omitted.
+The compute and storage aliases (benchmark-compute and benchmark-storage)
+and paths under /opt/benchmark and /mnt/benchmark-storage are examples.
+Configure a separate workspace and your own SSH aliases for a new run.
+The recorded campaign cannot be resumed with the distributed scripts.
 
-Run the local checks from the project root.
+The Git reference in the lock resolves to the same implementation, tests
+and Cargo files used for the run. The lock, node script and scoring source
+checks for local replay use the distributed files. The archived packages,
+receipts, measured binaries and their recorded hashes describe the original
+execution. An archive made from this copy will have a different checksum.
+
+Run the local checks from the repository root with Python 3.11.
 
     python3 -B -m unittest discover -s bench -p 'test_phase1*.py'
-    bash -n bench/phase1_node.sh bench/phase1_build.sh
+    bash -n bench/phase1_node.sh
+    bash -n bench/phase1_build.sh
 
 ## Phase 1 design
 
 Follow the [main comparison plan](v3_multispecies_plan.md) with the sampling
 change above. The frozen package retains the original repeat settings.
-The live schedule has 82 jobs and 94 archive units, counting proof, build,
+The schedule specified 82 jobs and 94 archive units, counting proof, build,
 16 QC, 16 original rice units and 60 singles. Rotate the initial tool
 across runs, use fresh directories and score every measured success. The
 first block is rice with Mintx. The method list is closed.
