@@ -240,6 +240,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 ("other\tvalue\tmetric\ncount\t7\t\n", "", "missing", 1),
                 ("metric\tother\tvalue\ncount\t1\t7\n", "7", "ok", 0),
                 ("other\tvalue\tkey\nitems\t7\tcount\n", "7", "ok", 0),
+                ("metric\tnote\tvalue\tnote\ncount\ta\t7\tb\n", "7", "ok", 0),
                 ("label\tamount\tmetric\tvalue\ncount\t7\t\t\n", "7", "ok", 0),
                 ("\ufeffcount\t7\n", "7", "ok", 0),
                 ("\ufeffvalue\tkey\n7\tcount\n", "7", "ok", 0),
@@ -253,6 +254,35 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     metric = by_type["seed_metric"]
                     self.assertEqual((metric["new"], metric["status"]), (value, status))
                     self.assertEqual(by_type["new_report_sum_requirement"]["status"], status)
+
+    def test_invalid_run_inputs_preserve_output(self) -> None:
+        oversized = b"x" * (csv.field_size_limit() + 1)
+        for name, content, diagnostic in (
+            ("new/mintx.report.tsv", b"metric\tvalue\tvalue\ncount\t2\t42\n", "1: duplicate header 'value'"),
+            ("base/mintx.eval.tsv", b"\nvalue\tkey\tkey\n1\tother\trecall\n", "2: duplicate header 'key'"),
+            ("new/mintx.report.tsv", b"metric\tn\tn\ncount\t2\t42\n", "1: duplicate header 'n'"),
+            (
+                "new/mintx.report.tsv",
+                b"label\tqty\tmetric\tvalue\tqty\nfirst\t0\tother\t1\t0\ncount\t2\t\t\t42\n",
+                "1: duplicate header 'qty'",
+            ),
+            ("new/mintx.eval.tsv", b"recall\t\xff\n", "invalid UTF-8"),
+            ("base/mintx.report.tsv", b"count\t" + oversized, "field larger than field limit"),
+        ):
+            with self.subTest(name=name, diagnostic=diagnostic), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / name
+                path.parent.mkdir()
+                path.write_bytes(content)
+                out = root / "summary.tsv"
+                out.write_bytes(b"previous summary\n")
+                result = self.invoke_run_cli(root, "--require-new-report", "count=42", "--out", str(out))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(out.read_bytes(), b"previous summary\n")
 
     def test_duplicate_run_metrics_rejected_before_writing_output(self) -> None:
         for name, content, line, metric in (

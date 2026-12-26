@@ -179,8 +179,11 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 "value\tkey\n6\tphase_total_ms\n",
                 "value\tmetric\n6\tphase_total_ms\n",
                 "unit\tvalue\tmetric\nms\t6\tphase_total_ms\n",
+                "unit\tunit\tvalue\tmetric\nms\ts\t6\tphase_total_ms\n",
                 "other\tvalue\tmetric\nphase_total_ms\t7\t\nms\t6\tphase_total_ms\n",
                 "label\tamount\tunit\nphase_total_ms\t6\tms\n",
+                "label\tamount\tunit\tunit\nphase_total_ms\t6\tms\ts\n",
+                "label\tunit\tunit\tvalue\nphase_total_ms\tms\ts\t6\n",
                 "label\tamount\tmetric\tvalue\nphase_total_ms\t6\t\t\n",
             ):
                 with self.subTest(report=report):
@@ -227,6 +230,36 @@ class CompareMinTxRunsTest(unittest.TestCase):
                     )
                     self.assertEqual((counter["status"], counter["base"], counter["new"]), ("missing", "", "v3"))
                     self.assertEqual(total["status"], "missing")
+
+    def test_invalid_report_inputs_preserve_output(self) -> None:
+        oversized = b"x" * (csv.field_size_limit() + 1)
+        for content, diagnostic in (
+            (b"metric\tvalue\tvalue\ncount\t2\t42\n", "1: duplicate header 'value'"),
+            (b"\xef\xbb\xbf\nmetric\tvalue\tmetric\nother\t42\tcount\n", "2: duplicate header 'metric'"),
+            (b"key\tkey\tvalue\nother\tcount\t42\n", "1: duplicate header 'key'"),
+            (b"label\tamount\tamount\ncount\t2\t42\n", "1: duplicate header 'amount'"),
+            (b"label\tunit\tunit\tvalue\ncount\t2\t42\t\n", "1: duplicate header 'unit'"),
+            (b"count\t42\nother\t\xff\n", "invalid UTF-8"),
+            (b"count\t42\nother\t" + oversized, "field larger than field limit"),
+        ):
+            with self.subTest(diagnostic=diagnostic), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_report(root / "base-31", "count\t42\n")
+                path = root / "new-31" / "bucket" / "mintx.report.tsv"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(content)
+                out = root / "comparison.tsv"
+                out.write_bytes(b"previous comparison\n")
+                result = self.invoke_cli(
+                    root, "--seed", "31", "--counter-key", "count", "--phase-key", "count",
+                    "--fail-on-mismatch", "--out", str(out),
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(str(path), result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(out.read_bytes(), b"previous comparison\n")
 
     def test_duplicate_metrics_rejected_before_writing_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
