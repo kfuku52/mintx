@@ -1,7 +1,9 @@
 import contextlib
+import errno
 import gzip
 import http.client
 import io
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -162,6 +164,223 @@ class PublicReadPublicationTest(unittest.TestCase):
             self.assertTrue(left.is_file())
             self.assertFalse(left.is_symlink())
             self.assertEqual(target.read_bytes(), b"original")
+
+    def test_flat_rechecks_both_reads_after_staging_before_any_install(self):
+        subset = prep.subset_paired_fastq
+        for name in ("reads_1.fq.gz", "reads_2.fq.gz"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                other = folder / name
+                meta = folder / "metadata.json"
+                meta.write_bytes(b"previous")
+
+                def stage(*args, **kwargs):
+                    pairs = subset(*args, **kwargs)
+                    other.write_bytes(b"competing read")
+                    return pairs
+
+                with (
+                    patch.object(prep, "subset_paired_fastq", side_effect=stage),
+                    patch.object(os, "link", wraps=os.link) as link,
+                    patch.object(os, "replace", wraps=os.replace) as replace,
+                    self.assertRaisesRegex(SystemExit, f"{name}.*already exists.*--force"),
+                ):
+                    prepare(folder)
+                link.assert_not_called()
+                replace.assert_not_called()
+                self.assertEqual(set(folder.iterdir()), {other, meta})
+                self.assertEqual(other.read_bytes(), b"competing read")
+                self.assertEqual(meta.read_bytes(), b"previous")
+
+    def test_flat_checks_metadata_before_linking_either_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            meta = folder / "metadata.json"
+            meta.mkdir()
+            with (
+                patch.object(os, "link", wraps=os.link) as link,
+                self.assertRaisesRegex(SystemExit, "metadata.json.*not a regular file"),
+            ):
+                prepare(folder)
+            link.assert_not_called()
+            self.assertEqual(set(folder.iterdir()), {meta})
+
+    def test_flat_competing_read_at_either_install_is_never_overwritten(self):
+        link = os.link
+        for name, fallback in product(("reads_1.fq.gz", "reads_2.fq.gz"), (False, True)):
+            with self.subTest(name=name, fallback=fallback), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                other = folder / name
+                meta = folder / "metadata.json"
+                meta.write_bytes(b"previous")
+
+                def race(source, target):
+                    if target == other:
+                        other.write_bytes(b"competing read")
+                    if fallback:
+                        raise OSError(errno.ENOTSUP, "hard links unsupported")
+                    link(source, target)
+
+                with (
+                    patch.object(os, "link", side_effect=race),
+                    self.assertRaisesRegex(SystemExit, f"{name}.*already exists.*--force") as caught,
+                ):
+                    prepare(folder)
+                self.assertIsInstance(caught.exception.__cause__, FileExistsError)
+                self.assertEqual(set(folder.iterdir()), {other, meta})
+                self.assertEqual(other.read_bytes(), b"competing read")
+                self.assertEqual(meta.read_bytes(), b"previous")
+
+    def test_flat_copies_staged_bytes_when_links_are_unsupported(self):
+        for code in {errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                meta = folder / "metadata.json"
+                prepare(folder, "--dry-run")
+                staged = {}
+
+                def unsupported(source, target):
+                    staged[target] = source.read_bytes()
+                    raise OSError(code, "hard links unsupported")
+
+                with patch.object(os, "link", side_effect=unsupported):
+                    self.assertEqual(prepare(folder), 0)
+                reads = {folder / f"reads_{i}.fq.gz" for i in (1, 2)}
+                self.assertEqual(set(folder.iterdir()), {meta, *reads})
+                self.assertEqual({path: path.read_bytes() for path in reads}, staged)
+                self.assertEqual(json.loads(meta.read_bytes())["pairs_written"], 1)
+
+    def test_flat_interrupted_copy_rolls_back_only_own_files(self):
+        copy = prep.copyfileobj
+        for swap in (False, True):
+            with self.subTest(swap=swap), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                right = folder / "reads_2.fq.gz"
+                meta = folder / "metadata.json"
+                meta.write_bytes(b"previous")
+
+                def interrupt(source, output):
+                    if Path(output.name) != right:
+                        return copy(source, output)
+                    output.write(source.read(1))
+                    output.flush()
+                    if swap:
+                        replacement = folder / "other"
+                        replacement.write_bytes(b"replacement")
+                        replacement.replace(right)
+                    raise OSError("copy interrupted")
+
+                with (
+                    patch.object(os, "link", side_effect=OSError(errno.ENOSYS, "unsupported")),
+                    patch.object(prep, "copyfileobj", side_effect=interrupt),
+                    self.assertRaisesRegex(OSError, "copy interrupted"),
+                ):
+                    prepare(folder)
+                self.assertEqual(set(folder.iterdir()), {meta, right} if swap else {meta})
+                if swap:
+                    self.assertEqual(right.read_bytes(), b"replacement")
+                self.assertEqual(meta.read_bytes(), b"previous")
+
+    def test_link_permission_errors_and_generation_failures_propagate(self):
+        for flags, code in (
+            ([], errno.EPERM),
+            ([], errno.EACCES),
+            (["--atomic-generation"], errno.ENOTSUP),
+        ):
+            with self.subTest(flags=flags, code=code), tempfile.TemporaryDirectory() as root:
+                error = OSError(code, "link failed")
+                with patch.object(os, "link", side_effect=error), self.assertRaises(OSError) as caught:
+                    prepare(Path(root), *flags)
+                self.assertIs(caught.exception, error)
+                self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_flat_second_install_failure_leaves_replaced_first_read(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            left = folder / "reads_1.fq.gz"
+            meta = folder / "metadata.json"
+            meta.write_bytes(b"previous")
+            link = os.link
+
+            def install(source, target):
+                if target == left:
+                    return link(source, target)
+                replacement = folder / "other"
+                replacement.write_bytes(b"replacement")
+                replacement.replace(left)
+                raise PermissionError("second install failed")
+
+            with (
+                patch.object(os, "link", side_effect=install),
+                self.assertRaisesRegex(PermissionError, "second install failed"),
+            ):
+                prepare(folder)
+            self.assertEqual(set(folder.iterdir()), {left, meta})
+            self.assertEqual(left.read_bytes(), b"replacement")
+            self.assertEqual(meta.read_bytes(), b"previous")
+
+    def test_flat_failed_metadata_commit_rolls_back_only_own_links(self):
+        for swap in (False, True):
+            with self.subTest(swap=swap), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                left = folder / "reads_1.fq.gz"
+                right = folder / "reads_2.fq.gz"
+                meta = folder / "metadata.json"
+                prepare(folder, "--dry-run")
+                previous = meta.read_bytes()
+
+                def fail_commit(source, target):
+                    self.assertEqual(target, meta)
+                    self.assertTrue(left.is_file() and right.is_file())
+                    if swap:
+                        # Following this symlink would mistake it for our link.
+                        right.unlink()
+                        right.symlink_to(source.parent / right.name)
+                    raise OSError("metadata commit failed")
+
+                with (
+                    patch.object(os, "replace", side_effect=fail_commit),
+                    self.assertRaisesRegex(OSError, "metadata commit failed"),
+                ):
+                    prepare(folder)
+                self.assertEqual(set(folder.iterdir()), {meta, right} if swap else {meta})
+                self.assertEqual(right.is_symlink(), swap)
+                self.assertEqual(meta.read_bytes(), previous)
+
+    def test_flat_rollback_preserves_replacement_between_check_and_removal(self):
+        rename = os.rename
+        for newer in (False, True):
+            with self.subTest(newer=newer), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                left = folder / "reads_1.fq.gz"
+                other = folder / "other"
+                other.write_bytes(b"replacement")
+                warnings = io.StringIO()
+
+                def race(source, target):
+                    if source == left:
+                        rename(other, left)
+                    rename(source, target)
+                    if source == left and newer:
+                        left.write_bytes(b"newer")
+
+                with (
+                    patch.object(os, "replace", side_effect=OSError("metadata failed")),
+                    patch.object(os, "rename", side_effect=race),
+                    contextlib.redirect_stderr(warnings),
+                    self.assertRaisesRegex(OSError, "metadata failed"),
+                ):
+                    prepare(folder)
+                if newer:
+                    (saved,) = folder.glob(".mintx-rollback-*/reads_1.fq.gz")
+                    self.assertEqual(set(folder.iterdir()), {left, saved.parent})
+                    self.assertEqual(saved.read_bytes(), b"replacement")
+                    self.assertEqual(left.read_bytes(), b"newer")
+                    self.assertIn(str(saved), warnings.getvalue())
+                else:
+                    self.assertEqual(set(folder.iterdir()), {left})
+                    self.assertEqual(left.read_bytes(), b"replacement")
+                    self.assertEqual(warnings.getvalue(), "")
 
     def test_preview_and_generation_only_check_their_own_destinations(self):
         with tempfile.TemporaryDirectory() as root:

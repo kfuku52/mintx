@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import errno
 import gzip
 import hashlib
 import http.client
@@ -15,10 +16,10 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from shutil import copyfileobj, rmtree
 from tempfile import TemporaryDirectory, mkdtemp
-from shutil import rmtree
 
 
 ENA_FIELDS = [
@@ -43,7 +44,13 @@ ENA_FIELDS = [
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        epilog=(
+            "Flat mode publishes files one at a time. On filesystems without hard links, "
+            "the default mode creates each FASTQ exclusively. Readers may see a partial "
+            "file while it is being copied."
+        )
+    )
     parser.add_argument("--accession", required=True, help="ENA/SRA/DRA run accession")
     parser.add_argument("--outdir", required=True)
     parser.add_argument("--max-pairs", type=int, default=20_000, help="maximum read pairs to keep")
@@ -140,12 +147,7 @@ def main() -> int:
                     raise
             destination = meta
         else:
-            # Check all three paths first. Flat replacements are still sequential.
-            for name in names:
-                validate_destination(outdir / name)
-            for name in names:
-                os.replace(stage / name, outdir / name)
-            destination = outdir / meta.name
+            destination = _publish_flat((left, right), meta, outdir, force=args.force)
         print(destination)
     finally:
         if not published_generation:
@@ -156,6 +158,79 @@ def main() -> int:
 def validate_destination(path: Path) -> None:
     if (path.exists() or path.is_symlink()) and not path.is_file():
         raise SystemExit(f"{path}: destination is not a regular file")
+
+
+def _flat_conflict(path: Path) -> SystemExit:
+    return SystemExit(f"{path}: subset already exists; use --force to overwrite")
+
+
+def _publish_flat(reads: tuple[Path, Path], meta: Path, outdir: Path, *, force: bool) -> Path:
+    """Check all destinations after staging, then install each file separately."""
+    outputs = [(source, outdir / source.name) for source in reads]
+    destination = outdir / meta.name
+    for _, target in outputs:
+        validate_destination(target)
+        if not force and target.exists():
+            raise _flat_conflict(target)
+    validate_destination(destination)
+
+    with ExitStack() as pins, ExitStack() as rollback:
+        for source, target in outputs:
+            if force:
+                os.replace(source, target)
+            else:
+                try:
+                    _install_flat_read(source, target, rollback, pins)
+                except FileExistsError as exc:
+                    raise _flat_conflict(target) from exc
+        os.replace(meta, destination)  # May supersede a dry-run report.
+        rollback.pop_all()
+    return destination
+
+
+def _install_flat_read(source: Path, target: Path, rollback: ExitStack, pins: ExitStack) -> None:
+    staged = source.lstat()
+    try:
+        os.link(source, target)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+            raise
+    else:
+        rollback.callback(_rollback_flat_read, staged, target)
+        return
+
+    with source.open("rb") as src, target.open("xb") as dst:
+        rollback.callback(_rollback_flat_read, os.fstat(dst.fileno()), target)
+        # Keep the inode from being reused if a writer removes our copy before rollback.
+        pins.callback(os.close, os.dup(dst.fileno()))
+        copyfileobj(src, dst)
+
+
+def _rollback_flat_read(ours: os.stat_result, target: Path) -> None:
+    saved = None
+    try:
+        if not os.path.samestat(ours, target.lstat()):
+            return
+
+        # A writer can swap target after lstat. Recheck under a private name
+        # outside staging so cleanup cannot discard a displaced replacement.
+        holding = Path(mkdtemp(prefix=".mintx-rollback-", dir=target.parent))
+        try:
+            saved = target.rename(holding / target.name)
+        except OSError:
+            holding.rmdir()
+            raise
+        if not os.path.samestat(ours, saved.lstat()):
+            # Restore without overwriting a still newer entry. On conflict
+            # leave the displaced file in holding for recovery.
+            os.link(saved, target, follow_symlinks=False)
+        saved.unlink()
+        holding.rmdir()
+    except OSError as exc:
+        if saved is not None:
+            print(f"warning: incomplete rollback of {target}, check {saved}: {exc}", file=sys.stderr)
+        elif not isinstance(exc, FileNotFoundError):
+            print(f"warning: could not roll back {target}: {exc}", file=sys.stderr)
 
 
 def _metadata_failure_reason(exc: OSError | http.client.HTTPException) -> str:
