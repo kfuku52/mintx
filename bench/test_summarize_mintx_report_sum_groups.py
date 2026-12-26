@@ -66,6 +66,62 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                 self.assertEqual(group["nonzero_rows"], nonzero)
                 self.assertEqual(group["sum"], total)
 
+    def test_rank_uses_unrounded_sums_for_passing_and_failing_groups(self) -> None:
+        rows = [
+            {"batch": "a", "report_count": "1000000000001"},
+            {"batch": "z", "report_count": "1000000000002"},
+        ]
+        for minimum, passes in (("0", "true"), ("1000000000003", "false")):
+            with self.subTest(minimum=minimum):
+                report = self.summarize(
+                    rows, "--metric", "count", "--group-by", "batch", "--min-sum", minimum
+                )
+                self.assertEqual(
+                    [(r["group"], r["sum"], r["passes_min_sum"]) for r in report],
+                    [("batch=z", "1e+12", passes), ("batch=a", "1e+12", passes)],
+                )
+
+    def test_grouped_float_sums_rank_before_metric_and_group_names(self) -> None:
+        rows = [
+            {"batch": "z", "alpha": "0.5", "report_zeta": "0.75"},
+            {"batch": "z", "alpha": "0.5", "report_zeta": "0.2500000000005"},
+            {"batch": "a", "alpha": "1", "report_zeta": "1"},
+        ]
+        report = self.summarize(
+            rows, "--metric", "zeta", "--metric", "alpha", "--group-by", "batch",
+            "--min-sum", "1.0000000000005", "--passing-only",
+        )
+        self.assertEqual(
+            [(r["metric"], r["group"], r["sum"]) for r in report],
+            [
+                ("zeta", "batch=z", "1"),
+                ("alpha", "batch=a", "1"),
+                ("alpha", "batch=z", "1"),
+                ("zeta", "batch=a", "1"),
+            ],
+        )
+
+    def test_rank_keeps_passes_first_stable_ties_and_overflow_last(self) -> None:
+        report = self.summarize(
+            [
+                {"small": "-1", "large": "2", "missing": "", "overflow": "1e308"},
+                {"small": "", "large": "bad", "missing": "NaN", "overflow": "1e308"},
+            ],
+            "--metric", "overflow", "--metric", "missing", "--metric", "small",
+            "--require-sum", "large>=4", "--require-sum", "large>=3", "--require-sum", "small>=-1",
+        )
+        self.assertEqual(
+            [(r["metric"], r["min_sum"], r["sum"]) for r in report],
+            [
+                ("small", "-1", "-1"),
+                ("large", "4", "2"),
+                ("large", "3", "2"),
+                ("missing", "0", "0"),
+                ("small", "0", "-1"),
+                ("overflow", "0", "inf"),
+            ],
+        )
+
     def test_filtered_groups_need_valid_sums_for_every_metric(self) -> None:
         rows = [
             {"batch": "missing", "report_count": "2", "report_extra": ""},
