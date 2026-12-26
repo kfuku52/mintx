@@ -15,12 +15,15 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess
 import urllib.request
 import zipfile
 from collections import defaultdict
+from contextlib import suppress
 from pathlib import Path
 from typing import TextIO
 
@@ -370,7 +373,11 @@ def write_concentrations(
 
 
 def link_or_copy(source: Path, destination: Path) -> None:
-    if destination.exists():
+    if not stat.S_ISREG(source.stat().st_mode):
+        raise SystemExit(f"expected a regular file: {source}")
+    if destination.exists() or destination.is_symlink():
+        if not destination.is_file():
+            raise SystemExit(f"expected a regular file: {destination}")
         if destination.samefile(source):
             return
         if digest(destination) == digest(source):
@@ -378,8 +385,31 @@ def link_or_copy(source: Path, destination: Path) -> None:
         raise SystemExit(f"refusing to replace non-matching input: {destination}")
     try:
         destination.hardlink_to(source)
-    except OSError:
-        shutil.copy2(source, destination)
+    except FileExistsError:
+        raise
+    except (OSError, NotImplementedError):
+        _copy_exclusive(source, destination)
+
+
+def _copy_exclusive(source: Path, destination: Path) -> None:
+    created = None
+    try:
+        with source.open("rb") as src, destination.open("xb") as dst:
+            created = os.fstat(dst.fileno())
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+            dst.flush()
+            # The destination name may now belong to a different writer.
+            info = os.fstat(src.fileno())
+            if os.chmod in os.supports_fd:
+                os.chmod(dst.fileno(), stat.S_IMODE(info.st_mode))
+            if os.utime in os.supports_fd:
+                os.utime(dst.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
+    except BaseException:
+        if created is not None:
+            with suppress(FileNotFoundError):
+                if os.path.samestat(created, destination.lstat()):
+                    destination.unlink()
+        raise
 
 
 def validate_paired_fastq(left: Path, right: Path) -> tuple[int, int]:
