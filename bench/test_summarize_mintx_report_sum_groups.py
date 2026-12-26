@@ -15,6 +15,84 @@ SCRIPT = Path(__file__).with_name("summarize_mintx_report_sum_groups.py")
 
 
 class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
+    def test_out_cannot_overwrite_any_summary_even_when_gate_fails(self) -> None:
+        for kind in ("same", "symlink", "hardlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                other = root / "other.tsv"
+                summary = root / "summary.tsv"
+                other.write_bytes(b"report_count\n0\n")
+                summary.write_bytes(b"report_count\n1\n")
+                out = root / "out.tsv"
+                if kind == "same":
+                    out = summary
+                elif kind == "symlink":
+                    out.symlink_to(summary)
+                else:
+                    out.hardlink_to(summary)
+                original = out.lstat()
+
+                result = run_count_gate(out, other, summary)
+
+                self.assertEqual(summary.read_bytes(), b"report_count\n1\n")
+                self.assertEqual(other.read_bytes(), b"report_count\n0\n")
+                self.assertEqual(out.lstat().st_ino, original.st_ino)
+                self.assertTrue(out.samefile(summary))
+                self.assertEqual(out.is_symlink(), kind == "symlink")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(
+                    result.stderr.strip(), f"--out {out} conflicts with input file {summary}"
+                )
+
+    def test_repeated_summary_cannot_satisfy_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            summary.write_bytes(b"report_count\n1\n")
+            symlink = root / "symlink.tsv"
+            hardlink = root / "hardlink.tsv"
+            symlink.symlink_to(summary)
+            hardlink.hardlink_to(summary)
+
+            spellings = (summary, symlink, hardlink, f"{root}/./summary.tsv")
+            for index, first in enumerate(spellings):
+                with self.subTest(first=first):
+                    out = root / f"groups-{index}.tsv"
+                    result = run_count_gate(out, first, summary)
+
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, f"{out}\n")
+                    self.assertEqual(result.stderr, "")
+                    [group] = read_tsv(out)
+                    self.assertEqual(group["sum"], "1")
+                    self.assertEqual(group["rows"], "1")
+                    self.assertEqual(group["numeric_rows"], "1")
+                    self.assertEqual(group["nonzero_rows"], "1")
+                    self.assertEqual(group["passes_min_sum"], "false")
+                    self.assertEqual(group["source_paths"], str(first))
+
+    def test_identical_files_and_repeated_rows_are_additive(self) -> None:
+        for data, expected in ((b"report_count\n1\n", "2"), (b"report_count\n1\n1\n", "4")):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first = root / "a.tsv"
+                second = root / "b.tsv"
+                first.write_bytes(data)
+                second.write_bytes(data)
+                out = root / "groups.tsv"
+
+                result = run_count_gate(out, second, first)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{out}\n")
+                self.assertEqual(result.stderr, "")
+                [group] = read_tsv(out)
+                self.assertEqual(group["sum"], expected)
+                self.assertEqual(group["rows"], expected)
+                self.assertEqual(group["passes_min_sum"], "true")
+                self.assertEqual(group["source_paths"], f"{first},{second}")
+
     def test_groups_report_sums_and_filter_hints(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -313,6 +391,17 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             rows = read_tsv(out)
             self.assertEqual(len(rows), 4)
             self.assertIn("false", {row["passes_min_sum"] for row in rows})
+
+
+def run_count_gate(out: Path, *summaries: Path | str) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, str(SCRIPT)]
+    for summary in summaries:
+        command.extend(["--summary", str(summary)])
+    return subprocess.run(
+        [*command, "--require-sum", "count>=2", "--require-passing-group", "--out", str(out)],
+        capture_output=True,
+        text=True,
+    )
 
 
 def row(species: str, scenario: str, variant: str, pruned: str) -> dict[str, str]:

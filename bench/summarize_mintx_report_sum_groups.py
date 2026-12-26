@@ -6,7 +6,13 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+from collections.abc import Iterable
 from pathlib import Path
+
+if __package__:
+    from .mintx_metrics import output_conflict
+else:
+    from mintx_metrics import output_conflict
 
 
 FIELDNAMES = [
@@ -32,9 +38,12 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
-        type=Path,
         required=True,
-        help="wide compare/panel summary TSV; may be repeated",
+        help=(
+            "wide compare/panel summary TSV. Repeat --summary to combine files. "
+            "Each file counts once, even through symlinks or hard links. "
+            "source_paths keeps the first spelling supplied for each file."
+        ),
     )
     parser.add_argument(
         "--metric",
@@ -84,6 +93,10 @@ def main() -> int:
     parser.add_argument("--out", "-o", type=Path, required=True)
     args = parser.parse_args()
 
+    conflict = output_conflict(args.out, map(Path, args.summary))
+    if conflict:
+        raise SystemExit(conflict)
+
     requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
 
     rows, headers_by_path = read_inputs(args.summary)
@@ -107,17 +120,26 @@ def main() -> int:
     return 1 if args.require_passing_group and not passing_groups else 0
 
 
-def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
+def read_inputs(
+    paths: Iterable[str | Path],
+) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
     rows: list[dict[str, str]] = []
     headers_by_path: dict[Path, list[str]] = {}
-    for path in paths:
+    seen: set[tuple[int, int]] = set()
+    for source in paths:
+        path = Path(source)
+        stat = path.stat()
+        identity = (stat.st_dev, stat.st_ino)
+        if identity in seen:
+            continue
+        seen.add(identity)
         with path.open(newline="") as handle:
             reader = csv.DictReader(handle, delimiter="\t")
             headers = list(reader.fieldnames or [])
             headers_by_path[path] = headers
             for row in reader:
                 item = dict(row)
-                item["_source_path"] = str(path)
+                item["_source_path"] = str(source)
                 rows.append(item)
     return rows, headers_by_path
 
