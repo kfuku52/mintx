@@ -15,6 +15,79 @@ SCRIPT = Path(__file__).with_name("summarize_mintx_report_sum_groups.py")
 
 
 class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
+    def summarize_counts(
+        self, rows: list[dict[str, str]], *args: str, expected_exit: int = 0
+    ) -> list[dict[str, str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            out = Path(tmp) / "groups.tsv"
+            write_tsv(summary, rows)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--summary",
+                    str(summary),
+                    "--metric",
+                    "count",
+                    *args,
+                    "--out",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, expected_exit, result.stderr)
+            self.assertEqual(result.stdout, f"{out}\n")
+            self.assertEqual(result.stderr, "")
+            return read_tsv(out)
+
+    def test_count_gate_requires_numeric_rows_and_a_finite_sum(self) -> None:
+        for values, numeric, nonzero, total, passes in (
+            (["2", "3"], "2", "2", "5", True),
+            (["0"], "1", "0", "0", True),
+            ([""], "0", "0", "0", False),
+            (["bad"], "0", "0", "0", False),
+            (["NaN"], "0", "0", "0", False),
+            (["1e308", "1e308"], "2", "2", "inf", False),
+            (["2", "", "bad", "NaN", "inf", "0"], "2", "1", "2", True),
+        ):
+            with self.subTest(values=values):
+                [group] = self.summarize_counts(
+                    [{"report_count": value} for value in values],
+                    "--require-passing-group",
+                    expected_exit=0 if passes else 1,
+                )
+                self.assertEqual(group["passes_min_sum"], "true" if passes else "false")
+                self.assertEqual(group["rows"], str(len(values)))
+                self.assertEqual(group["numeric_rows"], numeric)
+                self.assertEqual(group["nonzero_rows"], nonzero)
+                self.assertEqual(group["sum"], total)
+
+    def test_filtered_groups_need_valid_sums_for_every_metric(self) -> None:
+        rows = [
+            {"batch": "missing", "report_count": "2", "report_extra": ""},
+            {"batch": "overflow", "report_count": "1", "report_extra": "1e308"},
+            {"batch": "overflow", "report_count": "1", "report_extra": "1e308"},
+            {"batch": "zero", "report_count": "0", "report_extra": "0"},
+        ]
+        args = ("--group-by", "batch", "--require-sum", "extra>=-1")
+        passing = self.summarize_counts(rows, *args, "--passing-only", "--require-passing-group")
+        self.assertEqual(
+            [(item["group"], item["metric"]) for item in passing],
+            [("batch=zero", "count"), ("batch=zero", "extra")],
+        )
+
+        for flags, expected_exit in (((), 0), (("--require-passing-group",), 1)):
+            with self.subTest(flags=flags):
+                report = self.summarize_counts(
+                    rows, *args, "--filter", "batch=missing", *flags, expected_exit=expected_exit
+                )
+                self.assertEqual(
+                    {item["metric"]: item["passes_min_sum"] for item in report},
+                    {"count": "true", "extra": "false"},
+                )
+
     def test_out_cannot_overwrite_any_summary_even_when_gate_fails(self) -> None:
         for kind in ("same", "symlink", "hardlink"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Summarize MinTx report counter sums across wide compare/panel summary groups."""
+"""Summarize MinTx report counter sums across wide compare/panel summary groups.
+
+For each requested metric, a group must have at least one finite numeric
+value and a finite sum at or above the minimum. Blank, nonnumeric and
+non-finite cells are ignored.
+"""
 
 from __future__ import annotations
 
@@ -75,19 +80,19 @@ def main() -> int:
         "--min-sum",
         type=float,
         default=0.0,
-        help="mark a group as passing when its metric sum is at least this value",
+        help="minimum sum for each --metric (default 0)",
     )
     parser.add_argument(
         "--passing-only",
         action="store_true",
-        help="emit only groups satisfying every requested metric minimum",
+        help="emit only groups where every requested metric passes",
     )
     parser.add_argument(
         "--require-passing-group",
         action="store_true",
         help=(
-            "exit nonzero unless at least one group satisfies every requested "
-            "metric minimum; the TSV is still written"
+            "exit nonzero unless at least one group passes all requested "
+            "metrics. The TSV is still written"
         ),
     )
     parser.add_argument("--out", "-o", type=Path, required=True)
@@ -242,6 +247,7 @@ def summarize_group(
         if value is not None
     ]
     total = sum(values)
+    passes_min_sum = bool(values) and math.isfinite(total) and total + 1e-12 >= min_sum
     nonzero = sum(1 for value in values if abs(value) > 0.0)
     group = (
         ",".join(f"{column}={value}" for column, value in zip(group_by, key))
@@ -254,7 +260,7 @@ def summarize_group(
         "metric": metric,
         "metric_column": metric_column,
         "min_sum": format_number(min_sum),
-        "passes_min_sum": str(total + 1e-12 >= min_sum).lower(),
+        "passes_min_sum": str(passes_min_sum).lower(),
         "rows": str(len(rows)),
         "numeric_rows": str(len(values)),
         "nonzero_rows": str(nonzero),
