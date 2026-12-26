@@ -106,26 +106,36 @@ impl Write for StagedFile {
 }
 
 impl Output {
+    /// Stage a file beside its destination. Relative paths use the working
+    /// directory at creation even if it changes before [`Self::finish`].
     pub fn new(path: &Path) -> Result<Self> {
-        let dir = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+        // Keep the original components for symlink/.. traversal, trailing
+        // directory syntax and replacement of the final entry itself.
+        let path = if path.is_absolute() {
+            path.to_owned()
+        } else {
+            std::env::current_dir()
+                .with_context(|| {
+                    format!("getting working directory for output {}", path.display())
+                })?
+                .join(path)
+        };
+        let dir = path.parent().unwrap_or(&path);
         create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        let initial_entry = destination_entry(path)?;
+        let initial_entry = destination_entry(&path)?;
         let (file, staged_path) = NamedTempFile::new_in(dir)?.into_parts();
         let temp = StagedFile {
             file,
             path: Some(staged_path),
         };
-        let stream = if crate::is_gzip(path) {
+        let stream = if crate::is_gzip(&path) {
             let encoder = GzEncoder::new(temp, Compression::fast());
             Stream::Gzip(Box::new(BufWriter::new(encoder)))
         } else {
             Stream::Plain(BufWriter::new(temp))
         };
         Ok(Self {
-            path: path.to_owned(),
+            path,
             initial_entry,
             stream,
         })
@@ -184,7 +194,6 @@ pub fn atomic(path: &Path, emit: impl FnOnce(&mut Output) -> Result<()>) -> Resu
 mod tests {
     use super::*;
     use std::fs;
-    #[cfg(unix)]
     use std::process::Command;
 
     fn staged_output(path: &Path) -> Result<(Output, PathBuf)> {
@@ -215,6 +224,67 @@ mod tests {
             err.contains("changed") && err.contains(&path.display().to_string()),
             "{err}"
         );
+    }
+
+    #[test]
+    fn relative_outputs_survive_a_cwd_change() -> Result<()> {
+        use std::{env, io::Read};
+
+        // Only the child running this single test may change the process cwd.
+        const SECOND: &str = "MINTX_OUTPUT_TEST_SECOND_DIR";
+        let args = [
+            "--exact",
+            "output::tests::relative_outputs_survive_a_cwd_change",
+        ];
+        if let Some(second) = env::var_os(SECOND) {
+            assert!(env::args_os().skip(1).eq(args));
+            let start = |name: &str| -> Result<Output> {
+                let mut output = Output::new(Path::new(name))?;
+                output.write_all(b"ours")?;
+                Ok(output)
+            };
+            let plain = start("result")?;
+            let gzip = start("sub/result.gz")?;
+            let existing = start("new/../existing")?;
+            let created = start("created")?;
+            let edited = start("edited")?;
+            fs::write("created", b"external")?;
+            fs::write("edited", b"external")?;
+            env::set_current_dir(second)?;
+            plain.finish()?;
+            gzip.finish()?;
+            existing.finish()?;
+            assert_destination_changed(created, Path::new("created"));
+            assert_destination_changed(edited, Path::new("edited"));
+            return Ok(());
+        }
+
+        let first = tempfile::tempdir()?;
+        let second = tempfile::tempdir()?;
+        fs::write(first.path().join("existing"), b"old")?;
+        fs::write(first.path().join("edited"), b"old")?;
+        fs::create_dir(second.path().join("sub"))?;
+        fs::write(second.path().join("sub/result.gz"), b"keep")?;
+        let child = Command::new(env::current_exe()?)
+            .args(args)
+            .current_dir(first.path())
+            .env(SECOND, second.path())
+            .output()?;
+        assert!(child.status.success(), "{child:?}");
+        for name in ["result", "sub/result.gz", "existing"] {
+            let mut contents = String::new();
+            crate::open_text(&first.path().join(name))?.read_to_string(&mut contents)?;
+            assert_eq!(contents, "ours");
+        }
+        for name in ["created", "edited"] {
+            assert_eq!(fs::read(first.path().join(name))?, b"external");
+        }
+        #[cfg(unix)]
+        assert!(first.path().join("new").is_dir());
+        assert_eq!(fs::read_dir(first.path().join("sub"))?.count(), 1);
+        assert_eq!(fs::read_dir(second.path())?.count(), 1);
+        assert_eq!(fs::read(second.path().join("sub/result.gz"))?, b"keep");
+        Ok(())
     }
 
     #[test]
