@@ -2,8 +2,12 @@
 """Compare two MinTx builds on one input. Write one JSON result to stdout.
 
 Inputs and executables must be regular files (or symlinks to them). They are
-hashed once and reused for every run. The report and hashed outputs must
-also be regular files. Named pipes (FIFOs) are unsupported.
+hashed once and reused for every run. Paths such as ./file are valid. Paths
+ending in "/", "/." or "/.." are rejected. The report and hashed outputs
+must also be regular files. Named pipes (FIFOs) are unsupported.
+
+report.tsv must be UTF-8 with an optional leading BOM. Each row must contain
+a unique field name and a nonempty value separated by one tab.
 
 Only warmups sample RSS. Stage membership is approximate: the four report
 durations start after configuration checks, while sampling starts at launch.
@@ -23,6 +27,11 @@ import sys
 import tempfile
 import threading
 import time
+
+if __package__:
+    from .mintx_metrics import _file_path
+else:
+    from mintx_metrics import _file_path
 
 STAGES = ("build", "simplify", "compact", "inference")
 POLL_SECONDS = 0.05
@@ -130,7 +139,7 @@ def measure(command: list[str], cwd: Path, warmup: bool) -> tuple[dict, list]:
 def _read_report(path: Path) -> tuple[dict[str, str], dict[str, int]]:
     _regular_file_stat(path)
     try:
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except UnicodeDecodeError as error:
         raise ValueError(f"{path}: {error}") from error
     report = {}
@@ -212,10 +221,10 @@ def _resolve_file(path: Path, *, executable: bool = False) -> Path:
 
 def main(*, check_executables: bool = False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--baseline", type=Path, required=True)
-    parser.add_argument("--candidate", type=Path, required=True)
-    parser.add_argument("-1", "--left", type=Path, required=True)
-    parser.add_argument("-2", "--right", type=Path)
+    parser.add_argument("--baseline", type=_file_path, required=True)
+    parser.add_argument("--candidate", type=_file_path, required=True)
+    parser.add_argument("-1", "--left", type=_file_path, required=True)
+    parser.add_argument("-2", "--right", type=_file_path)
     parser.add_argument("-t", "--threads", type=int, default=4)
     parser.add_argument("--order", choices=("ABBA", "ABBABAAB"), default="ABBABAAB")
     args = parser.parse_args()
