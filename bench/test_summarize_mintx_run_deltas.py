@@ -384,6 +384,95 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual((gate["seed"], gate["new"], gate["status"]), ("a=X,b=Y", "1", "failed"))
             self.assertEqual(gate["note"], "min_new_sum=5;base_seen=1;new_seen=1;expected=1")
 
+    def test_compare_group_thresholds_survive_replay(self) -> None:
+        def panel_row(variant: str, value: str) -> dict[str, str]:
+            return {
+                "compare_variant": variant, "id": "1", "report_value": value,
+                "eval_score": f"-{value}", "gain": value,
+            }
+
+        # Each bound and replay value share a display string. Rounding the bound
+        # to that string used to give a false pass, then a false failure.
+        for bound, observed, displayed, status in (
+            ("12345.00000004", "12345", "12345", "failed"),
+            ("12345.00000006", "12345.00000008", "12345.0000001", "ok"),
+            ("5", "5", "5", "ok"),
+            ("0.1", "0.1", "0.1", "ok"),
+        ):
+            with self.subTest(bound=bound), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                base = panel_row("base", "0")
+                write_summary_tsv(root / "panel.tsv", [base, panel_row("new", bound)])
+                producer = subprocess.run(
+                    [sys.executable, SCRIPT.with_name("summarize_compare_variant_delta_groups.py"),
+                     "--summary", "panel.tsv", "--baseline-variant", "base", "--candidate-variant", "new",
+                     "--pair-key", "id", "--group-by", "id", "--require-report-sum", f"value>={bound}",
+                     "--require-eval-sum-delta", f"score<=-{bound}",
+                     "--require-summary-sum-delta", f"gain>={bound}",
+                     "--require-passing-group", "--out", "groups.tsv"],
+                    cwd=root, capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(producer.returncode, 0, producer.stderr)
+                write_summary_tsv(root / "base.tsv", [base])
+                write_summary_tsv(root / "new.tsv", [panel_row("new", observed)])
+                result = self.invoke_cli(
+                    root, "--base-summary", "base.tsv", "--new-summary", "new.tsv", "--summary-key", "id",
+                    "--summary-filter-groups", "groups.tsv",
+                    "--require-summary-filter-group-candidate-delta-gates",
+                )
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(result.returncode, 1 if status == "failed" else 0)
+                groups = {r["source"]: r for r in read_tsv(root / "groups.tsv")}
+                self.assertEqual(groups["report"]["candidate_sum"], displayed)
+                self.assertEqual(groups["report"]["requirement"], f"sum>={bound}")
+                self.assertEqual(groups["eval"]["requirement"], f"delta<=-{bound}")
+                self.assertEqual(groups["summary"]["requirement"], f"delta>={bound}")
+                rows = list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+                (audit,) = [r for r in rows if r["row_type"] == "summary_filter_group"]
+                for source, field, expected in (
+                    ("report", "required_report_sum", f"value>={bound}"),
+                    ("eval", "required_eval_sum_delta", f"score<=-{bound}"),
+                    ("summary", "required_summary_sum_delta", f"gain>={bound}"),
+                    ("summary", "candidate_delta_gate", f"gain>={bound}"),
+                ):
+                    self.assertEqual(groups[source][field], expected)
+                    self.assertEqual(audit[f"summary_filter_group_{field}"], expected)
+                gates = [r for r in rows if r["row_type"].endswith("_requirement")]
+                counts = ";base_seen=1;new_seen=1;expected=1"
+                summary_note = f"require_delta>={bound}{counts}"
+                self.assertCountEqual(
+                    [(r["status"], r["new"], r["note"]) for r in gates],
+                    [
+                        (status, displayed, f"min_new_sum={bound}{counts}"),
+                        (status, f"-{displayed}", f"require_delta<=-{bound}{counts}"),
+                        (status, displayed, f"summary_filter_group_required_summary_sum_delta;{summary_note}"),
+                        (status, displayed, f"summary_filter_group_candidate_delta_gate;{summary_note}"),
+                    ],
+                )
+
+    def test_direct_aggregate_notes_preserve_float_thresholds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.tsv").write_bytes(b"value\n0\n")
+            (root / "new.tsv").write_bytes(b"value\n1\n")
+            bound = "1.0000000000000002"
+            result = self.invoke_cli(
+                root, "--base-summary", "base.tsv", "--new-summary", "new.tsv", "--tolerance", "0",
+                "--require-new-report-sum", f"value>={bound}",
+                "--require-aggregate-eval-sum-delta", f"value>={bound}",
+                "--require-aggregate-summary-sum-delta", f"value>={bound}",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr, "")
+            rows = csv.DictReader(io.StringIO(result.stdout), delimiter="\t")
+            gates = [r for r in rows if r["row_type"].endswith("_requirement")]
+            self.assertCountEqual(
+                [(r["source"], r["status"], r["note"].split(";")[0]) for r in gates],
+                [("report", "failed", f"min_new_sum={bound}"),
+                 ("eval", "failed", f"require_delta>={bound}"),
+                 ("summary", "failed", f"require_delta>={bound}")],
+            )
+
     def test_report_groups_round_trip_quoted_values_and_literal_separators(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -14,6 +14,7 @@ from pathlib import Path
 if __package__:
     from .mintx_metrics import (
         expand_pattern,
+        format_threshold,
         output_conflict,
         read_metric_tsv,
         read_wide_tsv,
@@ -23,6 +24,7 @@ if __package__:
 else:
     from mintx_metrics import (
         expand_pattern,
+        format_threshold,
         output_conflict,
         read_metric_tsv,
         read_wide_tsv,
@@ -1598,7 +1600,7 @@ def add_new_report_sum_requirements(
                 delta=format_number(new_sum - base_sum),
                 ratio=format_number(new_sum / base_sum if base_sum else math.nan),
                 note=(
-                    f"min_new_sum={format_number(minimum)};"
+                    f"min_new_sum={format_threshold(minimum)};"
                     f"base_seen={len(base_values)};new_seen={len(new_values)};"
                     f"expected={expected}"
                 ),
@@ -1663,7 +1665,7 @@ def add_aggregate_sum_delta_requirements(
                 delta=format_number(delta),
                 ratio=format_number(new_sum / base_sum if base_sum else math.nan),
                 note=(
-                    f"require_delta{operator}{format_number(threshold)};"
+                    f"require_delta{operator}{format_threshold(threshold)};"
                     f"base_seen={len(base_values)};new_seen={len(new_values)};"
                     f"expected={expected}"
                 ),
@@ -1723,7 +1725,7 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_candidate_delta_gate;"
-                        f"require_delta{operator}{format_number(threshold)};"
+                        f"require_delta{operator}{format_threshold(threshold)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"
                     ),
@@ -1783,7 +1785,7 @@ def add_summary_filter_group_required_summary_delta_requirements(
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_required_summary_sum_delta;"
-                        f"require_delta{operator}{format_number(threshold)};"
+                        f"require_delta{operator}{format_threshold(threshold)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"
                     ),
@@ -1842,7 +1844,7 @@ def add_summary_filter_group_eval_delta_requirements(
                     ratio=format_number(new_sum / base_sum if base_sum else math.nan),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
-                        f"require_delta{operator}{format_number(threshold)};"
+                        f"require_delta{operator}{format_threshold(threshold)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"
                     ),
@@ -1900,7 +1902,7 @@ def add_summary_filter_group_report_sum_requirements(
                     ratio=format_number(new_sum / base_sum if base_sum else math.nan),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
-                        f"min_new_sum={format_number(minimum)};"
+                        f"min_new_sum={format_threshold(minimum)};"
                         f"base_seen={len(base_values)};new_seen={len(new_values)};"
                         f"expected={expected}"
                     ),
