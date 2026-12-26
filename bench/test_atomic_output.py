@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import os
 import tempfile
 import unittest
@@ -200,6 +201,121 @@ class StagedOutputTests(unittest.TestCase):
                 alias.unlink()
         self.assertIn(str(destination), str(error.exception))
         self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_replaced_staging_directory_is_never_used_or_cleaned(self) -> None:
+        for kind in ("directory", "symlink", "file", "missing"):
+            for existing, failure in (
+                (False, None),
+                (True, None),
+                (True, OSError("write failed")),
+                (True, KeyboardInterrupt()),
+            ):
+                with self.subTest(kind=kind, existing=existing, failure=failure):
+                    parent = Path(tempfile.mkdtemp(dir=self.root))
+                    destination = parent / "result"
+                    if existing:
+                        destination.write_bytes(b"old")
+                    moved = parent / "moved"
+                    expected = SystemExit if failure is None else type(failure)
+                    with self.assertRaises(expected) as error:
+                        with staged_output(destination) as staged:
+                            staged.write_bytes(b"original")
+                            directory = staged.parent
+                            directory.rename(moved)
+                            if kind == "directory":
+                                directory.mkdir()
+                                staged.write_bytes(b"unrelated")
+                                (directory / "notes").write_bytes(b"keep")
+                            elif kind == "symlink":
+                                # Following this link would find the original inode.
+                                directory.symlink_to(moved)
+                            elif kind == "file":
+                                directory.write_bytes(b"keep")
+                            if failure is not None:
+                                raise failure
+
+                    if failure is None:
+                        self.assertIn(str(destination), str(error.exception))
+                    else:
+                        self.assertIs(error.exception, failure)
+                    gc.collect()  # A delayed finalizer must not delete the replacement.
+                    if existing:
+                        self.assertEqual(destination.read_bytes(), b"old")
+                    else:
+                        self.assertFalse(os.path.lexists(destination))
+                    self.assertEqual((moved / staged.name).read_bytes(), b"original")
+                    if kind == "directory":
+                        self.assertEqual(staged.read_bytes(), b"unrelated")
+                        self.assertEqual((directory / "notes").read_bytes(), b"keep")
+                    elif kind == "symlink":
+                        self.assertEqual(directory.readlink(), moved)
+                    elif kind == "file":
+                        self.assertEqual(directory.read_bytes(), b"keep")
+                    else:
+                        self.assertFalse(os.path.lexists(directory))
+
+    def test_moved_destination_parent_leaves_both_trees_intact(self) -> None:
+        parent = self.root / "parent"
+        parent.mkdir()
+        moved = self.root / "moved"
+        destination = parent / "result"
+        with self.assertRaises(SystemExit) as error:
+            with staged_output(destination) as staged:
+                staged.write_bytes(b"original")
+                parent.rename(moved)
+                staged.parent.mkdir(parents=True)
+                staged.write_bytes(b"unrelated")
+                notes = staged.parent / "notes"
+                notes.write_bytes(b"keep")
+        self.assertIn(str(destination), str(error.exception))
+        self.assertFalse(destination.exists())
+        self.assertFalse((moved / destination.name).exists())
+        self.assertEqual((moved / staged.parent.name / staged.name).read_bytes(), b"original")
+        self.assertEqual(staged.read_bytes(), b"unrelated")
+        self.assertEqual(notes.read_bytes(), b"keep")
+
+    def test_cleanup_rechecks_staging_directory_after_install(self) -> None:
+        link = os.link
+        moved = self.root / "moved"
+
+        def swap_after_link(source, destination, **kwargs):
+            link(source, destination, **kwargs)
+            source.parent.rename(moved)
+            source.parent.mkdir()
+            (source.parent / "notes").write_bytes(b"keep")
+
+        with patch.object(os, "link", side_effect=swap_after_link):
+            with staged_output(self.destination) as staged:
+                staged.write_bytes(b"new")
+        self.assertEqual(self.destination.read_bytes(), b"new")
+        self.assertTrue((moved / staged.name).samefile(self.destination))
+        self.assertEqual((staged.parent / "notes").read_bytes(), b"keep")
+
+    def test_unverifiable_staging_directory_is_left_alone(self) -> None:
+        lstat = Path.lstat
+        blocked = None
+
+        def deny_staging_directory(path):
+            if path == blocked:
+                raise PermissionError("cannot inspect staging directory")
+            return lstat(path)
+
+        for failure in (None, KeyboardInterrupt()):
+            with self.subTest(failure=failure):
+                expected = SystemExit if failure is None else type(failure)
+                with patch.object(Path, "lstat", deny_staging_directory):
+                    with self.assertRaises(expected) as error:
+                        with staged_output(self.destination) as staged:
+                            staged.write_bytes(b"partial")
+                            blocked = staged.parent
+                            if failure is not None:
+                                raise failure
+                if failure is None:
+                    self.assertIn(str(self.destination), str(error.exception))
+                else:
+                    self.assertIs(error.exception, failure)
+                self.assertFalse(self.destination.exists())
+                self.assertEqual(staged.read_bytes(), b"partial")
 
     def test_invalid_destination_rejected_before_yield(self) -> None:
         for name, create in self.invalid_entries.items():
