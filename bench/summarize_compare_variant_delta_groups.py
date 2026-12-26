@@ -9,6 +9,7 @@ from pathlib import Path
 
 if __package__:
     from .mintx_metrics import (
+        _file_path,
         format_threshold,
         output_conflict,
         read_wide_tsv,
@@ -17,6 +18,7 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        _file_path,
         format_threshold,
         output_conflict,
         read_wide_tsv,
@@ -135,7 +137,7 @@ def main() -> int:
         action="store_true",
         help="exit nonzero unless at least one group satisfies every requested requirement",
     )
-    parser.add_argument("--out", "-o", required=True, type=Path)
+    parser.add_argument("--out", "-o", required=True, type=_file_path)
     args = parser.parse_args()
 
     if not args.pair_key:

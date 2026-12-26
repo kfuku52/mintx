@@ -73,8 +73,8 @@ def main() -> int:
             "Tool labels and names are case-sensitive and matched exactly."
         ),
     )
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--markdown-out", type=Path)
+    parser.add_argument("--out", type=mintx_metrics._file_path, required=True)
+    parser.add_argument("--markdown-out", type=mintx_metrics._file_path)
     parser.add_argument(
         "--current-label",
         help="label to use as the current cycle; default is the last snapshot",

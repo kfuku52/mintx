@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, read_wide_tsv, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, read_wide_tsv, write_report_tsv
 
 
 IDENTITY_COLUMNS = [
@@ -158,7 +158,7 @@ def main() -> int:
     parser.add_argument(
         "--out",
         required=True,
-        type=Path,
+        type=_file_path,
         help=(
             "leaderboard TSV to create or overwrite. The target must be a regular file "
             "distinct from every --summary, including through symlinks and hard links."

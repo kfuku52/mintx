@@ -13,11 +13,11 @@ from statistics import mean
 
 if __package__:
     from .mintx_metrics import (
-        OutputSnapshots, preflight_outputs, read_wide_tsv, write_prepared_outputs,
+        OutputSnapshots, _file_path, preflight_outputs, read_wide_tsv, write_prepared_outputs,
     )
 else:
     from mintx_metrics import (
-        OutputSnapshots, preflight_outputs, read_wide_tsv, write_prepared_outputs,
+        OutputSnapshots, _file_path, preflight_outputs, read_wide_tsv, write_prepared_outputs,
     )
 
 
@@ -260,8 +260,8 @@ def main() -> None:
     parser.add_argument(
         "--seeds", nargs="+", required=True, help="Unique nonblank seed labels in output order."
     )
-    parser.add_argument("--runs-out", required=True, type=Path)
-    parser.add_argument("--aggregate-out", required=True, type=Path)
+    parser.add_argument("--runs-out", required=True, type=_file_path)
+    parser.add_argument("--aggregate-out", required=True, type=_file_path)
     args = parser.parse_args()
 
     _check_labels("panel", args.panels)

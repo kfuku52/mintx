@@ -15,9 +15,9 @@ from reprlib import Repr
 from typing import NamedTuple, Optional
 
 if __package__:
-    from .mintx_metrics import output_conflict, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, write_report_tsv
 
 
 DEFAULT_GROUP_COLUMNS = [
@@ -208,7 +208,7 @@ def main() -> int:
             "All inputs are checked before writing the report"
         ),
     )
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=_file_path, required=True)
     parser.add_argument(
         "--baseline-label",
         default="rnaspades",

@@ -14,9 +14,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 
 
 FIELDNAMES = [
@@ -94,7 +94,7 @@ def main() -> int:
             "metrics. The TSV is still written"
         ),
     )
-    parser.add_argument("--out", "-o", type=Path, required=True)
+    parser.add_argument("--out", "-o", type=_file_path, required=True)
     args = parser.parse_args()
 
     requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
