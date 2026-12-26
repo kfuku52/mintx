@@ -6,6 +6,8 @@ mod coding;
 mod links;
 mod phase;
 mod prefix;
+#[path = "redundancy.rs"]
+mod redundancy;
 mod rephase;
 mod splice;
 
@@ -519,6 +521,33 @@ impl Extender<'_> {
         open == 2 || (short && open == 1)
     }
 
+    // A shared end alone does not establish which arm continues. Require
+    // links from inside this walk to the same outgoing segment.
+    fn open_end(&self, tx: &Transcript) -> bool {
+        let path = &tx.path;
+        let n = path.len();
+        if n < 2 {
+            return false;
+        }
+        [(path[1].rev(), path[0].rev()), (path[n - 2], path[n - 1])]
+            .into_iter()
+            .any(|(previous, end)| {
+                let votes = self.support.segments[end.index()];
+                let onward = votes.onward[end.strand()];
+                votes.total < self.support.limit()
+                    && onward >= 4
+                    && onward >= votes.total - votes.total / 10
+                    && self
+                        .graph
+                        .outgoing(self.graph.end(end))
+                        .iter()
+                        .any(|&next| {
+                            self.support.get(end, next) >= 4
+                                && self.support.get(previous, next) >= 2
+                        })
+            })
+    }
+
     /// A single-observation tail can mark a break if mates continue
     /// beyond the same end. A full syncmer step excludes a short
     /// overhang on its own. At depth two or more require two exits.
@@ -890,6 +919,19 @@ impl Extender<'_> {
                     self.audit.record(Reason::Incomplete, &tx.sequence);
                     return false;
                 }
+                // Beyond one more read length, a local exit says little
+                // about whether the entire walk is a fragment.
+                if check
+                    && eukaryote
+                    && options.long.is_none()
+                    && paired_read_len
+                        .is_some_and(|len| tx.sequence.len() < fragment_limit.saturating_add(len))
+                    && tx.sequence.len() >= fragment_limit
+                    && self.open_end(tx)
+                {
+                    self.audit.record(Reason::Incomplete, &tx.sequence);
+                    return false;
+                }
                 // A weak tail does not invalidate the shared stem. Keep
                 // its evidence for extending other branches below.
                 for id in &tx.path {
@@ -916,6 +958,11 @@ impl Extender<'_> {
             );
             retry_paths = transcripts.len() - before_retry;
         }
+        let phased_paths = phased - initial;
+        if paired_read_len.is_some() && options.long.is_none() {
+            let original = transcripts.len() - phased_paths - splice_paths - retry_paths;
+            self.remove_redundant_walks(&mut transcripts, original, eukaryote);
+        }
         let orf_extensions = if options.extend_orfs {
             self.extend_orfs(&mut transcripts, config)
         } else {
@@ -941,7 +988,7 @@ impl Extender<'_> {
             retry_paths,
             orf_extensions,
             orf_branch_paths: transcripts.len() - before_branches,
-            phased_paths: phased - initial,
+            phased_paths,
             splice_paths,
             transcripts,
             links: self.support.links.len(),

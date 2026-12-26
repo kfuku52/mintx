@@ -201,8 +201,16 @@ pub(crate) fn select(
     code: GeneticCode,
     starts: OrfStarts,
     grouping: Grouping,
+    length_first: bool,
 ) -> Vec<Choice> {
-    group(tx, g.k, Rules { code, starts }, grouping, |id| g.span(id))
+    group(
+        tx,
+        g.k,
+        Rules { code, starts },
+        grouping,
+        length_first,
+        |id| g.span(id),
+    )
 }
 
 // A segment shared by many paths is weak evidence for one locus. Excluding
@@ -259,6 +267,7 @@ fn group(
     k: usize,
     rules: Rules,
     grouping: Grouping,
+    length_first: bool,
     span: impl Fn(Handle) -> usize,
 ) -> Vec<Choice> {
     let mut choices: Vec<_> = tx
@@ -275,6 +284,11 @@ fn group(
     order.sort_by(|&a, &b| {
         let aa = choices[a].orf_aa;
         let longer = length(b).cmp(&length(a));
+        // One complete ORF can be internal to a polycistronic walk.
+        // Ranking that ORF alone can discard the other coding regions.
+        if length_first && !longer.is_eq() {
+            return longer;
+        }
         let deeper =
             (tx[b].mass as u128 * length(a) as u128).cmp(&(tx[a].mass as u128 * length(b) as u128));
         choices[b].orf_aa.cmp(&aa).then(if aa == 0 {
@@ -367,7 +381,7 @@ mod tests {
         let mut tx = tx(&[0, 1]);
         tx.sequence = seq;
         let rules = GeneticCode::Ciliate.into();
-        let choices = group(&[tx], 25, rules, Grouping::Standard, |_| 100);
+        let choices = group(&[tx], 25, rules, Grouping::Standard, false, |_| 100);
         assert_eq!(choices[0].orf_aa, 100);
     }
 
@@ -397,7 +411,7 @@ mod tests {
             t.sequence = format!("ATG{}{stop}", "GCT".repeat(99)).into_bytes();
             let rules = Rules::from(id.parse::<GeneticCode>().unwrap());
             assert_eq!(
-                group(&[t], 25, rules, Grouping::Standard, |_| 100)[0].orf_aa,
+                group(&[t], 25, rules, Grouping::Standard, false, |_| 100)[0].orf_aa,
                 100
             );
         }
@@ -450,10 +464,17 @@ mod tests {
     }
 
     fn grouped(tx: &[Transcript], grouping: Grouping) -> Vec<usize> {
-        group(tx, 25, GeneticCode::Standard.into(), grouping, |_| 100)
-            .iter()
-            .map(|c| c.representative)
-            .collect()
+        group(
+            tx,
+            25,
+            GeneticCode::Standard.into(),
+            grouping,
+            false,
+            |_| 100,
+        )
+        .iter()
+        .map(|c| c.representative)
+        .collect()
     }
 
     fn coding_path(path: &[usize]) -> Transcript {
@@ -508,7 +529,7 @@ mod tests {
             .collect();
         paths.push(coding_path(&[0, 1, 2]));
         let rules = GeneticCode::Standard.into();
-        let choices = group(&paths, 25, rules, Grouping::Distinct, |id| {
+        let choices = group(&paths, 25, rules, Grouping::Distinct, false, |id| {
             assert_ne!(
                 id.index(),
                 0,
@@ -534,6 +555,7 @@ mod tests {
                 25,
                 GeneticCode::Standard.into(),
                 Grouping::Distinct,
+                false,
                 |h| {
                     if h.index() < 2 {
                         common / 2
@@ -576,6 +598,16 @@ mod tests {
         paths[0].sequence[..303].copy_from_slice(&coding(100));
         paths[1].sequence[..303].copy_from_slice(&coding(100));
         assert_eq!(reps(&paths), [1, 1]);
+        let choices = group(
+            &paths,
+            25,
+            GeneticCode::Standard.into(),
+            Grouping::Standard,
+            true,
+            |_| 100,
+        );
+        assert_eq!(choices[1].representative, 0);
+        assert_eq!(choices[1].orf_aa, 100);
         paths[0].sequence[..306].copy_from_slice(&coding(101));
         assert_eq!(reps(&paths), [0, 0]);
     }

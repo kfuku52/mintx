@@ -262,7 +262,7 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "auto|on|off", requires = "left")]
     correction: Option<Correction>,
 
-    /// Retain short paired-read fragments that pass the other filters.
+    /// Disable paired fragment and redundancy checks, branch retries and length-first prokaryotic ranking.
     #[arg(long, requires = "left")]
     keep_short_fragments: bool,
 

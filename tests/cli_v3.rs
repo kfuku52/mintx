@@ -1098,6 +1098,124 @@ fn malformed_gene_assignments_leave_existing_results_intact() {
 }
 
 #[test]
+fn paired_variant_audit_and_all_catalogs_follow_the_retained_walks() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut state = 123_u64;
+    let major = (0..800)
+        .map(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            b"ACGT"[(state >> 62) as usize] as char
+        })
+        .collect::<String>();
+    let mut minor = major.clone().into_bytes();
+    for i in (400..430).step_by(6) {
+        minor[i] = if minor[i] == b'A' { b'C' } else { b'A' };
+    }
+    let minor = String::from_utf8(minor).unwrap();
+    let run = |[common, copies]: [usize; 2], threads, storage, extra: &[&str]| {
+        let mut left = String::new();
+        let mut right = String::new();
+        for i in 0..common + copies {
+            let seq = if i < common { &major } else { &minor };
+            left.push_str(&format!(">r{i}/1\n{}\n", &seq[..480]));
+            right.push_str(&format!(">r{i}/2\n{}\n", reverse(&seq[320..])));
+        }
+        fs::write(dir.join("reads.fa"), left).unwrap();
+        fs::write(dir.join("mates.fa"), right).unwrap();
+        let mut flags = vec![
+            "-2",
+            "mates.fa",
+            "-k",
+            "25",
+            "--correction",
+            "off",
+            "--threads",
+            threads,
+            "--fragment-storage",
+            storage,
+            "--gfa",
+            "graph",
+            "--component-confidence",
+            "conf",
+            "--representatives",
+            "rep",
+            "--representative-map",
+            "map",
+            "--quant-out",
+            "quant",
+            "--representative-quant",
+            "totals",
+        ];
+        flags.extend_from_slice(extra);
+        let out = assemble(dir, &flags);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        ["out.fa", "graph", "conf", "rep", "map", "quant", "totals"]
+            .map(|name| fs::read_to_string(dir.join(name)).unwrap())
+    };
+    let read = |name| fs::read_to_string(dir.join(name)).unwrap();
+    let filtered = ["--filtered", "removed.fa"];
+    let primary = run([7, 2], "1", "memory", &filtered);
+    let audit = read("removed.fa");
+    assert_eq!(primary, run([7, 2], "4", "disk", &filtered));
+    assert_eq!(audit, read("removed.fa"));
+    assert_eq!(primary, run([7, 2], "2", "auto", &[]));
+    let [full, graph, confidence, rep, map, quant, totals] = primary;
+    let sequence = |s: &str| s.lines().skip(1).collect::<String>();
+    assert_eq!(full, rep);
+    assert!([major.clone(), reverse(&major)].contains(&sequence(&full)));
+    assert!([minor.clone(), reverse(&minor)].contains(&sequence(&audit)));
+    assert!(audit.starts_with(">filtered_weak_variant_1 reason=weak_variant len=800\n"));
+    let report = read("report.tsv");
+    for field in [
+        "filtered_weak_variant_records\t1",
+        "filtered_weak_variant_bases\t800",
+        "output_records\t1",
+        "output_bases\t800",
+        "representative_records\t1",
+    ] {
+        assert!(report.lines().any(|line| line == field), "{field}");
+    }
+    assert_eq!(graph.matches("\nP\t").count(), 1);
+    assert!(graph.contains("\nP\ttx1\t"));
+    for table in [&confidence, &map, &quant, &totals] {
+        assert_eq!(table.lines().count(), 2);
+        assert!(table.contains("\ntx1\t"));
+    }
+    assert!(map.contains("tx1\ttx1\t800\t"));
+    assert!(quant.contains("\t9.000000\t9\t0\n"));
+    assert!(totals.contains("\t1\t9.000000\t"));
+    // A third independent fragment protects the alternative at this depth.
+    assert_eq!(
+        run([7, 3], "2", "memory", &filtered)[0]
+            .matches('>')
+            .count(),
+        2
+    );
+    assert!(read("removed.fa").is_empty());
+    assert_eq!(
+        run([7, 2], "1", "disk", &["--keep-short-fragments"])[0]
+            .matches('>')
+            .count(),
+        2
+    );
+    // With abundant support, keep both eukaryotic arms. The prokaryotic
+    // check must use the depth in the differing region, not shared flanks.
+    for (common, model, count) in [
+        (319, "prokaryote", 2),
+        (320, "prokaryote", 1),
+        (320, "eukaryote", 2),
+    ] {
+        let result = run([common, 16], "2", "memory", &["--organism", model]);
+        assert_eq!(result[0].matches('>').count(), count);
+    }
+}
+
+#[test]
 fn filtered_fasta_is_optional_and_does_not_change_primary_output() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

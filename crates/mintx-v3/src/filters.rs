@@ -16,15 +16,19 @@ pub(crate) enum Reason {
     Prefix,
     Incomplete,
     Tail,
+    Contained,
+    WeakVariant,
 }
 
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 8] = [
     "singleton",
     "length",
     "depth",
     "prefix",
     "incomplete",
     "weak_tail",
+    "contained",
+    "weak_variant",
 ];
 
 #[derive(Default)]

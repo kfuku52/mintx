@@ -781,6 +781,7 @@ pub fn assemble_with_grouping(
             config.genetic_code,
             orf_starts,
             grouping,
+            config.organism == Organism::Prokaryote && paired_read_len.is_some() && long.is_none(),
         )
     });
     memory.check("representative selection")?;
