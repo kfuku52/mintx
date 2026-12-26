@@ -186,7 +186,11 @@ def main() -> int:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="keep only summary rows with this value on both sides; may be repeated",
+        help=(
+            "filter both summaries by exact value, repeatable. KEY= requires "
+            "an existing column with an empty value. The last value per key "
+            "wins per flag. Side-specific filters override shared filters."
+        ),
     )
     parser.add_argument(
         "--base-summary-filter",
@@ -209,9 +213,10 @@ def main() -> int:
         default=[],
         metavar="TSV",
         help=(
-            "group TSV whose passing or recommended groups are used as OR filters "
-            "on both summary sides. May be repeated. Each group uses the highest "
-            "required_report_sum minimum per key."
+            "repeatable TSV of passing or recommended groups, matched with OR "
+            "on both sides. Use 'all' or nonempty KEY=VALUE clauses separated "
+            "by commas (legacy '|'). Repeated keys must agree within a group. "
+            "Each group uses the highest required_report_sum minimum per key."
         ),
     )
     parser.add_argument(
@@ -401,17 +406,22 @@ def run_input_paths(args: argparse.Namespace, seeds: list[str]) -> Iterator[Path
             yield root / args.report_name
 
 
-def parse_key_values(items: list[str], *, reject_conflicts: bool = False) -> dict[str, str]:
+def parse_key_values(
+    items: list[str],
+    option_name: str = "--require-new-report",
+    *,
+    reject_conflicts: bool = False,
+) -> dict[str, str]:
     parsed: dict[str, str] = {}
     for item in items:
         if "=" not in item:
-            raise SystemExit(f"expected KEY=VALUE for --require-new-report, got {item!r}")
+            raise SystemExit(f"expected KEY=VALUE for {option_name}, got {item!r}")
         key, value = item.split("=", 1)
         if not key:
-            raise SystemExit(f"empty key in --require-new-report {item!r}")
+            raise SystemExit(f"empty key in {option_name} {item!r}")
         if reject_conflicts and key in parsed and parsed[key] != value:
             raise SystemExit(
-                f"conflicting --require-new-report values for {key!r}: {parsed[key]!r} and {value!r}"
+                f"conflicting {option_name} values for {key!r}: {parsed[key]!r} and {value!r}"
             )
         parsed[key] = value
     return parsed
@@ -613,9 +623,9 @@ def summarize_summaries(
     if args.summary_label and len(args.summary_label) != len(args.base_summary):
         raise SystemExit("--summary-label must be repeated once per summary pair")
 
-    shared_filters = parse_key_values(args.summary_filter)
-    base_filters = {**shared_filters, **parse_key_values(args.base_summary_filter)}
-    new_filters = {**shared_filters, **parse_key_values(args.new_summary_filter)}
+    shared_filters = parse_key_values(args.summary_filter, "--summary-filter")
+    base_filters = shared_filters | parse_key_values(args.base_summary_filter, "--base-summary-filter")
+    new_filters = shared_filters | parse_key_values(args.new_summary_filter, "--new-summary-filter")
     summary_filter_groups = read_summary_filter_groups(
         args.summary_filter_groups,
         args.require_summary_filter_group_candidate_delta_gates,
@@ -941,7 +951,7 @@ def filtered_summary_rows(
         rows = [
             row
             for row in rows
-            if all(row.get(key, "") == value for key, value in filters.items())
+            if all(row.get(key) == value for key, value in filters.items())
         ]
     if group_filters:
         rows = [
@@ -1213,19 +1223,23 @@ def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
         return {}
     group: dict[str, str] = {}
     for item in split_summary_filter_group_items(group_text):
+        if not item:
+            raise SystemExit(f"{path} summary filter group has an empty clause: {group_text!r}")
         if "=" not in item:
             raise SystemExit(f"{path} summary filter group is not KEY=VALUE: {group_text!r}")
         key, value = item.split("=", 1)
         if not key:
             raise SystemExit(f"{path} summary filter group has an empty key: {group_text!r}")
+        if key in group and group[key] != value:
+            raise SystemExit(
+                f"{path} summary filter group has conflicting values for {key!r}: {group_text!r}"
+            )
         group[key] = value
     return group
 
 
 def split_summary_filter_group_items(group_text: str) -> list[str]:
-    if "," in group_text:
-        return [item for item in group_text.split(",") if item]
-    return [item for item in group_text.split("|") if item]
+    return group_text.split("," if "," in group_text else "|")
 
 
 def summary_filter_group_row_passes(row: dict[str, str]) -> bool:
@@ -1240,7 +1254,7 @@ def row_matches_summary_filter_group(
     row: dict[str, str],
     group_filter: SummaryFilterGroup,
 ) -> bool:
-    return all(row.get(key, "") == value for key, value in group_filter.filters.items())
+    return all(row.get(key) == value for key, value in group_filter.filters.items())
 
 
 def matching_summary_filter_groups(

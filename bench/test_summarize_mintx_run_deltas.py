@@ -293,6 +293,112 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                 self.assertEqual(out.read_bytes(), b"keep me")
 
+    def summary_filter_error(self, root: Path, option: str, value: str) -> str:
+        (root / "base.tsv").write_bytes(b"id\tcount\na\t0\n")
+        (root / "new.tsv").write_bytes(b"id\tcount\na\t12\n")
+        out = root / "delta.tsv"
+        out.write_bytes(b"previous summary\n")
+        result = self.invoke_cli(
+            root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+            "--summary-key", "id", option, value,
+            "--require-aggregate-summary-sum-delta", "count>=10", "--out", str(out),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(out.read_bytes(), b"previous summary\n")
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+        self.assertNotIn("--require-new-report", result.stderr)
+        return result.stderr
+
+    def test_missing_summary_filter_fields_cannot_pass_aggregate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "groups.tsv").write_bytes(b"group\trecommended\ntypo=\ttrue\n")
+            for option, value, diagnostic in (
+                ("--summary-filter", "typo=", "no paired rows"),
+                ("--base-summary-filter", "typo=", "summary key mismatch"),
+                ("--new-summary-filter", "typo=", "summary key mismatch"),
+                ("--summary-filter-groups", "groups.tsv", "no paired rows"),
+            ):
+                with self.subTest(option=option):
+                    self.assertIn(diagnostic, self.summary_filter_error(root, option, value))
+
+    def test_malformed_summary_filters_name_their_option(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for option in ("--summary-filter", "--base-summary-filter", "--new-summary-filter"):
+                for value in ("bad", "=bad"):
+                    with self.subTest(option=option, value=value):
+                        error = self.summary_filter_error(Path(tmp), option, value)
+                        self.assertIn(option, error)
+                        self.assertIn(value, error)
+
+    def test_invalid_summary_filter_groups_identify_file_and_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for sep in (",", "|"):
+                for text, diagnostic in (
+                    (sep * 2, "empty clause"),
+                    (f"{sep}id=a", "empty clause"),
+                    (f"id=a{sep}{sep}id=a", "empty clause"),
+                    (f"id=a{sep}", "empty clause"),
+                    (f"id={sep}id=a", "conflicting"),
+                ):
+                    with self.subTest(group=text):
+                        write_summary_tsv(root / "groups.tsv", [{"group": text, "recommended": "true"}])
+                        error = self.summary_filter_error(root, "--summary-filter-groups", "groups.tsv")
+                        self.assertIn("groups.tsv", error)
+                        self.assertIn(repr(text), error)
+                        self.assertIn(diagnostic, error)
+
+    def test_empty_summary_values_and_equivalent_group_encodings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "panel.tsv").write_bytes(b"id\ttag\tcount\na\t\t1\na\tother\t2\nb\t\t3\n")
+
+            def select(*filters: str) -> bytes:
+                result = self.invoke_cli(
+                    root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                    "--summary-metric", "count", "--out", "delta.tsv", *filters,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                rows = read_tsv(root / "delta.tsv")
+                (pair,) = [r for r in rows if r["row_type"] == "summary_metric" and r["source"] == "summary"]
+                self.assertEqual((pair["base"], pair["new"]), ("1", "1"))
+                return (root / "delta.tsv").read_bytes()
+
+            select("--summary-filter", "id=a", "--summary-filter", "tag=")
+            select(
+                "--summary-filter", "id=a", "--summary-filter", "tag=other",
+                "--base-summary-filter", "tag=unused", "--base-summary-filter", "tag=",
+                "--new-summary-filter", "tag=",
+            )
+            outputs = []
+            for text in ("id=a,tag=", "id=a|tag=", "id=a,tag=,tag="):
+                with self.subTest(group=text):
+                    write_summary_tsv(root / "groups.tsv", [{"group": text, "recommended": "true"}])
+                    outputs.append(select("--summary-filter-groups", "groups.tsv"))
+            self.assertEqual(len(set(outputs)), 1)
+
+    def test_group_matching_across_summaries_with_different_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "one.tsv").write_bytes(b"id\ttag\treport_count\na\t\t1\n")
+            (root / "two.tsv").write_bytes(b"id\tkind\treport_count\nb\tx=y\t2\nc\tother\t50\n")
+            (root / "groups.tsv").write_bytes(
+                b"group\trecommended\trequired_report_sum\ntag=\ttrue\tcount>=1\nkind=x=y\ttrue\tcount>=2\n"
+            )
+            result = self.invoke_cli(
+                root, "--base-summary", "one.tsv", "--new-summary", "one.tsv",
+                "--base-summary", "two.tsv", "--new-summary", "two.tsv",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            pairs = [r for r in rows if r["row_type"] == "summary_metric" and r["metric"] == "count"]
+            self.assertEqual([r["seed"] for r in pairs], ["id=a", "id=b"])
+            gates = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
+            self.assertCountEqual([(r["seed"], r["new"]) for r in gates], [("tag=", "1"), ("kind=x=y", "2")])
+
     def test_invalid_summary_paths_do_not_create_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
