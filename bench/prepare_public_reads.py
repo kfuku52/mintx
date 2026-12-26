@@ -76,6 +76,7 @@ def main() -> int:
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
+    _preflight(outdir, args)
 
     metadata, api_url = fetch_ena_metadata(args.accession, args.timeout)
     validate_metadata(metadata)
@@ -88,17 +89,12 @@ def main() -> int:
     if len(urls) != 2:
         raise SystemExit(f"{args.accession}: expected two FASTQ URLs, found {len(urls)}")
 
-    current = outdir / "CURRENT"
-    names = ("reads_1.fq.gz", "reads_2.fq.gz", "metadata.json")
-    if not args.force and not args.dry_run:
-        destinations = [current] if args.atomic_generation else [outdir / name for name in names[:2]]
-        if any(path.exists() for path in destinations):
-            raise SystemExit(f"subset already exists in {outdir}; use --force to overwrite")
-
+    # Another writer may have published during the metadata lookup.
+    _preflight(outdir, args)
     stage = Path(mkdtemp(prefix=".mintx-reads-", dir=outdir))
     published_generation = False
     try:
-        left, right, meta = (stage / name for name in names)
+        left, right, meta = _subset_paths(stage)
         final = stage if args.atomic_generation else outdir
         pairs = 0
         subset = {}
@@ -127,12 +123,11 @@ def main() -> int:
         }
         meta.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         if args.dry_run:
-            existing = current.exists() or any((outdir / name).exists() for name in names)
-            destination = outdir / ("metadata.preview.json" if existing else meta.name)
-            validate_destination(destination)
+            destination = _dry_run_destination(outdir)
             os.replace(meta, destination)
         elif args.atomic_generation:
-            validate_destination(current)
+            current = outdir / "CURRENT"
+            validate_destination(current, overwrite=args.force)
             with TemporaryDirectory(dir=outdir) as switch:
                 pointer = Path(switch) / "CURRENT"
                 pointer.write_text(stage.name + "\n")
@@ -155,34 +150,61 @@ def main() -> int:
     return 0
 
 
-def validate_destination(path: Path) -> None:
-    if (path.exists() or path.is_symlink()) and not path.is_file():
-        raise SystemExit(f"{path}: destination is not a regular file")
+def _subset_paths(folder: Path) -> tuple[Path, Path, Path]:
+    return folder / "reads_1.fq.gz", folder / "reads_2.fq.gz", folder / "metadata.json"
 
 
-def _flat_conflict(path: Path) -> SystemExit:
+def _preflight(outdir: Path, args: argparse.Namespace) -> None:
+    if args.dry_run:
+        _dry_run_destination(outdir)
+    elif args.atomic_generation:
+        validate_destination(outdir / "CURRENT", overwrite=args.force)
+    else:
+        left, right, meta = _subset_paths(outdir)
+        _check_flat_destinations((left, right), meta, force=args.force)
+
+
+def _dry_run_destination(outdir: Path) -> Path:
+    left, right, meta = _subset_paths(outdir)
+    if any(path.exists() for path in (outdir / "CURRENT", left, right, meta)):
+        meta = outdir / "metadata.preview.json"
+    validate_destination(meta)
+    return meta
+
+
+def validate_destination(path: Path, *, overwrite: bool = True) -> None:
+    if path.exists() or path.is_symlink():
+        if not path.is_file():
+            raise SystemExit(f"{path}: destination is not a regular file")
+        if not overwrite:
+            raise _subset_conflict(path)
+
+
+def _subset_conflict(path: Path) -> SystemExit:
     return SystemExit(f"{path}: subset already exists; use --force to overwrite")
+
+
+def _check_flat_destinations(reads: tuple[Path, Path], meta: Path, *, force: bool) -> None:
+    for target in reads:
+        validate_destination(target, overwrite=force)
+    validate_destination(meta)
 
 
 def _publish_flat(reads: tuple[Path, Path], meta: Path, outdir: Path, *, force: bool) -> Path:
     """Check all destinations after staging, then install each file separately."""
-    outputs = [(source, outdir / source.name) for source in reads]
+    targets = tuple(outdir / source.name for source in reads)
     destination = outdir / meta.name
-    for _, target in outputs:
-        validate_destination(target)
-        if not force and target.exists():
-            raise _flat_conflict(target)
-    validate_destination(destination)
+    _check_flat_destinations(targets, destination, force=force)
 
     with ExitStack() as pins, ExitStack() as rollback:
-        for source, target in outputs:
+        for source, target in zip(reads, targets, strict=True):
             if force:
                 os.replace(source, target)
             else:
                 try:
                     _install_flat_read(source, target, rollback, pins)
                 except FileExistsError as exc:
-                    raise _flat_conflict(target) from exc
+                    raise _subset_conflict(target) from exc
         os.replace(meta, destination)  # May supersede a dry-run report.
         rollback.pop_all()
     return destination

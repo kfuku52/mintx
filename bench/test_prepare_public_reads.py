@@ -122,6 +122,86 @@ class PublicReadPublicationTest(unittest.TestCase):
             with self.subTest(record=record), self.assertRaisesRegex(RuntimeError, reason):
                 prep.read_fastq_record(io.StringIO(record))
 
+    def test_output_conflicts_precede_network_and_staging(self):
+        exists = "subset already exists.*--force"
+        invalid = "not a regular file"
+        for flags, name, create, reason in (
+            ((), "reads_1.fq.gz", Path.touch, exists),
+            ((), "reads_2.fq.gz", Path.touch, exists),
+            (("--atomic-generation",), "CURRENT", Path.touch, exists),
+            (("--force",), "reads_2.fq.gz", Path.mkdir, invalid),
+            (("--atomic-generation", "--force"), "CURRENT", Path.mkdir, invalid),
+            ((), "metadata.json", Path.mkdir, invalid),
+            (("--dry-run",), "metadata.json", lambda path: path.symlink_to("missing"), invalid),
+            (("--dry-run",), "metadata.preview.json", Path.mkdir, invalid),
+            (("--dry-run", "--atomic-generation", "--force"), "metadata.preview.json", Path.mkdir, invalid),
+        ):
+            with self.subTest(flags=flags, name=name), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                path = folder / name
+                create(path)
+                if name == "metadata.preview.json":
+                    (folder / "metadata.json").write_bytes(b"previous")
+                argv = ["prepare", "--accession", "test", "--outdir", root, *flags]
+                with (
+                    patch.object(sys, "argv", argv),
+                    patch.object(prep.urllib.request, "urlopen", side_effect=TimeoutError) as urlopen,
+                    patch.object(prep, "mkdtemp") as stage,
+                    self.assertRaisesRegex(SystemExit, reason) as caught,
+                ):
+                    prep.main()
+                self.assertIn(str(path), str(caught.exception))
+                urlopen.assert_not_called()
+                stage.assert_not_called()
+
+    def test_subset_appearing_during_metadata_lookup_stops_before_staging(self):
+        for flags, name in (((), "reads_2.fq.gz"), (("--atomic-generation",), "CURRENT")):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                path = folder / name
+
+                def responses():
+                    path.write_bytes(b"competing subset")
+                    yield json.dumps([ENA_ROW]).encode()
+                    yield TimeoutError()
+
+                with (
+                    patch.object(prep, "mkdtemp") as stage,
+                    self.assertRaisesRegex(SystemExit, f"{name}.*already exists.*--force"),
+                ):
+                    prepare(folder, *flags, responses=responses())
+                stage.assert_not_called()
+                self.assertEqual(path.read_bytes(), b"competing subset")
+
+    def test_recheck_destinations_when_publishing(self):
+        for flags, name in (
+            (("--force",), "metadata.json"),
+            (("--atomic-generation", "--force"), "CURRENT"),
+            (("--dry-run", "--atomic-generation"), "metadata.preview.json"),
+        ):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as root:
+                folder = Path(root)
+                path = folder / name
+                report = folder / "metadata.json"
+
+                def stage(**kwargs):
+                    if "--dry-run" in flags:
+                        report.write_bytes(b"competing report")
+                    path.symlink_to("missing")
+                    return tempfile.mkdtemp(**kwargs)
+
+                with (
+                    patch.object(prep, "mkdtemp", side_effect=stage),
+                    patch.object(os, "replace", wraps=os.replace) as replace,
+                    self.assertRaisesRegex(SystemExit, f"{name}.*not a regular file"),
+                ):
+                    prepare(folder, *flags)
+                replace.assert_not_called()
+                self.assertTrue(path.is_symlink())
+                if "--dry-run" in flags:
+                    self.assertEqual(report.read_bytes(), b"competing report")
+                self.assertEqual(set(folder.iterdir()), {path, report} if "--dry-run" in flags else {path})
+
     def test_flat_conflict_preserves_previous_files(self):
         names = ("reads_1.fq.gz", "reads_2.fq.gz", "metadata.json")
         for name, create_conflict in (
