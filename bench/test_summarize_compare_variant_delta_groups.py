@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import os
 import shlex
 import subprocess
@@ -28,6 +29,69 @@ COUNT_GATE = ("--require-report-sum", "count>=1")
 
 
 class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
+    def test_repeated_summary_uses_first_path_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "input.tsv", root / "out.tsv"
+            summary.write_text(COUNT_TSV)
+            symlink, hardlink = root / "symlink.tsv", root / "hardlink.tsv"
+            symlink.symlink_to(summary)
+            os.link(summary, hardlink)
+
+            for first in (summary, symlink, hardlink):
+                with self.subTest(first=first):
+                    result = run_summary(
+                        first, out, "--summary", str(summary), *COUNT_GATE,
+                        "--require-passing-group",
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    (item,) = read_tsv(out)
+                    self.assertEqual(item["source_paths"], str(first))
+                    self.assertEqual(item["paired_rows"], "1")
+                    self.assertEqual(item["candidate_sum"], "1")
+
+    def test_independent_summaries_count_each_pair_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "a.tsv", root / "b.tsv", root / "out.tsv"
+            first.write_text(COUNT_TSV)
+            second.write_text(COUNT_HEADER + "base\t2\t0\nguarded\t2\t3\n")
+            result = run_summary(
+                first, out, "--summary", str(second), "--summary", str(first),
+                "--require-report-sum", "count>=5", "--require-passing-group",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, "")
+            (item,) = read_tsv(out)
+            self.assertEqual(item["source_paths"], f"{first},{second}")
+            self.assertEqual(item["paired_rows"], "2")
+            self.assertEqual(item["candidate_sum"], "4")
+            self.assertEqual(item["passes_requirement"], "false")
+
+    def test_distinct_summaries_still_reject_duplicate_pairs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "a.tsv", root / "b.tsv", root / "out.tsv"
+            first.write_text(COUNT_TSV)
+            for data in (COUNT_TSV, COUNT_HEADER + "guarded\t1\t2\n"):
+                with self.subTest(data=data):
+                    second.write_text(data)
+                    result = run_summary(first, out, "--summary", str(second), *COUNT_GATE)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stderr, "duplicate pair key: seed=1\n")
+                    self.assertFalse(out.exists())
+
+    def test_missing_summary_preserves_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, missing, out = root / "a.tsv", root / "missing.tsv", root / "out.tsv"
+            first.write_text(COUNT_TSV)
+            out.write_bytes(b"keep")
+            result = run_summary(first, out, "--summary", str(missing), *COUNT_GATE)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, f"{missing}: {os.strerror(errno.ENOENT)}\n")
+            self.assertEqual(out.read_bytes(), b"keep")
+
     def test_out_cannot_alias_any_summary(self) -> None:
         for name in ("first", "second", "symlink", "hardlink"):
             with self.subTest(out=name), tempfile.TemporaryDirectory() as tmp:
