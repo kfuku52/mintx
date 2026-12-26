@@ -567,6 +567,30 @@ class CompareMinTxRunsTest(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
                         self.assertEqual(out.read_bytes(), b"previous comparison\n")
 
+    def test_principal_rejects_nonregular_descriptors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data"
+            path.write_bytes(b"original")
+            fifo = path.with_name("fifo")
+            link = path.with_name("link")
+            device = path.with_name("device")
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            device.symlink_to(os.devnull)
+            real_open = os.open
+
+            def open_replacement(name, flags):
+                self.assertEqual(Path(name), path)
+                # Fail before opening a writerless FIFO if nonblocking mode regresses.
+                self.assertTrue(flags & os.O_NONBLOCK)
+                return real_open(replacement, flags)
+
+            for replacement in (fifo, link, device):
+                with self.subTest(replacement=replacement), mock.patch.object(os, "open", open_replacement):
+                    with self.assertRaises(SystemExit) as error:
+                        compare.principal_sha256(path)
+                    self.assertEqual(str(error.exception), f"{path}: not a regular file")
+
     def test_principal_io_errors_report_the_selected_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data"
@@ -575,8 +599,8 @@ class CompareMinTxRunsTest(unittest.TestCase):
             reader.return_value.read.side_effect = OSError("read failed")
             for operation, failure in (
                 ("stat", mock.patch.object(Path, "stat", side_effect=PermissionError("stat failed"))),
-                ("open", mock.patch.object(Path, "open", side_effect=FileNotFoundError("open failed"))),
-                ("read", mock.patch.object(Path, "open", reader)),
+                ("open", mock.patch.object(compare, "open", side_effect=FileNotFoundError("open failed"))),
+                ("read", mock.patch.object(compare, "open", reader)),
             ):
                 with self.subTest(operation=operation), failure:
                     with self.assertRaises(SystemExit) as error:

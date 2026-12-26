@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import hashlib
 import io
 import json
@@ -9,7 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from bench import compare_mintx_stages as stages
 
@@ -128,11 +129,52 @@ class CompareStagesTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "missing ps"):
                 stages.measure([sys.executable, "-c", "pass"], Path.cwd(), True)
 
+    def test_hash_and_report_reject_nonregular_descriptors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.tsv"
+            path.write_text(REPORT, encoding="utf-8")
+            fifo = path.with_name("fifo")
+            link = path.with_name("link")
+            device = path.with_name("device")
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            device.symlink_to(os.devnull)
+            real_open = os.open
+
+            def open_replacement(name, flags):
+                self.assertEqual(Path(name), path)
+                # Fail before opening a writerless FIFO if nonblocking mode regresses.
+                self.assertTrue(flags & os.O_NONBLOCK)
+                return real_open(replacement, flags)
+
+            for read in (stages.sha256, stages._read_report):
+                for replacement in (fifo, link, device):
+                    with self.subTest(read=read.__name__, replacement=replacement):
+                        with patch.object(os, "open", open_replacement), self.assertRaises(OSError) as error:
+                            read(path)
+                        self.assertEqual(error.exception.errno, errno.EINVAL)
+                        self.assertEqual(error.exception.filename, str(path))
+                        self.assertEqual(error.exception.strerror, "not a regular file")
+                        self.assertEqual(str(error.exception).count(str(path)), 1)
+
+    def test_hash_and_report_preserve_open_permission_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.tsv"
+            path.touch()
+            for read in (stages.sha256, stages._read_report):
+                with self.subTest(read=read.__name__):
+                    denied = PermissionError("cannot open input")
+                    with patch.object(os, "open", side_effect=denied), self.assertRaises(PermissionError) as error:
+                        read(path)
+                    self.assertIs(error.exception, denied)
+
     def test_permission_errors_outside_sampling_propagate(self):
         with patch.object(subprocess, "Popen", side_effect=PermissionError("cannot launch")):
             with self.assertRaisesRegex(PermissionError, "cannot launch"):
                 stages.measure(["dummy"], Path.cwd(), True)
-        with patch.object(Path, "read_text", side_effect=PermissionError("cannot read report")):
+        reader = mock_open()
+        reader.return_value.read.side_effect = PermissionError("cannot read report")
+        with patch.object(stages, "open", reader):
             with self.assertRaisesRegex(PermissionError, "cannot read report"):
                 self.run_report(REPORT, True)
 

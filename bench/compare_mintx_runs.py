@@ -16,6 +16,7 @@ if __package__:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _regular_input_opener,
         expand_pattern,
         optional_input_mode as principal_mode,
         preflight_report,
@@ -29,6 +30,7 @@ else:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _regular_input_opener,
         expand_pattern,
         optional_input_mode as principal_mode,
         preflight_report,
@@ -362,7 +364,7 @@ def principal_sha256(path: Path) -> str:
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with open(path, "rb", opener=_regular_input_opener) as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()

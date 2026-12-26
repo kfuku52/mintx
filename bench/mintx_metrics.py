@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import errno
 import os
 import re
 import shlex
@@ -545,7 +546,7 @@ def _regular_input_opener(name: str, flags: int) -> int:
     fd = os.open(name, flags | getattr(os, "O_NONBLOCK", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError("not a regular file")
+            raise OSError(errno.EINVAL, "not a regular file", name)
     except BaseException:
         os.close(fd)
         raise
