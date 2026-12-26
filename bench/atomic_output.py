@@ -40,10 +40,16 @@ def _file_version(info: os.stat_result | None) -> tuple[int, ...] | None:
 def staged_output(destination: Path) -> Iterator[Path]:
     """Install a completed file atomically, rejecting detectable conflicts.
 
+    On POSIX, a replacement keeps only the ordinary permission bits (0o777)
+    common to the staged file and the original. Narrowing permissions requires
+    a singly linked stage that can be opened for reading or writing. Special
+    bits are not copied from the original, and its owner, group and ACLs are
+    not preserved. New files retain the writer's mode, including its umask.
+
     Creation uses a hard link so a concurrent creator cannot be overwritten.
     For existing files there is no portable conditional replace. These checks
     are lock-free and best effort. Unchanged metadata, reused inode numbers,
-    or races between checks and installation or cleanup can hide changes.
+    or races between checks and chmod, installation or cleanup can hide changes.
     Moved or unverifiable staging directories are left in place.
     """
     # Keep the caller's traversal (including symlink/..) for the parent check.
@@ -60,6 +66,7 @@ def staged_output(destination: Path) -> Iterator[Path]:
 
     # TemporaryDirectory's finalizer could delete a replacement by name.
     directory = Path(mkdtemp(dir=parent))
+    staged = directory / "output"
 
     def staging_identity() -> tuple[int, int] | None:
         try:
@@ -77,16 +84,52 @@ def staged_output(destination: Path) -> Iterator[Path]:
     if identity is None:
         raise SystemExit(unverifiable)
 
-    installed = False
-    try:
-        # Let the writer create the file with its usual umask-derived permissions.
-        staged = directory / "output"
-        yield staged
+    def staged_info() -> os.stat_result:
         if staging_identity() != identity:
             raise SystemExit(unverifiable)
         written = _lstat(staged)
         if written is None or not stat.S_ISREG(written.st_mode):
             raise SystemExit(f"expected a regular staged file for {destination}: {staged}")
+        return written
+
+    def restrict_mode(written: os.stat_result, mode: int) -> None:
+        unsafe = f"cannot verify private staged file for {destination}: {staged}"
+        if written.st_nlink != 1:
+            raise SystemExit(unsafe)
+        # A name swap must neither follow a symlink nor block on a FIFO.
+        access = os.O_RDONLY if written.st_mode & stat.S_IRUSR else os.O_WRONLY
+        fd = os.open(staged, access | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            # Check the name and descriptor against the same single-link file,
+            # including its mode, so a stricter intervening chmod cannot be undone.
+            version = _file_version(written)
+            if (
+                _file_version(staged_info()) != version
+                or _file_version(os.fstat(fd)) != version
+            ):
+                raise SystemExit(unsafe)
+            os.fchmod(fd, mode)
+        finally:
+            os.close(fd)
+
+        current = staged_info()
+        if (
+            not os.path.samestat(written, current)
+            or current.st_nlink != 1
+            or current.st_mode & 0o777 != mode
+        ):
+            raise SystemExit(unsafe)
+
+    installed = False
+    try:
+        # Let the writer create the file with its usual umask-derived permissions.
+        yield staged
+        written = staged_info()
+        if os.name == "posix" and original is not None:
+            mode = written.st_mode & 0o777
+            allowed = mode & original.st_mode
+            if allowed != mode:
+                restrict_mode(written, allowed)
 
         try:
             current_parent = destination.parent.stat()
