@@ -176,6 +176,37 @@ fn malformed_fastx_reports_the_failing_mate_and_pair() {
 }
 
 #[test]
+fn paired_fastx_rejects_missing_mate_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (prefix, quality) in [('@', "+\nII\n"), ('>', "")] {
+        let read = |id: &str| format!("{prefix}{id}\nAC\n{quality}");
+        let first = read("ok 1:N:0:1");
+        let second = read("ok 2:N:0:1");
+        for (left, right) in [("", ""), (" \t ", " \t "), ("/1", "/2")] {
+            let left = read(left);
+            let right = read(right);
+            fs::write(dir.join("pairs"), format!("{first}{second}{left}{right}")).unwrap();
+            check_read_error(
+                dir,
+                &["-i", "pairs", "--interleaved"],
+                "pair 2",
+                "missing mate ID",
+            );
+
+            fs::write(dir.join("left"), format!("{first}{left}")).unwrap();
+            fs::write(dir.join("right"), format!("{second}{right}")).unwrap();
+            check_read_error(
+                dir,
+                &["-1", "left", "-2", "right"],
+                "pair 2",
+                "missing mate ID",
+            );
+        }
+    }
+}
+
+#[test]
 fn interleaved_replays_and_checks_stdin_mates() {
     let tmp = setup();
     let dir = tmp.path();

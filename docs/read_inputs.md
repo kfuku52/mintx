@@ -19,9 +19,10 @@ quantification remains FASTA.
 
 MinTx identifies local archives by suffix. BAM, SRA and public runs already
 describe the library layout. Omit `-2` and `--interleaved` for these inputs.
-For FASTA/FASTQ, MinTx checks matching mate IDs, ignoring a trailing
-`/1` or `/2`. Interleaved files must contain consecutive R1 then R2
-records with no missing mates.
+For separate or interleaved FASTA/FASTQ pairs, MinTx uses the first token
+of each header as the mate ID. After removing a trailing `/1` or `/2`,
+both IDs must be nonempty and match. Interleaved files must contain
+consecutive R1 then R2 records with no missing mates.
 
 If FASTA/FASTQ parsing or decompression fails, MinTx reports the read
 number for single-end and long reads, or the pair number and failing mate

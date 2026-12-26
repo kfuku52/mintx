@@ -289,8 +289,14 @@ impl Reads {
                     return Ok(false);
                 }
                 if let Some(r) = &fragment.right {
+                    let left_id = normalized_pair_id(&left.id);
+                    let right_id = normalized_pair_id(&r.id);
                     ensure!(
-                        normalized_pair_id(&left.id) == normalized_pair_id(&r.id),
+                        !left_id.trim().is_empty() && !right_id.trim().is_empty(),
+                        "missing mate ID at pair {pair}"
+                    );
+                    ensure!(
+                        left_id == right_id,
                         "mate ID mismatch at pair {pair}: {} and {}",
                         left.id,
                         r.id

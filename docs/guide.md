@@ -28,7 +28,7 @@ Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. 
 
 ## Assemble short reads
 
-For paired FASTA or FASTQ, supply inward-facing mates in the same order. MinTx compares the first token of each header after removing a trailing `/1` or `/2`. Omit `-2` for single-end reads.
+For paired FASTA or FASTQ, supply inward-facing mates in the same order. Mate IDs (the first token of each header) must match and remain nonempty after removing a trailing `/1` or `/2`. Omit `-2` for single-end reads.
 
 ```bash
 mkdir -p work/mintx-v3
