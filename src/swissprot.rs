@@ -2636,7 +2636,9 @@ pub(crate) fn acquire_cache_lock(
     poll: Duration,
 ) -> Result<File> {
     let path = old_path.with_extension("flock");
+    // Keep the lock-specific symlink diagnostic before the general cache file check.
     reject_symlink(&path)?;
+    http::regular_size(&path)?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -2920,6 +2922,42 @@ mod tests {
             std::fs::remove_file(path).unwrap();
             let _ = std::fs::remove_file(legacy.with_extension("flock"));
         }
+    }
+
+    #[test]
+    fn cache_lock_rejects_a_directory() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let legacy = dir.path().join("resource.lock");
+        let path = legacy.with_extension("flock");
+        std::fs::create_dir(&path)?;
+        let err = acquire_cache_lock(&legacy, Duration::ZERO, Duration::ZERO).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("not a regular cache file: {}", path.display())
+        );
+        assert!(path.is_dir());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_lock_rejects_hard_links() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let legacy = dir.path().join("resource.lock");
+        let path = legacy.with_extension("flock");
+        let target = dir.path().join("unrelated");
+        std::fs::write(&target, b"keep")?;
+        std::fs::hard_link(&target, &path)?;
+        let acquire = || acquire_cache_lock(&legacy, Duration::ZERO, Duration::ZERO);
+        let err = acquire().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!("linked cache file: {}", path.display())
+        );
+        std::fs::remove_file(&path)?;
+        drop(acquire()?);
+        assert_eq!(std::fs::read(target)?, b"keep");
+        Ok(())
     }
 
     #[test]
