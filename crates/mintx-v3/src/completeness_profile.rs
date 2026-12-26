@@ -90,7 +90,9 @@ impl Builder {
                 if modern {
                     version == "12.2"
                 } else {
-                    matches!(version, "12" | "12.0")
+                    // bacteria_odb12 also ships with release 12.1. The
+                    // unsuffixed format still uses legacy length rules.
+                    matches!(version, "12" | "12.0" | "12.1")
                 },
                 "inconsistent OrthoDB_version"
             );

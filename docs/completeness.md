@@ -109,6 +109,8 @@ To resume an interrupted HTTPS transfer, rerun the command with the same cache a
 
 A directory contains `dataset.cfg`, `scores_cutoff`, `ancestral`, optional `ancestral_variants` and `hmms/*.hmm`. The `lengths_cutoff` table is optional for `_odb12` and required for `_odb12.2`. MinTx validates it whenever present. An archive may contain these files directly or beneath one root. MinTx streams selected entries without extracting paths and rejects links and unsafe names. It checks the marker inventory, model lengths, amino acid order, cutoff formats and profile identities. The HMM filename supplies the marker ID, since the internal NAME may omit the taxon suffix.
 
+When present, `OrthoDB_version` must be `12`, `12.0` or `12.1` for an `_odb12` lineage and `12.2` for `_odb12.2`. The 2026-05-22 `bacteria_odb12` archive reports 12.1 and omits `lengths_cutoff`. It uses the existing legacy fallback of 80% of the model length, rounded up.
+
 The source digest covers the compressed bytes for archives and the sorted relevant files with names and lengths for directories. A kernel lock serializes builders. Each installation uses a temporary file in the cache and atomic replacement. MinTx checks the index format, SHA-256 checksum and structural bounds on load. A damaged index can be rebuilt from a local source or downloaded again when permitted.
 
 Starting with MinTx 0.5.1, reads and writes stream the same v2 cache format through a 64 KiB buffer. MinTx computes the checksum as the bytes pass through the buffer, so it no longer holds a second copy of the whole index in encoded form.

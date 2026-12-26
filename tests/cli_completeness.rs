@@ -424,6 +424,39 @@ fn legacy_archive_cache_reuse_corruption_and_validation() {
 }
 
 #[test]
+fn legacy_odb12_accepts_release_12_1_without_changing_length_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = lineage(dir, false);
+    let ensure = ["db", "ensure", "completeness", "--lineage", "source"];
+    let config = |name: &str, version: &str| {
+        fs::write(
+            src.join("dataset.cfg"),
+            format!("name={name}\ncreation_date=2026-05-22\nnumber_of_BUSCOs=4\nOrthoDB_version={version}\n"),
+        )
+        .unwrap();
+    };
+    config("bacteria_odb12", "12.1");
+    run(dir, &ensure, true);
+    fs::remove_file(src.join("lengths_cutoff")).unwrap();
+    assert!(run(dir, &ensure, true).contains("installed bacteria_odb12 "));
+    for version in ["12.2", "12.10", "12.1.0", "", "12.1\nOrthoDB_version=12"] {
+        config("bacteria_odb12", version);
+        assert!(run(dir, &ensure, false).contains("OrthoDB_version"));
+    }
+    config("bacteria_odb12.2", "12.1");
+    assert!(run(dir, &ensure, false).contains("inconsistent OrthoDB_version"));
+    config("bacteria_odb12.2", "12.2");
+    assert!(run(dir, &ensure, false).contains("missing lineage file lengths_cutoff"));
+    config("bacteria_odb12", "12.1");
+    let modern = (0..4)
+        .map(|i| format!("{i}at99 40 2\n"))
+        .collect::<String>();
+    fs::write(src.join("lengths_cutoff"), modern).unwrap();
+    assert!(run(dir, &ensure, false).contains("wrong lengths_cutoff format"));
+}
+
+#[test]
 fn cached_index_over_budget_does_not_retry_or_download() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
