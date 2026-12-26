@@ -34,7 +34,7 @@ def output_conflict(out: Path | None, inputs: Iterable[Path]) -> str | None:
 def read_metric_tsv(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
-    with path.open(newline="") as handle:
+    with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.reader(handle, delimiter="\t")
         columns = None
         report: dict[str, str] = {}
@@ -42,19 +42,21 @@ def read_metric_tsv(path: Path) -> dict[str, str]:
             if not fields:
                 continue
             if columns is None:
-                if len(fields) != 2 or set(fields) in ({"metric", "value"}, {"key", "value"}):
-                    columns = fields
+                is_header = len(fields) != 2 or set(fields) in ({"metric", "value"}, {"key", "value"})
+                columns = fields if is_header else ["metric", "value"]
+                has_named_pair = "value" in columns and ("metric" in columns or "key" in columns)
+                if is_header:
                     continue
-                columns = ["metric", "value"]
 
             item = dict(zip(columns, fields))
             key = item.get("metric") or item.get("key")
             value = item.get("value", "")
-            # A positional fallback must not reuse the other named column.
-            if not key and columns[0] != "value":
-                key = fields[0]
-            if not value and len(columns) > 1 and columns[1] not in ("metric", "key"):
-                value = item.get(columns[1], "")
+            # Use legacy positions only when the named pair is absent or entirely empty.
+            if not has_named_pair or not (key or value):
+                if not key and columns[0] != "value":
+                    key = fields[0]
+                if not value and len(columns) > 1 and columns[1] not in ("metric", "key"):
+                    value = item.get(columns[1], "")
             if not key:
                 continue
             if key in report:

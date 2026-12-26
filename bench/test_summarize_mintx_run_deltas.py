@@ -229,6 +229,31 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(by_key[("aggregate_sum", "count")]["delta"], "2")
             self.assertEqual(by_key[("new_report_sum_requirement", "count")]["status"], "ok")
 
+    def test_report_sum_respects_named_pairs_and_legacy_layouts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base").mkdir()
+            (root / "new").mkdir()
+            (root / "base" / "mintx.report.tsv").write_text("count\t7\n")
+            for report, value, status, code in (
+                ("metric\tother\tvalue\ncount\t7\t\n", "", "missing", 1),
+                ("other\tvalue\tmetric\ncount\t7\t\n", "", "missing", 1),
+                ("metric\tother\tvalue\ncount\t1\t7\n", "7", "ok", 0),
+                ("other\tvalue\tkey\nitems\t7\tcount\n", "7", "ok", 0),
+                ("label\tamount\tmetric\tvalue\ncount\t7\t\t\n", "7", "ok", 0),
+                ("\ufeffcount\t7\n", "7", "ok", 0),
+                ("\ufeffvalue\tkey\n7\tcount\n", "7", "ok", 0),
+            ):
+                with self.subTest(report=report):
+                    (root / "new" / "mintx.report.tsv").write_text(report, encoding="utf-8")
+                    result = self.invoke_run_cli(root, "--require-new-report-sum", "count>=7")
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+                    by_type = {row["row_type"]: row for row in rows if row["metric"] == "count"}
+                    metric = by_type["seed_metric"]
+                    self.assertEqual((metric["new"], metric["status"]), (value, status))
+                    self.assertEqual(by_type["new_report_sum_requirement"]["status"], status)
+
     def test_duplicate_run_metrics_rejected_before_writing_output(self) -> None:
         for name, content, line, metric in (
             ("new/mintx.report.tsv", "engine\tv3\nengine\tlong-consensus\n", 2, "engine"),

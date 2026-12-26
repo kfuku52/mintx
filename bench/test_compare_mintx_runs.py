@@ -172,11 +172,14 @@ class CompareMinTxRunsTest(unittest.TestCase):
             write_report(root / "base-31", "phase_total_ms\t4")
             for report in (
                 "phase_total_ms\t6",
+                "\ufeffphase_total_ms\t6",
+                "\ufeffvalue\tmetric\n6\tphase_total_ms\n",
                 "metric\tvalue\nphase_total_ms\t6\n",
                 "key\tvalue\nphase_total_ms\t6\n",
                 "value\tkey\n6\tphase_total_ms\n",
                 "value\tmetric\n6\tphase_total_ms\n",
                 "unit\tvalue\tmetric\nms\t6\tphase_total_ms\n",
+                "other\tvalue\tmetric\nphase_total_ms\t7\t\nms\t6\tphase_total_ms\n",
                 "label\tamount\tunit\nphase_total_ms\t6\tms\n",
                 "label\tamount\tmetric\tvalue\nphase_total_ms\t6\t\t\n",
             ):
@@ -188,6 +191,27 @@ class CompareMinTxRunsTest(unittest.TestCase):
                         "--fail-on-mismatch",
                     )
                     self.assertEqual((total["status"], total["base"], total["new"]), ("ok", "4", "6"))
+
+    def test_incomplete_named_pairs_cannot_match_a_counter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root / "base-31", "count\t7\n")
+            for report in (
+                "metric\tother\tvalue\ncount\t7\t\n",
+                "other\tvalue\tmetric\ncount\t7\t\n",
+                "key\tother\tvalue\ncount\t7\n",
+                "other\tvalue\tkey\ncount\t7\n",
+            ):
+                with self.subTest(report=report):
+                    write_report(root / "new-31", report)
+                    counter, seed, total = self.run_cli(
+                        root, "--seed", "31", "--counter-key", "count", "--phase-key", "count",
+                        "--fail-on-mismatch", expected_exit=1,
+                    )
+                    self.assertEqual((counter["row_type"], counter["item"]), ("counter_mismatch", "count"))
+                    self.assertEqual((counter["status"], counter["base"], counter["new"]), ("missing", "7", ""))
+                    self.assertEqual(seed["status"], "mismatch")
+                    self.assertEqual((total["status"], total["new"]), ("missing", ""))
 
     def test_single_counter_against_missing_or_empty_data(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,6 +236,7 @@ class CompareMinTxRunsTest(unittest.TestCase):
             for report, line in (
                 ("engine\tv3\nengine\tlong-consensus\n", 2),
                 ("metric\tvalue\nengine\t\nengine\tv3\n", 3),
+                ("metric\tother\tvalue\nengine\tv3\t\nengine\tv3\tv3\n", 3),
                 ("value\tmetric\nv3\tengine\n\nv3\tengine\n", 4),
             ):
                 with self.subTest(report=report):
