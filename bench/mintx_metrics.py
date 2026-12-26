@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
-from typing import TextIO
+from typing import Optional, TextIO
 
 
 def format_threshold(value: float) -> str:
@@ -130,12 +130,16 @@ def check_output_path(flag: str, path: Path) -> None:
         break
 
 
+_ReportDestination = tuple[Path, Optional[tuple[int, ...]]]
+OutputSnapshots = dict[tuple[str, Path], _ReportDestination]
+
+
 def preflight_outputs(
     first: tuple[str, Path],
     second: tuple[str, Path | None],
     inputs: Collection[Path],
-) -> None:
-    """Check both report destinations against the inputs and each other before writing."""
+) -> OutputSnapshots:
+    """Check for conflicts and snapshot each destination for write_prepared_outputs."""
     first_flag, out = first
     second_flag, other = second
     outputs = [first]
@@ -154,8 +158,10 @@ def preflight_outputs(
         ):
             raise SystemExit(f"{second_flag} {other} conflicts with {first_flag} {out}")
 
+        destinations = {}
         for flag, path in outputs:
-            check_output_path(flag, path)
+            destinations[flag, path] = _report_destination(path, flag)
+        return destinations
     except (OSError, RuntimeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else str(exc)
         raise SystemExit(f"{flag} {path}: {reason}") from None
@@ -172,12 +178,17 @@ def _remove_empty_output(path: Path, fd: int) -> None:
         pass
 
 
-def write_prepared_outputs(*prepared: tuple[str, Path, bytes]) -> None:
+def write_prepared_outputs(
+    *prepared: tuple[str, Path, bytes], preflight: OutputSnapshots | None = None
+) -> None:
     """Open and recheck all outputs before truncating any. Writes are not atomic."""
     try:
         destinations = []
         for flag, path, _ in prepared:
-            destinations.append(_report_destination(path, flag))
+            destination = _report_destination(path, flag)
+            if preflight is not None and destination != preflight.get((flag, path)):
+                raise SystemExit(f"{flag} {path}: destination changed while rendering reports")
+            destinations.append(destination)
         for flag, path, _ in prepared:
             path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -240,7 +251,7 @@ def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _report_destination(path: Path, flag: str = "--out") -> tuple[Path, tuple[int, ...] | None]:
+def _report_destination(path: Path, flag: str = "--out") -> _ReportDestination:
     check_output_path(flag, path)
     # A missing parent in "new/../report" can hide an existing destination.
     target = path.resolve()

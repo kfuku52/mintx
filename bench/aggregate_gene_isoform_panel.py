@@ -12,9 +12,13 @@ from pathlib import Path
 from statistics import mean
 
 if __package__:
-    from .mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
+    from .mintx_metrics import (
+        OutputSnapshots, preflight_outputs, read_wide_tsv, write_prepared_outputs,
+    )
 else:
-    from mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
+    from mintx_metrics import (
+        OutputSnapshots, preflight_outputs, read_wide_tsv, write_prepared_outputs,
+    )
 
 
 SIM_METRICS = {
@@ -226,7 +230,10 @@ def _tsv_bytes(rows: list[dict[str, float | int | str]], columns: list[str]) -> 
     return handle.getvalue().encode("utf-8")
 
 
-def _write_tables(*tables: tuple[str, Path, list[dict[str, float | int | str]], list[str]]) -> None:
+def _write_tables(
+    *tables: tuple[str, Path, list[dict[str, float | int | str]], list[str]],
+    preflight: OutputSnapshots | None = None,
+) -> None:
     try:
         prepared = []
         for flag, path, rows, columns in tables:
@@ -234,7 +241,7 @@ def _write_tables(*tables: tuple[str, Path, list[dict[str, float | int | str]], 
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"{flag} {path}: {reason}") from None
-    write_prepared_outputs(*prepared)
+    write_prepared_outputs(*prepared, preflight=preflight)
 
 
 def write_tsv(path: Path, rows: list[dict[str, float | int | str]], columns: list[str]) -> None:
@@ -267,7 +274,7 @@ def main() -> None:
         for panel in args.panels
         for seed in args.seeds
     ]
-    preflight_outputs(
+    preflight = preflight_outputs(
         ("--runs-out", args.runs_out),
         ("--aggregate-out", args.aggregate_out),
         [path for _, _, run_dir in runs for path in _run_inputs(run_dir)],
@@ -289,6 +296,7 @@ def main() -> None:
     _write_tables(
         ("--runs-out", args.runs_out, run_rows, run_columns),
         ("--aggregate-out", args.aggregate_out, aggregate_rows, OUTPUT_COLUMNS),
+        preflight=preflight,
     )
 
 

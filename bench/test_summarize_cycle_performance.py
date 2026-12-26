@@ -57,6 +57,19 @@ class WritePreparedOutputsTest(unittest.TestCase):
         self.assertTrue(message.startswith(f"{flag} {affected}"), message)
         self.assertEqual(len(message.splitlines()), 1)
 
+    def test_preflight_prioritizes_conflicts_before_invalid_destinations(self) -> None:
+        # The first output is both a directory and an ancestor of the second.
+        with self.assertRaises(SystemExit) as error:
+            cycle.preflight_outputs(self.root, self.md, [self.md])
+        self.assertEqual(
+            str(error.exception), f"--markdown-out {self.md} conflicts with input file {self.md}"
+        )
+        with self.assertRaises(SystemExit) as error:
+            cycle.preflight_outputs(self.root, self.md, [])
+        self.assertEqual(
+            str(error.exception), f"--markdown-out {self.md} conflicts with --out {self.root}"
+        )
+
     def test_checks_first_report_again_after_second_open(self) -> None:
         original = self.root / "original"
         os.link(self.out, original)
@@ -418,6 +431,68 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                 else:
                     self.assertFalse(os.path.lexists(out))
                     self.assertFalse(os.path.lexists(md))
+
+    def test_rejects_snapshot_link_created_during_tsv_render_without_markdown(self) -> None:
+        render = cycle._render_tsv
+        for symlink in (False, True):
+            with self.subTest(symlink=symlink), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "snapshot.tsv"
+                source.write_bytes(b"tool\tseconds\nA\t1\n")
+                out = Path(tmp) / "report.tsv"
+                out.write_bytes(b"old TSV")
+
+                def redirect(rows, metrics):
+                    out.unlink()
+                    if symlink:
+                        out.symlink_to(source.name)
+                    else:
+                        os.link(source, out)
+                    return render(rows, metrics)
+
+                argv = [str(SCRIPT), "--snapshot", f"A={source}", "--out", str(out)]
+                with patch.object(sys, "argv", argv), patch.object(cycle, "_render_tsv", redirect):
+                    with self.assertRaises(SystemExit) as error:
+                        cycle.main()
+                self.assertIn(f"--out {out}: destination changed", str(error.exception))
+                self.assertEqual(out.is_symlink(), symlink)
+                self.assertTrue(out.samefile(source))
+                self.assertEqual(source.read_bytes(), b"tool\tseconds\nA\t1\n")
+
+    def test_checks_markdown_since_preflight_before_creating_tsv_parent(self) -> None:
+        preflight = cycle.preflight_outputs
+        for before, after in ((b"old", b"new"), (b"old", None), (None, b"")):
+            with self.subTest(before=before, after=after), tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "snapshot.tsv"
+                source.write_bytes(b"tool\tseconds\nA\t1\n")
+                out = Path(tmp) / "new" / "report.tsv"
+                md = Path(tmp) / "report.md"
+                if before is not None:
+                    md.write_bytes(before)
+                    os.utime(md, (1, 1))  # Distinguish a same-size edit on coarse clocks.
+
+                def change_after_preflight(*args):
+                    checked = preflight(*args)
+                    if after is None:
+                        md.unlink()
+                    else:
+                        md.write_bytes(after)
+                    return checked
+
+                argv = [
+                    str(SCRIPT), "--snapshot", f"A={source}", "--out", str(out),
+                    "--markdown-out", str(md),
+                ]
+                with patch.object(sys, "argv", argv), patch.object(
+                    cycle, "preflight_outputs", change_after_preflight
+                ):
+                    with self.assertRaises(SystemExit) as error:
+                        cycle.main()
+                self.assertIn(f"--markdown-out {md}: destination changed", str(error.exception))
+                self.assertFalse(out.parent.exists())
+                if after is None:
+                    self.assertFalse(os.path.lexists(md))
+                else:
+                    self.assertEqual(md.read_bytes(), after)
 
     def test_rejects_either_output_aliasing_any_snapshot_before_writing(self) -> None:
         for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
