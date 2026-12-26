@@ -261,10 +261,17 @@ impl Reads {
             }
             Data::Fastx(reader, mate, interleaved) => {
                 let left = &mut fragment.left;
-                let present = reader.next_record_into(left)?;
+                let present = reader.next_record_into(left).with_context(|| {
+                    if mate.is_some() || *interleaved {
+                        format!("reading first mate of pair {pair}")
+                    } else {
+                        format!("FASTA/FASTQ read {}", self.counts.singles + 1)
+                    }
+                })?;
+                let second_mate = || format!("reading second mate of pair {pair}");
                 if let Some(second) = mate {
                     let right = fragment.right.get_or_insert_with(Record::default);
-                    let has_mate = second.next_record_into(right)?;
+                    let has_mate = second.next_record_into(right).with_context(second_mate)?;
                     ensure!(
                         present == has_mate,
                         "mate files have different record counts at pair {pair}"
@@ -272,7 +279,7 @@ impl Reads {
                 } else if *interleaved && present {
                     let right = fragment.right.get_or_insert_with(Record::default);
                     ensure!(
-                        reader.next_record_into(right)?,
+                        reader.next_record_into(right).with_context(second_mate)?,
                         "missing interleaved mate at pair {pair}"
                     );
                 } else {

@@ -104,6 +104,77 @@ fn reference(dir: &Path) {
     .unwrap());
 }
 
+fn check_read_error(dir: &Path, input: &[&str], position: &str, reason: &str) {
+    fs::write(dir.join("out.fa"), b"keep").unwrap();
+    let out = mintx(dir, &["assemble"])
+        .args(input)
+        .args(["-o", "out.fa"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(fs::read(dir.join("out.fa")).unwrap(), b"keep");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains(position) && err.contains(reason),
+        "{input:?}: {err}"
+    );
+}
+
+#[test]
+fn malformed_fastx_reports_single_and_long_read_numbers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("reads"), b">a\nAC\n>b\nGT\n@bad\nAC\n+\nI\n").unwrap();
+    for flag in ["-i", "--long"] {
+        check_read_error(
+            dir,
+            &[flag, "reads"],
+            "read 3",
+            "unexpected EOF in FASTQ quality for bad",
+        );
+    }
+}
+
+#[test]
+fn malformed_fastx_reports_the_failing_mate_and_pair() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let first = record("1/1", "AC");
+    let second = record("1/2", "GT");
+    let bad = "@bad\nAC\n+\nIII\n";
+    let reason = "FASTQ sequence/quality length mismatch for bad: 2 != 3";
+    fs::write(dir.join("left.fq"), format!("{first}{bad}")).unwrap();
+    check_read_error(
+        dir,
+        &["-1", "left.fq", "-2", "2.fq"],
+        "first mate of pair 2",
+        reason,
+    );
+
+    // The first gzip member is intact. Decoding the next header fails on R2.
+    gzip(dir, "right.fq.gz", second.as_bytes());
+    fs::OpenOptions::new()
+        .append(true)
+        .open(dir.join("right.fq.gz"))
+        .unwrap()
+        .write_all(b"not a gzip member")
+        .unwrap();
+    check_read_error(
+        dir,
+        &["-1", "1.fq", "-2", "right.fq.gz"],
+        "second mate of pair 2",
+        "invalid gzip header",
+    );
+
+    fs::write(dir.join("pairs.fq"), format!("{first}{second}{first}{bad}")).unwrap();
+    check_read_error(
+        dir,
+        &["-i", "pairs.fq", "--interleaved"],
+        "second mate of pair 2",
+        reason,
+    );
+}
+
 #[test]
 fn interleaved_replays_and_checks_stdin_mates() {
     let tmp = setup();
@@ -537,8 +608,11 @@ fn longer_quant_pass_reports_bad_stdin_tail_and_keeps_published_assembly() {
         .output()
         .unwrap();
     assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("first mate of pair 9"), "{err}");
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("unexpected EOF in FASTQ sequence for bad")
+        err.contains("unexpected EOF in FASTQ sequence for bad"),
+        "{err}"
     );
     assert_eq!(
         gunzip(dir, "tx.gz"),

@@ -23,6 +23,10 @@ For FASTA/FASTQ, MinTx checks matching mate IDs, ignoring a trailing
 `/1` or `/2`. Interleaved files must contain consecutive R1 then R2
 records with no missing mates.
 
+If FASTA/FASTQ parsing or decompression fails, MinTx reports the read
+number for single-end and long reads, or the pair number and failing mate
+for separate and interleaved pairs. Numbering starts at 1 in input order.
+
 ```bash
 mintx assemble -i DRR028433 -o catalog.fa --quant-out counts.tsv --report run.tsv
 mintx quant -i DRR028433 --transcripts catalog.fa -o replay.tsv
