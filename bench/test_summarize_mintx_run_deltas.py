@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import os
 import subprocess
 import sys
@@ -3113,6 +3114,67 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(report_requirement["status"], "ok")
             self.assertEqual(report_requirement["new"], "2")
             self.assertEqual(report_requirement["base_path"], str(delta_groups))
+
+
+class LfTsvOutputTest(unittest.TestCase):
+    def assert_lf_tsv(self, data: bytes, column: str, expected: list[str]) -> None:
+        stream = io.StringIO(data.decode("utf-8"), newline="")
+        header, *rows = csv.reader(stream, delimiter="\t", strict=True)
+        self.assertEqual([len(row) for row in rows], [len(header)] * len(expected))
+        index = header.index(column)
+        self.assertEqual([row[index] for row in rows], expected)
+
+        # Check every byte against standard minimal TSV quoting, including embedded CRLF.
+        records = []
+        for row in [header, *rows]:
+            record = io.StringIO(newline="")
+            csv.writer(record, dialect="excel-tab").writerow(row)
+            records.append(record.getvalue()[:-2] + "\n")
+        self.assertEqual(data, "".join(records).encode("utf-8"))
+
+    def test_lf_reports_round_trip_seeds_and_group_labels(self) -> None:
+        labels = ["plain", "a\rb", "a\nb", "a\r\nb", "a\tb", 'a"b']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                (root / side).mkdir()
+                (root / side / "mintx.report.tsv").write_bytes(b"count\t1\n")
+            with (root / "input.tsv").open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.writer(handle, delimiter="\t")
+                writer.writerow(["compare_variant", "seed", "label", "count"])
+                for label in labels:
+                    for side in ("base", "new"):
+                        writer.writerow([side, "1", label, "1"])
+
+            def run(script: str, *args: str) -> bytes:
+                result = subprocess.run(
+                    [sys.executable, SCRIPT.with_name(script), *args],
+                    cwd=root, capture_output=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout
+
+            patterns = ["--base-pattern", "base", "--new-pattern", "new", "--variant", "."]
+            for label in labels:
+                patterns.extend(["--seed", label])
+            with self.subTest(tool="compare"):
+                data = run("compare_mintx_runs.py", *patterns, "--counter-key", "count", "--phase-key", "count")
+                self.assert_lf_tsv(data, "seed", labels + [""])
+            with self.subTest(tool="deltas"):
+                data = run(
+                    SCRIPT.name, *patterns, "--eval-name", "mintx.report.tsv",
+                    "--eval-metric", "count", "--report-metric", "count",
+                )
+                self.assert_lf_tsv(data, "seed", [label for label in labels for _ in range(2)] + [""] * 4)
+            with self.subTest(tool="groups"):
+                run(
+                    "summarize_compare_variant_delta_groups.py", "--summary", "input.tsv",
+                    "--baseline-variant", "base", "--candidate-variant", "new",
+                    "--pair-key", "seed", "--group-by", "label",
+                    "--require-report-sum", "count>=1", "--out", "groups.tsv",
+                )
+                data = (root / "groups.tsv").read_bytes()
+                self.assert_lf_tsv(data, "group", [f"label={label}" for label in sorted(labels)])
 
 
 class SingleReportOutputTest(unittest.TestCase):

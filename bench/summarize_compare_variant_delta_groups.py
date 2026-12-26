@@ -4,14 +4,13 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, write_lf_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, write_lf_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -649,11 +648,7 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
         if (path.exists() or path.is_symlink()) and not path.is_file():
             raise SystemExit(f"--out {path}: not a regular file")
         with path.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(
-                handle, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n"
-            )
-            writer.writeheader()
-            writer.writerows(rows)
+            write_lf_tsv(handle, FIELDNAMES, rows)
     except OSError as exc:
         raise SystemExit(f"--out {path}: {exc.strerror or exc}") from exc
 

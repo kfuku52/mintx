@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import math
 import stat
@@ -18,6 +17,7 @@ if __package__:
         optional_input_mode as principal_mode,
         output_conflict,
         read_metric_tsv as read_report,
+        write_lf_tsv,
         write_report_tsv,
     )
 else:
@@ -26,6 +26,7 @@ else:
         optional_input_mode as principal_mode,
         output_conflict,
         read_metric_tsv as read_report,
+        write_lf_tsv,
         write_report_tsv,
     )
 
@@ -418,9 +419,7 @@ def row(
 
 def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
     if path is None:
-        writer = csv.DictWriter(sys.stdout, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+        write_lf_tsv(sys.stdout, FIELDNAMES, rows)
         return
     write_report_tsv(path, FIELDNAMES, rows)
     print(path)
