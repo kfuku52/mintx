@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ SCRIPT = Path(__file__).with_name("summarize_mintx_report_sum_groups.py")
 
 
 class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
-    def summarize_counts(
+    def summarize(
         self, rows: list[dict[str, str]], *args: str, expected_exit: int = 0
     ) -> list[dict[str, str]]:
         with tempfile.TemporaryDirectory() as tmp:
@@ -28,8 +29,6 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                     str(SCRIPT),
                     "--summary",
                     str(summary),
-                    "--metric",
-                    "count",
                     *args,
                     "--out",
                     str(out),
@@ -53,8 +52,10 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             (["2", "", "bad", "NaN", "inf", "0"], "2", "1", "2", True),
         ):
             with self.subTest(values=values):
-                [group] = self.summarize_counts(
+                [group] = self.summarize(
                     [{"report_count": value} for value in values],
+                    "--metric",
+                    "count",
                     "--require-passing-group",
                     expected_exit=0 if passes else 1,
                 )
@@ -71,8 +72,8 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             {"batch": "overflow", "report_count": "1", "report_extra": "1e308"},
             {"batch": "zero", "report_count": "0", "report_extra": "0"},
         ]
-        args = ("--group-by", "batch", "--require-sum", "extra>=-1")
-        passing = self.summarize_counts(rows, *args, "--passing-only", "--require-passing-group")
+        args = ("--metric", "count", "--group-by", "batch", "--require-sum", "extra>=-1")
+        passing = self.summarize(rows, *args, "--passing-only", "--require-passing-group")
         self.assertEqual(
             [(item["group"], item["metric"]) for item in passing],
             [("batch=zero", "count"), ("batch=zero", "extra")],
@@ -80,13 +81,82 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
 
         for flags, expected_exit in (((), 0), (("--require-passing-group",), 1)):
             with self.subTest(flags=flags):
-                report = self.summarize_counts(
+                report = self.summarize(
                     rows, *args, "--filter", "batch=missing", *flags, expected_exit=expected_exit
                 )
                 self.assertEqual(
                     {item["metric"]: item["passes_min_sum"] for item in report},
                     {"count": "true", "extra": "false"},
                 )
+
+    def test_identical_display_labels_do_not_merge_group_gates(self) -> None:
+        rows = [
+            {"a": "X", "b": "Y,b=Z", "count": "0", "extra": "2"},
+            {"a": "X,b=Y", "b": "Z", "count": "12", "extra": "0"},
+        ]
+        args = (
+            "--group-by", "a", "--group-by", "b",
+            "--require-sum", "count>=10", "--require-passing-group",
+        )
+        label = "a=X,b=Y,b=Z"
+        [passing] = self.summarize(rows, *args, "--passing-only")
+        self.assertEqual(passing["sum"], "12")
+        self.assertEqual(
+            passing["summary_filters"],
+            "--variant-delta-summary-filter a=X,b=Y --variant-delta-summary-filter b=Z",
+        )
+        report = self.summarize(rows, *args)
+        self.assertEqual([(r["group"], r["sum"]) for r in report], [(label, "12"), (label, "0")])
+        split = self.summarize(
+            rows, *args, "--require-sum", "extra>=1", "--passing-only", expected_exit=1
+        )
+        self.assertEqual(split, [])
+
+    def test_bom_quoted_fields_and_blank_cells(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            out = Path(tmp) / "groups.tsv"
+            summary.write_bytes(
+                b'\xef\xbb\xbf"count"\tnote\r\n"2"\t"tab\t""quote""\r\nnewline"\r\n\t\r\n'
+            )
+            result = run_count_gate(out, summary)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            [group] = read_tsv(out)
+            self.assertEqual((group["rows"], group["numeric_rows"], group["sum"]), ("2", "1", "2"))
+
+    def test_invalid_summaries_fail_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / "good.tsv"
+            good.write_bytes(b"count\n42\n")
+            out = root / "groups.tsv"
+            (root / "directory").mkdir()
+            os.mkfifo(root / "fifo")
+            (root / "loop").symlink_to("loop")
+            cases = {
+                "empty": b"",
+                "duplicate": b"count\tcount\n0\t42\n",
+                "blank": b"count\t\n42\t0\n",
+                "whitespace": b"count\t  \n42\t0\n",
+                "reserved": b"count\t_source_path\n42\tfake\n",
+                "short": b"count\tnote\n42\n",
+                "long": b"count\n42\textra\n",
+                "quoting": b'count\tnote\n42\t"unclosed\n',
+                "encoding": b"count\n\xff\n",
+                "wrong_metric": b"other\n42\n",
+            }
+            for name, data in cases.items():
+                (root / name).write_bytes(data)
+            for name in [*cases, "missing", "directory", "fifo", "loop"]:
+                with self.subTest(name=name):
+                    bad = root / name
+                    out.write_bytes(b"keep me")
+                    result = run_count_gate(out, good, bad)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(str(bad), result.stderr)
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertEqual(out.read_bytes(), b"keep me")
 
     def test_out_cannot_overwrite_any_summary_even_when_gate_fails(self) -> None:
         for kind in ("same", "symlink", "hardlink"):
@@ -474,6 +544,7 @@ def run_count_gate(out: Path, *summaries: Path | str) -> subprocess.CompletedPro
         [*command, "--require-sum", "count>=2", "--require-passing-group", "--out", str(out)],
         capture_output=True,
         text=True,
+        timeout=5,
     )
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -98,13 +99,12 @@ def main() -> int:
     parser.add_argument("--out", "-o", type=Path, required=True)
     args = parser.parse_args()
 
+    requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
+    rows, headers_by_path = read_inputs(args.summary)
     conflict = output_conflict(args.out, map(Path, args.summary))
     if conflict:
         raise SystemExit(conflict)
 
-    requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
-
-    rows, headers_by_path = read_inputs(args.summary)
     filters = parse_filters(args.filter)
     validate_columns(headers_by_path, args.group_by, filters)
     resolved_requirements = [
@@ -112,17 +112,15 @@ def main() -> int:
         for metric, min_sum in requirements
     ]
     filtered = [row for row in rows if row_matches_filters(row, filters)]
-    out_rows = summarize_groups(
+    out_rows, has_passing_group = summarize_groups(
         filtered,
         requirements=resolved_requirements,
         group_by=args.group_by,
+        passing_only=args.passing_only,
     )
-    passing_groups = groups_passing_all_requirements(out_rows)
-    if args.passing_only:
-        out_rows = [row for row in out_rows if row["group"] in passing_groups]
     write_tsv(args.out, out_rows)
     print(args.out)
-    return 1 if args.require_passing_group and not passing_groups else 0
+    return 1 if args.require_passing_group and not has_passing_group else 0
 
 
 def read_inputs(
@@ -133,20 +131,47 @@ def read_inputs(
     seen: set[tuple[int, int]] = set()
     for source in paths:
         path = Path(source)
-        stat = path.stat()
-        identity = (stat.st_dev, stat.st_ino)
-        if identity in seen:
-            continue
-        seen.add(identity)
-        with path.open(newline="") as handle:
-            reader = csv.DictReader(handle, delimiter="\t")
-            headers = list(reader.fieldnames or [])
-            headers_by_path[path] = headers
-            for row in reader:
-                item = dict(row)
-                item["_source_path"] = str(source)
-                rows.append(item)
+        try:
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
+                raise SystemExit(f"{source}: not a regular file")
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            with path.open(encoding="utf-8-sig", newline="") as handle:
+                reader = csv.reader(handle, delimiter="\t", strict=True)
+                headers = next(reader, [])
+                validate_header(source, headers)
+                headers_by_path[path] = headers
+                for cells in reader:
+                    if len(cells) != len(headers):
+                        raise SystemExit(
+                            f"{source}: line {reader.line_num}: expected {len(headers)} "
+                            f"columns, got {len(cells)}"
+                        )
+                    item = dict(zip(headers, cells))
+                    item["_source_path"] = str(source)
+                    rows.append(item)
+        except OSError as exc:
+            raise SystemExit(f"{source}: {exc.strerror or exc}") from exc
+        except (UnicodeError, csv.Error) as exc:
+            raise SystemExit(f"{source}: invalid TSV: {exc}") from exc
     return rows, headers_by_path
+
+
+def validate_header(source: str | Path, headers: list[str]) -> None:
+    if not headers:
+        raise SystemExit(f"{source}: missing TSV header")
+    seen: set[str] = set()
+    for index, name in enumerate(headers, 1):
+        if not name.strip():
+            raise SystemExit(f"{source}: blank header in column {index}")
+        if name == "_source_path":
+            raise SystemExit(f"{source}: reserved header {name!r}")
+        if name in seen:
+            raise SystemExit(f"{source}: duplicate header {name!r}")
+        seen.add(name)
 
 
 def parse_requirements(
@@ -200,15 +225,14 @@ def validate_columns(
 
 
 def resolve_metric_column(metric: str, headers_by_path: dict[Path, list[str]]) -> str:
-    header_sets = [set(headers) for headers in headers_by_path.values()]
     candidates = [metric]
     if not metric.startswith("report_"):
         candidates.append(f"report_{metric}")
-    for candidate in candidates:
-        if all(candidate in headers for headers in header_sets):
-            return candidate
-    available = ", ".join(candidates)
-    raise SystemExit(f"metric column not found in every summary: {available}")
+    for path, headers in headers_by_path.items():
+        candidates = [name for name in candidates if name in headers]
+        if not candidates:
+            raise SystemExit(f"{path}: no common metric column for {metric!r}")
+    return candidates[0]
 
 
 def row_matches_filters(row: dict[str, str], filters: dict[str, str]) -> bool:
@@ -219,18 +243,27 @@ def summarize_groups(
     rows: list[dict[str, str]],
     requirements: list[tuple[str, str, float]],
     group_by: list[str],
-) -> list[dict[str, str]]:
+    passing_only: bool,
+) -> tuple[list[dict[str, str]], bool]:
     grouped: dict[tuple[str, ...], list[dict[str, str]]] = {}
     for row in rows:
         key = tuple(row.get(column, "") for column in group_by)
         grouped.setdefault(key, []).append(row)
 
-    out_rows = [
-        summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
-        for key, group_rows in grouped.items()
-        for metric, metric_column, min_sum in requirements
-    ]
-    return sorted(out_rows, key=rank_key)
+    # Different keys can share a display label. Decide the gate before flattening.
+    out_rows = []
+    has_passing_group = False
+    for key, group_rows in grouped.items():
+        summaries = [
+            summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
+            for metric, metric_column, min_sum in requirements
+        ]
+        if all(row["passes_min_sum"] == "true" for row in summaries):
+            has_passing_group = True
+        elif passing_only:
+            continue
+        out_rows.extend(summaries)
+    return sorted(out_rows, key=rank_key), has_passing_group
 
 
 def summarize_group(
@@ -280,17 +313,6 @@ def rank_key(row: dict[str, str]) -> tuple[int, float, str, str]:
     passes_rank = 0 if row["passes_min_sum"] == "true" else 1
     total = parse_float(row["sum"])
     return (passes_rank, -(total if total is not None else float("-inf")), row["metric"], row["group"])
-
-
-def groups_passing_all_requirements(rows: list[dict[str, str]]) -> set[str]:
-    by_group: dict[str, list[dict[str, str]]] = {}
-    for row in rows:
-        by_group.setdefault(row["group"], []).append(row)
-    return {
-        group
-        for group, group_rows in by_group.items()
-        if group_rows and all(row["passes_min_sum"] == "true" for row in group_rows)
-    }
 
 
 def parse_float(value: str | None) -> float | None:
