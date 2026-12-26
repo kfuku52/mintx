@@ -141,10 +141,18 @@ struct Transcript {
     metadata: String,
 }
 
-pub fn run(args: SimulateArgs) -> Result<()> {
+fn check_capacity<T>(count: usize, option: &str) -> Result<()> {
+    if std::alloc::Layout::array::<T>(count).is_err() {
+        bail!("{option} exceeds vector capacity");
+    }
+    Ok(())
+}
+
+fn validate_args(args: &SimulateArgs) -> Result<()> {
     if args.read_len == 0 || args.frag_mean < args.read_len {
         bail!("--frag-mean must be >= --read-len > 0");
     }
+    check_capacity::<u8>(args.read_len, "--read-len")?;
     if !(0.0..=1.0).contains(&args.error_rate) {
         bail!("--error-rate must be in [0, 1]");
     }
@@ -162,6 +170,8 @@ pub fn run(args: SimulateArgs) -> Result<()> {
                         "random model requires positive --transcripts and --len-min <= --len-max"
                     );
                 }
+                check_capacity::<Transcript>(args.transcripts, "--transcripts")?;
+                check_capacity::<u8>(args.len_max, "--len-max")?;
             }
             SimModel::Isoform => {
                 if args.genes == 0
@@ -171,10 +181,27 @@ pub fn run(args: SimulateArgs) -> Result<()> {
                 {
                     bail!("isoform model requires positive gene and isoform counts, at least three exons and --exon-len-min <= --exon-len-max");
                 }
+                let count = args
+                    .genes
+                    .checked_mul(args.isoforms_per_gene)
+                    .context("--genes * --isoforms-per-gene overflows usize")?;
+                check_capacity::<Transcript>(count, "--genes * --isoforms-per-gene")?;
+                check_capacity::<Vec<u8>>(args.exons_per_gene, "--exons-per-gene")?;
+
+                // The first isoform includes every exon, even at the maximum length.
+                let max_len = args
+                    .exons_per_gene
+                    .checked_mul(args.exon_len_max)
+                    .context("--exons-per-gene * --exon-len-max overflows usize")?;
+                check_capacity::<u8>(max_len, "--exons-per-gene * --exon-len-max")?;
             }
         }
     }
+    Ok(())
+}
 
+pub fn run(args: SimulateArgs) -> Result<()> {
+    validate_args(&args)?;
     let truth = append_suffix(&args.out_prefix, ".transcripts.fa");
     let left = append_suffix(&args.out_prefix, "_1.fq");
     let right = append_suffix(&args.out_prefix, "_2.fq");
@@ -823,9 +850,8 @@ mod tests {
         assert_eq!(included_exons(5, 3, 3), vec![0, 1, 2, 4]);
     }
 
-    #[test]
-    fn isoform_model_generates_expected_transcript_count() {
-        let args = SimulateArgs {
+    fn isoform_args() -> SimulateArgs {
+        SimulateArgs {
             atomic_generation: false,
             out_prefix: PathBuf::from("unused"),
             transcripts: 1,
@@ -849,7 +875,31 @@ mod tests {
             degradation_strength: 0.0,
             error_rate: 0.0,
             seed: 1,
-        };
+        }
+    }
+
+    #[test]
+    fn isoform_preflight_checks_combined_capacities_without_allocating() {
+        let mut args = isoform_args();
+        args.fragments = usize::MAX; // Fragments are streamed.
+        args.genes =
+            isize::MAX as usize / std::mem::size_of::<Transcript>() / args.isoforms_per_gene;
+        args.exon_len_max = isize::MAX as usize / args.exons_per_gene;
+        validate_args(&args).unwrap();
+
+        args.exon_len_max += 1;
+        let err = validate_args(&args).unwrap_err();
+        assert!(err.to_string().contains("--exon-len-max"));
+
+        args.exon_len_max -= 1;
+        args.genes += 1;
+        let err = validate_args(&args).unwrap_err();
+        assert!(err.to_string().contains("--genes"));
+    }
+
+    #[test]
+    fn isoform_model_generates_expected_transcript_count() {
+        let args = isoform_args();
         let mut rng = XorShift64::new(args.seed);
         let transcripts = make_transcripts(&args, &mut rng).unwrap();
 

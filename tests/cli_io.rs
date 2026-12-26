@@ -212,6 +212,78 @@ fn malformed_paired_input_preserves_outputs_and_scratch_files() {
 }
 
 #[test]
+fn simulation_rejects_impossible_capacities_before_writing() {
+    let dir = tempfile::tempdir().unwrap();
+    let truth = dir.path().join("sample.transcripts.fa");
+    let pointer = dir.path().join("sample.current");
+    fs::write(&truth, b"previous truth").unwrap();
+    fs::write(&pointer, b"previous generation").unwrap();
+    let max = &usize::MAX.to_string();
+    let reject = |model: &str, option: &str, extra: &[&str]| {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir.path())
+            .args(["simulate", "-o", "sample", "--model", model, option, max])
+            .args(extra)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{option}: {stderr}");
+        assert!(
+            stderr.contains(option) && !stderr.contains("panicked"),
+            "{stderr}"
+        );
+        assert_eq!(fs::read(&truth).unwrap(), b"previous truth");
+        assert_eq!(fs::read(&pointer).unwrap(), b"previous generation");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    };
+    reject("random", "--transcripts", &[]);
+    reject("random", "--len-max", &["--len-min", "0"]);
+    reject("random", "--len-max", &["--len-min", max]);
+    reject("random", "--read-len", &["--frag-mean", max]);
+    reject("isoform", "--genes", &["--isoforms-per-gene", "2"]);
+    reject("isoform", "--isoforms-per-gene", &["--genes", "1"]);
+    reject("isoform", "--exons-per-gene", &[]);
+    reject(
+        "isoform",
+        "--exon-len-max",
+        &["--exon-len-min", "0", "--atomic-generation"],
+    );
+}
+
+#[test]
+fn simulation_ignores_unused_generation_options() {
+    let run = |options: &[&str], extra: &[&str]| {
+        let dir = tempfile::tempdir().unwrap();
+        let fasta = format!(">tx\n{}\n", "ACGT".repeat(80));
+        fs::write(dir.path().join("in.fa"), fasta).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir.path())
+            .args(["simulate", "-o", "sample"])
+            .args(["--seed", "37", "--fragments", "2"])
+            .args(options)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        ["sample.transcripts.fa", "sample_1.fq", "sample_2.fq"]
+            .map(|file| fs::read(dir.path().join(file)).unwrap())
+    };
+    let compare = |options: &[&str], ignored: &[&str]| {
+        assert_eq!(run(options, &[]), run(options, ignored));
+    };
+    let max = &usize::MAX.to_string();
+    let random = ["--transcripts", max, "--len-max", max];
+    let isoform = ["--genes", max, "--exon-len-max", max];
+    compare(&["--transcripts", "1"], &isoform);
+    compare(&["--model", "isoform", "--genes", "1"], &random);
+    compare(&["--transcript-fasta", "in.fa"], &random);
+    compare(
+        &["--transcript-fasta", "in.fa", "--model", "isoform"],
+        &isoform,
+    );
+}
+
+#[test]
 fn failed_simulation_preserves_the_committed_generation() {
     let dir = tempfile::tempdir().unwrap();
     let run = |extra: &[&str]| {
