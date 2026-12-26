@@ -128,6 +128,34 @@ def _run_inputs(run_dir: Path) -> tuple[Path, Path, Path]:
     )
 
 
+def _check_labels(kind: str, labels: list[str]) -> None:
+    seen = set()
+    for position, label in enumerate(labels, start=1):
+        if not label.strip():
+            raise SystemExit(f"--{kind}s: blank {kind} label at position {position}")
+        if label in seen:
+            raise SystemExit(f"--{kind}s: duplicate {kind} {label!r}")
+        seen.add(label)
+
+
+def _file_identity(path: Path) -> tuple[int, int]:
+    try:
+        info = path.stat()
+    except OSError as exc:
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from None
+    return info.st_dev, info.st_ino
+
+
+def _check_distinct_runs(runs: list[tuple[str, str, Path]]) -> None:
+    seen = {}
+    for panel, seed, run_dir in runs:
+        identity = tuple(_file_identity(path) for path in _run_inputs(run_dir))
+        selection = f"panel {panel!r}, seed {seed!r}"
+        if identity in seen:
+            raise SystemExit(f"duplicate run: {seen[identity]} and {selection} use the same inputs")
+        seen[identity] = selection
+
+
 def collect_run(run_dir: Path) -> dict[str, float | str]:
     sim, gene, report = _run_inputs(run_dir)
     row: dict[str, float | str] = {}
@@ -245,13 +273,25 @@ def write_tsv(path: Path, rows: list[dict[str, float | int | str]], columns: lis
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        epilog="Two runs cannot share all three corresponding input files, even through links."
+    )
     parser.add_argument("--base-dir", required=True, type=Path)
-    parser.add_argument("--panels", nargs="+", required=True)
-    parser.add_argument("--seeds", nargs="+", required=True)
+    parser.add_argument(
+        "--panels", nargs="+", required=True,
+        help="Unique nonblank panel labels in output order ('combined' is reserved).",
+    )
+    parser.add_argument(
+        "--seeds", nargs="+", required=True, help="Unique nonblank seed labels in output order."
+    )
     parser.add_argument("--runs-out", required=True, type=Path)
     parser.add_argument("--aggregate-out", required=True, type=Path)
     args = parser.parse_args()
+
+    _check_labels("panel", args.panels)
+    _check_labels("seed", args.seeds)
+    if "combined" in args.panels:
+        raise SystemExit("--panels: 'combined' is reserved for the aggregate row")
 
     runs = [
         (panel, seed, args.base_dir / panel / f"seed{seed}")
@@ -263,6 +303,7 @@ def main() -> None:
         ("--aggregate-out", args.aggregate_out),
         [path for _, _, run_dir in runs for path in _run_inputs(run_dir)],
     )
+    _check_distinct_runs(runs)
 
     run_rows: list[dict[str, float | str]] = []
     panel_rows: dict[str, list[dict[str, float | str]]] = defaultdict(list)
