@@ -169,7 +169,7 @@ def main() -> int:
         for metric, value in report_requirements
     ]
 
-    out_rows = summarize_groups(
+    out_rows, has_passing_group = summarize_groups(
         rows,
         group_by=args.group_by,
         pair_key=args.pair_key,
@@ -178,13 +178,11 @@ def main() -> int:
         eval_requirements=resolved_eval,
         summary_requirements=resolved_summary,
         report_requirements=resolved_report,
+        passing_only=args.passing_only,
     )
-    passing_groups = groups_passing_all_requirements(out_rows)
-    if args.passing_only:
-        out_rows = [row for row in out_rows if row["group"] in passing_groups]
     write_tsv(args.out, out_rows)
     print(args.out)
-    return 1 if args.require_passing_group and not passing_groups else 0
+    return 1 if args.require_passing_group and not has_passing_group else 0
 
 
 def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
@@ -286,17 +284,26 @@ def summarize_groups(
     eval_requirements: list[tuple[str, str, str, float]],
     summary_requirements: list[tuple[str, str, str, float]],
     report_requirements: list[tuple[str, str, float]],
-) -> list[dict[str, str]]:
-    base_rows = [row for row in rows if row_matches_filters(row, base_filters)]
-    candidate_rows = [row for row in rows if row_matches_filters(row, candidate_filters)]
-    group_keys = sorted(
-        {group_key(row, group_by) for row in base_rows}
-        | {group_key(row, group_by) for row in candidate_rows}
-    )
+    passing_only: bool,
+) -> tuple[list[dict[str, str]], bool]:
+    base_groups: dict[tuple[str, ...], list[dict[str, str]]] = {}
+    candidate_groups: dict[tuple[str, ...], list[dict[str, str]]] = {}
+    for row in rows:
+        is_base = row_matches_filters(row, base_filters)
+        is_candidate = row_matches_filters(row, candidate_filters)
+        if not is_base and not is_candidate:
+            continue
+        key = group_key(row, group_by)
+        if is_base:
+            base_groups.setdefault(key, []).append(row)
+        if is_candidate:
+            candidate_groups.setdefault(key, []).append(row)
+
     out_rows: list[dict[str, str]] = []
-    for key in group_keys:
-        base_group = [row for row in base_rows if group_key(row, group_by) == key]
-        candidate_group = [row for row in candidate_rows if group_key(row, group_by) == key]
+    has_passing_group = False
+    for key in sorted(base_groups.keys() | candidate_groups.keys()):
+        base_group = base_groups.get(key, [])
+        candidate_group = candidate_groups.get(key, [])
         base_index = index_rows(base_group, pair_key)
         candidate_index = index_rows(candidate_group, pair_key)
         paired_keys = sorted(set(base_index) & set(candidate_index))
@@ -308,8 +315,9 @@ def summarize_groups(
             {row["_source_path"] for row in base_group}
             | {row["_source_path"] for row in candidate_group}
         )
+        group_rows: list[dict[str, str]] = []
         for metric, column, operator, threshold in eval_requirements:
-            out_rows.append(
+            group_rows.append(
                 delta_requirement_row(
                     group,
                     "eval_sum_delta",
@@ -327,7 +335,7 @@ def summarize_groups(
                 )
             )
         for metric, column, operator, threshold in summary_requirements:
-            out_rows.append(
+            group_rows.append(
                 delta_requirement_row(
                     group,
                     "summary_sum_delta",
@@ -345,7 +353,7 @@ def summarize_groups(
                 )
             )
         for metric, column, minimum in report_requirements:
-            out_rows.append(
+            group_rows.append(
                 report_requirement_row(
                     group,
                     metric,
@@ -360,7 +368,14 @@ def summarize_groups(
                     paths,
                 )
             )
-    return sorted(out_rows, key=rank_key)
+        # Distinct keys can have the same display label. Decide before flattening.
+        passes = bool(group_rows) and all(row["passes_requirement"] == "true" for row in group_rows)
+        if passes:
+            has_passing_group = True
+        if passes or not passing_only:
+            out_rows.extend(group_rows)
+    out_rows.sort(key=rank_key)
+    return out_rows, has_passing_group
 
 
 def row_matches_filters(row: dict[str, str], filters: dict[str, str]) -> bool:
@@ -409,12 +424,17 @@ def delta_requirement_row(
     base_sum = sum(base_values)
     candidate_sum = sum(candidate_values)
     delta_sum = candidate_sum - base_sum
+    delta_mean = mean([candidate - base for base, candidate in values])
     numeric_rows = len(values)
     passes = (
         bool(paired)
         and not missing_base
         and not missing_candidate
         and numeric_rows == len(paired)
+        and math.isfinite(base_sum)
+        and math.isfinite(candidate_sum)
+        and math.isfinite(delta_sum)
+        and math.isfinite(delta_mean)
         and delta_requirement_passes(delta_sum, operator, threshold)
     )
     return make_row(
@@ -439,7 +459,7 @@ def delta_requirement_row(
         delta_sum,
         mean(base_values),
         mean(candidate_values),
-        mean([candidate - base for base, candidate in values]),
+        delta_mean,
         summary_filter_hint(group_by, key),
         source_paths,
     )
@@ -469,6 +489,7 @@ def report_requirement_row(
         and not missing_base
         and not missing_candidate
         and len(values) == paired_rows
+        and math.isfinite(total)
         and total + 1e-12 >= minimum
     )
     return make_row(
@@ -559,17 +580,6 @@ def delta_requirement_passes(delta: float, operator: str, threshold: float) -> b
     if operator == ">=":
         return delta + 1e-12 >= threshold
     raise ValueError(f"unknown delta operator: {operator}")
-
-
-def groups_passing_all_requirements(rows: list[dict[str, str]]) -> set[str]:
-    by_group: dict[str, list[dict[str, str]]] = {}
-    for row in rows:
-        by_group.setdefault(row["group"], []).append(row)
-    return {
-        group
-        for group, group_rows in by_group.items()
-        if group_rows and all(row["passes_requirement"] == "true" for row in group_rows)
-    }
 
 
 def rank_key(row: dict[str, str]) -> tuple[int, str, str, str]:

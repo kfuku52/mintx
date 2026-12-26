@@ -15,6 +15,112 @@ SCRIPT = Path(__file__).with_name("summarize_compare_variant_delta_groups.py")
 
 
 class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
+    def test_passing_flags_distinguish_groups_with_the_same_display_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            out = Path(tmp) / "out.tsv"
+            write_tsv(
+                summary,
+                [
+                    {
+                        "a": a,
+                        "b": b,
+                        "seed": "1",
+                        "compare_variant": variant,
+                        "eval_loss": loss,
+                        "report_count": "1",
+                    }
+                    for a, b, variant, loss in [
+                        ("X,b=Y", "Z", "base", "2"),
+                        ("X,b=Y", "Z", "guarded", "1"),
+                        ("X", "Y,b=Z", "base", "2"),
+                        ("X", "Y,b=Z", "guarded", "3"),
+                    ]
+                ],
+            )
+            options = [
+                "--group-by", "a",
+                "--group-by", "b",
+                "--require-eval-sum-delta", "loss<=0",
+                "--require-report-sum", "count>=1",
+                "--require-passing-group",
+            ]
+            passing = "--variant-delta-summary-filter a=X,b=Y --variant-delta-summary-filter b=Z"
+            failing = "--variant-delta-summary-filter a=X --variant-delta-summary-filter b=Y,b=Z"
+            ranked = [
+                ("eval", passing),
+                ("report", failing),
+                ("report", passing),
+                ("eval", failing),
+            ]
+            for passing_only in (False, True):
+                with self.subTest(passing_only=passing_only):
+                    flags = ["--passing-only"] if passing_only else []
+                    result = run_summary(summary, out, *options, *flags)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    rows = read_tsv(out)
+                    self.assertEqual({item["group"] for item in rows}, {"a=X,b=Y,b=Z"})
+                    self.assertEqual(
+                        [(item["source"], item["summary_filters"]) for item in rows],
+                        [("eval", passing), ("report", passing)] if passing_only else ranked,
+                    )
+
+    def test_duplicate_pair_diagnostic_follows_sorted_group_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            out = Path(tmp) / "out.tsv"
+            write_tsv(
+                summary,
+                [
+                    row("yeast", "2", "base", "0", "0", "0"),
+                    row("yeast", "2", "base", "0", "0", "0"),
+                    row("arabidopsis", "1", "guarded", "0", "0", "0"),
+                    row("arabidopsis", "1", "guarded", "0", "0", "0"),
+                ],
+            )
+            result = run_summary(
+                summary, out,
+                "--group-by", "species",
+                "--pair-key", "tool",
+                "--require-eval-sum-delta", "uncontained_contigs<=0",
+                "--passing-only",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, "duplicate pair key: seed=1,tool=mintx\n")
+            self.assertFalse(out.exists())
+
+    def test_nonfinite_aggregates_fail_requirements(self) -> None:
+        cases = [
+            ("report-sum", "value>=1", ["0", "0"], ["1e308", "1e308"], "candidate_sum"),
+            ("summary-sum-delta", "value<=0", ["1e308", "1e308"], ["0", "0"], "base_sum"),
+            ("eval-sum-delta", "value>=0", ["0", "0"], ["1e308", "1e308"], "candidate_sum"),
+            ("eval-sum-delta", "value>=0", ["-1e308"], ["1e308"], "delta_sum"),
+            ("summary-sum-delta", "value<=0", ["1e308"], ["-1e308"], "delta_sum"),
+            ("eval-sum-delta", "value>=0", ["-1e308", "1e308"], ["1e308", "-1e308"], "delta_mean"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            out = Path(tmp) / "out.tsv"
+            for gate, requirement, base, candidate, field in cases:
+                with self.subTest(gate=gate, field=field):
+                    write_tsv(
+                        summary,
+                        [
+                            {"seed": str(seed), "compare_variant": variant, "value": value}
+                            for variant, values in [("base", base), ("guarded", candidate)]
+                            for seed, value in enumerate(values)
+                        ],
+                    )
+                    result = run_summary(
+                        summary, out, f"--require-{gate}", requirement, "--require-passing-group"
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    (item,) = read_tsv(out)
+                    self.assertEqual(item["numeric_rows"], str(len(base)))
+                    self.assertEqual(item[field], "")
+                    self.assertEqual(item["passes_requirement"], "false")
+
     def test_groups_report_activity_and_eval_delta_requirements(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -243,6 +349,23 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             rows = read_tsv(out)
             self.assertEqual({item["row_type"] for item in rows}, {"summary_sum_delta"})
             self.assertEqual({item["group"] for item in rows}, {"species=arabidopsis"})
+
+
+def run_summary(summary: Path, out: Path, *options: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--summary", str(summary),
+            "--baseline-variant", "base",
+            "--candidate-variant", "guarded",
+            "--pair-key", "seed",
+            "--out", str(out),
+            *options,
+        ],
+        capture_output=True,
+        text=True,
+    )
 
 
 def row(
