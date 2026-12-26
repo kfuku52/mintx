@@ -15,6 +15,23 @@ SCRIPT = Path(__file__).with_name("compare_mintx_runs.py")
 
 
 class CompareMinTxRunsTest(unittest.TestCase):
+    def run_cli(self, root: Path, *args: str, expected_exit: int = 0) -> list[dict[str, str]]:
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--base-pattern",
+                str(root / "base-{seed}"),
+                "--new-pattern",
+                str(root / "new-{seed}"),
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, expected_exit, result.stderr)
+        return list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+
     def test_summarizes_matching_outputs_and_phase_totals(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -148,6 +165,135 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertFalse(any(row["row_type"] == "file_mismatch" for row in rows))
             seed = next(row for row in rows if row["row_type"] == "seed")
             self.assertEqual(seed["status"], "ok")
+
+    def test_require_all_applies_to_default_files_and_counters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                write_run(root / f"{side}-31" / "bucket", "same\n", "10", "3", "7", "11")
+            args = ["--seed", "31", "--phase-key", "phase_total_ms", "--fail-on-mismatch"]
+
+            rows = self.run_cli(root, *args)
+            self.assertEqual([row["row_type"] for row in rows], ["seed", "phase_total"])
+            self.assertEqual(rows[0]["status"], "ok")
+            self.assertEqual(rows[0]["note"], "files_equal=true;counters_equal=true")
+
+            rows = self.run_cli(root, *args, "--require-all", expected_exit=1)
+            statuses = {(row["row_type"], row["item"]): row["status"] for row in rows}
+            self.assertEqual(statuses[("file_mismatch", "mintx.paths.fa")], "missing")
+            self.assertEqual(statuses[("counter_mismatch", "pair_fragments")], "missing")
+            self.assertEqual(statuses[("seed", "summary")], "mismatch")
+            self.assertEqual(statuses[("phase_total", "phase_total_ms")], "ok")
+
+    def test_require_all_reports_selected_absences_and_only_fails_on_request(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                write_run(root / f"{side}-31" / "bucket", "same\n", "10", "3", "7", "11")
+            args = [
+                "--seed", "31",
+                "--principal-file", "extra.fa",
+                "--counter-key", "extra_count",
+                "--phase-key", "phase_total_ms",
+            ]
+            rows = self.run_cli(root, *args, "--fail-on-mismatch")
+            self.assertEqual([row["row_type"] for row in rows], ["seed", "phase_total"])
+
+            rows = self.run_cli(root, *args, "--require-all")
+            failed = self.run_cli(root, *args, "--require-all", "--fail-on-mismatch", expected_exit=1)
+            self.assertEqual(rows, failed)
+            self.assertEqual(
+                [(row["row_type"], row["seed"], row["item"], row["status"]) for row in rows],
+                [
+                    ("file_mismatch", "31", "extra.fa", "missing"),
+                    ("counter_mismatch", "31", "extra_count", "missing"),
+                    ("seed", "31", "summary", "mismatch"),
+                    ("phase_total", "", "phase_total_ms", "ok"),
+                ],
+            )
+            file_row, counter_row, seed, _ = rows
+            for side in ("base", "new"):
+                self.assertEqual(file_row[side], "missing")
+                self.assertEqual(file_row[f"{side}_path"], str(root / f"{side}-31" / "bucket" / "extra.fa"))
+                self.assertEqual(file_row[f"{side}_sha256"], "")
+                self.assertEqual(counter_row[side], "")
+            self.assertEqual(seed["note"], "files_equal=false;counters_equal=false")
+
+    def test_one_sided_absences_always_count_as_mismatches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_run(root / "base-31" / "bucket", "same\n", "10", "3", "", "11")
+            write_run(root / "new-31" / "bucket", "same\n", "10", "3", "0", "11")
+            (root / "base-31" / "bucket" / "extra.fa").write_text("base\n")
+            args = [
+                "--seed", "31",
+                "--principal-file", "extra.fa",
+                "--counter-key", "pair_link_edges",
+                "--phase-key", "phase_total_ms",
+                "--fail-on-mismatch",
+            ]
+            rows = self.run_cli(root, *args, expected_exit=1)
+            self.assertEqual(rows, self.run_cli(root, *args, "--require-all", expected_exit=1))
+            self.assertEqual(
+                [(row["row_type"], row["status"], row["base"], row["new"]) for row in rows[:2]],
+                [
+                    ("file_mismatch", "missing", "present", "missing"),
+                    ("counter_mismatch", "missing", "", "0"),
+                ],
+            )
+
+    def test_duplicate_seeds_and_phase_keys_count_once_in_first_seen_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seed, base, new in [("37", "20", "25"), ("31", "10", "8"), ("19", "5", "2")]:
+                write_run(root / f"base-{seed}" / "bucket", "same\n", base, "4", "7", "11")
+                write_run(root / f"new-{seed}" / "bucket", "same\n", new, "2", "7", "11")
+            rows = self.run_cli(
+                root,
+                "--seed", "19",
+                "--seeds", "37, 31,37, ",
+                "--seed", " 31 ",
+                "--seed", "19",
+                "--principal-file", "mintx.fa",
+                "--counter-key", "pair_link_edges",
+                "--phase-key", "phase_total_ms",
+                "--phase-key", "phase_count_kmers_ms",
+                "--phase-key", "phase_total_ms",
+                "--require-all",
+                "--fail-on-mismatch",
+            )
+            self.assertEqual([row["seed"] for row in rows if row["row_type"] == "seed"], ["37", "31", "19"])
+            totals = [row for row in rows if row["row_type"] == "phase_total"]
+            self.assertEqual(
+                [(row["item"], row["base"], row["new"], row["delta"], row["ratio"]) for row in totals],
+                [("phase_total_ms", "35", "35", "0", "1"), ("phase_count_kmers_ms", "12", "6", "-6", "0.5")],
+            )
+            for total in totals:
+                self.assertEqual(total["status"], "ok")
+                self.assertEqual(total["note"], "base_seen=3;new_seen=3;seeds=3")
+
+    def test_duplicate_inputs_preserve_missing_phase_status_and_partial_totals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seed, new_total in [("31", "8"), ("37", "")]:
+                write_run(root / f"base-{seed}" / "bucket", "same\n", "10", "3", "7", "11")
+                write_run(root / f"new-{seed}" / "bucket", "same\n", new_total, "3", "7", "11")
+            args = [
+                "--seeds", "31,31",
+                "--seeds", "37,37",
+                "--principal-file", "mintx.fa",
+                "--counter-key", "pair_link_edges",
+                "--phase-key", "phase_total_ms",
+                "--phase-key", "phase_total_ms",
+                "--fail-on-mismatch",
+            ]
+            rows = self.run_cli(root, *args, expected_exit=1)
+            self.assertEqual(rows, self.run_cli(root, *args, "--require-all", expected_exit=1))
+            self.assertEqual([row["status"] for row in rows], ["ok", "ok", "missing"])
+            total = rows[-1]
+            self.assertEqual(total["row_type"], "phase_total")
+            self.assertEqual((total["base"], total["new"]), ("20", "8"))
+            self.assertEqual(total["note"], "base_seen=2;new_seen=1;seeds=2")
 
 
 def write_run(

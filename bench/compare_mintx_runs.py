@@ -68,8 +68,12 @@ def main() -> int:
     parser.add_argument("--new-pattern", required=True, help="candidate run path pattern; may contain {seed}")
     parser.add_argument(
         "--seeds",
-        default="",
-        help="comma-separated seed list; may be combined with repeated --seed",
+        action="append",
+        default=[],
+        help=(
+            "comma-separated seed list (repeatable), processed before --seed values. "
+            "Each seed is compared once in first-seen order."
+        ),
     )
     parser.add_argument("--seed", action="append", default=[], help="seed to compare; may be repeated")
     parser.add_argument(
@@ -95,16 +99,28 @@ def main() -> int:
         "--phase-key",
         action="append",
         default=[],
-        help="report phase metric to sum across seeds; defaults to common phase timings",
+        help=(
+            "report phase metric to sum across seeds (defaults to common phase timings). "
+            "Repeated keys count once in first-seen order."
+        ),
+    )
+    parser.add_argument(
+        "--require-all",
+        action="store_true",
+        help=(
+            "report selected principal files and counters as missing if absent from both runs "
+            "(ignored by default). Use --principal-file and --counter-key to replace their respective "
+            "default lists. Missing phases and items absent from only one run always count as mismatches."
+        ),
     )
     parser.add_argument(
         "--fail-on-mismatch",
         action="store_true",
-        help="return non-zero when files or counters differ, or required run data is missing",
+        help="exit 1 on any mismatch, including items flagged by --require-all (default is to report only)",
     )
     args = parser.parse_args()
 
-    seeds = parse_seed_args(args.seeds, args.seed)
+    seeds = parse_seed_args(",".join(args.seeds), args.seed)
     if not seeds:
         raise SystemExit("at least one seed is required via --seeds or --seed")
 
@@ -120,6 +136,7 @@ def main() -> int:
         principal_files,
         counter_keys,
         phase_keys,
+        require_all=args.require_all,
     )
     write_tsv(args.out, rows)
     if args.fail_on_mismatch and has_mismatch:
@@ -140,6 +157,14 @@ def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
     return seeds
 
 
+def mismatch_status(base: str, new: str, *, require_all: bool) -> str | None:
+    if not base and not new and not require_all:
+        return None
+    if not base or not new:
+        return "missing"
+    return "different" if base != new else None
+
+
 def compare_runs(
     base_pattern: str,
     new_pattern: str,
@@ -149,8 +174,11 @@ def compare_runs(
     principal_files: list[str],
     counter_keys: list[str],
     phase_keys: list[str],
+    *,
+    require_all: bool = False,
 ) -> tuple[list[dict[str, str]], bool]:
     rows: list[dict[str, str]] = []
+    seeds = list(dict.fromkeys(seeds))
     phase_totals = {key: {"base": 0.0, "new": 0.0, "base_seen": 0, "new_seen": 0} for key in phase_keys}
     has_mismatch = False
 
@@ -161,24 +189,21 @@ def compare_runs(
         new_report = read_report(new_root / report_name)
         seed_files_equal = True
         seed_counters_equal = True
-        seed_missing = False
 
         for filename in principal_files:
             base_path = base_root / filename
             new_path = new_root / filename
             base_hash = sha256_file(base_path) if base_path.is_file() else ""
             new_hash = sha256_file(new_path) if new_path.is_file() else ""
-            if not base_hash and not new_hash:
-                continue
-            if not base_hash or not new_hash or base_hash != new_hash:
+            mismatch = mismatch_status(base_hash, new_hash, require_all=require_all)
+            if mismatch:
                 seed_files_equal = False
-                seed_missing = seed_missing or not base_hash or not new_hash
                 rows.append(
                     row(
                         "file_mismatch",
                         seed,
                         filename,
-                        "missing" if not base_hash or not new_hash else "different",
+                        mismatch,
                         base="present" if base_hash else "missing",
                         new="present" if new_hash else "missing",
                         base_path=base_path,
@@ -191,27 +216,25 @@ def compare_runs(
         for key in counter_keys:
             base_value = base_report.get(key, "")
             new_value = new_report.get(key, "")
-            if not base_value and not new_value:
-                continue
-            if base_value != new_value:
+            mismatch = mismatch_status(base_value, new_value, require_all=require_all)
+            if mismatch:
                 seed_counters_equal = False
-                seed_missing = seed_missing or not base_value or not new_value
                 rows.append(
                     row(
                         "counter_mismatch",
                         seed,
                         key,
-                        "missing" if not base_value or not new_value else "different",
+                        mismatch,
                         base=base_value,
                         new=new_value,
                     )
                 )
 
-        for key in phase_keys:
-            add_phase_value(phase_totals[key], "base", base_report.get(key, ""))
-            add_phase_value(phase_totals[key], "new", new_report.get(key, ""))
+        for key, totals in phase_totals.items():
+            add_phase_value(totals, "base", base_report.get(key, ""))
+            add_phase_value(totals, "new", new_report.get(key, ""))
 
-        status = "ok" if seed_files_equal and seed_counters_equal and not seed_missing else "mismatch"
+        status = "ok" if seed_files_equal and seed_counters_equal else "mismatch"
         has_mismatch = has_mismatch or status != "ok"
         rows.append(
             row(
@@ -228,8 +251,7 @@ def compare_runs(
             )
         )
 
-    for key in phase_keys:
-        totals = phase_totals[key]
+    for key, totals in phase_totals.items():
         base_seen = int(totals["base_seen"])
         new_seen = int(totals["new_seen"])
         base_value = totals["base"] if base_seen else math.nan
