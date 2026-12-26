@@ -82,7 +82,15 @@ def main() -> int:
         default="bucket",
         help="subdirectory containing mintx outputs; use '.' for direct run directories",
     )
-    parser.add_argument("--report-name", default="mintx.report.tsv")
+    parser.add_argument(
+        "--report-name",
+        default="mintx.report.tsv",
+        help=(
+            "report TSV (default: %(default)s). Two-column reports may be headerless or use "
+            "metric/value or key/value headers in either order. Wider reports use named "
+            "columns or the first two columns. Duplicate metric names in a report are rejected."
+        ),
+    )
     parser.add_argument("--out", "-o", type=Path, help="write comparison TSV here; stdout when omitted")
     parser.add_argument(
         "--principal-file",
@@ -311,17 +319,31 @@ def read_report(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
     with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        if not reader.fieldnames:
-            return {}
-        metric_field = reader.fieldnames[0]
-        value_field = reader.fieldnames[1] if len(reader.fieldnames) > 1 else ""
+        reader = csv.reader(handle, delimiter="\t")
+        columns = None
         report: dict[str, str] = {}
-        for item in reader:
-            key = item.get("metric") or item.get(metric_field) or ""
-            value = item.get("value") or (item.get(value_field) if value_field else "") or ""
-            if key:
-                report[key] = value
+        for fields in reader:
+            if not fields:
+                continue
+            if columns is None:
+                if len(fields) != 2 or set(fields) in ({"metric", "value"}, {"key", "value"}):
+                    columns = fields
+                    continue
+                columns = ["metric", "value"]
+
+            item = dict(zip(columns, fields))
+            key = item.get("metric") or item.get("key")
+            value = item.get("value", "")
+            # A positional fallback must not reuse the other named column.
+            if not key and columns[0] != "value":
+                key = fields[0]
+            if not value and len(columns) > 1 and columns[1] not in ("metric", "key"):
+                value = item.get(columns[1], "")
+            if not key:
+                continue
+            if key in report:
+                raise SystemExit(f"{path}:{reader.line_num}: duplicate metric {key!r}")
+            report[key] = value
         return report
 
 

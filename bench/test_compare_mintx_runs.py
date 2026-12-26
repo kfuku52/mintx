@@ -111,6 +111,81 @@ class CompareMinTxRunsTest(unittest.TestCase):
             for path, original in inputs.items():
                 self.assertEqual(path.read_bytes(), original)
 
+    def test_headerless_first_row_engine_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, engine in (("base", "v3"), ("new", "long-consensus")):
+                write_report(root / f"{side}-31", f"engine\t{engine}\nphase_total_ms\t4\n")
+
+            counter, seed, total = self.run_cli(
+                root, "--seed", "31", "--counter-key", "engine", "--phase-key", "phase_total_ms",
+                "--fail-on-mismatch", expected_exit=1,
+            )
+            self.assertEqual((counter["row_type"], counter["item"]), ("counter_mismatch", "engine"))
+            self.assertEqual(counter["status"], "different")
+            self.assertEqual((counter["base"], counter["new"]), ("v3", "long-consensus"))
+            self.assertEqual(seed["status"], "mismatch")
+            self.assertEqual((total["status"], total["base"], total["new"]), ("ok", "4", "4"))
+
+    def test_single_row_timing_and_report_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root / "base-31", "phase_total_ms\t4")
+            for report in (
+                "phase_total_ms\t6",
+                "metric\tvalue\nphase_total_ms\t6\n",
+                "key\tvalue\nphase_total_ms\t6\n",
+                "value\tkey\n6\tphase_total_ms\n",
+                "value\tmetric\n6\tphase_total_ms\n",
+                "unit\tvalue\tmetric\nms\t6\tphase_total_ms\n",
+                "label\tamount\tunit\nphase_total_ms\t6\tms\n",
+                "label\tamount\tmetric\tvalue\nphase_total_ms\t6\t\t\n",
+            ):
+                with self.subTest(report=report):
+                    write_report(root / "new-31", report)
+                    _, total = self.run_cli(
+                        root, "--seed", "31", "--phase-key", "phase_total_ms",
+                        "--counter-key", "metric", "--counter-key", "key", "--counter-key", "value",
+                        "--fail-on-mismatch",
+                    )
+                    self.assertEqual((total["status"], total["base"], total["new"]), ("ok", "4", "6"))
+
+    def test_single_counter_against_missing_or_empty_data(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root / "new-31", "engine\tv3")
+            for report in (None, "", "value\tmetric\n\tengine\nunused\t\n"):
+                with self.subTest(report=report):
+                    if report is not None:
+                        write_report(root / "base-31", report)
+                    counter, _, total = self.run_cli(
+                        root, "--seed", "31", "--counter-key", "engine", "--counter-key", "unused",
+                        "--phase-key", "phase_total_ms",
+                    )
+                    self.assertEqual((counter["status"], counter["base"], counter["new"]), ("missing", "", "v3"))
+                    self.assertEqual(total["status"], "missing")
+
+    def test_duplicate_metrics_rejected_before_writing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "comparison.tsv"
+            out.write_text("previous comparison\n")
+            for report, line in (
+                ("engine\tv3\nengine\tlong-consensus\n", 2),
+                ("metric\tvalue\nengine\t\nengine\tv3\n", 3),
+                ("value\tmetric\nv3\tengine\n\nv3\tengine\n", 4),
+            ):
+                with self.subTest(report=report):
+                    path = write_report(root / "new-31", report)
+                    result = self.invoke_cli(root, "--seed", "31", "--out", str(out))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(f"{path}:{line}", result.stderr)
+                    self.assertIn("duplicate", result.stderr.lower())
+                    self.assertIn("engine", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(out.read_text(), "previous comparison\n")
+
     def test_summarizes_matching_outputs_and_phase_totals(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -373,6 +448,13 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(total["row_type"], "phase_total")
             self.assertEqual((total["base"], total["new"]), ("20", "8"))
             self.assertEqual(total["note"], "base_seen=2;new_seen=1;seeds=2")
+
+
+def write_report(run_dir: Path, text: str) -> Path:
+    path = run_dir / "bucket" / "mintx.report.tsv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
 
 
 def write_run(
