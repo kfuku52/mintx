@@ -12,6 +12,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import summarize_compare_variants as variants
+else:
+    import summarize_compare_variants as variants
+
 
 SCRIPT = Path(__file__).with_name("summarize_compare_variants.py")
 
@@ -29,7 +34,7 @@ class SummaryFilesTest(unittest.TestCase):
         )
         self.out = self.root / "results" / "nested" / "summary.tsv"
 
-    def run_cli(self, *args: str | Path) -> subprocess.CompletedProcess[str]:
+    def run_cli(self, *args: str | bytes | Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, SCRIPT, *args], capture_output=True, text=True, timeout=5
         )
@@ -98,6 +103,57 @@ class SummaryFilesTest(unittest.TestCase):
         self.panel.write_bytes(b"\xef\xbb\xbf" + self.panel.read_bytes())
         self.summarize(self.panel)
         self.assertEqual(self.out.read_bytes(), expected)
+
+    def test_render_errors_leave_outputs_untouched(self) -> None:
+        existing = self.root / "existing.tsv"
+        existing.write_bytes(b"previous result\n")
+        link = self.root / "link.tsv"
+        link.symlink_to(existing)
+        hard = self.root / "hard.tsv"
+        hard.hardlink_to(existing)
+        for option in ("--baseline-variant", "--quality-metric", "--metric"):
+            for out in (self.out, existing, link, hard):
+                with self.subTest(option=option, out=out):
+                    result = self.run_cli(
+                        "--summary", self.panel, "--out", out,
+                        "--require-report-sum", "count>=3", option, b"bad-\xff",
+                    )
+                    self.assert_cli_error(result, out, "--out")
+                    self.assertEqual(len(result.stderr.splitlines()), 1)
+                    self.assertFalse(self.out.parent.exists())
+                    self.assertEqual(existing.read_bytes(), b"previous result\n")
+                    self.assertEqual(link.readlink(), existing)
+                    self.assertTrue(hard.samefile(existing))
+
+    def test_valid_utf8_report_updates_linked_output_in_place(self) -> None:
+        target = self.root / "target.tsv"
+        target.write_bytes(b"previous result\n")
+        hard = self.root / "hard.tsv"
+        hard.hardlink_to(target)
+        link = self.root / "link.tsv"
+        link.symlink_to(hard)
+        metric = '測定\t"値"\r\n次'
+        result = self.run_cli(
+            "--summary", self.panel, "--out", link, "--require-report-sum", "count>=3",
+            "--metric", metric, "--quality-metric", metric,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{link}\n")
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(link.readlink(), hard)
+        self.assertTrue(hard.samefile(target))
+        self.assertIn('"mean_測定\t""値""\r\n次"'.encode("utf-8"), target.read_bytes())
+        _, candidate = read_tsv(target)
+        self.assertEqual(candidate["quality_metric"], metric)
+        self.assertEqual(candidate[f"mean_{metric}"], "")
+        self.assertEqual(candidate["required_report_sums"], "report_count=2>=3")
+
+    def test_write_tsv_ignores_unselected_fields_and_keeps_crlf(self) -> None:
+        row = {"tool": "test", "mean_score": "2", "mean_other": "\udcff"}
+        variants.write_tsv(self.out, [row], ["score"])
+        fields = variants.BASE_FIELDS + variants.metric_fields(["score"])
+        expected = "\t".join(fields) + "\r\n" + "\t".join(row.get(k, "") for k in fields) + "\r\n"
+        self.assertEqual(self.out.read_bytes(), expected.encode("utf-8"))
 
     def test_output_must_not_alias_any_input(self) -> None:
         other = self.root / "second.tsv"

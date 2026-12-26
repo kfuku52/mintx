@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 import statistics
 from collections.abc import Iterable
@@ -321,11 +320,7 @@ def main() -> int:
     conflict = mintx_metrics.output_conflict(args.out, map(Path, args.summary))
     if conflict:
         raise SystemExit(conflict)
-    try:
-        mintx_metrics.check_output_path("--out", args.out)
-        write_tsv(args.out, summary_rows, metrics)
-    except (OSError, RuntimeError) as exc:
-        raise SystemExit(f"--out {args.out}: {exc}") from None
+    write_tsv(args.out, summary_rows, metrics)
     print(args.out)
     return 0
 
@@ -956,12 +951,10 @@ def format_number(value: float) -> str:
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = BASE_FIELDS + metric_fields(metrics)
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+    # The shared writer rejects extra keys. Only pass the selected columns.
+    selected_rows = ({field: row.get(field, "") for field in fieldnames} for row in rows)
+    mintx_metrics.write_report_tsv(path, fieldnames, selected_rows)
 
 
 def metric_fields(metrics: list[str]) -> list[str]:
