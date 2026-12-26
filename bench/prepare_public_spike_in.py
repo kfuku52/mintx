@@ -186,8 +186,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def acquire(path: Path, url: str, expected: dict[str, object]) -> None:
-    if path.exists() and checksums_match(path, expected):
-        return
+    if path.is_file():
+        if checksums_match(path, expected):
+            return
+        if path.is_symlink():
+            raise SystemExit(f"refusing to replace non-matching cache link: {path}")
+    elif path.exists() or path.is_symlink():
+        raise SystemExit(f"expected a regular file: {path}")
+
     request = urllib.request.Request(url, headers={"User-Agent": "mintx-benchmark/1"})
     with staged_output(path) as partial:
         with urllib.request.urlopen(request) as response, partial.open("wb") as output:

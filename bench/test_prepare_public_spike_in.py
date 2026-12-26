@@ -176,6 +176,66 @@ class AcquireTests(unittest.TestCase):
         self.path.write_bytes(b"old")
         self.part = self.path.with_name("file.part")
 
+    def test_invalid_cache_entries_rejected_before_hash_or_request(self, urlopen: Mock) -> None:
+        directory = self.path.with_name("directory")
+        directory.mkdir()
+        fifo = self.path.with_name("fifo")
+        os.mkfifo(fifo)
+        fifo_link = self.path.with_name("fifo-link")
+        fifo_link.symlink_to(fifo)
+        dangling = self.path.with_name("dangling")
+        dangling.symlink_to(self.part)
+
+        with (
+            patch.object(prepare, "digest", side_effect=AssertionError("unexpected hash")),
+            patch("urllib.request.Request", side_effect=AssertionError("unexpected request")),
+        ):
+            for entry in (directory, fifo, fifo_link, dangling):
+                with self.subTest(entry=entry):
+                    before = entry.lstat()
+                    with self.assertRaises(SystemExit) as error:
+                        prepare.acquire(entry, self.url, self.expected)
+                    self.assertIn(str(entry), str(error.exception))
+                    self.assertTrue(os.path.samestat(before, entry.lstat()))
+        urlopen.assert_not_called()
+        self.assertFalse(self.part.exists())
+
+    def test_matching_read_only_cache_file_and_link_are_reused(self, urlopen: Mock) -> None:
+        self.path.write_bytes(b"new")
+        self.path.chmod(0o444)
+        link = self.path.with_name("link")
+        link.symlink_to(self.path)
+        with patch.object(prepare, "staged_output", side_effect=AssertionError("unexpected write")):
+            for entry in (self.path, link):
+                with self.subTest(entry=entry):
+                    before = entry.lstat()
+                    prepare.acquire(entry, self.url, self.expected)
+                    self.assertTrue(os.path.samestat(before, entry.lstat()))
+        urlopen.assert_not_called()
+        self.assertEqual(link.readlink(), self.path)
+        self.assertEqual(self.path.read_bytes(), b"new")
+
+    def test_mismatched_cache_link_is_preserved_without_request(self, urlopen: Mock) -> None:
+        link = self.path.with_name("link")
+        link.symlink_to(self.path)
+        urlopen.return_value = io.BytesIO(b"new")
+        with patch("urllib.request.Request") as request:
+            with self.assertRaises(SystemExit) as error:
+                prepare.acquire(link, self.url, self.expected)
+            self.assertIn(str(link), str(error.exception))
+            request.assert_not_called()
+        urlopen.assert_not_called()
+        self.assertEqual(link.readlink(), self.path)
+        self.assertEqual(self.path.read_bytes(), b"old")
+
+    def test_missing_cache_entry_is_created(self, urlopen: Mock) -> None:
+        self.path.unlink()
+        urlopen.return_value = io.BytesIO(b"new")
+        prepare.acquire(self.path, self.url, self.expected)
+        urlopen.assert_called_once()
+        self.assertEqual(self.path.read_bytes(), b"new")
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
     def test_download_and_cache_hit_preserve_part_file(self, urlopen: Mock) -> None:
         self.part.write_bytes(b"keep")
         urlopen.return_value = io.BytesIO(b"new")
