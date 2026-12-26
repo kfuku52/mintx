@@ -295,6 +295,132 @@ fn public_run_cache_conflicts_precede_creation_and_transfer() {
     }
 }
 
+#[cfg(unix)]
+fn check_run_output_links(run: &str, args: &[&str]) {
+    use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let protected = dir.join(run);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(protected.join("sub"))
+        .unwrap();
+    let archive = protected.join("ERR42.sra");
+    if run == "ERR42" {
+        fs::write(&archive, b"dummy archive").unwrap();
+    }
+    let curl = dir.join("curl");
+    fs::write(&curl, "#!/bin/sh\n: > curl-called\nexit 1\n").unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(dir.join("outside"), b"keep").unwrap();
+    symlink(dir.join("outside"), protected.join("result")).unwrap();
+    symlink(dir.join("absent"), protected.join("dangling")).unwrap();
+    symlink(protected.join("sub"), dir.join("alias")).unwrap();
+
+    for out in [
+        format!("{run}/result"),
+        format!("{run}/dangling"),
+        "new/../alias/../result".to_owned(),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .env("MINTX_CURL", &curl)
+            .env("MINTX_VDB_LIBRARY", dir.join("no-vdb"))
+            .env("XDG_CACHE_HOME", dir.join("xdg"))
+            .args(["assemble", "-i", "ERR42", "-o", &out])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{out}");
+        assert!(
+            err.contains(&format!("output path {out} overlaps run cache {run}")),
+            "{err}"
+        );
+        assert!(
+            !err.contains("open SRA") && !err.contains("MINTX_VDB_LIBRARY"),
+            "{err}"
+        );
+        assert!(!dir.join("curl-called").exists());
+        assert!(!protected.join(".lock").exists());
+        assert!(!dir.join("xdg").exists());
+        assert!(!dir.join("new").exists());
+        assert_eq!(
+            fs::read_link(protected.join("result")).unwrap(),
+            dir.join("outside")
+        );
+        assert_eq!(
+            fs::read_link(protected.join("dangling")).unwrap(),
+            dir.join("absent")
+        );
+        assert_eq!(fs::read(dir.join("outside")).unwrap(), b"keep");
+        assert!(!dir.join("absent").exists());
+        if run == "ERR42" {
+            assert_eq!(fs::read(&archive).unwrap(), b"dummy archive");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn cache_output_links_are_checked_before_transfer() {
+    check_run_output_links(
+        "cache/ena/ERR42",
+        &["--read-source", "ena", "--sra-cache", "cache"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn prefetch_output_links_are_checked_before_opening_the_archive() {
+    check_run_output_links("ERR42", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_overlap_checks_output_links_and_their_targets() {
+    use mintx_io::paths::validate_paths;
+    use std::os::unix::fs::symlink;
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let protected = dir.join("protected");
+    fs::create_dir(&protected).unwrap();
+    fs::write(protected.join("metadata"), b"original").unwrap();
+    fs::write(dir.join("file"), b"keep").unwrap();
+    symlink("../file", protected.join("result")).unwrap();
+    symlink("protected/metadata", dir.join("inbound")).unwrap();
+    symlink("protected/missing", dir.join("inbound-missing")).unwrap();
+    symlink("file", dir.join("outside")).unwrap();
+    symlink("absent", dir.join("dangling")).unwrap();
+    symlink("..", protected.join("exit")).unwrap();
+    for name in ["protected/result", "inbound", "inbound-missing"] {
+        let path = dir.join(name);
+        let output = [("output", Some(path.as_path()))];
+        let err = validate_paths(&[("input", Some(&protected))], &output, None).unwrap_err();
+        assert!(err.to_string().contains("overlaps input"), "{err}");
+        let err = validate_paths(&[], &output, Some(("directory", &protected))).unwrap_err();
+        assert!(err.to_string().contains("overlaps output"), "{err}");
+    }
+    for name in [
+        "outside",
+        "dangling",
+        "protected/exit/outside",
+        "protected/exit/dangling",
+    ] {
+        let path = dir.join(name);
+        let output = [("output", Some(path.as_path()))];
+        validate_paths(&[("input", Some(&protected))], &output, None).unwrap();
+        validate_paths(&[], &output, Some(("directory", &protected))).unwrap();
+    }
+    assert_eq!(fs::read(protected.join("metadata")).unwrap(), b"original");
+    assert!(!protected.join("missing").exists());
+    assert_eq!(fs::read(dir.join("file")).unwrap(), b"keep");
+    assert!(!dir.join("absent").exists());
+}
+
 #[test]
 fn cached_run_report_is_protected_without_annotation() {
     let temp = tempfile::tempdir().unwrap();

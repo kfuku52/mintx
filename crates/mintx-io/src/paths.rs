@@ -10,9 +10,9 @@ pub fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-/// Inputs may be reused. File outputs must have distinct paths and resolve to
-/// regular files if they exist. An optional directory published as a single
-/// output must contain none of the other paths.
+/// Inputs may be reused. File outputs must have distinct entries and targets
+/// and resolve to regular files if they exist. An optional directory published
+/// as a single output must contain none of the other paths.
 pub fn validate_paths(
     inputs: &[(&str, Option<&Path>)],
     outputs: &[(&str, Option<&Path>)],
@@ -30,13 +30,26 @@ pub fn validate_paths(
         let Some(path) = path else { continue };
         let mut parents = Vec::new();
         let resolved = resolve(path, Some(&mut parents))?;
-        check_output(label, path, &resolved)?;
-        for (other_label, other, other_resolved) in &seen {
-            let same_inode = same_file(&resolved, other_resolved)?;
-            if same_inode || paths_overlap(&resolved, other_resolved)? {
-                let relation = if resolved.components().count()
-                    == other_resolved.components().count()
-                    || same_inode
+        let name = check_output(label, path, &resolved)?;
+        required.extend(parents.into_iter().map(|dir| (label, path, dir)));
+
+        // Publishing replaces the final entry, even when it links elsewhere.
+        // Compare both paths with earlier files, never with each other.
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let entry = resolve(parent, None)?.join(name);
+        let entry = (entry != resolved).then_some(entry);
+        let previous = seen.len();
+        for candidate in std::iter::once(resolved).chain(entry) {
+            for (other_label, other, other_resolved) in &seen[..previous] {
+                let same_inode = same_file(&candidate, other_resolved)?;
+                if !same_inode && !paths_overlap(&candidate, other_resolved)? {
+                    continue;
+                }
+                let relation = if same_inode
+                    || candidate.components().count() == other_resolved.components().count()
                 {
                     "aliases"
                 } else {
@@ -48,9 +61,8 @@ pub fn validate_paths(
                     other.display()
                 );
             }
+            seen.push((label, path, candidate));
         }
-        required.extend(parents.into_iter().map(|dir| (label, path, dir)));
-        seen.push((label, path, resolved));
     }
 
     // Only a file at or above a required directory conflicts. Files beneath
@@ -84,21 +96,23 @@ pub fn validate_paths(
     Ok(())
 }
 
-pub(crate) fn check_output(label: &str, path: &Path, target: &Path) -> Result<()> {
+pub(crate) fn check_output<'a>(
+    label: &str,
+    path: &'a Path,
+    target: &Path,
+) -> Result<&'a std::ffi::OsStr> {
     // file_name() skips trailing separators and "/.". The original path
     // must end with the filename even when the target doesn't exist yet.
     let raw = path.as_os_str().as_encoded_bytes();
-    if !path
+    let name = path
         .file_name()
-        .is_some_and(|name| raw.ends_with(name.as_encoded_bytes()))
-    {
-        bail!("{label} path {} is a directory path", path.display());
-    }
+        .filter(|name| raw.ends_with(name.as_encoded_bytes()))
+        .with_context(|| format!("{label} path {} is a directory path", path.display()))?;
     match fs::metadata(target) {
-        Ok(meta) if meta.is_file() => Ok(()),
+        Ok(meta) if meta.is_file() => Ok(name),
         Ok(meta) if meta.is_dir() => bail!("{label} path {} is a directory", path.display()),
         Ok(_) => bail!("{label} path {} is not a regular file", path.display()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(name),
         Err(e) => {
             Err(e).with_context(|| format!("failed to inspect {label} path {}", path.display()))
         }

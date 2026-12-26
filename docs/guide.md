@@ -81,7 +81,7 @@ Choose a new path or an existing regular file for each file output. Before writi
 
 MinTx creates missing parent directories. Even in `part/../result`, `part` must be usable as a directory. It cannot be a file, a dangling symbolic link or another file output.
 
-Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside that run’s cache or prefetch directory to protect the reads and their metadata. For local read files, you can save results alongside the reads.
+Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside that run’s cache or prefetch directory to protect the reads and their metadata. If the output is a symbolic link, both the link itself and its target must be outside that directory. For local read files, you can save results alongside the reads.
 
 | Assembly option | Output |
 |---|---|
