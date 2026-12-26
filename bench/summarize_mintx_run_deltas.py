@@ -10,6 +10,7 @@ import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Union
 
 if __package__:
     from .mintx_metrics import (
@@ -123,6 +124,42 @@ class SummaryFilterGroup:
     def key(self) -> GroupKey:
         # Distinct filter tuples can have the same comma-separated display label.
         return tuple(sorted(self.filters.items()))
+
+
+_GroupMatch = tuple[int, SummaryFilterGroup]
+_GroupsByValue = dict[tuple[str, ...], list[_GroupMatch]]
+
+
+@dataclass
+class _SummaryFilterGroupIndex:
+    by_columns: dict[tuple[str, ...], _GroupsByValue]
+
+    def matches(
+        self, row: dict[str, str], other: dict[str, str] | None = None
+    ) -> Iterator[_GroupMatch]:
+        for columns, by_value in self.by_columns.items():
+            # Missing columns yield None, distinct from an explicit empty string.
+            values = tuple(map(row.get, columns))
+            matches = by_value.get(values)
+            if matches and (other is None or tuple(map(other.get, columns)) == values):
+                yield from matches
+
+
+_GroupFilters = Union[list[SummaryFilterGroup], _SummaryFilterGroupIndex]
+
+
+def _prepare_group_filters(groups: list[SummaryFilterGroup]) -> _GroupFilters:
+    if len(groups) < 2:
+        return groups
+    columns = [tuple(sorted(group.filters)) for group in groups]
+    if len(set(columns)) == len(groups):
+        # With distinct column sets a scan can stop at each group's first mismatch.
+        return groups
+    by_columns: dict[tuple[str, ...], _GroupsByValue] = {}
+    for position, (keys, group) in enumerate(zip(columns, groups)):
+        values = tuple(group.filters[key] for key in keys)
+        by_columns.setdefault(keys, {}).setdefault(values, []).append((position, group))
+    return _SummaryFilterGroupIndex(by_columns)
 
 
 def parse_tolerance(value: str) -> float:
@@ -724,6 +761,7 @@ def summarize_summaries(
             filter_group_report_sum_requirements,
         )
 
+    group_filters = _prepare_group_filters(summary_filter_groups)
     pairs = summary_pairs(
         args.base_summary,
         args.new_summary,
@@ -731,7 +769,7 @@ def summarize_summaries(
         args.summary_label,
         base_filters,
         new_filters,
-        summary_filter_groups,
+        group_filters,
     )
     rows: list[dict[str, str]] = []
     rows.extend(summary_filter_group_rows(summary_filter_groups))
@@ -741,7 +779,7 @@ def summarize_summaries(
     failed = False
     for pair in pairs:
         pair_group_keys = [
-            group.key for group in matching_summary_filter_groups(pair, summary_filter_groups)
+            group.key for group in matching_summary_filter_groups(pair, group_filters)
         ]
         for group_key in pair_group_keys:
             group_expected[group_key] = group_expected.get(group_key, 0) + 1
@@ -877,7 +915,7 @@ def summary_pairs(
     labels: list[str],
     base_filters: dict[str, str],
     new_filters: dict[str, str],
-    group_filters: list[SummaryFilterGroup],
+    group_filters: _GroupFilters,
 ) -> list[dict[str, object]]:
     pairs: list[dict[str, object]] = []
     if keys:
@@ -951,7 +989,7 @@ def add_summary_rows_to_index(
     path: Path,
     keys: list[str],
     filters: dict[str, str],
-    group_filters: list[SummaryFilterGroup],
+    group_filters: _GroupFilters,
     side: str,
 ) -> None:
     for row in filtered_summary_rows(path, filters, group_filters):
@@ -967,7 +1005,7 @@ def add_summary_rows_to_index(
 def filtered_summary_rows(
     path: Path,
     filters: dict[str, str],
-    group_filters: list[SummaryFilterGroup],
+    group_filters: _GroupFilters,
 ) -> list[dict[str, str]]:
     _, rows = read_wide_tsv(path)
     if filters:
@@ -976,7 +1014,9 @@ def filtered_summary_rows(
             for row in rows
             if all(row.get(key) == value for key, value in filters.items())
         ]
-    if group_filters:
+    if isinstance(group_filters, _SummaryFilterGroupIndex):
+        rows = [row for row in rows if any(group_filters.matches(row))]
+    elif group_filters:
         rows = [
             row
             for row in rows
@@ -1296,12 +1336,15 @@ def row_matches_summary_filter_group(
     row: dict[str, str],
     group_filter: SummaryFilterGroup,
 ) -> bool:
-    return all(row.get(key) == value for key, value in group_filter.filters.items())
+    for key, value in group_filter.filters.items():
+        if row.get(key) != value:
+            return False
+    return True
 
 
 def matching_summary_filter_groups(
     pair: dict[str, object],
-    group_filters: list[SummaryFilterGroup],
+    group_filters: _GroupFilters,
 ) -> list[SummaryFilterGroup]:
     if not group_filters:
         return []
@@ -1309,6 +1352,9 @@ def matching_summary_filter_groups(
     new_row = pair["new_row"]
     assert isinstance(base_row, dict)
     assert isinstance(new_row, dict)
+    if isinstance(group_filters, _SummaryFilterGroupIndex):
+        # Overlapping column sets can yield matches out of replay order.
+        return [group for _, group in sorted(group_filters.matches(base_row, new_row))]
     return [
         group_filter
         for group_filter in group_filters
