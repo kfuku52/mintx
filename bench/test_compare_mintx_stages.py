@@ -20,7 +20,7 @@ REPORT = "build_ms\t1\nsimplify_ms\t0\ncompact_ms\t2\ninference_ms\t3\noutput_re
 class CompareStagesTests(unittest.TestCase):
     def run_report(self, report, warmup):
         def measure(command, root, warmup):
-            (root / "report.tsv").write_text(report)
+            (root / "report.tsv").write_text(report, encoding="utf-8")
             for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
                 (root / name).write_bytes(b"constant")
             return {}, [(1, 42)]
@@ -40,6 +40,11 @@ class CompareStagesTests(unittest.TestCase):
                 if warmup:
                     self.assertEqual(metrics["sampled_stages"]["compact"], {"samples": 1, "peak_kib": 42})
 
+    def test_leading_utf8_bom_preserves_report_and_timings(self):
+        for warmup in (True, False):
+            with self.subTest(warmup=warmup):
+                self.assertEqual(self.run_report("\ufeff" + REPORT, warmup), self.run_report(REPORT, warmup))
+
     def test_missing_stage_timings(self):
         for stage in stages.STAGES:
             field = stage + "_ms"
@@ -52,6 +57,7 @@ class CompareStagesTests(unittest.TestCase):
     def test_invalid_report_rows(self):
         cases = [
             (REPORT + "build_ms\t9\n", "line 6.*duplicate.*build_ms"),
+            ("\ufeff" + REPORT + "build_ms\t9\n", "line 6.*duplicate.*build_ms"),
             (REPORT + "output_records\t01\n", "line 6.*duplicate.*output_records"),
             (REPORT + "extra_ms\t0\nextra_ms\t1\n", "line 7.*duplicate.*extra_ms"),
             (REPORT.replace("compact_ms\t2", "compact_ms\t-2"), "line 3.*compact_ms.*nonnegative integer"),
@@ -249,12 +255,12 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
 """)
         binary.chmod(0o700)
 
-    def cli(self, paths=None):
+    def cli(self, paths=None, *, cwd=None):
         self.launches.write_text("")
         args = [arg for item in (paths or self.paths).items() for arg in item]
         return subprocess.run(
-            [sys.executable, stages.__file__, *args, "--order", "ABBA"],
-            capture_output=True, text=True, timeout=5,
+            [sys.executable, "-B", stages.__file__, *args, "--order", "ABBA"],
+            cwd=cwd, capture_output=True, text=True, timeout=5,
         )
 
     def assert_failure(self, result, launches, *details):
@@ -269,6 +275,28 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
         with patch.object(stages, "sha256", side_effect=AssertionError("unexpected hash")):
             with self.assertRaisesRegex(ValueError, "regular file"):
                 stages.compare(self.paths["--baseline"], self.root, self.paths["-1"], None, 1, "ABBA")
+
+    def test_directory_syntax_in_each_file_argument_prevents_launch(self):
+        aliases = {"--left": "-1", "--right": "-2"}
+        for option in [*self.paths, *aliases]:
+            paths = self.paths.copy()
+            path = paths.pop(aliases.get(option, option))
+            for raw in (f"{path}/", f"{path}/."):
+                with self.subTest(option=option, raw=raw):
+                    result = self.cli(paths | {option: raw})
+                    self.assert_failure(result, "", "file path", raw)
+
+    def test_invalid_right_stops_before_any_hash(self):
+        argv = ["compare", "--baseline", str(self.paths["--baseline"]), "--candidate",
+                str(self.paths["--candidate"]), "-1", str(self.paths["-1"]), "--right"]
+        for raw in ("", f"{self.paths['-2']}/."):
+            with self.subTest(raw=raw), patch.object(sys, "argv", [*argv, raw]):
+                stderr = io.StringIO()
+                with patch.object(stages, "sha256", side_effect=AssertionError("unexpected hash")):
+                    with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as caught:
+                        stages.main(check_executables=True)
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn(repr(raw), stderr.getvalue())
 
     def test_fifo_in_each_user_path_prevents_launch(self):
         fifo = self.root / "blocked.pipe"
@@ -312,7 +340,17 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
         for option, path in self.paths.items():
             links[option] = path.with_suffix(".link")
             links[option].symlink_to(path)
-        result = self.cli(links)
+        self.assert_abba(self.cli(links))
+
+    def test_abba_with_relative_unicode_paths(self):
+        paths = {}
+        for option, path in self.paths.items():
+            link = self.root / f"入力-{path.name}"
+            link.symlink_to(path)
+            paths[option] = f"./{link.name}"
+        self.assert_abba(self.cli(paths, cwd=self.root))
+
+    def assert_abba(self, result):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.launches.read_text(), "ABABBA")
         data = json.loads(result.stdout)
