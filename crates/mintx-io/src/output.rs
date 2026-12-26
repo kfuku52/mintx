@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use anyhow::{ensure, Context, Result};
 use flate2::{write::GzEncoder, Compression};
-use tempfile::{NamedTempFile, TempPath};
+use tempfile::TempPath;
 
 pub struct Output {
     path: PathBuf,
@@ -60,24 +60,39 @@ enum Stream {
 struct StagedFile {
     file: File,
     path: Option<TempPath>,
+    written: u64,
 }
 
 impl StagedFile {
+    fn new_in(dir: &Path) -> io::Result<Self> {
+        // Append at the current end so later writes neither fill a truncation
+        // gap nor overwrite an external append.
+        let (file, path) = tempfile::Builder::new()
+            .append(true)
+            .tempfile_in(dir)?
+            .into_parts();
+        Ok(Self {
+            file,
+            path: Some(path),
+            written: 0,
+        })
+    }
+
     fn check_len(&self, destination: &Path) -> Result<()> {
-        // We write sequentially, so the cursor counts bytes already on disk,
-        // including gzip framing. A separate handle can change the length
-        // without moving this cursor. Same-length edits are undetectable here.
+        // After an append the cursor follows the new end, even if another
+        // handle changed the size. Only net size changes are detectable.
         let context = || {
             format!(
                 "cannot verify staged file size for {}",
                 destination.display()
             )
         };
-        let expected = (&self.file).stream_position().with_context(context)?;
+        let expected = self.written;
+        let position = (&self.file).stream_position().with_context(context)?;
         let actual = self.file.metadata().with_context(context)?.len();
         ensure!(
-            actual == expected,
-            "staged file for {} changed size (expected {expected} bytes, found {actual})",
+            actual == expected && position == actual,
+            "staged file for {} changed size (expected {expected} bytes, found {actual}, cursor at {position})",
             destination.display()
         );
         Ok(())
@@ -152,7 +167,10 @@ impl Drop for StagedFile {
 
 impl Write for StagedFile {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.file.write(buf)
+        // Count successful writes below buffering and gzip framing.
+        let n = self.file.write(buf)?;
+        self.written += n as u64;
+        Ok(n)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -178,11 +196,7 @@ impl Output {
         let dir = path.parent().unwrap_or(&path);
         create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let initial_entry = destination_entry(&path)?;
-        let (file, staged_path) = NamedTempFile::new_in(dir)?.into_parts();
-        let temp = StagedFile {
-            file,
-            path: Some(staged_path),
-        };
+        let temp = StagedFile::new_in(dir)?;
         let stream = if crate::is_gzip(&path) {
             let encoder = GzEncoder::new(temp, Compression::fast());
             Stream::Gzip(Box::new(BufWriter::new(encoder)))
@@ -197,7 +211,7 @@ impl Output {
     }
 
     pub fn finish(self) -> Result<()> {
-        // Draining a buffer or writing the gzip trailer can mask a size change.
+        // Check before draining buffers and again in publish after gzip framing.
         let file = match &self.stream {
             Stream::Plain(writer) => writer.get_ref(),
             Stream::Gzip(writer) => writer.get_ref().get_ref(),
@@ -372,11 +386,7 @@ mod tests {
 
     fn check_late_entry(path: &Path, create: impl FnOnce() -> io::Result<()>) -> Result<()> {
         let dir = path.parent().unwrap();
-        let (file, staged) = NamedTempFile::new_in(dir)?.into_parts();
-        let mut temp = StagedFile {
-            file,
-            path: Some(staged),
-        };
+        let mut temp = StagedFile::new_in(dir)?;
         temp.write_all(b"ours")?;
         // The competing entry arrives after finish's last destination lookup.
         let current = destination_entry(path)?;
@@ -645,6 +655,81 @@ mod tests {
         })
     }
 
+    fn check_continued_writes(change: impl Fn(&Path) -> io::Result<()>) -> Result<()> {
+        // Enough varied bytes to reach the file even through the gzip encoder.
+        let stream: Vec<_> = (0..65536_u32).flat_map(u32::to_le_bytes).collect();
+        for name in ["result", "result.gz"] {
+            for existing in [false, true] {
+                for flush in [true, false] {
+                    let dir = tempfile::tempdir()?;
+                    let path = dir.path().join(name);
+                    if existing {
+                        fs::write(&path, b"previous")?;
+                    }
+                    let mut output = Output::new(&path)?;
+                    output.write_all(b"current")?;
+                    output.flush()?;
+                    let staged = staging_path(&path)?;
+                    assert!(staged.metadata()?.len() > 1);
+                    change(&staged)?;
+                    let changed = staged.metadata()?.len();
+                    if flush {
+                        output.write_all(b"tail")?;
+                        output.flush()?;
+                    } else {
+                        output.write_all(&stream)?;
+                    }
+                    assert!(staged.metadata()?.len() > changed);
+                    assert_staging_error(output, &path);
+                    if existing {
+                        assert_eq!(fs::read(&path)?, b"previous");
+                    } else {
+                        assert!(!path.try_exists()?);
+                    }
+                    assert!(!staged.try_exists()?);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_rejects_truncation_after_continued_writes() -> Result<()> {
+        check_continued_writes(|path| File::options().write(true).open(path)?.set_len(1))
+    }
+
+    #[test]
+    fn finish_rejects_one_byte_append_after_continued_writes() -> Result<()> {
+        check_continued_writes(|path| File::options().append(true).open(path)?.write_all(b"x"))
+    }
+
+    #[test]
+    fn finish_publishes_repeated_writes_and_flushes() -> Result<()> {
+        use std::io::Read;
+
+        for name in ["result", "result.gz"] {
+            for existing in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join(name);
+                if existing {
+                    fs::write(&path, b"previous")?;
+                }
+                let mut output = Output::new(&path)?;
+                for chunk in [b"first".as_slice(), b"second", b"third"] {
+                    output.write_all(chunk)?;
+                    output.flush()?;
+                }
+                output.write_all(b"tail")?;
+                output.finish()?;
+                let mut contents = Vec::new();
+                crate::open_text(&path)?.read_to_end(&mut contents)?;
+                assert_eq!(contents, b"firstsecondthirdtail");
+                assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn finish_rejects_append_before_first_flush() -> Result<()> {
         for name in ["result", "result.gz"] {
@@ -759,12 +844,8 @@ mod tests {
         fs::write(&path, "previous")?;
         // An empty gzip stream still has to write its header and trailer.
         // Give the encoder a read-only file so those writes fail at finish.
-        let temp = NamedTempFile::new_in(dir.path())?;
-        let reader = fs::File::open(temp.path())?;
-        let temp = StagedFile {
-            file: reader,
-            path: Some(temp.into_temp_path()),
-        };
+        let mut temp = StagedFile::new_in(dir.path())?;
+        temp.file = File::open(temp.path.as_ref().unwrap())?;
         let encoder = GzEncoder::new(temp, Compression::fast());
         let output = Output {
             path: path.clone(),
