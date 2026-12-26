@@ -1,0 +1,184 @@
+{
+  "snapshot": "d8db0f4eaecb20305f67f6b5e0167534c57027f8",
+  "baseline_source": "39a6396e49fd37255d7c458765ea32a69a19b3b93ada22dd4b92f7e15c124e48",
+  "candidate_source": "a4fc704440c8585a4a5bb16076cdb3e7840794d53207715b433a5877b8c875d5",
+  "cargo_lock": "5ea4de0a5feaafe68a843a72421da085eba9a1bd98f1a364466eb22b08128b7f",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "python": "3.14.7",
+  "system": "Darwin",
+  "release": "27.3.0",
+  "machine": "arm64",
+  "logical_cpus": 12,
+  "baseline_binary": "07d36156f06aa0199d3820c5b3c809820868514f4c3a1db74fe85af38bc35aa7",
+  "candidate_binary": "a6f46cfdd4f13971f0f99de3025e7d782e5ddc12f08202718126174bb2075e40",
+  "common": [
+    "assemble",
+    "--threads",
+    "2",
+    "--scratch-dir",
+    ".",
+    "-o",
+    "full.fa",
+    "--representatives",
+    "rep.fa",
+    "--representative-map",
+    "map.tsv",
+    "--component-confidence",
+    "support.tsv",
+    "--report",
+    "report.tsv"
+  ],
+  "extra": [
+    "--supported-catalog",
+    "supported.fa"
+  ],
+  "repeats": 4,
+  "manifest": "15d67789c37c9bbca0e788ff31665cae95b884b940d9d5593856b69e4c6f8a51",
+  "libraries": {
+    "SRR5285482": {
+      "pairs": 1335786,
+      "shared": {
+        "full.fa": "3bb5e07a8a1bfb15a11587322425f0e42353edc9345ac9fde9c2633d8e27295e",
+        "rep.fa": "866f9e5d8424f512ccfaa6541f5bb23d5a86a90c01404b49ba71d740ee1a15d1",
+        "map.tsv": "b7e53073fd9df9c0de2c10570d9bdb169205367388d2c1f9179948cc46050c08",
+        "support.tsv": "010040cfd72a29652805b8b3ea5cb07f1c87bb8e30d9c0e4968912790342be87",
+        "report_static": "15ca92cb5595afd65db6e268ff2dad8ed36f225aa19fb2afa0e849715cb898a0"
+      },
+      "supported": {
+        "supported_records": 15027,
+        "supported_rescued": 3373,
+        "supported_pruned": 9,
+        "sha256": "308b709531b07a7ac3765d914e5ed1305bf19695d055466c1c3dbb00ab1e2140"
+      },
+      "pruned": {
+        "exact_end": 7,
+        "other": 2,
+        "bases": 3158
+      }
+    },
+    "SRR11214545": {
+      "pairs": 1237322,
+      "shared": {
+        "full.fa": "68db23b6b843d7efd3d4acf46e311dbe843edd47f83ae2ec6dc38a5a0b36920a",
+        "rep.fa": "739bb1764fb028740dfffb04b814d27e543bf420316869eb0935a553f9c7b779",
+        "map.tsv": "e301599c443a50212e55aaf818b29e015321d85630e85ef1607ff124e686664e",
+        "support.tsv": "10ef732e54a46c5fdcd3f415485bc593463c56b39c70738b874b69d8081447bd",
+        "report_static": "78f4ebe68d1dd63c370c574a14f21dea3b9cc1e1cfcb86031595c825d89ef97d"
+      },
+      "supported": {
+        "supported_records": 24750,
+        "supported_rescued": 3414,
+        "supported_pruned": 59,
+        "sha256": "734f7870b5f7dbb0c79904b189d6974e299cd753324cedcee9b32bd5db648462"
+      },
+      "pruned": {
+        "exact_end": 6,
+        "other": 53,
+        "bases": 40166
+      }
+    },
+    "SRR15294172": {
+      "pairs": 1570385,
+      "shared": {
+        "full.fa": "28a01c8921b9e0af357eb7529b6e04b95333166f11690fdaeffedfd3bdca9804",
+        "rep.fa": "76475e526e2b447333ea3502ec9fc0cfa652d2c4c6878c69d3ddec40e9b9125c",
+        "map.tsv": "29a21cabb2ffa6b26b0ad91bdaf0e6437e9da1846fe8e2164ed152920b2e66ca",
+        "support.tsv": "1fd64a0a00c20a89e904f91c47f219a0238b896d7766343d7ea379af0f0ce89f",
+        "report_static": "2e81c9adec99ef46cfb9b07e194b2a8726b3db887149e7d22a7cfe31e3ff9449"
+      },
+      "supported": {
+        "supported_records": 21113,
+        "supported_rescued": 1965,
+        "supported_pruned": 21,
+        "sha256": "76e92ab471170012d780492bf8bb633d2691ba43e688130990f867424c37eb3d"
+      },
+      "pruned": {
+        "exact_end": 8,
+        "other": 13,
+        "bases": 10609
+      }
+    },
+    "SRR27930027": {
+      "pairs": 1000000,
+      "shared": {
+        "full.fa": "0670f31f98c1b1d3d96aad5f745efbc075226479814da53fed77b54b924038f1",
+        "rep.fa": "ed023020137c03e911a276d47b0171745199b6a92d0498bdf8fdabe161d3ffe5",
+        "map.tsv": "feb369a2b313f6396c53fe32b2d0152c96ec2c20594680864cfe8a1633a86f80",
+        "support.tsv": "579e3c2d4450b3dae513ed8de190bda86e1d8eeb2ef92bd920da885b9c78e641",
+        "report_static": "21b17dc6f2c674c10fb800f2658d348d15d98534191c0c3709934e85ed348c03"
+      },
+      "supported": {
+        "supported_records": 16186,
+        "supported_rescued": 4169,
+        "supported_pruned": 18,
+        "sha256": "026e5c08f1da11a4bab3b27f25145d88c3c235284386437c3f8ad3f637c9def0"
+      },
+      "pruned": {
+        "exact_end": 2,
+        "other": 16,
+        "bases": 10356
+      }
+    }
+  },
+  "mappings": {
+    "mapper": "2.31-r1302",
+    "mapper_sha256": "9e353c8cf544cf0b89b0b3a01c5a14e30149b3d7ee56c46a4d9e4827fcf4f02d",
+    "options": [
+      "-x",
+      "asm5",
+      "-c",
+      "--secondary=yes",
+      "-N",
+      "20",
+      "-t",
+      "2"
+    ],
+    "files": {
+      "SRR5285482": {
+        "stable.fa": "a6058b75a42e3a0e6a83b62886e40967339b77db3e60dc21e914bc1103f21068",
+        "original.paf": "a63b9d7d4dbea494cf726f66b1d62e18fbb414c44352dbb1959c75252e4ad778",
+        "stable.paf": "b84cc5a5f3246d81e48638d5920730f0b557ffd6bb0a2f8f26af7710a6616036"
+      },
+      "SRR11214545": {
+        "stable.fa": "3ac8853d5164d4911a5814cee07212627765173ccc8dbbb0ceb47b6bd64fd705",
+        "original.paf": "80d2a619f6015982104f9311746dede0fb1c2765ce4f408b05a64ab5da6e9b50",
+        "stable.paf": "1f23eab1b34ddaacbe149019fd0bea8232bd5b4223e6d2fb15df03e1e3c4bf29"
+      },
+      "SRR15294172": {
+        "stable.fa": "724e89b0662bd5d158a800c047e4d6c70513a4f95f837f805ffafcfecb9ffceb",
+        "original.paf": "47d1e096e0c664b77579425ff9224eaae24ae3c98df87a513f87c6614280fabc",
+        "stable.paf": "7c0fb45150a2e24c8cea028c127665ca2149d2541e9a6314c3fdbb22ef486bd3"
+      },
+      "SRR27930027": {
+        "stable.fa": "81a1358f7301f62c0d575b2ffcc61a65b0d2a39b198654b36535e1223b5ca069",
+        "original.paf": "f60f3fa998fd98dbc97914df93a7870873a583fea497dba3e9f73d644ee4fc81",
+        "stable.paf": "1d1a42ca8760495bd0ce3a485dc3574143984afb5d3b2539ce90045216d756f4"
+      }
+    }
+  },
+  "scores": "14d63575ad99344332f7b67076d08aaa2ffe9027bae963dd8f4a27ba580a6868",
+  "timing": "6d1b0e2cc36f2f0ed22e66386d778dd1523293ba5aaf9ab99ee28d1b3e8c4446",
+  "costs": {
+    "base": {
+      "wall_s": 72.6804,
+      "cpu_s": 55.3685,
+      "rss_mib": 565.6015
+    },
+    "off": {
+      "wall_s": 77.1608,
+      "cpu_s": 55.95515,
+      "rss_mib": 564.8985
+    },
+    "on": {
+      "wall_s": 74.18845,
+      "cpu_s": 55.65325,
+      "rss_mib": 564.9065
+    }
+  },
+  "turnover": "ae28992ca5f14411235771b31dbcde0459aa612977663cff0f625d0a7635f282",
+  "scripts": {
+    "v3_supported_catalog.py": "4b78bfa7261843dbc2ee168be1ba3c9d9166004d5a5ed31939dc09d7cbd8ebdf",
+    "v3_supported_catalog_metrics.py": "45f0be3f41f2726a0c2b0c2acd8d08529afaa646b67a45e33239aa8a547aea07"
+  }
+}

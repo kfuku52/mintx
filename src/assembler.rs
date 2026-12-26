@@ -317,6 +317,16 @@ pub struct AssembleArgs {
     #[arg(requires = "left")]
     representatives: Option<PathBuf>,
 
+    /// Also write representatives plus alternatives with distinct graph support.
+    /// Keeps full transcript IDs. Does not change grouping or quantification.
+    #[arg(
+        long,
+        requires = "representatives",
+        value_name = "FASTA",
+        help_heading = "Representative transcripts"
+    )]
+    supported_catalog: Option<PathBuf>,
+
     /// Write group membership and ORF lengths for all transcripts.
     #[arg(
         long,
@@ -575,6 +585,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let outputs = [
         ("output", Some(args.output.as_path())),
         ("representatives", args.representatives.as_deref()),
+        ("supported-catalog", args.supported_catalog.as_deref()),
         ("representative-map", args.representative_map.as_deref()),
         ("representative-quant", args.representative_quant.as_deref()),
         ("quant-out", args.quant_out.as_deref()),
@@ -788,7 +799,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
-    let stats = mintx_v3::assemble_with_grouping(
+    let stats = mintx_v3::assemble_with_catalogs(
         &config,
         mintx_v3::AssemblyOptions {
             memory,
@@ -802,6 +813,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         features,
         plan.as_ref().map(|p| p as &dyn Assessment),
         args.representative_grouping.unwrap_or_default(),
+        args.supported_catalog.as_deref(),
     )?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
@@ -809,6 +821,9 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     );
     if let Some(count) = stats.representative_records {
         eprintln!("mintx v3: {count} representatives");
+    }
+    if let Some(count) = stats.supported_records {
+        eprintln!("mintx v3: {count} supported catalog records");
     }
     if let Some(q) = &stats.quantification {
         crate::report_quant(q);
