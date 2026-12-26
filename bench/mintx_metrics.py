@@ -38,6 +38,39 @@ def summary_filter_hint(group_by: list[str], key: tuple[str, ...]) -> str:
     return shlex.join(args)
 
 
+def resolve_source_metric_column(
+    metric: str,
+    source: str,
+    headers_by_path: dict[Path, list[str]],
+    *,
+    missing_message: str | None = None,
+) -> str:
+    """Resolve an eval or report key per file as in wide-summary replay."""
+    qualified = metric.startswith(f"{source}_")
+    preferred = metric if qualified else f"{source}_{metric}"
+    columns: dict[Path, str] = {}
+    missing = []
+    for path, headers in headers_by_path.items():
+        if preferred in headers:
+            columns[path] = preferred
+        elif metric in headers:
+            columns[path] = metric
+        else:
+            missing.append(path)
+
+    if missing:
+        if missing_message is None:
+            names = metric if qualified else f"{metric}, {preferred}"
+            missing_message = f"{source} metric column not found in every summary: {names}"
+        raise SystemExit(f"{', '.join(map(str, missing))}: {missing_message}")
+    if len(set(columns.values())) > 1:
+        details = ", ".join(f"{path}: {name}" for path, name in columns.items())
+        raise SystemExit(
+            f"inconsistent {source} metric column for {metric!r} across summaries: {details}"
+        )
+    return next(iter(columns.values()), metric)
+
+
 def expand_pattern(pattern: str, seed: str) -> Path:
     try:
         expanded = pattern.format(seed=seed)

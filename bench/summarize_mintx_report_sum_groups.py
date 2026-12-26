@@ -19,6 +19,7 @@ if __package__:
         format_threshold,
         output_conflict,
         read_wide_tsv,
+        resolve_source_metric_column,
         summary_filter_hint,
         write_report_tsv,
     )
@@ -28,6 +29,7 @@ else:
         format_threshold,
         output_conflict,
         read_wide_tsv,
+        resolve_source_metric_column,
         summary_filter_hint,
         write_report_tsv,
     )
@@ -52,7 +54,16 @@ FIELDNAMES = [
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "For --metric and --require-sum, only names starting with report_ are "
+            "literal. For any other KEY, prefer report_KEY even if the cell is blank "
+            "or invalid. Use KEY only if the report_KEY header is absent. "
+            "If a metric resolves to different columns across --summary files, "
+            "the command fails before writing --out."
+        ),
+    )
     parser.add_argument(
         "--summary",
         action="append",
@@ -67,7 +78,7 @@ def main() -> int:
         "--metric",
         action="append",
         default=[],
-        help="report metric to sum; unprefixed names resolve to report_<metric>",
+        help="report metric to sum (repeatable)",
     )
     parser.add_argument(
         "--require-sum",
@@ -212,14 +223,12 @@ def validate_columns(
 
 
 def resolve_metric_column(metric: str, headers_by_path: dict[Path, list[str]]) -> str:
-    candidates = [metric]
-    if not metric.startswith("report_"):
-        candidates.append(f"report_{metric}")
-    for path, headers in headers_by_path.items():
-        candidates = [name for name in candidates if name in headers]
-        if not candidates:
-            raise SystemExit(f"{path}: no common metric column for {metric!r}")
-    return candidates[0]
+    return resolve_source_metric_column(
+        metric,
+        "report",
+        headers_by_path,
+        missing_message=f"no common metric column for {metric!r}",
+    )
 
 
 def row_matches_filters(row: dict[str, str], filters: dict[str, str]) -> bool:
