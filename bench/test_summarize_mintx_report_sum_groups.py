@@ -272,10 +272,42 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                     {"count": "true", "extra": "false"},
                 )
 
+    def test_group_by_rejects_equals_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text("tag\ttag=kind\tcount\nother\tblue\t1\nkind=blue\tred\t9\n")
+            for options, existing in (
+                (("--group-by", "tag=kind"), False),
+                (("--group-by", "tag", "--group-by=tag=kind"), True),
+            ):
+                with self.subTest(options=options):
+                    if existing:
+                        out.write_bytes(b"keep me")
+                    result = subprocess.run(
+                        [
+                            sys.executable, str(SCRIPT), "--summary", str(summary),
+                            "--metric", "count", "--out", str(out), *options,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("argument --group-by:", result.stderr)
+                    self.assertIn("tag=kind", result.stderr)
+                    if existing:
+                        self.assertEqual(out.read_bytes(), b"keep me")
+                    else:
+                        self.assertFalse(out.exists())
+
     def test_summary_filters_round_trip(self) -> None:
-        tags = ["two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]"]
+        tags = [
+            "two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]",
+            "kind=blue", " kind='blue' ",
+        ]
         groups = self.summarize(
-            [{"tag": tag, "other key": "Y", "count": "1"} for tag in tags],
+            [{"tag": tag, "tag=kind": "blue", "other key": "Y", "count": "1"} for tag in tags],
             "--metric", "count", "--group-by", "tag", "--group-by", "other key",
         )
         option = "--variant-delta-summary-filter"

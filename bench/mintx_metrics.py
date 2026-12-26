@@ -33,6 +33,12 @@ def format_threshold(value: float) -> str:
     return compact if float(compact) == value else repr(value)
 
 
+def _group_by_column(value: str) -> str:
+    if "=" in value:
+        raise argparse.ArgumentTypeError(f"column name {value!r} cannot contain '='")
+    return value
+
+
 def summary_filter_hint(group_by: list[str], key: tuple[str, ...]) -> str:
     args = []
     for column, value in zip(group_by, key):

@@ -17,6 +17,7 @@ if __package__:
     from .mintx_metrics import (
         _file_path,
         _file_path_string,
+        _group_by_column,
         format_threshold,
         output_conflict,
         print_output_path,
@@ -29,6 +30,7 @@ else:
     from mintx_metrics import (
         _file_path,
         _file_path_string,
+        _group_by_column,
         format_threshold,
         output_conflict,
         print_output_path,
@@ -95,8 +97,12 @@ def main() -> int:
     parser.add_argument(
         "--group-by",
         action="append",
+        type=_group_by_column,
         default=[],
-        help="column used to group rows; may be repeated; no groups means all rows",
+        help=(
+            "column used to group rows (repeatable). Omit to group all rows together. "
+            "Column names cannot contain '=' because summary filters use KEY=VALUE."
+        ),
     )
     parser.add_argument(
         "--filter",

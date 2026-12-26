@@ -10,6 +10,7 @@ from pathlib import Path
 if __package__:
     from .mintx_metrics import (
         _file_path,
+        _group_by_column,
         format_threshold,
         output_conflict,
         print_output_path,
@@ -21,6 +22,7 @@ if __package__:
 else:
     from mintx_metrics import (
         _file_path,
+        _group_by_column,
         format_threshold,
         output_conflict,
         print_output_path,
@@ -90,8 +92,12 @@ def main() -> int:
     parser.add_argument(
         "--group-by",
         action="append",
+        type=_group_by_column,
         default=[],
-        help="column used to group candidate effects; may be repeated",
+        help=(
+            "column used to group candidate effects (repeatable). "
+            "Column names cannot contain '=' because summary filters use KEY=VALUE."
+        ),
     )
     parser.add_argument(
         "--pair-key",
