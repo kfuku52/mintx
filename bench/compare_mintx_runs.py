@@ -18,6 +18,7 @@ if __package__:
         _file_path_string,
         _regular_input_opener,
         expand_pattern,
+        finite_ratio,
         optional_input_mode as principal_mode,
         preflight_report,
         print_output_path,
@@ -32,6 +33,7 @@ else:
         _file_path_string,
         _regular_input_opener,
         expand_pattern,
+        finite_ratio,
         optional_input_mode as principal_mode,
         preflight_report,
         print_output_path,
@@ -336,7 +338,7 @@ def compare_runs(
                 base=format_number(base_value),
                 new=format_number(new_value),
                 delta=format_number(delta),
-                ratio=format_number(new_value / base_value if base_value else math.nan),
+                ratio=format_number(finite_ratio(new_value, base_value)),
                 note=f"base_seen={base_seen};new_seen={new_seen};seeds={len(seeds)}",
             )
         )

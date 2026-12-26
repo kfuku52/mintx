@@ -85,8 +85,9 @@ the comparison even without `--fail-on-mismatch`. The command reports the
 offending path and leaves `--out` untouched.
 
 The `phase_total` row sums `total_ms` across seeds for each side. `delta` is
-`new - base` and `ratio` is `new / base` (blank if `base` is zero). Timing
-differences alone do not fail the comparison. A missing, nonnumeric or
+`new - base` and `ratio` is `new / base`. The ratio is blank if `base` is
+zero or if either total or the quotient is nonfinite. Timing differences
+alone do not fail the comparison. A missing, nonnumeric or
 nonfinite `total_ms` in any report marks the row `missing` even if it shows
 partial sums. This mismatch gives exit 0 without `--fail-on-mismatch` and
 exit 1 with it.

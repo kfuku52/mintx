@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import errno
+import math
 import os
 import re
 import shlex
@@ -23,6 +24,14 @@ def markdown_cell(text: str) -> str:
     text = re.sub(r"\r\n?|\n", "<br>", text)
     # Double only the backslashes before a pipe, then escape the pipe itself.
     return re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", text)
+
+
+def finite_ratio(numerator: float, denominator: float) -> float:
+    """Return NaN for invalid ratios so report formatters leave the cell blank."""
+    if denominator == 0 or not math.isfinite(denominator) or not math.isfinite(numerator):
+        return math.nan
+    ratio = numerator / denominator
+    return ratio if math.isfinite(ratio) else math.nan
 
 
 def format_threshold(value: float) -> str:

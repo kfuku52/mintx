@@ -19,6 +19,7 @@ if __package__:
         _file_path,
         _file_path_string,
         expand_pattern,
+        finite_ratio,
         format_threshold,
         preflight_report,
         print_output_path,
@@ -33,6 +34,7 @@ else:
         _file_path,
         _file_path_string,
         expand_pattern,
+        finite_ratio,
         format_threshold,
         preflight_report,
         print_output_path,
@@ -1554,7 +1556,7 @@ def metric_row(
         status = "ok" if math.isfinite(difference) else "missing"
         values = (base_float, new_float)
         delta = format_number(difference)
-        ratio = format_number(new_float / base_float if base_float else math.nan)
+        ratio = format_number(finite_ratio(new_float, base_float))
     else:
         status = "same" if base == new else "different"
         values = (base_float, new_float)
@@ -1650,7 +1652,7 @@ def aggregate_row(
         base=format_number(base),
         new=format_number(new),
         delta=format_number(delta),
-        ratio=format_number(new / base if base else math.nan),
+        ratio=format_number(finite_ratio(new, base)),
         note=f"base_seen={len(base_values)};new_seen={len(new_values)};expected={expected}",
     )
 
@@ -1717,7 +1719,7 @@ def add_new_report_sum_requirements(
                 base=format_number(base_sum),
                 new=format_number(new_sum),
                 delta=format_number(new_sum - base_sum),
-                ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                ratio=format_number(finite_ratio(new_sum, base_sum)),
                 note=(
                     f"min_new_sum={format_threshold(minimum)};"
                     f"base_seen={len(base_values)};new_seen={len(new_values)};"
@@ -1782,7 +1784,7 @@ def add_aggregate_sum_delta_requirements(
                 base=format_number(base_sum),
                 new=format_number(new_sum),
                 delta=format_number(delta),
-                ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                ratio=format_number(finite_ratio(new_sum, base_sum)),
                 note=(
                     f"require_delta{operator}{format_threshold(threshold)};"
                     f"base_seen={len(base_values)};new_seen={len(new_values)};"
@@ -1840,7 +1842,7 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
                     base=format_number(base_sum),
                     new=format_number(new_sum),
                     delta=format_number(delta),
-                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    ratio=format_number(finite_ratio(new_sum, base_sum)),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_candidate_delta_gate;"
@@ -1900,7 +1902,7 @@ def add_summary_filter_group_required_summary_delta_requirements(
                     base=format_number(base_sum),
                     new=format_number(new_sum),
                     delta=format_number(delta),
-                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    ratio=format_number(finite_ratio(new_sum, base_sum)),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         "summary_filter_group_required_summary_sum_delta;"
@@ -1960,7 +1962,7 @@ def add_summary_filter_group_eval_delta_requirements(
                     base=format_number(base_sum),
                     new=format_number(new_sum),
                     delta=format_number(delta),
-                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    ratio=format_number(finite_ratio(new_sum, base_sum)),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         f"require_delta{operator}{format_threshold(threshold)};"
@@ -2018,7 +2020,7 @@ def add_summary_filter_group_report_sum_requirements(
                     base=format_number(base_sum),
                     new=format_number(new_sum),
                     delta=format_number(new_sum - base_sum),
-                    ratio=format_number(new_sum / base_sum if base_sum else math.nan),
+                    ratio=format_number(finite_ratio(new_sum, base_sum)),
                     base_path=",".join(str(path) for path in group.source_paths),
                     note=(
                         f"min_new_sum={format_threshold(minimum)};"
