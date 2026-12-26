@@ -173,21 +173,42 @@ def _remove_empty_output(path: Path, fd: int) -> None:
 
 
 def write_prepared_outputs(*prepared: tuple[str, Path, bytes]) -> None:
-    """Open all outputs before truncating any. Writes are not atomic."""
+    """Open and recheck all outputs before truncating any. Writes are not atomic."""
     try:
+        destinations = []
+        for flag, path, _ in prepared:
+            destinations.append(_report_destination(path, flag))
         for flag, path, _ in prepared:
             path.parent.mkdir(parents=True, exist_ok=True)
 
         # Keep descriptors open during cleanup so their inodes cannot be reused.
         with ExitStack() as files, ExitStack() as cleanup:
             opened = []
-            for flag, path, data in prepared:
-                check_output_path(flag, path)
-                mode = "ab" if path.exists() or path.is_symlink() else "xb"
+            for (flag, path, data), (target, original) in zip(prepared, destinations):
+                if _report_destination(path, flag) != (target, original):
+                    raise SystemExit(f"{flag} {path}: destination changed while opening reports")
+                mode = "ab" if original is not None or path.is_symlink() else "xb"
                 handle = files.enter_context(path.open(mode))
                 if mode == "xb":
                     cleanup.callback(_remove_empty_output, path, handle.fileno())
                 opened.append((flag, path, handle, data))
+
+            # A new hard link can also change the first file's ctime.
+            # Report the alias before checking for edits to either file.
+            seen = {}
+            for flag, path, handle, _ in opened:
+                info = os.fstat(handle.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise SystemExit(f"{flag} {path} is not a regular file")
+                identity = info.st_dev, info.st_ino
+                if identity in seen:
+                    raise SystemExit(f"{flag} {path} conflicts with {seen[identity]}")
+                seen[identity] = f"{flag} {path}"
+
+            for (flag, path, handle, _), (target, original) in zip(opened, destinations):
+                if not _matches_report_destination(path, handle.fileno(), target, original):
+                    raise SystemExit(f"{flag} {path}: destination changed while opening reports")
+
             cleanup.pop_all()
             for flag, path, handle, data in opened:
                 handle.truncate(0)
@@ -219,14 +240,28 @@ def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _report_destination(path: Path) -> tuple[Path, tuple[int, ...] | None]:
-    check_output_path("--out", path)
+def _report_destination(path: Path, flag: str = "--out") -> tuple[Path, tuple[int, ...] | None]:
+    check_output_path(flag, path)
     # A missing parent in "new/../report" can hide an existing destination.
     target = path.resolve()
     try:
         return target, _report_file_state(target.stat())
     except FileNotFoundError:
         return target, None
+
+
+def _matches_report_destination(
+    path: Path, fd: int, target: Path, original: tuple[int, ...] | None
+) -> bool:
+    if path.resolve() != target:
+        return False
+    current = path.stat()
+    opened = os.fstat(fd)
+    if not os.path.samestat(current, opened):
+        return False
+    if original is None:
+        return opened.st_size == 0
+    return _report_file_state(opened) == original
 
 
 def _publish_report(
@@ -257,15 +292,9 @@ def _publish_report(
     with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle, ExitStack() as cleanup:
         if original is None:
             cleanup.callback(_remove_empty_output, Path(name), fd)
-        if path.resolve() != target:
-            raise SystemExit(changed)
-        current = path.stat()
-        opened = os.fstat(fd)
-        if not os.path.samestat(current, opened) or (original is None and opened.st_size):
+        if not _matches_report_destination(path, fd, target, original):
             raise SystemExit(changed)
         if original is not None:
-            if _report_file_state(opened) != original:
-                raise SystemExit(changed)
             handle.truncate(0)
         cleanup.pop_all()
         shutil.copyfileobj(report, handle, length=64 * 1024)
