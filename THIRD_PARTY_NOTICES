@@ -1,0 +1,58 @@
+MinTx third-party notices
+=========================
+
+MinTx declares the MIT license in Cargo.toml. See LICENSE for the full text.
+
+Rust dependencies
+-----------------
+
+Cargo.lock records resolved package versions. See docs/dependency-licenses.tsv
+for the dependency license inventory. The set of packages used in a build
+depends on the target and enabled features. For binaries or vendored source,
+check each included package's license files and notices, including those for
+bundled native code. The inventory does not replace those texts.
+
+Checked references for bundled numeric tables
+---------------------------------------------
+
+These checks compare numeric values only. How MinTx originally obtained
+the two tables is unknown. The comparisons do not establish code reuse.
+
+All 576 BLOSUM62 scores in src/swissprot/native.rs match the NCBI BLAST
+matrix in the same 24 x 24 row and column order (ARNDCQEGHILKMFPSTWYVBZX*).
+https://ftp.ncbi.nih.gov/blast/matrices/BLOSUM62
+NCBI file SHA-256
+85510d3846ee6d5f4778e425cf8daf6e0dbb889b306f2d13434e1254780efb40
+
+Rounding HMMER's published p7_AminoFrequencies values to four decimal places
+reproduces all 20 background frequencies in
+crates/mintx-v3/src/completeness_profile.rs.
+https://github.com/EddyRivasLab/hmmer/blob/697bf5acbef0134c5eaa9af3d035b96cd3b451a0/src/hmmer.c
+
+Other bundled tables and parameters
+-----------------------------------
+
+Native search uses the Robinson & Robinson (1991) background frequencies.
+For a gap cost of 11 plus gap length, src/swissprot/native.rs cites NCBI
+BLAST's blast_stat.c for the BLOSUM62 parameters lambda = 0.267 and
+K = 0.041. See docs/protein_search.md for the scientific references.
+
+crates/mintx-v3/src/genetic_code.rs identifies NCBI gc.prt version 4.6 as
+the source of the translation (ncbieaa) and start/stop (sncbieaa) tables.
+https://ftp.ncbi.nlm.nih.gov/entrez/misc/data/gc.prt
+
+VDB interface and optional runtime components
+---------------------------------------------
+
+The read-only C API signatures in crates/mintx-io/src/reads/sra/vdb.rs
+follow the headers in NCBI's ncbi-vdb project under interfaces/vdb/
+(manager.h, database.h, table.h, cursor.h and blob.h).
+https://github.com/ncbi/ncbi-vdb
+
+MinTx loads libncbi-vdb dynamically for SRA input and can run DIAMOND as
+an external program. Both are installed separately. Optional runtime data
+such as UniProtKB/Swiss-Prot sequences, BUSCO lineage datasets and SRA or
+ENA reads are also separate from the MinTx source distribution.
+
+Before redistributing software or data, check the upstream licenses,
+notices and attribution terms for the versions included.
