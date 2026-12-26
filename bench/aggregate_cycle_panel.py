@@ -81,7 +81,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--panel", default="50tx/10k core")
     parser.add_argument("--tool", default="mintx")
     parser.add_argument("--preset", default="degraded-recall-full-chase-noisy")
-    parser.add_argument("--datasets", nargs="+", default=list(DATASET_NAMES))
+    parser.add_argument(
+        "--datasets", nargs="+", default=list(DATASET_NAMES),
+        help="Each dataset must select a distinct summary file. Links to the same file count as duplicates.",
+    )
     parser.add_argument("--scenario", default="degraded")
     parser.add_argument("--seed", default="seed1")
     parser.add_argument("--summary-name", default="summary.tsv")
@@ -169,16 +172,33 @@ def main() -> int:
     args = parse_args()
     per_dataset_out = args.per_dataset_out or args.outdir / "per_dataset_comparison.tsv"
     aggregate_out = args.aggregate_out or args.outdir / "aggregate_comparison.tsv"
-    summaries = [
-        (args.outdir, dataset, args.scenario, args.seed, args.summary_name)
+    summary_args = (args.scenario, args.seed, args.summary_name)
+    sources = [
+        (dataset, summary_path(args.outdir, dataset, *summary_args))
         for dataset in args.datasets
     ]
     preflight_outputs(
         ("--per-dataset-out", per_dataset_out),
         ("--aggregate-out", aggregate_out),
-        [summary_path(*spec) for spec in summaries],
+        [path for _, path in sources],
     )
-    rows = [per_dataset_row(*spec) for spec in summaries]
+    seen: dict[tuple[int, int], tuple[str, Path]] = {}
+    rows = []
+    for dataset, path in sources:
+        try:
+            info = path.stat()
+        except OSError as exc:
+            raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen:
+            first_dataset, first_path = seen[identity]
+            raise SystemExit(
+                f"duplicate summary: dataset {first_dataset!r} ({first_path}) "
+                f"and dataset {dataset!r} ({path})"
+            )
+        seen[identity] = (dataset, path)
+        rows.append(per_dataset_row(args.outdir, dataset, *summary_args))
+
     aggregate = aggregate_row(rows, args.cycle, args.panel, args.tool, args.preset)
     aggregate_columns = ["cycle", "measured_cycle", "panel", "tool", "preset"] + [
         f"mean_{column}" for column in PER_DATASET_COLUMNS[1:]

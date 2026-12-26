@@ -21,18 +21,19 @@ class AggregateCyclePanelTest(unittest.TestCase):
         self.aggregate = self.root / "aggregate_comparison.tsv"
 
     def _run(self, *args, datasets=("ds-a", "ds-b")):
+        dataset_args = ["--datasets", *datasets] if datasets is not None else []
         return subprocess.run(
             [
                 sys.executable, str(SCRIPT), "--outdir", self.root, "--cycle", "504",
-                "--datasets", *datasets, *args,
+                *dataset_args, *args,
             ],
             capture_output=True, text=True, timeout=5,
         )
 
-    def _assert_rejected(self, *args, error):
+    def _assert_rejected(self, *args, error, **kwargs):
         self.per_dataset.write_bytes(b"old per-dataset")
         self.aggregate.write_bytes(b"old aggregate")
-        result = self._run(*args)
+        result = self._run(*args, **kwargs)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("Traceback", result.stderr)
         self.assertIn(error, result.stderr)
@@ -54,6 +55,60 @@ class AggregateCyclePanelTest(unittest.TestCase):
         self.assertEqual("3.0", aggregate[0]["mean_seconds"])
         self.assertEqual("2.0", aggregate[0]["mean_peak_rss_mb"])
         self.assertEqual("0.33", aggregate[0]["mean_full_contained"])
+
+    def test_rejects_repeated_summary_without_changing_reports(self):
+        summary = Path("degraded/seed1/summary.tsv")
+        symlink = self.root / "ds-link" / summary
+        hardlink = self.root / "ds-hard" / summary
+        symlink.parent.mkdir(parents=True)
+        hardlink.parent.mkdir(parents=True)
+        symlink.symlink_to(self.first)
+        hardlink.hardlink_to(self.first)
+        for label in ("ds-a", "ds-a/../ds-a", "ds-link", "ds-hard"):
+            with self.subTest(label=label):
+                alias = self.root / label / summary
+                self._assert_rejected(
+                    datasets=("ds-a", "ds-b", label),
+                    error=f"duplicate summary: dataset 'ds-a' ({self.first}) and dataset {label!r} ({alias})",
+                )
+
+    def test_rejects_shared_absolute_summary_before_creating_reports(self):
+        result = self._run("--summary-name", self.first)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn(
+            f"duplicate summary: dataset 'ds-a' ({self.first}) and dataset 'ds-b' ({self.first})",
+            result.stderr,
+        )
+        self.assertFalse(self.per_dataset.exists())
+        self.assertFalse(self.aggregate.exists())
+
+    def test_accepts_absolute_summary_for_one_dataset(self):
+        result = self._run("--summary-name", self.first, datasets=("ds-b",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "2.0")
+
+    def test_accepts_identical_independent_files_in_requested_order(self):
+        self.second.write_bytes(self.first.read_bytes())
+        result = self._run(datasets=("ds-b", "ds-a"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self._read_rows(self.per_dataset)
+        self.assertEqual([row["dataset"] for row in rows], ["ds-b", "ds-a"])
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "2.0")
+
+    def test_default_datasets_use_first_rows_in_order(self):
+        labels = [
+            "ensembl-fungi-yeast", "ensembl-plants-arabidopsis", "gencode-human", "gencode-mouse",
+        ]
+        for index, label in enumerate(labels):
+            path = self.root / label / "degraded" / "seed1" / "summary.tsv"
+            path.parent.mkdir(parents=True)
+            path.write_text(f"seconds\n{index}\n9\n")
+        result = self._run(datasets=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self._read_rows(self.per_dataset)
+        self.assertEqual([row["dataset"] for row in rows], labels)
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "1.5")
 
     def test_rejects_either_report_aliasing_a_summary(self):
         original = self.second.read_bytes()
@@ -121,6 +176,7 @@ class AggregateCyclePanelTest(unittest.TestCase):
                 self.second.write_bytes(data)
                 self._assert_rejected(error=f"{self.second}: {error}")
         self.second.unlink()
+        self._assert_rejected(error=f"{self.second}:")
         os.mkfifo(self.second)
         self._assert_rejected(error=f"{self.second}: not a regular file")
 
