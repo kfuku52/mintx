@@ -237,7 +237,10 @@ def main() -> int:
         "Summary mode",
         "Use --base-summary and --new-summary. Files pair in order by default. "
         "Pairing keys, labels and summary filters are valid only in summary mode. "
-        "--summary-key and --summary-label cannot be used together.",
+        "--summary-key and --summary-label cannot be used together. "
+        "If a key starts with its source prefix (eval_ or report_) and that header exists, "
+        "use the literal header even if its cell is empty. "
+        "For unqualified keys, prefer eval_KEY or report_KEY over KEY.",
     )
     summaries.add_argument(
         "--base-summary",
@@ -1399,7 +1402,10 @@ def summary_metric_values(row: dict[str, str], source: str) -> dict[str, str]:
     values: dict[str, str] = {}
     for key, value in row.items():
         if key.startswith(prefix):
-            values[key[len(prefix) :]] = value
+            alias = key[len(prefix) :]
+            # A second prefix can supply a missing alias but cannot override a literal header.
+            if alias not in row or not alias.startswith(prefix):
+                values[alias] = value
         values.setdefault(key, value)
     return values
 
