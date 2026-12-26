@@ -740,8 +740,14 @@ fn ensure_cached_fasta(
         let staging = tempfile::tempdir_in(&paths.release_dir)?;
         let staged = staging.path().join(SWISSPROT_FASTA_NAME);
         if let Some(local) = local {
-            copy(local, &staged)
-                .with_context(|| format!("failed to copy local DB file {}", local.display()))?;
+            // Opening a FIFO would block while holding the cache lock.
+            let copy_context = || format!("failed to copy local DB file {}", local.display());
+            ensure!(
+                local.metadata().with_context(copy_context)?.is_file(),
+                "local Swiss-Prot mirror {} is not a regular file",
+                local.display()
+            );
+            copy(local, &staged).with_context(copy_context)?;
         } else {
             // A failed format check must not leave a poisoned partial.
             rename(&paths.partial_path, &staged)?;

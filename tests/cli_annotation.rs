@@ -649,6 +649,55 @@ const ENSURE_DIAMOND: &str = "db ensure swissprot --db-dir db --no-auto-download
                               --diamond-db --diamond-bin ./tool";
 const ENSURE_MIRROR: &str = "db ensure swissprot --db-dir db --swissprot-url mirror.gz";
 
+#[cfg(unix)]
+#[test]
+fn swissprot_cache_checks_local_mirror_type_only_when_copying() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    let ensure = "db ensure swissprot --db-dir db --swissprot-url";
+    let pipe = dir.join("pipe.gz");
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    symlink("pipe.gz", dir.join("link.gz")).unwrap();
+    // Keep a writer present so even a regressed copy cannot block opening the FIFO.
+    let _guard = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pipe)
+        .unwrap();
+    for (url, name) in [("pipe.gz", "pipe.gz"), ("file://link.gz", "link.gz")] {
+        let err = run(dir, &[ensure, url], false);
+        assert!(
+            err.contains(&format!("{name} is not a regular file")),
+            "{err}"
+        );
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), 0);
+    }
+
+    let err = run(dir, &[ENSURE_MIRROR], false);
+    assert!(
+        err.contains("failed to copy local DB file mirror.gz"),
+        "{err}"
+    );
+    gzip(&dir.join("regular.gz"), PROTEINS.as_bytes());
+    symlink("regular.gz", dir.join("mirror.gz")).unwrap();
+    assert!(run(dir, &[ENSURE_MIRROR], true).contains("downloaded=true"));
+    assert_eq!(read(&cache, "uniprot_sprot.fasta.gz"), PROTEINS);
+
+    // Neither a verified hit nor a stamp refresh needs the mirror.
+    assert!(run(dir, &[ensure, "pipe.gz"], true).contains("downloaded=false"));
+    let stamp = cache.join("gzip-verified-v1");
+    fs::remove_file(&stamp).unwrap();
+    assert!(run(dir, &[ensure, "file://link.gz"], true).contains("downloaded=false"));
+    assert!(stamp.is_file());
+}
+
 #[test]
 fn swissprot_cache_rejects_unsafe_metadata_before_download() {
     let tmp = tempfile::tempdir().unwrap();
