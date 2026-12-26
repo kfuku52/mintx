@@ -239,6 +239,8 @@ pub fn run(args: SimulateArgs) -> Result<()> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)
+        .with_context(|| format!("failed to create output directory {}", parent.display()))?;
     let staging = tempfile::Builder::new()
         .prefix(".mintx-sim-")
         .tempdir_in(parent)?;

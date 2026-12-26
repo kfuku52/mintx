@@ -291,6 +291,78 @@ fn malformed_paired_input_preserves_outputs_and_scratch_files() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }
 
+fn simulate_nested(dir: &std::path::Path, extra: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args(["simulate", "-o", "work/nested/sim"])
+        .args(["--transcripts", "1", "--fragments", "2"])
+        .args(extra)
+        .output()
+        .unwrap()
+}
+
+fn check_simulation_files(dir: &std::path::Path) {
+    for name in ["sim.transcripts.fa", "sim_1.fq", "sim_2.fq"] {
+        assert!(!fs::read(dir.join(name)).unwrap().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn simulation_creates_nested_parents_for_flat_outputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let result = simulate_nested(dir.path(), &[]);
+    assert!(result.status.success(), "{result:?}");
+    let parent = dir.path().join("work/nested");
+    check_simulation_files(&parent);
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 3);
+}
+
+#[test]
+fn simulation_creates_nested_parents_for_generation_pointer() {
+    let dir = tempfile::tempdir().unwrap();
+    let result = simulate_nested(dir.path(), &["--atomic-generation"]);
+    assert!(result.status.success(), "{result:?}");
+    let parent = dir.path().join("work/nested");
+    let generation = fs::read_to_string(parent.join("sim.current")).unwrap();
+    check_simulation_files(&parent.join(generation.trim()));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 2);
+}
+
+#[test]
+fn simulation_preserves_a_regular_file_at_the_parent_path() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("work")).unwrap();
+    let parent = dir.path().join("work/nested");
+    fs::write(&parent, b"keep me").unwrap();
+    let result = simulate_nested(dir.path(), &[]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("work/nested"));
+    assert_eq!(fs::read(parent).unwrap(), b"keep me");
+}
+
+#[test]
+fn simulation_skips_parent_creation_on_preflight_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("bad.tsv"), b"tx\t-1\n").unwrap();
+    for (option, value, error) in [
+        ("--read-len", "0", "--read-len"),
+        (
+            "--transcript-fasta",
+            "work/nested/sim.transcripts.fa",
+            "aliases",
+        ),
+        ("--expression-tsv", "bad.tsv", "expression weight"),
+    ] {
+        let result = simulate_nested(dir.path(), &[option, value]);
+        assert_eq!(result.status.code(), Some(1), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(error),
+            "{result:?}"
+        );
+        assert!(!dir.path().join("work").exists());
+    }
+}
+
 #[test]
 fn simulation_rejects_impossible_capacities_before_writing() {
     let dir = tempfile::tempdir().unwrap();
