@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from reprlib import Repr
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 if __package__:
     from .mintx_metrics import output_conflict, write_report_tsv
@@ -182,7 +182,7 @@ _COLUMN_REPR.maxstring = 120
 Identity = tuple[str, ...]
 InputRow = tuple[Identity, Path, dict[str, str]]
 Groups = dict[Identity, list[dict[str, str]]]
-MetricPairs = dict[str, float | None]
+MetricPairs = dict[str, Optional[float]]
 PairRank = tuple[int, int, float, float, str]
 
 
