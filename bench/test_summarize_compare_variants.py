@@ -117,6 +117,34 @@ class SummaryFilesTest(unittest.TestCase):
         self.assert_cli_error(result, missing, os.strerror(errno.ENOENT))
         self.assertFalse(self.out.parent.exists())
 
+    def test_nonfinite_thresholds_are_cli_errors(self) -> None:
+        for option, value in (
+            ("--max-quality-loss", "nan"),
+            ("--max-precision-loss", "inf"),
+            ("--max-uncontained-delta", "-inf"),
+            ("--max-seconds-ratio", "1e999"),
+            ("--max-rss-ratio", "nan"),
+            ("--min-selection-delta", "-inf"),
+            ("--require-report-sum", "count>=inf"),
+            ("--variant-require-report-sum", "candidate:count>=nan"),
+        ):
+            with self.subTest(option=option):
+                out = self.root / f"{option}.tsv"
+                result = self.run_cli(
+                    "--summary",
+                    self.panel,
+                    "--out",
+                    out,
+                    "--selection-metric",
+                    "report_count",
+                    f"{option}={value}",
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(option, result.stderr)
+                self.assertIn("finite", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(out.exists())
+
     def test_invalid_output_parent_and_symlink_loop(self) -> None:
         loop = self.root / "loop"
         loop.symlink_to(loop)
@@ -144,6 +172,213 @@ class SummaryFilesTest(unittest.TestCase):
                 result = self.run_cli("--summary", self.panel, "--summary", bad, "--out", out)
                 self.assert_cli_error(result, bad, reason)
                 self.assertEqual(out.read_bytes(), b"previous result\n")
+
+
+class ThresholdEvidenceTest(unittest.TestCase):
+    def summarize(
+        self, metric: str, variants: dict[str, list[str]], *options: str, **fixed_metrics: str
+    ) -> dict[str, dict[str, str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            panel = Path(tmp) / "panel.tsv"
+            out = Path(tmp) / "summary.tsv"
+            records = [
+                {
+                    "tool": "test",
+                    "compare_variant": variant,
+                    "status": "ok",
+                    "seed": str(seed),
+                    **fixed_metrics,
+                    metric: value,
+                }
+                for variant, values in variants.items()
+                for seed, value in enumerate(values)
+            ]
+            write_tsv(panel, records)
+            result = subprocess.run(
+                [sys.executable, SCRIPT, "--summary", panel, "--out", out, *options],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            return {item["compare_variant"]: item for item in read_tsv(out)}
+
+    def assert_rejected(self, item: dict[str, str], reason: str) -> None:
+        self.assertEqual(item["passes_thresholds"], "false")
+        self.assertEqual(item["recommended"], "false")
+        self.assertEqual(item["selection_status"], "rejected")
+        self.assertIn(reason, item["selection_reason"])
+        self.assertNotIn("threshold_failed", item["selection_reason"])
+
+    def test_report_sum_needs_every_group_and_a_finite_total(self) -> None:
+        variants = {
+            "default": ["", ""],
+            "partial": ["3", ""],
+            "bad": ["3", "invalid"],
+            "nan": ["3", "NaN"],
+            "infinite": ["inf", "0"],
+            "overflow": ["1e308", "1e308"],
+            "valid": ["3", "0"],
+        }
+        rows = self.summarize("report_count", variants, "--require-report-sum", "count>=3")
+        for name in ("partial", "bad", "nan", "infinite", "overflow"):
+            with self.subTest(name=name):
+                self.assert_rejected(rows[name], "report_sum_requirement")
+                self.assertEqual(rows[name]["required_report_sums_pass"], "false")
+                self.assertEqual(rows[name]["failed_report_sum_requirements"], "report_count>=3")
+                issue = "missing" if name in ("partial", "bad") else "nonfinite"
+                self.assertEqual(rows[name]["required_report_sums"], f"report_count={issue}>=3")
+        self.assertEqual(rows["valid"]["required_report_sums"], "report_count=3>=3")
+        self.assertEqual(rows["valid"]["recommended"], "true")
+        self.assertEqual(rows["default"]["required_report_sums_pass"], "true")
+        self.assertEqual(rows["default"]["failed_report_sum_requirements"], "")
+
+    def test_zero_report_sum_and_repeated_variant_gates(self) -> None:
+        rows = self.summarize(
+            "report_count",
+            {"default": ["", ""], "missing": ["", ""], "zero": ["0"]},
+            "--allow-incomplete-variants",
+            "--include-all-numeric",
+            "--require-report-sum",
+            "count>=0",
+            "--variant-require-report-sum",
+            "missing:report_count>=0",
+            "--variant-require-report-sum",
+            "missing:count>=-1",
+        )
+        self.assert_rejected(rows["missing"], "report_sum_requirement")
+        self.assertEqual(
+            rows["missing"]["failed_report_sum_requirements"], "report_count>=0,report_count>=-1"
+        )
+        self.assertNotIn("report_count=0", rows["missing"]["required_report_sums"])
+        self.assertEqual(rows["zero"]["required_report_sums"], "report_count=0>=0")
+        self.assertEqual(rows["zero"]["recommended"], "true")
+
+    def test_quality_requires_finite_paired_deltas(self) -> None:
+        variants = {
+            "default": ["0", "-1e308"],
+            "missing": ["0", ""],
+            "nan": ["0", "NaN"],
+            "infinite": ["inf", "0"],
+            "overflow": ["0", "1e308"],
+            "valid": ["0", "0"],
+        }
+        rows = self.summarize("eval_full_transcript_recall", variants)
+        for name in ("missing", "nan", "infinite", "overflow"):
+            with self.subTest(name=name):
+                self.assert_rejected(rows[name], "missing_or_nonfinite_quality_delta")
+        self.assertEqual(rows["valid"]["recommended"], "true")
+
+    def test_explicit_quality_without_any_measurements(self) -> None:
+        metric = "eval_full_transcript_recall"
+        rows = self.summarize(metric, {"default": [""], "test": [""]}, "--quality-metric", metric)
+        self.assert_rejected(rows["test"], "missing_or_nonfinite_quality_delta")
+
+    def test_optional_deltas_can_be_absent_but_not_nonfinite(self) -> None:
+        for metric, reason in (
+            ("eval_kmer_precision", "nonfinite_precision_delta"),
+            ("eval_uncontained_contigs", "nonfinite_uncontained_delta"),
+        ):
+            with self.subTest(metric=metric):
+                variants = {"default": ["0", "0"], "absent": ["", ""], "bad": ["0", "nan"]}
+                rows = self.summarize(metric, variants)
+                self.assert_rejected(rows["bad"], reason)
+                self.assertEqual(rows["absent"]["recommended"], "true")
+
+    def test_ratio_caps_require_every_included_pair(self) -> None:
+        for metric, option, reason in (
+            ("seconds", "--max-seconds-ratio", "seconds_ratio"),
+            ("peak_rss_bytes", "--max-rss-ratio", "rss_ratio"),
+        ):
+            with self.subTest(metric=metric):
+                variants = {
+                    "default": ["1", "1e-308"],
+                    "partial": ["0", ""],
+                    "missing": ["", ""],
+                    "nan": ["0", "nan"],
+                    "overflow": ["0", "-1e308"],
+                    "zero": ["0"],
+                }
+                rows = self.summarize(metric, variants, option, "1", "--allow-incomplete-variants")
+                for name in ("partial", "missing", "nan", "overflow"):
+                    self.assert_rejected(rows[name], f"missing_or_nonfinite_{reason}")
+                self.assertEqual(rows["zero"][f"mean_ratio_{metric}"], "0")
+                self.assertEqual(rows["zero"]["recommended"], "true")
+                absent = self.summarize("other", {"default": ["1"], "test": ["1"]}, option, "1")
+                self.assert_rejected(absent["test"], reason)
+
+    def test_ratio_caps_apply_to_the_mean(self) -> None:
+        for metric, option, reason in (
+            ("seconds", "--max-seconds-ratio", "seconds_ratio"),
+            ("peak_rss_bytes", "--max-rss-ratio", "rss_ratio"),
+        ):
+            with self.subTest(metric=metric):
+                variants = {"default": ["1", "2"], "at_cap": ["0", "4"], "over_cap": ["3", "0"]}
+                rows = self.summarize(metric, variants, option, "1")
+                self.assertEqual(rows["at_cap"]["recommended"], "true")
+                self.assertEqual(rows["at_cap"][f"mean_ratio_{metric}"], "1")
+                self.assert_rejected(rows["over_cap"], reason)
+                self.assertEqual(rows["over_cap"]["selection_reason"], reason)
+
+    def test_unusable_baseline_ratio_only_blocks_enabled_cap(self) -> None:
+        for denominator in ("", "0", "inf"):
+            with self.subTest(denominator=denominator):
+                variants = {"default": ["1", denominator], "test": ["1", "0"]}
+                capped = self.summarize("seconds", variants, "--max-seconds-ratio", "1")
+                self.assert_rejected(capped["test"], "seconds_ratio")
+                uncapped = self.summarize("seconds", variants, "--max-seconds-ratio", "0")
+                self.assertEqual(uncapped["test"]["recommended"], "true")
+
+    def test_min_selection_delta_rejects_nonfinite_improvements(self) -> None:
+        variants = {
+            "default": ["1e308"],
+            "bad": ["-1e308"],
+            "nan": ["nan"],
+            "missing": [""],
+            "valid": ["0"],
+        }
+        rows = self.summarize(
+            "eval_score",
+            variants,
+            "--selection-metric",
+            "score",
+            "--selection-metric-direction",
+            "min",
+            "--min-selection-delta",
+            "1",
+        )
+        for name in ("bad", "nan", "missing"):
+            with self.subTest(name=name):
+                self.assert_rejected(rows[name], "selection_metric_delta")
+        self.assertEqual(rows["valid"]["recommended"], "true")
+        self.assertEqual(rows["default"]["passes_thresholds"], "true")
+
+    def test_optional_ranking_prefers_finite_evidence(self) -> None:
+        for metric, value, options in (
+            ("seconds", "-inf", []),
+            ("eval_score", "inf", ["--selection-metric", "score"]),
+        ):
+            with self.subTest(metric=metric):
+                variants = {"default": ["1"], "bad": [value], "valid": ["1"]}
+                rows = self.summarize(metric, variants, *options)
+                self.assertEqual(rows["bad"]["selection_status"], "passing_candidate")
+                self.assertEqual(rows["valid"]["recommended"], "true")
+
+    def test_infinite_denominator_cannot_produce_a_zero_selection_metric(self) -> None:
+        rows = self.summarize(
+            "eval_mean_transcript_coverage",
+            {"default": ["1"], "invalid": ["inf"]},
+            "--selection-metric",
+            "full_interval_or_truth_contained_conversion_rate",
+            "--selection-metric-direction",
+            "min",
+            "--min-selection-delta",
+            "0",
+            eval_full_interval_or_truth_contained_recall="0.5",
+        )
+        self.assert_rejected(rows["invalid"], "missing_or_nonfinite_selection_metric_delta")
+        self.assertEqual(rows["invalid"]["selection_metric_improvement"], "")
 
 
 class SummarizeCompareVariantsTest(unittest.TestCase):
