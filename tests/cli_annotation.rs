@@ -703,6 +703,72 @@ fn swissprot_cache_rejects_unsafe_metadata_before_download() {
 }
 
 #[test]
+fn swissprot_cache_rejects_install_over_local_mirror() {
+    for name in ["manifest.tsv", "gzip-verified-v1"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let cache = dir.join("db/swissprot/current");
+        fs::create_dir_all(&cache).unwrap();
+        let mirror = format!("db/swissprot/current/{name}");
+        gzip(&dir.join(&mirror), PROTEINS.as_bytes());
+        let original = fs::read(dir.join(&mirror)).unwrap();
+        let reject = |url: &str| {
+            let err = run(
+                dir,
+                &["db ensure swissprot --db-dir db --swissprot-url", url],
+                false,
+            );
+            assert!(
+                err.contains("aliases Swiss-Prot mirror") && err.contains(name),
+                "{err}"
+            );
+            assert_eq!(fs::read(dir.join(&mirror)).unwrap(), original);
+            // Neither the FASTA nor the other metadata file was published.
+            assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        };
+        reject(&mirror);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&mirror, dir.join("mirror.gz")).unwrap();
+            reject("file://mirror.gz");
+        }
+    }
+}
+
+#[test]
+fn swissprot_cache_rejects_stamp_refresh_over_local_mirror() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    let stamp = cache.join("gzip-verified-v1");
+    gzip(&fasta, PROTEINS.as_bytes());
+    gzip(&stamp, b">mirror\nMADEUP\n");
+    let cached = fs::read(&fasta).unwrap();
+    let original = fs::read(&stamp).unwrap();
+    let ensure = "db ensure swissprot --db-dir db --no-auto-download-db --swissprot-url";
+    let url = "file://db/swissprot/current/gzip-verified-v1";
+    let err = run(dir, &[ensure, url], false);
+    assert!(
+        err.contains("aliases Swiss-Prot mirror") && err.contains("gzip-verified-v1"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&stamp).unwrap(), original);
+    assert_eq!(fs::read(&fasta).unwrap(), cached);
+    assert!(!cache.join("manifest.tsv").exists());
+
+    // A refresh does not write the manifest, and a verified hit writes neither file.
+    fs::rename(&stamp, cache.join("manifest.tsv")).unwrap();
+    assert!(
+        run(dir, &[ensure, "db/swissprot/current/manifest.tsv"], true).contains("downloaded=false")
+    );
+    assert_eq!(fs::read(cache.join("manifest.tsv")).unwrap(), original);
+    assert!(stamp.is_file());
+    assert!(run(dir, &[ensure, url], true).contains("downloaded=false"));
+}
+
+#[test]
 fn swissprot_cache_replaces_plain_metadata_and_ignores_unused_manifest() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

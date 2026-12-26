@@ -709,7 +709,24 @@ fn ensure_cached_fasta(
     if downloaded {
         http::regular_size(&paths.manifest_path)?;
         http::regular_size(stamp_path)?;
-        let local = local_source(&options.url);
+    }
+    // Revalidating a cached FASTA writes only the stamp. Check all pending
+    // metadata writes before publishing any part of a local installation.
+    let local = local_source(&options.url);
+    if let Some(mirror) = local {
+        mintx_io::paths::validate_paths(
+            &[("Swiss-Prot mirror", Some(mirror))],
+            &[
+                (
+                    "Swiss-Prot manifest",
+                    downloaded.then_some(paths.manifest_path.as_path()),
+                ),
+                ("Swiss-Prot verification", Some(stamp_path)),
+            ],
+            None,
+        )?;
+    }
+    if downloaded {
         if local.is_none() {
             http::Download {
                 name: &options.release,
