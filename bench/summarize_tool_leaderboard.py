@@ -127,9 +127,22 @@ BASE_FIELDS = [
     "source_paths",
 ]
 
+# Metadata stored alongside numeric metrics in collapse_tool_groups.
+GROUP_KEYS = ("tool", "tool_label", "status", "_source_paths", "_identity_key")
+
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "Repeated requests for the same metric count once. Names for --metric and "
+            f"--quality-metric must avoid reserved group keys ({', '.join(GROUP_KEYS)}). "
+            "Generated columns must not conflict with fixed leaderboard columns or those of "
+            "another selected metric, including defaults. "
+            "For example, seconds_rank would overwrite mean_seconds_rank, and rank_seconds "
+            "conflicts with seconds when both are selected."
+        ),
+    )
     parser.add_argument(
         "--summary",
         action="append",
@@ -254,7 +267,37 @@ def build_metric_specs(
         if not metric or any(existing == metric for existing, _ in specs):
             continue
         specs.append((metric, "higher"))
+    validate_metric_specs(specs, quality_metric, extra_metrics)
     return specs
+
+
+def metric_fields(metric: str) -> tuple[str, str, str, str, str]:
+    return (
+        f"mean_{metric}",
+        f"min_{metric}",
+        f"max_{metric}",
+        f"mean_rank_{metric}",
+        f"win_groups_{metric}",
+    )
+
+
+def validate_metric_specs(
+    specs: list[tuple[str, str]], quality_metric: str, extra_metrics: list[str]
+) -> None:
+    owners = dict.fromkeys(BASE_FIELDS, "a fixed leaderboard field")
+    for metric, _ in specs:
+        if metric == quality_metric:
+            source = f"--quality-metric {metric!r}"
+        elif metric in extra_metrics:
+            source = f"--metric {metric!r}"
+        else:
+            source = f"default metric {metric!r}"
+        if metric in GROUP_KEYS:
+            raise SystemExit(f"{source} conflicts with a reserved group key")
+        for field in metric_fields(metric):
+            if field in owners:
+                raise SystemExit(f"{source} conflicts with {owners[field]} on output column {field!r}")
+            owners[field] = source
 
 
 def collapse_tool_groups(
@@ -364,12 +407,13 @@ def add_metric_summary(
     ranks_by_metric: dict[str, dict[tuple[str, ...], dict[str, int]]],
     winners_by_metric: dict[str, dict[tuple[str, ...], set[str]]],
 ) -> None:
+    mean_field, min_field, max_field, rank_field, wins_field = metric_fields(metric)
     values = [float(row[metric]) for row in rows if metric in row]
-    out[f"mean_{metric}"] = format_number(statistics.mean(values)) if values else ""
-    out[f"min_{metric}"] = format_number(min(values)) if values else ""
-    out[f"max_{metric}"] = format_number(max(values)) if values else ""
-    out[f"mean_rank_{metric}"] = mean_rank(rows, metric, ranks_by_metric)
-    out[f"win_groups_{metric}"] = str(win_count(rows, metric, winners_by_metric))
+    out[mean_field] = format_number(statistics.mean(values)) if values else ""
+    out[min_field] = format_number(min(values)) if values else ""
+    out[max_field] = format_number(max(values)) if values else ""
+    out[rank_field] = mean_rank(rows, metric, ranks_by_metric)
+    out[wins_field] = str(win_count(rows, metric, winners_by_metric))
 
 
 def rank_rows(rows: list[dict[str, object]], metric: str, direction: str) -> dict[str, int]:
@@ -556,18 +600,7 @@ def write_tsv(path: Path, rows: list[dict[str, str]], metric_specs: list[tuple[s
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and not path.is_file():
         raise SystemExit(f"--out {path} must be a regular file")
-    metric_fields: list[str] = []
-    for metric, _ in metric_specs:
-        metric_fields.extend(
-            [
-                f"mean_{metric}",
-                f"min_{metric}",
-                f"max_{metric}",
-                f"mean_rank_{metric}",
-                f"win_groups_{metric}",
-            ]
-        )
-    fieldnames = BASE_FIELDS + [field for field in metric_fields if field not in BASE_FIELDS]
+    fieldnames = BASE_FIELDS + [field for metric, _ in metric_specs for field in metric_fields(metric)]
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()

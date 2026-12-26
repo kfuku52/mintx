@@ -88,6 +88,114 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                     self.assertIn(f"--summary {path}", result.stderr)
                     self.assertEqual(out.read_bytes(), b"previous results\n")
 
+    def test_rejects_group_keys_and_fixed_column_collisions_for_both_metric_options(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "leaderboard.tsv"
+            write_tsv(
+                summary,
+                [
+                    {"tool": "fast", "status": "ok", "seconds": "1", "seconds_rank": "8"},
+                    {"tool": "slow", "status": "ok", "seconds": "2", "seconds_rank": "1"},
+                ],
+            )
+            conflicts = {
+                "tool": "group key",
+                "status": "group key",
+                "tool_label": "group key",
+                "_source_paths": "group key",
+                "_identity_key": "group key",
+                "seconds_rank": "mean_seconds_rank",
+                "quality_rank": "mean_quality_rank",
+                "peak_rss_bytes_rank": "mean_peak_rss_bytes_rank",
+            }
+            for option in ("--metric", "--quality-metric"):
+                for metric, conflict in conflicts.items():
+                    with self.subTest(option=option, metric=metric):
+                        out.write_bytes(b"previous results\n")
+                        result = self.run_cli(
+                            "--summary", summary, "--out", out, option, metric, expect_error=True
+                        )
+                        self.assertIn(option, result.stderr)
+                        self.assertIn(repr(metric), result.stderr)
+                        self.assertIn(conflict, result.stderr)
+                        self.assertEqual(out.read_bytes(), b"previous results\n")
+
+    def test_rejects_overlapping_columns_for_default_and_requested_metrics_in_either_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "new" / "leaderboard.tsv"
+            write_tsv(summary, [aggregate_row("mintx", "0.30", "1")])
+            for metric, args in (
+                ("seconds", ["--metric", "rank_seconds"]),
+                ("seconds", ["--quality-metric", "rank_seconds"]),
+                ("remap_overall_alignment_rate", ["--metric", "rank_remap_overall_alignment_rate"]),
+                ("score", ["--metric", "score", "--metric", "rank_score"]),
+                ("score", ["--metric", "rank_score", "--metric", "score"]),
+                ("score", ["--quality-metric", "score", "--metric", "rank_score"]),
+                ("score", ["--quality-metric", "rank_score", "--metric", "score"]),
+            ):
+                with self.subTest(args=args):
+                    result = self.run_cli("--summary", summary, "--out", out, *args, expect_error=True)
+                    self.assertIn(repr(metric), result.stderr)
+                    self.assertIn(repr(f"rank_{metric}"), result.stderr)
+                    self.assertIn(f"mean_rank_{metric}", result.stderr)
+                    self.assertFalse(out.parent.exists())
+
+    def test_repeated_metrics_keep_distinct_columns_and_ranking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "leaderboard.tsv"
+            write_tsv(
+                summary,
+                [
+                    {"tool": "slow", "status": "ok", "seconds": "2", "score": "7", "rank_other": "9"},
+                    {"tool": "fast", "status": "ok", "seconds": "1", "score": "7", "rank_other": "4"},
+                ],
+            )
+            args = [
+                "--summary", summary, "--out", out,
+                "--quality-metric", "score", "--metric", "rank_other",
+            ]
+            self.run_cli(*args)
+            baseline = out.read_bytes()
+            self.run_cli(*args, "--metric", "rank_other", "--metric", "seconds", "--metric", "score")
+            self.assertEqual(out.read_bytes(), baseline)
+            with out.open(newline="") as handle:
+                header = next(csv.reader(handle, delimiter="\t"))
+            self.assertEqual(len(header), len(set(header)))
+            self.assertEqual(
+                header[-5:],
+                [
+                    "mean_rank_other",
+                    "min_rank_other",
+                    "max_rank_other",
+                    "mean_rank_rank_other",
+                    "win_groups_rank_other",
+                ],
+            )
+            fast, slow = read_tsv(out)
+            self.assertEqual((fast["tool"], slow["tool"]), ("fast", "slow"))
+            self.assertEqual((fast["mean_seconds_rank"], slow["mean_seconds_rank"]), ("1", "2"))
+            self.assertEqual((fast["mean_rank_other"], slow["mean_rank_other"]), ("4", "9"))
+            self.assertEqual((fast["mean_rank_rank_other"], slow["mean_rank_rank_other"]), ("2", "1"))
+
+    def test_allows_distinct_input_and_output_namespaces_when_seconds_is_absent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "leaderboard.tsv"
+            write_tsv(
+                summary,
+                [{"tool": "mintx", "status": "ok", "rank_seconds": "4", "mean_rank_seconds": "9"}],
+            )
+            self.run_cli(
+                "--summary", summary, "--out", out,
+                "--quality-metric", "rank_seconds", "--metric", "mean_rank_seconds",
+            )
+            (item,) = read_tsv(out)
+            self.assertEqual(item["mean_rank_seconds"], "4")
+            self.assertEqual(item["mean_mean_rank_seconds"], "9")
+
     def test_writes_through_symlink_to_unrelated_regular_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
