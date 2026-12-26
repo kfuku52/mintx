@@ -1,0 +1,2607 @@
+{
+  "snapshot": "7ae7cfad",
+  "exploratory": true,
+  "primary_sha256": "b107abd6a36b60190cd1d2e129e5d5540e1eeb5073d8fcef23157be97967ea49",
+  "freeze_sha256": "9b1399a3c1b65144aa9f194d3283e7461d00c3afdea383d40ef611f59d20fca5",
+  "freeze": {
+    "methods": {
+      "primary": "ddc01c3505540b5dbf397aca1291c679b65d80b4349aeb84265961a4db49d254",
+      "guard": "b15c3f446b76c9a2a6046cbd201186cebe1a225c5ab0da2e0bd7cc069a292615",
+      "report": "cce9681538286881c915a5692829db64e918d88af97f9b6e19334d9bd067e833"
+    },
+    "samples": {
+      "SRR32251897": {
+        "outputs": {
+          "guard.fa": "7a7069813d8bfdc81d7aa8afa9143f940a78c1b7380f207bf73cc1e0e021c0f1",
+          "guard.json": "1bc3f5d4b6979a3b810b230263f0964e731f522a6eb7d4f4eca6d112c2fea1bb",
+          "guard+length.fa": "7a7069813d8bfdc81d7aa8afa9143f940a78c1b7380f207bf73cc1e0e021c0f1",
+          "guard+length.json": "1bc3f5d4b6979a3b810b230263f0964e731f522a6eb7d4f4eca6d112c2fea1bb"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.939236,
+              "cpu_seconds": 0.504038,
+              "rss_bytes": 172146688,
+              "load1": [
+                167.24,
+                167.24
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.739024,
+              "cpu_seconds": 0.505787,
+              "rss_bytes": 174178304,
+              "load1": [
+                167.24,
+                167.24
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.783854,
+              "cpu_seconds": 0.513933,
+              "rss_bytes": 171868160,
+              "load1": [
+                167.24,
+                164.02
+              ]
+            },
+            "guard": {
+              "seconds": 0.858887,
+              "cpu_seconds": 0.539203,
+              "rss_bytes": 173162496,
+              "load1": [
+                164.02,
+                164.02
+              ]
+            }
+          }
+        }
+      },
+      "DRR191208": {
+        "outputs": {
+          "guard.fa": "925e35b564fc9cf8856a6b4a89924df5b06ffb923f4b67d021b8a0d14ccb4951",
+          "guard.json": "f7e99fcd7cfa915c72da347bc1f85d15ea98182804cb7214297f3f0675ee58fc",
+          "guard+length.fa": "925e35b564fc9cf8856a6b4a89924df5b06ffb923f4b67d021b8a0d14ccb4951",
+          "guard+length.json": "f7e99fcd7cfa915c72da347bc1f85d15ea98182804cb7214297f3f0675ee58fc"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 1.53302,
+              "cpu_seconds": 0.461274,
+              "rss_bytes": 137674752,
+              "load1": [
+                164.02,
+                164.02
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.7687,
+              "cpu_seconds": 0.452105,
+              "rss_bytes": 136773632,
+              "load1": [
+                164.02,
+                164.02
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.424424,
+              "cpu_seconds": 0.389658,
+              "rss_bytes": 144850944,
+              "load1": [
+                164.02,
+                164.02
+              ]
+            },
+            "guard": {
+              "seconds": 0.408057,
+              "cpu_seconds": 0.383083,
+              "rss_bytes": 131170304,
+              "load1": [
+                164.02,
+                164.02
+              ]
+            }
+          }
+        }
+      },
+      "SRR14352896": {
+        "outputs": {
+          "guard.fa": "e42aaa13ef3c0c223c703cd51a8c2f70ba522e2c1fe44b8af3f558d3b691493d",
+          "guard.json": "2b17d593aa3cf4a44c5791fb4316da8bcc762ad76bf29d50a7f5ec25c7517f46",
+          "guard+length.fa": "e42aaa13ef3c0c223c703cd51a8c2f70ba522e2c1fe44b8af3f558d3b691493d",
+          "guard+length.json": "2b17d593aa3cf4a44c5791fb4316da8bcc762ad76bf29d50a7f5ec25c7517f46"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.394046,
+              "cpu_seconds": 0.329259,
+              "rss_bytes": 96583680,
+              "load1": [
+                164.02,
+                160.65
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.476842,
+              "cpu_seconds": 0.343069,
+              "rss_bytes": 98828288,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.436809,
+              "cpu_seconds": 0.355247,
+              "rss_bytes": 98893824,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            },
+            "guard": {
+              "seconds": 0.399627,
+              "cpu_seconds": 0.337348,
+              "rss_bytes": 98025472,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            }
+          }
+        }
+      },
+      "SRR24874357": {
+        "outputs": {
+          "guard.fa": "f6b8ff7a326b45eeef21a490762239aa8c6775fc98e801cb2bac91b765d6b6f6",
+          "guard.json": "2b17d593aa3cf4a44c5791fb4316da8bcc762ad76bf29d50a7f5ec25c7517f46",
+          "guard+length.fa": "f6b8ff7a326b45eeef21a490762239aa8c6775fc98e801cb2bac91b765d6b6f6",
+          "guard+length.json": "2b17d593aa3cf4a44c5791fb4316da8bcc762ad76bf29d50a7f5ec25c7517f46"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.558007,
+              "cpu_seconds": 0.531613,
+              "rss_bytes": 230129664,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.606902,
+              "cpu_seconds": 0.532636,
+              "rss_bytes": 227934208,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.538619,
+              "cpu_seconds": 0.500518,
+              "rss_bytes": 231079936,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            },
+            "guard": {
+              "seconds": 0.992853,
+              "cpu_seconds": 0.558715,
+              "rss_bytes": 225853440,
+              "load1": [
+                160.65,
+                160.65
+              ]
+            }
+          }
+        }
+      },
+      "SRR12023559": {
+        "outputs": {
+          "guard.fa": "1657729edbdd35a852a9fe935da6424dbc8a480a4699b7dc932928d5b4a523f0",
+          "guard.json": "c84287d0a6b0f6785b40e49d8e9fbc48cd50dd4f23eddd66b44c5273cbc70936",
+          "guard+length.fa": "c65324977857d6cd5d37071a43b5af83abc7111ff840d7807b66045d1f084a2a",
+          "guard+length.json": "b30a52f0da442fea8ea34cfc32477af0890c10d9303e1790d2fed0dc6488b6c9"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 1.014973,
+              "cpu_seconds": 0.903456,
+              "rss_bytes": 323338240,
+              "load1": [
+                160.65,
+                157.0
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.902823,
+              "cpu_seconds": 0.821098,
+              "rss_bytes": 330416128,
+              "load1": [
+                157.0,
+                157.0
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.943669,
+              "cpu_seconds": 0.836175,
+              "rss_bytes": 339099648,
+              "load1": [
+                157.0,
+                157.0
+              ]
+            },
+            "guard": {
+              "seconds": 1.055868,
+              "cpu_seconds": 0.899558,
+              "rss_bytes": 318390272,
+              "load1": [
+                157.0,
+                157.0
+              ]
+            }
+          }
+        }
+      },
+      "SRR8306012": {
+        "outputs": {
+          "guard.fa": "3455a9fc0f69f1749502268c229c1e23b5cb56bfab6fc865f955b5fb338af2cf",
+          "guard.json": "838a9d7198db6a6b58a0f714bfef1fcf156105fc511e93402919beae860ebf23",
+          "guard+length.fa": "68faccfb2416db2ffdba149e136e2509480c9eff0aec52cd0de18f7c0833f354",
+          "guard+length.json": "7d5d46e14d254210af85b9364e32d7acfc6a8dc3e2602cf4217fe22aaa886fcf"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.9294,
+              "cpu_seconds": 0.581886,
+              "rss_bytes": 205602816,
+              "load1": [
+                157.0,
+                159.88
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.608915,
+              "cpu_seconds": 0.554113,
+              "rss_bytes": 210124800,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.753328,
+              "cpu_seconds": 0.562081,
+              "rss_bytes": 212664320,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            },
+            "guard": {
+              "seconds": 0.822049,
+              "cpu_seconds": 0.6096,
+              "rss_bytes": 215826432,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            }
+          }
+        }
+      },
+      "SRR9945457": {
+        "outputs": {
+          "guard.fa": "c9eb0ea61d432ef59da85c6d611a1ca82b5933a25a7e1cf46579a5cd504cfb87",
+          "guard.json": "42f92d16f8a6ba9e2fc4f349fce96073d868de1ee77ab829804ef29d6c39ca32",
+          "guard+length.fa": "dff38f71246d0f16a2900073f879def633d2b969694dc794039a33c54df1f864",
+          "guard+length.json": "c54a0fcddb511f3eb803a21d8469fbfb46917e216b0a9b157b4404f4947022b6"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.622345,
+              "cpu_seconds": 0.514315,
+              "rss_bytes": 170655744,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.55674,
+              "cpu_seconds": 0.513584,
+              "rss_bytes": 163905536,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.568291,
+              "cpu_seconds": 0.534389,
+              "rss_bytes": 175489024,
+              "load1": [
+                159.88,
+                159.88
+              ]
+            },
+            "guard": {
+              "seconds": 0.632348,
+              "cpu_seconds": 0.564028,
+              "rss_bytes": 179290112,
+              "load1": [
+                159.88,
+                162.13
+              ]
+            }
+          }
+        }
+      },
+      "SRR26924267": {
+        "outputs": {
+          "guard.fa": "0f5ae30d628e7ec8d448de94cd8a28abd43acf92cfe0967acab05d7f8d30103e",
+          "guard.json": "1fbc4889924baaec9998e857f8e2275a4b622c3581d989921dcd41e8a656cf62",
+          "guard+length.fa": "ab710032cd5b819d844c3f9f3017a9ad128de761ba8e277c7422295c5e16a1ba",
+          "guard+length.json": "149b512a1499b157a355efaba9a8242d5e3096e5a62ab44b4599ea2f9a00601f"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 1.035623,
+              "cpu_seconds": 0.836265,
+              "rss_bytes": 274546688,
+              "load1": [
+                162.13,
+                162.13
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.962386,
+              "cpu_seconds": 0.815697,
+              "rss_bytes": 279822336,
+              "load1": [
+                162.13,
+                162.13
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.992139,
+              "cpu_seconds": 0.836951,
+              "rss_bytes": 277479424,
+              "load1": [
+                162.13,
+                162.13
+              ]
+            },
+            "guard": {
+              "seconds": 0.98778,
+              "cpu_seconds": 0.871915,
+              "rss_bytes": 285196288,
+              "load1": [
+                162.13,
+                162.13
+              ]
+            }
+          }
+        }
+      },
+      "SRR31059543": {
+        "outputs": {
+          "guard.fa": "7b91228c218389e741a51391dafe23ff6cef5386e7f3efd7cd5faad6680fdd26",
+          "guard.json": "b98f21eb499982305c81598c883c96f8efadc72196de23ed07fbe1154f834c60",
+          "guard+length.fa": "189df86e674df3195c3197b6bb9056dc79dfa6804305adbec1cd964154dd7093",
+          "guard+length.json": "72236a342f019ff2c6f9e50a0402e3e5c264d37e235c149e53c32ddbecdf5def"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.504992,
+              "cpu_seconds": 0.401983,
+              "rss_bytes": 144982016,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.509949,
+              "cpu_seconds": 0.394118,
+              "rss_bytes": 142540800,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.460204,
+              "cpu_seconds": 0.388278,
+              "rss_bytes": 148783104,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            },
+            "guard": {
+              "seconds": 0.425629,
+              "cpu_seconds": 0.39114,
+              "rss_bytes": 149979136,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            }
+          }
+        }
+      },
+      "SRR10584696": {
+        "outputs": {
+          "guard.fa": "af36e675533e87d7fe103ea6407cdf449030813d01359787b7a4ae7e15b27a2c",
+          "guard.json": "5efaebdbc9eab4d3fcf63658f194092248b1632d2a96f40492c4b5c152f258a9",
+          "guard+length.fa": "293a54ce6ee4dcf67499b188123049e347bde4b200b4302ed111d0466779b3c1",
+          "guard+length.json": "3b19951b7f3f1a8b9f4233707249152879c5a38e399fa043c47499d540875aa2"
+        },
+        "times": {
+          "first": {
+            "guard": {
+              "seconds": 0.731565,
+              "cpu_seconds": 0.671641,
+              "rss_bytes": 240156672,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            },
+            "guard+length": {
+              "seconds": 0.734354,
+              "cpu_seconds": 0.652595,
+              "rss_bytes": 225968128,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            }
+          },
+          "warm": {
+            "guard+length": {
+              "seconds": 0.636418,
+              "cpu_seconds": 0.606434,
+              "rss_bytes": 230457344,
+              "load1": [
+                159.56,
+                159.56
+              ]
+            },
+            "guard": {
+              "seconds": 0.675798,
+              "cpu_seconds": 0.639118,
+              "rss_bytes": 236453888,
+              "load1": [
+                159.56,
+                153.67
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "panels": {
+    "bacteria": {
+      "rep": {
+        "records": 26626,
+        "bases": 56300347,
+        "targets": 17808,
+        "cds": 15624,
+        "short_targets": 1756,
+        "short_hits": 1582,
+        "duplicate_cds": 839,
+        "C": 428,
+        "D": 184,
+        "n": 464,
+        "chimera": 5,
+        "short_duplicate_cds": 129,
+        "swaps": 0,
+        "first_filter_s": 0,
+        "first_s": 0,
+        "first_cpu_s": 0,
+        "warm_filter_s": 0,
+        "warm_s": 0,
+        "warm_cpu_s": 0
+      },
+      "hybrid": {
+        "records": 26626,
+        "bases": 56300336,
+        "targets": 17808,
+        "cds": 15624,
+        "short_targets": 1756,
+        "short_hits": 1582,
+        "duplicate_cds": 839,
+        "C": 428,
+        "D": 184,
+        "n": 464,
+        "chimera": 5,
+        "short_duplicate_cds": 129,
+        "swaps": 8,
+        "first_filter_s": 0,
+        "first_s": 14.766478,
+        "first_cpu_s": 24.415831,
+        "warm_filter_s": 0,
+        "warm_s": 13.743781,
+        "warm_cpu_s": 24.548796
+      },
+      "guard": {
+        "records": 26626,
+        "bases": 56300336,
+        "targets": 17808,
+        "cds": 15624,
+        "short_targets": 1756,
+        "short_hits": 1582,
+        "duplicate_cds": 839,
+        "C": 428,
+        "D": 184,
+        "n": 464,
+        "chimera": 5,
+        "short_duplicate_cds": 129,
+        "swaps": 8,
+        "first_filter_s": 3.424309,
+        "first_s": 18.190787,
+        "first_cpu_s": 26.242015,
+        "warm_filter_s": 2.659424,
+        "warm_s": 16.403205,
+        "warm_cpu_s": 26.367145
+      },
+      "guard+length": {
+        "records": 26626,
+        "bases": 56300336,
+        "targets": 17808,
+        "cds": 15624,
+        "short_targets": 1756,
+        "short_hits": 1582,
+        "duplicate_cds": 839,
+        "C": 428,
+        "D": 184,
+        "n": 464,
+        "chimera": 5,
+        "short_duplicate_cds": 129,
+        "swaps": 8,
+        "first_filter_s": 2.591468,
+        "first_s": 17.357946,
+        "first_cpu_s": 26.249428,
+        "warm_filter_s": 2.183706,
+        "warm_s": 15.927487,
+        "warm_cpu_s": 26.308152
+      }
+    },
+    "eukaryotes": {
+      "rep": {
+        "records": 164944,
+        "bases": 147154389,
+        "targets": 76158,
+        "cds": 35628,
+        "short_targets": 2183,
+        "short_hits": 1283,
+        "duplicate_cds": 119,
+        "C": 513,
+        "D": 24,
+        "n": 750,
+        "chimera": 597,
+        "rna_targets": 84657,
+        "bi90": 16322,
+        "bi95": 8662,
+        "short_duplicate_cds": 25,
+        "swaps": 0,
+        "genes": 74413,
+        "genes_recovered": 34470,
+        "duplicate_genes": 118,
+        "first_filter_s": 0,
+        "first_s": 0,
+        "first_cpu_s": 0,
+        "warm_filter_s": 0,
+        "warm_s": 0,
+        "warm_cpu_s": 0
+      },
+      "hybrid": {
+        "records": 164944,
+        "bases": 147166067,
+        "targets": 76158,
+        "cds": 35631,
+        "short_targets": 2183,
+        "short_hits": 1283,
+        "duplicate_cds": 120,
+        "C": 513,
+        "D": 24,
+        "n": 750,
+        "chimera": 597,
+        "rna_targets": 84657,
+        "bi90": 16320,
+        "bi95": 8660,
+        "short_duplicate_cds": 26,
+        "swaps": 89,
+        "genes": 74413,
+        "genes_recovered": 34473,
+        "duplicate_genes": 119,
+        "first_filter_s": 0,
+        "first_s": 30.361016,
+        "first_cpu_s": 50.573963,
+        "warm_filter_s": 0,
+        "warm_s": 31.536308,
+        "warm_cpu_s": 49.176875
+      },
+      "guard": {
+        "records": 164944,
+        "bases": 147166023,
+        "targets": 76158,
+        "cds": 35631,
+        "short_targets": 2183,
+        "short_hits": 1283,
+        "duplicate_cds": 119,
+        "C": 513,
+        "D": 24,
+        "n": 750,
+        "chimera": 597,
+        "rna_targets": 84657,
+        "bi90": 16320,
+        "bi95": 8660,
+        "short_duplicate_cds": 25,
+        "swaps": 88,
+        "genes": 74413,
+        "genes_recovered": 34473,
+        "duplicate_genes": 118,
+        "first_filter_s": 4.838898,
+        "first_s": 35.199914,
+        "first_cpu_s": 54.483509,
+        "warm_filter_s": 4.599472,
+        "warm_s": 36.13578,
+        "warm_cpu_s": 53.152234
+      },
+      "guard+length": {
+        "records": 164944,
+        "bases": 147155511,
+        "targets": 76158,
+        "cds": 35628,
+        "short_targets": 2183,
+        "short_hits": 1283,
+        "duplicate_cds": 119,
+        "C": 513,
+        "D": 24,
+        "n": 750,
+        "chimera": 597,
+        "rna_targets": 84657,
+        "bi90": 16321,
+        "bi95": 8659,
+        "short_duplicate_cds": 25,
+        "swaps": 48,
+        "genes": 74413,
+        "genes_recovered": 34470,
+        "duplicate_genes": 118,
+        "first_filter_s": 4.275167,
+        "first_s": 34.636183,
+        "first_cpu_s": 54.325168,
+        "warm_filter_s": 4.354049,
+        "warm_s": 35.890357,
+        "warm_cpu_s": 52.941183
+      }
+    }
+  },
+  "samples": {
+    "SRR32251897": {
+      "species": "Escherichia coli str. K-12 substr. MG1655",
+      "panel": "bacteria",
+      "scores_sha256": "45ba4a5aea4cfb3207efe84446b438c3f502e1d8e93619cdcfd2b3345d1a6464",
+      "rows": {
+        "rep": {
+          "records": 7767,
+          "bases": 20771469,
+          "targets": 4152,
+          "cds": 3888,
+          "short_targets": 413,
+          "short_hits": 390,
+          "duplicate_cds": 156,
+          "C": 109,
+          "D": 34,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 31,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 7767,
+          "bases": 20771468,
+          "targets": 4152,
+          "cds": 3888,
+          "short_targets": 413,
+          "short_hits": 390,
+          "duplicate_cds": 156,
+          "C": 109,
+          "D": 34,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 31,
+          "swaps": 1,
+          "first_filter_s": 0,
+          "first_s": 3.695474,
+          "first_cpu_s": 4.891226,
+          "warm_filter_s": 0,
+          "warm_s": 3.019391,
+          "warm_cpu_s": 4.742772
+        },
+        "guard": {
+          "records": 7767,
+          "bases": 20771468,
+          "targets": 4152,
+          "cds": 3888,
+          "short_targets": 413,
+          "short_hits": 390,
+          "duplicate_cds": 156,
+          "C": 109,
+          "D": 34,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 31,
+          "swaps": 1,
+          "first_filter_s": 0.939236,
+          "first_s": 4.63471,
+          "first_cpu_s": 5.395264,
+          "warm_filter_s": 0.858887,
+          "warm_s": 3.878278,
+          "warm_cpu_s": 5.281975
+        },
+        "guard+length": {
+          "records": 7767,
+          "bases": 20771468,
+          "targets": 4152,
+          "cds": 3888,
+          "short_targets": 413,
+          "short_hits": 390,
+          "duplicate_cds": 156,
+          "C": 109,
+          "D": 34,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 31,
+          "swaps": 1,
+          "first_filter_s": 0.739024,
+          "first_s": 4.434498,
+          "first_cpu_s": 5.397013,
+          "warm_filter_s": 0.783854,
+          "warm_s": 3.803245,
+          "warm_cpu_s": 5.256705
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "DRR191208": {
+      "species": "Bacillus subtilis subsp. subtilis str. 168",
+      "panel": "bacteria",
+      "scores_sha256": "c92a16f161ed3d9e748df9a1a56372add0e8008f1fd11c745b6ae7fc3990704e",
+      "rows": {
+        "rep": {
+          "records": 1847,
+          "bases": 13777103,
+          "targets": 3693,
+          "cds": 3152,
+          "short_targets": 503,
+          "short_hits": 421,
+          "duplicate_cds": 234,
+          "C": 109,
+          "D": 48,
+          "n": 116,
+          "chimera": 3,
+          "short_duplicate_cds": 49,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 1847,
+          "bases": 13777093,
+          "targets": 3693,
+          "cds": 3152,
+          "short_targets": 503,
+          "short_hits": 421,
+          "duplicate_cds": 234,
+          "C": 109,
+          "D": 48,
+          "n": 116,
+          "chimera": 3,
+          "short_duplicate_cds": 49,
+          "swaps": 7,
+          "first_filter_s": 0,
+          "first_s": 4.074986,
+          "first_cpu_s": 7.756578,
+          "warm_filter_s": 0,
+          "warm_s": 4.090925,
+          "warm_cpu_s": 8.272513
+        },
+        "guard": {
+          "records": 1847,
+          "bases": 13777093,
+          "targets": 3693,
+          "cds": 3152,
+          "short_targets": 503,
+          "short_hits": 421,
+          "duplicate_cds": 234,
+          "C": 109,
+          "D": 48,
+          "n": 116,
+          "chimera": 3,
+          "short_duplicate_cds": 49,
+          "swaps": 7,
+          "first_filter_s": 1.53302,
+          "first_s": 5.608006,
+          "first_cpu_s": 8.217852,
+          "warm_filter_s": 0.408057,
+          "warm_s": 4.498982,
+          "warm_cpu_s": 8.655596
+        },
+        "guard+length": {
+          "records": 1847,
+          "bases": 13777093,
+          "targets": 3693,
+          "cds": 3152,
+          "short_targets": 503,
+          "short_hits": 421,
+          "duplicate_cds": 234,
+          "C": 109,
+          "D": 48,
+          "n": 116,
+          "chimera": 3,
+          "short_duplicate_cds": 49,
+          "swaps": 7,
+          "first_filter_s": 0.7687,
+          "first_s": 4.843686,
+          "first_cpu_s": 8.208683,
+          "warm_filter_s": 0.424424,
+          "warm_s": 4.515349,
+          "warm_cpu_s": 8.662171
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR14352896": {
+      "species": "Synechocystis sp. PCC 6803",
+      "panel": "bacteria",
+      "scores_sha256": "c51dae6971fa2a06b0eaa721262d5ac4c2b2f4b8e94a827d4fc9045ccc299286",
+      "rows": {
+        "rep": {
+          "records": 13418,
+          "bases": 8223090,
+          "targets": 2872,
+          "cds": 2161,
+          "short_targets": 348,
+          "short_hits": 295,
+          "duplicate_cds": 27,
+          "C": 100,
+          "D": 71,
+          "n": 116,
+          "chimera": 0,
+          "short_duplicate_cds": 9,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 13418,
+          "bases": 8223090,
+          "targets": 2872,
+          "cds": 2161,
+          "short_targets": 348,
+          "short_hits": 295,
+          "duplicate_cds": 27,
+          "C": 100,
+          "D": 71,
+          "n": 116,
+          "chimera": 0,
+          "short_duplicate_cds": 9,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 2.931131,
+          "first_cpu_s": 5.392747,
+          "warm_filter_s": 0,
+          "warm_s": 2.779434,
+          "warm_cpu_s": 5.31492
+        },
+        "guard": {
+          "records": 13418,
+          "bases": 8223090,
+          "targets": 2872,
+          "cds": 2161,
+          "short_targets": 348,
+          "short_hits": 295,
+          "duplicate_cds": 27,
+          "C": 100,
+          "D": 71,
+          "n": 116,
+          "chimera": 0,
+          "short_duplicate_cds": 9,
+          "swaps": 0,
+          "first_filter_s": 0.394046,
+          "first_s": 3.325177,
+          "first_cpu_s": 5.722006,
+          "warm_filter_s": 0.399627,
+          "warm_s": 3.179061,
+          "warm_cpu_s": 5.652268
+        },
+        "guard+length": {
+          "records": 13418,
+          "bases": 8223090,
+          "targets": 2872,
+          "cds": 2161,
+          "short_targets": 348,
+          "short_hits": 295,
+          "duplicate_cds": 27,
+          "C": 100,
+          "D": 71,
+          "n": 116,
+          "chimera": 0,
+          "short_duplicate_cds": 9,
+          "swaps": 0,
+          "first_filter_s": 0.476842,
+          "first_s": 3.407973,
+          "first_cpu_s": 5.735816,
+          "warm_filter_s": 0.436809,
+          "warm_s": 3.216243,
+          "warm_cpu_s": 5.670167
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR24874357": {
+      "species": "Streptomyces coelicolor A3(2)",
+      "panel": "bacteria",
+      "scores_sha256": "43bab3e0bbc752b4843f697296390527b95d952dd13497a24959d91358f1fd03",
+      "rows": {
+        "rep": {
+          "records": 3594,
+          "bases": 13528685,
+          "targets": 7091,
+          "cds": 6423,
+          "short_targets": 492,
+          "short_hits": 476,
+          "duplicate_cds": 422,
+          "C": 110,
+          "D": 31,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 40,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 3594,
+          "bases": 13528685,
+          "targets": 7091,
+          "cds": 6423,
+          "short_targets": 492,
+          "short_hits": 476,
+          "duplicate_cds": 422,
+          "C": 110,
+          "D": 31,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 40,
+          "swaps": 0,
+          "first_filter_s": 0,
+          "first_s": 4.064887,
+          "first_cpu_s": 6.37528,
+          "warm_filter_s": 0,
+          "warm_s": 3.854031,
+          "warm_cpu_s": 6.218591
+        },
+        "guard": {
+          "records": 3594,
+          "bases": 13528685,
+          "targets": 7091,
+          "cds": 6423,
+          "short_targets": 492,
+          "short_hits": 476,
+          "duplicate_cds": 422,
+          "C": 110,
+          "D": 31,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 40,
+          "swaps": 0,
+          "first_filter_s": 0.558007,
+          "first_s": 4.622894,
+          "first_cpu_s": 6.906893,
+          "warm_filter_s": 0.992853,
+          "warm_s": 4.846884,
+          "warm_cpu_s": 6.777306
+        },
+        "guard+length": {
+          "records": 3594,
+          "bases": 13528685,
+          "targets": 7091,
+          "cds": 6423,
+          "short_targets": 492,
+          "short_hits": 476,
+          "duplicate_cds": 422,
+          "C": 110,
+          "D": 31,
+          "n": 116,
+          "chimera": 1,
+          "short_duplicate_cds": 40,
+          "swaps": 0,
+          "first_filter_s": 0.606902,
+          "first_s": 4.671789,
+          "first_cpu_s": 6.907916,
+          "warm_filter_s": 0.538619,
+          "warm_s": 4.39265,
+          "warm_cpu_s": 6.719109
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR12023559": {
+      "species": "Oryza sativa Japonica Group",
+      "panel": "eukaryotes",
+      "scores_sha256": "00ff906926a9af988dc47eb6d20762df7ace4e373a79a2cef2b59d22df80ead7",
+      "rows": {
+        "rep": {
+          "records": 35772,
+          "bases": 37723665,
+          "targets": 17948,
+          "cds": 11658,
+          "short_targets": 397,
+          "short_hits": 324,
+          "duplicate_cds": 14,
+          "C": 112,
+          "D": 19,
+          "n": 125,
+          "chimera": 72,
+          "rna_targets": 22803,
+          "bi90": 7498,
+          "bi95": 4520,
+          "short_duplicate_cds": 1,
+          "swaps": 0,
+          "genes": 16376,
+          "genes_recovered": 10574,
+          "duplicate_genes": 15,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 35772,
+          "bases": 37725269,
+          "targets": 17948,
+          "cds": 11658,
+          "short_targets": 397,
+          "short_hits": 324,
+          "duplicate_cds": 14,
+          "C": 112,
+          "D": 19,
+          "n": 125,
+          "chimera": 72,
+          "rna_targets": 22803,
+          "bi90": 7496,
+          "bi95": 4518,
+          "short_duplicate_cds": 1,
+          "swaps": 12,
+          "genes": 16376,
+          "genes_recovered": 10574,
+          "duplicate_genes": 15,
+          "first_filter_s": 0,
+          "first_s": 6.255213,
+          "first_cpu_s": 11.410101,
+          "warm_filter_s": 0,
+          "warm_s": 6.380737,
+          "warm_cpu_s": 11.60845
+        },
+        "guard": {
+          "records": 35772,
+          "bases": 37725269,
+          "targets": 17948,
+          "cds": 11658,
+          "short_targets": 397,
+          "short_hits": 324,
+          "duplicate_cds": 14,
+          "C": 112,
+          "D": 19,
+          "n": 125,
+          "chimera": 72,
+          "rna_targets": 22803,
+          "bi90": 7496,
+          "bi95": 4518,
+          "short_duplicate_cds": 1,
+          "swaps": 12,
+          "genes": 16376,
+          "genes_recovered": 10574,
+          "duplicate_genes": 15,
+          "first_filter_s": 1.014973,
+          "first_s": 7.270186,
+          "first_cpu_s": 12.313557,
+          "warm_filter_s": 1.055868,
+          "warm_s": 7.436605,
+          "warm_cpu_s": 12.508008
+        },
+        "guard+length": {
+          "records": 35772,
+          "bases": 37723941,
+          "targets": 17948,
+          "cds": 11658,
+          "short_targets": 397,
+          "short_hits": 324,
+          "duplicate_cds": 14,
+          "C": 112,
+          "D": 19,
+          "n": 125,
+          "chimera": 72,
+          "rna_targets": 22803,
+          "bi90": 7497,
+          "bi95": 4519,
+          "short_duplicate_cds": 1,
+          "swaps": 7,
+          "genes": 16376,
+          "genes_recovered": 10574,
+          "duplicate_genes": 15,
+          "first_filter_s": 0.902823,
+          "first_s": 7.158036,
+          "first_cpu_s": 12.231199,
+          "warm_filter_s": 0.943669,
+          "warm_s": 7.324406,
+          "warm_cpu_s": 12.444625
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR8306012": {
+      "species": "Chlamydomonas reinhardtii",
+      "panel": "eukaryotes",
+      "scores_sha256": "c70aab389c5b15fc15d8b21e0b088ec99621f7dea05da65cb31632b6ae11f5e3",
+      "rows": {
+        "rep": {
+          "records": 28185,
+          "bases": 23558918,
+          "targets": 8184,
+          "cds": 3346,
+          "short_targets": 392,
+          "short_hits": 253,
+          "duplicate_cds": 61,
+          "C": 38,
+          "D": 0,
+          "n": 125,
+          "chimera": 228,
+          "rna_targets": 8197,
+          "bi90": 1483,
+          "bi95": 1004,
+          "short_duplicate_cds": 7,
+          "swaps": 0,
+          "genes": 8053,
+          "genes_recovered": 3291,
+          "duplicate_genes": 59,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 28185,
+          "bases": 23559437,
+          "targets": 8184,
+          "cds": 3346,
+          "short_targets": 392,
+          "short_hits": 253,
+          "duplicate_cds": 62,
+          "C": 38,
+          "D": 0,
+          "n": 125,
+          "chimera": 228,
+          "rna_targets": 8197,
+          "bi90": 1484,
+          "bi95": 1005,
+          "short_duplicate_cds": 8,
+          "swaps": 3,
+          "genes": 8053,
+          "genes_recovered": 3291,
+          "duplicate_genes": 60,
+          "first_filter_s": 0,
+          "first_s": 4.810838,
+          "first_cpu_s": 6.31123,
+          "warm_filter_s": 0,
+          "warm_s": 6.159104,
+          "warm_cpu_s": 6.123207
+        },
+        "guard": {
+          "records": 28185,
+          "bases": 23559393,
+          "targets": 8184,
+          "cds": 3346,
+          "short_targets": 392,
+          "short_hits": 253,
+          "duplicate_cds": 61,
+          "C": 38,
+          "D": 0,
+          "n": 125,
+          "chimera": 228,
+          "rna_targets": 8197,
+          "bi90": 1484,
+          "bi95": 1005,
+          "short_duplicate_cds": 7,
+          "swaps": 2,
+          "genes": 8053,
+          "genes_recovered": 3291,
+          "duplicate_genes": 59,
+          "first_filter_s": 0.9294,
+          "first_s": 5.740238,
+          "first_cpu_s": 6.893116,
+          "warm_filter_s": 0.822049,
+          "warm_s": 6.981153,
+          "warm_cpu_s": 6.732807
+        },
+        "guard+length": {
+          "records": 28185,
+          "bases": 23558918,
+          "targets": 8184,
+          "cds": 3346,
+          "short_targets": 392,
+          "short_hits": 253,
+          "duplicate_cds": 61,
+          "C": 38,
+          "D": 0,
+          "n": 125,
+          "chimera": 228,
+          "rna_targets": 8197,
+          "bi90": 1483,
+          "bi95": 1004,
+          "short_duplicate_cds": 7,
+          "swaps": 0,
+          "genes": 8053,
+          "genes_recovered": 3291,
+          "duplicate_genes": 59,
+          "first_filter_s": 0.608915,
+          "first_s": 5.419753,
+          "first_cpu_s": 6.865343,
+          "warm_filter_s": 0.753328,
+          "warm_s": 6.912432,
+          "warm_cpu_s": 6.685288
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": [
+                "XM_001703136.2"
+              ]
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": [
+                "XM_001703136.2"
+              ]
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": [
+                "XM_001703136.2"
+              ]
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": [
+                "XM_001703136.2"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SRR9945457": {
+      "species": "Salpingoeca rosetta",
+      "panel": "eukaryotes",
+      "scores_sha256": "c840b49eeacf3992716eb7740b7079a28e3e32f14421e0549075cb1c13eb91f7",
+      "rows": {
+        "rep": {
+          "records": 20875,
+          "bases": 17326904,
+          "targets": 9975,
+          "cds": 3565,
+          "short_targets": 223,
+          "short_hits": 136,
+          "duplicate_cds": 10,
+          "C": 104,
+          "D": 2,
+          "n": 125,
+          "chimera": 76,
+          "rna_targets": 10105,
+          "bi90": 1456,
+          "bi95": 837,
+          "short_duplicate_cds": 2,
+          "swaps": 0,
+          "genes": 9944,
+          "genes_recovered": 3554,
+          "duplicate_genes": 10,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 20875,
+          "bases": 17331141,
+          "targets": 9975,
+          "cds": 3567,
+          "short_targets": 223,
+          "short_hits": 136,
+          "duplicate_cds": 10,
+          "C": 104,
+          "D": 2,
+          "n": 125,
+          "chimera": 76,
+          "rna_targets": 10105,
+          "bi90": 1455,
+          "bi95": 837,
+          "short_duplicate_cds": 2,
+          "swaps": 16,
+          "genes": 9944,
+          "genes_recovered": 3556,
+          "duplicate_genes": 10,
+          "first_filter_s": 0,
+          "first_s": 3.772111,
+          "first_cpu_s": 6.898603,
+          "warm_filter_s": 0,
+          "warm_s": 3.892782,
+          "warm_cpu_s": 7.083761
+        },
+        "guard": {
+          "records": 20875,
+          "bases": 17331141,
+          "targets": 9975,
+          "cds": 3567,
+          "short_targets": 223,
+          "short_hits": 136,
+          "duplicate_cds": 10,
+          "C": 104,
+          "D": 2,
+          "n": 125,
+          "chimera": 76,
+          "rna_targets": 10105,
+          "bi90": 1455,
+          "bi95": 837,
+          "short_duplicate_cds": 2,
+          "swaps": 16,
+          "genes": 9944,
+          "genes_recovered": 3556,
+          "duplicate_genes": 10,
+          "first_filter_s": 0.622345,
+          "first_s": 4.394456,
+          "first_cpu_s": 7.412918,
+          "warm_filter_s": 0.632348,
+          "warm_s": 4.52513,
+          "warm_cpu_s": 7.647789
+        },
+        "guard+length": {
+          "records": 20875,
+          "bases": 17327287,
+          "targets": 9975,
+          "cds": 3565,
+          "short_targets": 223,
+          "short_hits": 136,
+          "duplicate_cds": 10,
+          "C": 104,
+          "D": 2,
+          "n": 125,
+          "chimera": 76,
+          "rna_targets": 10105,
+          "bi90": 1456,
+          "bi95": 837,
+          "short_duplicate_cds": 2,
+          "swaps": 9,
+          "genes": 9944,
+          "genes_recovered": 3554,
+          "duplicate_genes": 10,
+          "first_filter_s": 0.55674,
+          "first_s": 4.328851,
+          "first_cpu_s": 7.412187,
+          "warm_filter_s": 0.568291,
+          "warm_s": 4.461073,
+          "warm_cpu_s": 7.61815
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": [
+                "XM_004991364.1",
+                "XM_004992281.1"
+              ]
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [
+                "XM_004991364.1",
+                "XM_004992281.1"
+              ],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR26924267": {
+      "species": "Tetrahymena thermophila",
+      "panel": "eukaryotes",
+      "scores_sha256": "6aec7da7d829205ef769c5b03d30bc67aa1246fa66a7bb1722133dfe77ab08ae",
+      "rows": {
+        "rep": {
+          "records": 31516,
+          "bases": 30660637,
+          "targets": 14024,
+          "cds": 8974,
+          "short_targets": 268,
+          "short_hits": 186,
+          "duplicate_cds": 10,
+          "C": 101,
+          "D": 2,
+          "n": 125,
+          "chimera": 54,
+          "rna_targets": 14187,
+          "bi90": 2571,
+          "bi95": 756,
+          "short_duplicate_cds": 4,
+          "swaps": 0,
+          "genes": 14024,
+          "genes_recovered": 8974,
+          "duplicate_genes": 10,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 31516,
+          "bases": 30661982,
+          "targets": 14024,
+          "cds": 8974,
+          "short_targets": 268,
+          "short_hits": 186,
+          "duplicate_cds": 10,
+          "C": 101,
+          "D": 2,
+          "n": 125,
+          "chimera": 54,
+          "rna_targets": 14187,
+          "bi90": 2570,
+          "bi95": 756,
+          "short_duplicate_cds": 4,
+          "swaps": 22,
+          "genes": 14024,
+          "genes_recovered": 8974,
+          "duplicate_genes": 10,
+          "first_filter_s": 0,
+          "first_s": 5.083862,
+          "first_cpu_s": 7.627072,
+          "warm_filter_s": 0,
+          "warm_s": 4.917295,
+          "warm_cpu_s": 7.449054
+        },
+        "guard": {
+          "records": 31516,
+          "bases": 30661982,
+          "targets": 14024,
+          "cds": 8974,
+          "short_targets": 268,
+          "short_hits": 186,
+          "duplicate_cds": 10,
+          "C": 101,
+          "D": 2,
+          "n": 125,
+          "chimera": 54,
+          "rna_targets": 14187,
+          "bi90": 2570,
+          "bi95": 756,
+          "short_duplicate_cds": 4,
+          "swaps": 22,
+          "genes": 14024,
+          "genes_recovered": 8974,
+          "duplicate_genes": 10,
+          "first_filter_s": 1.035623,
+          "first_s": 6.119485,
+          "first_cpu_s": 8.463337,
+          "warm_filter_s": 0.98778,
+          "warm_s": 5.905075,
+          "warm_cpu_s": 8.320969
+        },
+        "guard+length": {
+          "records": 31516,
+          "bases": 30660959,
+          "targets": 14024,
+          "cds": 8974,
+          "short_targets": 268,
+          "short_hits": 186,
+          "duplicate_cds": 10,
+          "C": 101,
+          "D": 2,
+          "n": 125,
+          "chimera": 54,
+          "rna_targets": 14187,
+          "bi90": 2571,
+          "bi95": 756,
+          "short_duplicate_cds": 4,
+          "swaps": 15,
+          "genes": 14024,
+          "genes_recovered": 8974,
+          "duplicate_genes": 10,
+          "first_filter_s": 0.962386,
+          "first_s": 6.046248,
+          "first_cpu_s": 8.442769,
+          "warm_filter_s": 0.992139,
+          "warm_s": 5.909434,
+          "warm_cpu_s": 8.286005
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR31059543": {
+      "species": "Dictyostelium discoideum",
+      "panel": "eukaryotes",
+      "scores_sha256": "ce726282d307aec60232838fc207a387497b077b9934d449798eba8d3e92c95e",
+      "rows": {
+        "rep": {
+          "records": 17744,
+          "bases": 15470044,
+          "targets": 9077,
+          "cds": 3708,
+          "short_targets": 395,
+          "short_hits": 199,
+          "duplicate_cds": 1,
+          "C": 75,
+          "D": 0,
+          "n": 125,
+          "chimera": 42,
+          "rna_targets": 9196,
+          "bi90": 1966,
+          "bi95": 872,
+          "short_duplicate_cds": 0,
+          "swaps": 0,
+          "genes": 9067,
+          "genes_recovered": 3700,
+          "duplicate_genes": 1,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 17744,
+          "bases": 15471299,
+          "targets": 9077,
+          "cds": 3709,
+          "short_targets": 395,
+          "short_hits": 199,
+          "duplicate_cds": 1,
+          "C": 75,
+          "D": 0,
+          "n": 125,
+          "chimera": 42,
+          "rna_targets": 9196,
+          "bi90": 1966,
+          "bi95": 872,
+          "short_duplicate_cds": 0,
+          "swaps": 4,
+          "genes": 9067,
+          "genes_recovered": 3701,
+          "duplicate_genes": 1,
+          "first_filter_s": 0,
+          "first_s": 3.478935,
+          "first_cpu_s": 6.094527,
+          "warm_filter_s": 0,
+          "warm_s": 3.295506,
+          "warm_cpu_s": 5.845359
+        },
+        "guard": {
+          "records": 17744,
+          "bases": 15471299,
+          "targets": 9077,
+          "cds": 3709,
+          "short_targets": 395,
+          "short_hits": 199,
+          "duplicate_cds": 1,
+          "C": 75,
+          "D": 0,
+          "n": 125,
+          "chimera": 42,
+          "rna_targets": 9196,
+          "bi90": 1966,
+          "bi95": 872,
+          "short_duplicate_cds": 0,
+          "swaps": 4,
+          "genes": 9067,
+          "genes_recovered": 3701,
+          "duplicate_genes": 1,
+          "first_filter_s": 0.504992,
+          "first_s": 3.983927,
+          "first_cpu_s": 6.49651,
+          "warm_filter_s": 0.425629,
+          "warm_s": 3.721135,
+          "warm_cpu_s": 6.236499
+        },
+        "guard+length": {
+          "records": 17744,
+          "bases": 15470046,
+          "targets": 9077,
+          "cds": 3708,
+          "short_targets": 395,
+          "short_hits": 199,
+          "duplicate_cds": 1,
+          "C": 75,
+          "D": 0,
+          "n": 125,
+          "chimera": 42,
+          "rna_targets": 9196,
+          "bi90": 1966,
+          "bi95": 872,
+          "short_duplicate_cds": 0,
+          "swaps": 1,
+          "genes": 9067,
+          "genes_recovered": 3700,
+          "duplicate_genes": 1,
+          "first_filter_s": 0.509949,
+          "first_s": 3.988884,
+          "first_cpu_s": 6.488645,
+          "warm_filter_s": 0.460204,
+          "warm_s": 3.75571,
+          "warm_cpu_s": 6.233637
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": [
+                "XM_633523.1"
+              ]
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [
+                "XM_633523.1"
+              ],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    },
+    "SRR10584696": {
+      "species": "Emiliania huxleyi",
+      "panel": "eukaryotes",
+      "scores_sha256": "506521d9980864a04a3c80e11463ac36ea060c21b9391179ec2ceb7b196e31cf",
+      "rows": {
+        "rep": {
+          "records": 30852,
+          "bases": 22414221,
+          "targets": 16950,
+          "cds": 4377,
+          "short_targets": 508,
+          "short_hits": 185,
+          "duplicate_cds": 23,
+          "C": 83,
+          "D": 1,
+          "n": 125,
+          "chimera": 125,
+          "rna_targets": 20169,
+          "bi90": 1348,
+          "bi95": 673,
+          "short_duplicate_cds": 11,
+          "swaps": 0,
+          "genes": 16949,
+          "genes_recovered": 4377,
+          "duplicate_genes": 23,
+          "first_filter_s": 0,
+          "first_s": 0,
+          "first_cpu_s": 0,
+          "warm_filter_s": 0,
+          "warm_s": 0,
+          "warm_cpu_s": 0
+        },
+        "hybrid": {
+          "records": 30852,
+          "bases": 22416939,
+          "targets": 16950,
+          "cds": 4377,
+          "short_targets": 508,
+          "short_hits": 185,
+          "duplicate_cds": 23,
+          "C": 83,
+          "D": 1,
+          "n": 125,
+          "chimera": 125,
+          "rna_targets": 20169,
+          "bi90": 1349,
+          "bi95": 672,
+          "short_duplicate_cds": 11,
+          "swaps": 32,
+          "genes": 16949,
+          "genes_recovered": 4377,
+          "duplicate_genes": 23,
+          "first_filter_s": 0,
+          "first_s": 6.960057,
+          "first_cpu_s": 12.23243,
+          "warm_filter_s": 0,
+          "warm_s": 6.890884,
+          "warm_cpu_s": 11.067044
+        },
+        "guard": {
+          "records": 30852,
+          "bases": 22416939,
+          "targets": 16950,
+          "cds": 4377,
+          "short_targets": 508,
+          "short_hits": 185,
+          "duplicate_cds": 23,
+          "C": 83,
+          "D": 1,
+          "n": 125,
+          "chimera": 125,
+          "rna_targets": 20169,
+          "bi90": 1349,
+          "bi95": 672,
+          "short_duplicate_cds": 11,
+          "swaps": 32,
+          "genes": 16949,
+          "genes_recovered": 4377,
+          "duplicate_genes": 23,
+          "first_filter_s": 0.731565,
+          "first_s": 7.691622,
+          "first_cpu_s": 12.904071,
+          "warm_filter_s": 0.675798,
+          "warm_s": 7.566682,
+          "warm_cpu_s": 11.706162
+        },
+        "guard+length": {
+          "records": 30852,
+          "bases": 22414360,
+          "targets": 16950,
+          "cds": 4377,
+          "short_targets": 508,
+          "short_hits": 185,
+          "duplicate_cds": 23,
+          "C": 83,
+          "D": 1,
+          "n": 125,
+          "chimera": 125,
+          "rna_targets": 20169,
+          "bi90": 1348,
+          "bi95": 671,
+          "short_duplicate_cds": 11,
+          "swaps": 16,
+          "genes": 16949,
+          "genes_recovered": 4377,
+          "duplicate_genes": 23,
+          "first_filter_s": 0.734354,
+          "first_s": 7.694411,
+          "first_cpu_s": 12.885025,
+          "warm_filter_s": 0.636418,
+          "warm_s": 7.527302,
+          "warm_cpu_s": 11.673478
+        }
+      },
+      "changes": {
+        "guard": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        },
+        "guard+length": {
+          "rep": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          },
+          "hybrid": {
+            "recovered": {
+              "lost": [],
+              "gained": []
+            },
+            "small": {
+              "lost": [],
+              "gained": []
+            },
+            "marker_changes": {},
+            "duplicate": {
+              "gained": [],
+              "lost": []
+            },
+            "short_duplicate": {
+              "gained": [],
+              "lost": []
+            }
+          }
+        }
+      }
+    }
+  }
+}
