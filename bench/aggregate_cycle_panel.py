@@ -187,7 +187,7 @@ def main() -> int:
         (dataset, summary_path(args.outdir, dataset, *summary_args))
         for dataset in args.datasets
     ]
-    preflight_outputs(
+    preflight = preflight_outputs(
         ("--per-dataset-out", per_dataset_out),
         ("--aggregate-out", aggregate_out),
         [path for _, path in sources],
@@ -216,6 +216,7 @@ def main() -> int:
     write_prepared_outputs(
         _prepare_tsv("--per-dataset-out", per_dataset_out, list(PER_DATASET_COLUMNS), rows),
         _prepare_tsv("--aggregate-out", aggregate_out, aggregate_columns, [aggregate]),
+        preflight=preflight,
     )
     return 0
 

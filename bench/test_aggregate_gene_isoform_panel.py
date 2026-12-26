@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
-    from .aggregate_gene_isoform_panel import _write_tables
+    from . import aggregate_gene_isoform_panel as gene_panel
 else:
-    from aggregate_gene_isoform_panel import _write_tables
+    import aggregate_gene_isoform_panel as gene_panel
 
 
 SCRIPT = Path(__file__).resolve().with_name("aggregate_gene_isoform_panel.py")
@@ -285,6 +285,31 @@ class AggregateGeneIsoformPanelTests(unittest.TestCase):
                     self.assert_rejected(f"--{output}-out", path, **{output: path})
         self.assert_rejected("--aggregate-out", runs=self.root / "new.tsv", aggregate=fifo)
 
+    def test_rejects_runs_link_retargeted_to_same_inode_during_render(self):
+        target = self.runs.rename(self.root / "original")
+        alias = self.root / "alias"
+        os.link(target, alias)
+        self.runs.symlink_to(target.name)
+        render = gene_panel._tsv_bytes
+
+        def redirect(rows, columns):
+            if columns == gene_panel.OUTPUT_COLUMNS:
+                self.runs.unlink()
+                self.runs.symlink_to(alias.name)
+            return render(rows, columns)
+
+        argv = [
+            str(SCRIPT), "--base-dir", str(self.base), "--panels", "a", "--seeds", "1",
+            "--runs-out", str(self.runs), "--aggregate-out", str(self.aggregate),
+        ]
+        with patch.object(sys, "argv", argv), patch.object(gene_panel, "_tsv_bytes", redirect):
+            with self.assertRaises(SystemExit) as error:
+                gene_panel.main()
+        self.assertIn(f"--runs-out {self.runs}: destination changed", str(error.exception))
+        self.assertEqual(self.runs.readlink(), Path(alias.name))
+        self.assertEqual(target.read_bytes(), b"old runs\n")
+        self.assertEqual(self.aggregate.read_bytes(), b"old aggregate\n")
+
     def test_second_open_failure_preserves_existing_and_absent_first_output(self):
         # resolve() simplifies the path, but opening the link still needs "missing".
         broken = self.root / "broken"
@@ -319,7 +344,7 @@ class AggregateGeneIsoformPanelTests(unittest.TestCase):
                     runs.symlink_to(target)
                 with patch.object(Path, "open", open_output):
                     with self.assertRaisesRegex(SystemExit, "--aggregate-out .*second open blocked"):
-                        _write_tables(
+                        gene_panel._write_tables(
                             ("--runs-out", runs, [], ["value"]),
                             ("--aggregate-out", self.aggregate, [], ["value"]),
                         )

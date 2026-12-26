@@ -118,7 +118,7 @@ def main() -> int:
             raise SystemExit(f"duplicate snapshot label: {label!r}")
         snapshot_paths[label] = path
 
-    preflight_outputs(args.out, args.markdown_out, snapshot_paths.values())
+    preflight = preflight_outputs(args.out, args.markdown_out, snapshot_paths.values())
 
     snapshots = [read_snapshot(item) for item in snapshot_paths.items()]
     labels = list(snapshot_paths)
@@ -144,15 +144,17 @@ def main() -> int:
         metrics,
         args.tool_label,
     )
-    _write_reports(rows, metrics, out=args.out, markdown_out=args.markdown_out)
+    _write_reports(rows, metrics, out=args.out, markdown_out=args.markdown_out, preflight=preflight)
     print(args.out)
     if args.markdown_out:
         print(args.markdown_out)
     return 0
 
 
-def preflight_outputs(out: Path, markdown_out: Path | None, inputs: Collection[Path]) -> None:
-    mintx_metrics.preflight_outputs(("--out", out), ("--markdown-out", markdown_out), inputs)
+def preflight_outputs(
+    out: Path, markdown_out: Path | None, inputs: Collection[Path]
+) -> mintx_metrics.OutputSnapshots:
+    return mintx_metrics.preflight_outputs(("--out", out), ("--markdown-out", markdown_out), inputs)
 
 
 class Snapshot:
@@ -424,6 +426,7 @@ def _write_reports(
     *,
     out: Path | None = None,
     markdown_out: Path | None = None,
+    preflight: mintx_metrics.OutputSnapshots | None = None,
 ) -> None:
     prepared = []
     for flag, path, render in (
@@ -437,7 +440,7 @@ def _write_reports(
         except (UnicodeError, csv.Error) as exc:
             raise SystemExit(f"{flag} {path}: {exc}") from None
         prepared.append((flag, path, data))
-    mintx_metrics.write_prepared_outputs(*prepared)
+    mintx_metrics.write_prepared_outputs(*prepared, preflight=preflight)
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:

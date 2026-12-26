@@ -5,11 +5,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 if __package__:
-    from .aggregate_cycle_panel import PER_DATASET_COLUMNS, write_tsv
+    from . import aggregate_cycle_panel as panel
 else:
-    from aggregate_cycle_panel import PER_DATASET_COLUMNS, write_tsv
+    import aggregate_cycle_panel as panel
 
 
 SCRIPT = Path(__file__).with_name("aggregate_cycle_panel.py")
@@ -129,6 +130,29 @@ class AggregateCyclePanelTest(unittest.TestCase):
                     )
                     self.assertEqual(self.second.read_bytes(), original)
 
+    def test_rejects_aggregate_redirected_to_input_during_preparation(self):
+        original = self.first.read_bytes()
+        self.per_dataset.write_bytes(b"old per-dataset")
+        self.aggregate.write_bytes(b"old aggregate")
+        prepare = panel._prepare_tsv
+
+        def redirect(flag, path, columns, rows):
+            if path == self.aggregate:
+                path.unlink()
+                os.link(self.first, path)
+            return prepare(flag, path, columns, rows)
+
+        argv = [str(SCRIPT), "--outdir", str(self.root), "--cycle", "504", "--datasets", "ds-a"]
+        with patch.object(sys, "argv", argv), patch.object(panel, "_prepare_tsv", redirect):
+            with self.assertRaises(SystemExit) as error:
+                panel.main()
+        self.assertIn(
+            f"--aggregate-out {self.aggregate}: destination changed", str(error.exception)
+        )
+        self.assertTrue(self.aggregate.samefile(self.first))
+        self.assertEqual(self.first.read_bytes(), original)
+        self.assertEqual(self.per_dataset.read_bytes(), b"old per-dataset")
+
     def test_protects_missing_custom_summary_before_reading(self):
         missing = self.root / "ds-b" / "custom" / "seed2" / "results.tsv"
         self._assert_rejected(
@@ -209,14 +233,14 @@ class AggregateCyclePanelTest(unittest.TestCase):
         self.assertEqual(self.per_dataset.readlink(), runs)
         self.assertTrue(self.aggregate.samefile(agg))
 
-        blank_fields = "\t" * (len(PER_DATASET_COLUMNS) - 2)
-        header = "\t".join(PER_DATASET_COLUMNS)
+        blank_fields = "\t" * (len(panel.PER_DATASET_COLUMNS) - 2)
+        header = "\t".join(panel.PER_DATASET_COLUMNS)
         expected_runs = (
             f"{header}\r\n"
             f"ds-b\t7{blank_fields}\r\n"
             f"ds-a\t1.00{blank_fields}\r\n"
         )
-        means = "\t".join(f"mean_{column}" for column in PER_DATASET_COLUMNS[1:])
+        means = "\t".join(f"mean_{column}" for column in panel.PER_DATASET_COLUMNS[1:])
         expected_agg = (
             f"cycle\tmeasured_cycle\tpanel\ttool\tpreset\t{means}\r\n"
             f'Cycle504\t504\t"é\t""dummy"""\tT\tP\t4.0{blank_fields}\r\n'
@@ -226,7 +250,7 @@ class AggregateCyclePanelTest(unittest.TestCase):
 
     def test_write_tsv_keeps_column_order_and_missing_fields(self):
         path = self.root / "nested" / "table.tsv"
-        write_tsv(path, ["b", "a"], [{"a": 1, "b": "é\nx"}, {"b": "2.00"}])
+        panel.write_tsv(path, ["b", "a"], [{"a": 1, "b": "é\nx"}, {"b": "2.00"}])
         self.assertEqual(path.read_bytes(), 'b\ta\r\n"é\nx"\t1\r\n2.00\t\r\n'.encode("utf-8"))
 
     def test_validates_the_entire_summary_before_writing(self):
