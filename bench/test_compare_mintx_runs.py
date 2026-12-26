@@ -306,6 +306,46 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(out.read_bytes(), b"previous comparison\n")
 
+    def test_run_file_options_reject_directory_spellings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "new-1" / "bucket"
+            (run / "d").mkdir(parents=True)
+            (run / "d/data").write_bytes(b"count\t42\n")
+            (run / "link").symlink_to("d/data")
+            existing, absent = root / "keep.tsv", root / "absent.tsv"
+            existing.write_bytes(b"keep")
+            for option in ("--principal-file", "--report-name"):
+                for name, out in (
+                    ("d/data/", existing), ("link/.", absent), ("missing/", existing),
+                    ("missing/..", absent), ("", existing),
+                ):
+                    with self.subTest(option=option, name=name):
+                        result = self.invoke_cli(
+                            root, "--seed", "1", option, "d/data", option, name, "--out", str(out),
+                        )
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertIn(f"argument {option}:", result.stderr)
+                        self.assertIn(repr(name), result.stderr)
+                        self.assertEqual(existing.read_bytes(), b"keep")
+                        self.assertFalse(absent.exists())
+
+    def test_principal_file_preserves_literal_mismatch_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                directory = root / f"{side}-1" / "d"
+                directory.mkdir(parents=True)
+                (directory / "data").write_bytes(side.encode())
+            rows = self.run_cli(
+                root, "--seed", "1", "--variant", ".",
+                "--principal-file", "./d//data", "--principal-file", "d/data",
+            )
+            labels = [row["item"] for row in rows if row["row_type"] == "file_mismatch"]
+            self.assertEqual(labels, ["./d//data", "d/data"])
+
     def test_report_paths_distinguish_links_and_nonregular_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
