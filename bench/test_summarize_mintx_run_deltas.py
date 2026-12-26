@@ -1069,6 +1069,49 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 ["min_new_sum=3" + counts, "require_delta>=6" + counts, "require_delta<=6" + counts],
             )
 
+    def test_summary_metric_precedence_is_per_pair_and_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.tsv").write_text(
+                "id\tscore\teval_score\treport_score\taux\n"
+                "b\t2\t12\t22\t32\n"
+                "a\t1\t11\t21\t31\n"
+            )
+            (root / "new.tsv").write_text(
+                "id\treport_score\teval_score\tscore\n"
+                "a\t23\t13\t3\n"
+                "b\t\t14\t4\n"
+            )
+            result = self.invoke_cli(
+                root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                "--summary-key", "id", "--eval-metric", "score", "--eval-metric", "aux",
+                "--report-metric", "score", "--report-metric", "eval_score",
+                "--summary-metric", "score", "--require-new-report", "score=",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            self.assertEqual(
+                [(r["seed"], r["source"], r["metric"], r["base"], r["new"], r["status"])
+                 for r in rows if r["row_type"] == "summary_metric"],
+                [
+                    ("id=a", "eval", "score", "11", "13", "ok"),
+                    ("id=a", "eval", "aux", "31", "", "missing"),
+                    ("id=a", "report", "score", "21", "23", "ok"),
+                    ("id=a", "report", "eval_score", "11", "13", "ok"),
+                    ("id=a", "summary", "score", "1", "3", "ok"),
+                    ("id=b", "eval", "score", "12", "14", "ok"),
+                    ("id=b", "eval", "aux", "32", "", "missing"),
+                    ("id=b", "report", "score", "22", "", "missing"),
+                    ("id=b", "report", "eval_score", "12", "14", "ok"),
+                    ("id=b", "summary", "score", "2", "4", "ok"),
+                ],
+            )
+            gates = [r for r in rows if r["row_type"] == "new_report_requirement"]
+            self.assertEqual(
+                [(r["seed"], r["new"], r["status"]) for r in gates],
+                [("id=a", "23", "failed"), ("id=b", "", "ok")],
+            )
+
     def test_summary_selections_count_each_pair_once_per_source_and_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
