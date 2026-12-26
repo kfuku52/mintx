@@ -999,6 +999,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 [("batch=a", "partial", "5", "20"), ("batch=b", "missing", "0", "0")],
             )
             self.assertIn("base_seen=2;new_seen=1;expected=2", gates[0]["note"])
+            self.assertEqual(gates[0]["ratio"], "4")
             self.assertIn("base_seen=0;new_seen=0;expected=0", gates[1]["note"])
 
     def test_invalid_summary_paths_do_not_create_output(self) -> None:
@@ -1261,11 +1262,15 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     self.assertEqual(gate["note"], "min_new_sum=2;base_seen=1;new_seen=1;expected=1")
 
     def test_report_sum_requires_only_a_finite_candidate_total(self) -> None:
-        for base, new, total, aggregate_status, gate_status, code in (
-            ("1", "1e308", "", "partial", "failed", 1),
-            ("1e308", "2", "4", "partial", "ok", 0),
-            ("", "2", "4", "partial", "ok", 0),
-            ("1", "2", "4", "ok", "ok", 0),
+        for base, new, total, ratio, aggregate_status, gate_status, code in (
+            ("1", "1e308", "", "", "partial", "failed", 1),
+            ("1e308", "2", "4", "", "partial", "ok", 0),
+            ("-1e308", "1", "2", "", "partial", "failed", 1),
+            ("", "2", "4", "", "partial", "ok", 0),
+            ("0", "2", "4", "", "ok", "ok", 0),
+            ("1e-310", "2", "4", "", "ok", "ok", 0),
+            ("1", "0", "0", "0", "ok", "failed", 1),
+            ("1", "2", "4", "2", "ok", "ok", 0),
         ):
             with self.subTest(base=base, new=new), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -1285,6 +1290,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 self.assertEqual((mean["status"], summed["status"]), (aggregate_status, aggregate_status))
                 self.assertEqual(gate["row_type"], "new_report_sum_requirement")
                 self.assertEqual((summed["new"], gate["new"], gate["status"]), (total, total, gate_status))
+                self.assertEqual((mean["ratio"], summed["ratio"], gate["ratio"]), (ratio,) * 3)
 
     def test_repeated_report_sum_uses_strongest_minimum(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1587,6 +1593,40 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         if code:
                             self.assertEqual(gate["new" if gate["metric"] == "count" else "delta"], "")
 
+    def test_summary_and_group_ratios_require_finite_baselines(self) -> None:
+        for base, ratio, code in (("1e308", "", 1), ("-1e308", "", 1), ("-3", "-0.333333333333", 0)):
+            with self.subTest(base=base), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_summary_tsv(root / "groups.tsv", [{
+                    "group": "all", "recommended": "true", "required_report_sum": "count>=2",
+                    "required_eval_sum_delta": "score>=0", "required_summary_sum_delta": "gain>=0",
+                    "candidate_delta_gate": "effect>=0",
+                }])
+                for side, value in (("base", base), ("new", "1")):
+                    data = {"report_count": value, "eval_score": value, "gain": value, "effect": value}
+                    write_summary_tsv(root / f"{side}.tsv", [dict(data, id=i) for i in ("a", "b")])
+                result = self.invoke_cli(
+                    root, *SUMMARY_ARGS, "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+                    "--require-summary-filter-group-candidate-delta-gates",
+                    "--require-new-report-sum", "count>=2",
+                    "--require-aggregate-eval-sum-delta", "score>=0",
+                    "--require-aggregate-summary-sum-delta", "gain>=0",
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+                gates = [r for r in rows if r["row_type"].endswith("_requirement")]
+                self.assertCountEqual(
+                    [(r["seed"], r["metric"]) for r in gates],
+                    [("", "count"), ("", "score"), ("", "gain"),
+                     ("all", "count"), ("all", "score"), ("all", "gain"), ("all", "effect")],
+                )
+                aggregates = [r for r in rows if r["row_type"] in ("aggregate_mean", "aggregate_sum")]
+                self.assertEqual(len(aggregates), 8)
+                for row in aggregates + gates:
+                    self.assertEqual(row["ratio"], ratio, row)
+                for gate in gates:
+                    self.assertEqual(gate["status"], "failed" if code and gate["metric"] != "count" else "ok")
+
     def test_invalid_tolerance_fails_before_reading_inputs_or_writing_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1651,6 +1691,7 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                             expected.append(("aggregate_eval_sum_delta_requirement", "failed"))
                         self.assertEqual([(r["row_type"], r["status"]) for r in scores], expected)
                         self.assertTrue(all(r["delta"] == "" for r in scores))
+                        self.assertTrue(all(r["ratio"] == "-1" for r in scores))
 
     def test_default_metrics_include_partial_interval_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

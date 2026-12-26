@@ -467,10 +467,13 @@ class CompareMinTxRunsTest(unittest.TestCase):
     def test_phase_totals_require_finite_sums_and_delta(self) -> None:
         large = str(int(1e308))
         for base, new, expected in (
-            ("1", "1e308", ("missing", "2", "", "")),
-            ("1e308", "1", ("missing", "", "2", "")),
-            ("-5e307", "5e307", ("missing", f"-{large}", large, "")),
-            ("0", "2", ("ok", "0", "4", "4")),
+            ("1", "1e308", ("missing", "2", "", "", "")),
+            ("1e308", "1", ("missing", "", "2", "", "")),
+            ("-1e308", "1", ("missing", "", "2", "", "")),
+            ("-5e307", "5e307", ("missing", f"-{large}", large, "", "-1")),
+            ("0", "2", ("ok", "0", "4", "4", "")),
+            ("1e-310", "1", ("ok", "2e-310", "2", "2", "")),
+            ("-2", "0", ("ok", "-4", "0", "4", "0")),
         ):
             with self.subTest(base=base, new=new), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -485,7 +488,8 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 self.assertEqual((first["status"], second["status"]), ("ok", "ok"))
                 self.assertEqual(total["row_type"], "phase_total")
                 self.assertEqual(total["note"], "base_seen=2;new_seen=2;seeds=2")
-                self.assertEqual((total["status"], total["base"], total["new"], total["delta"]), expected)
+                fields = ("status", "base", "new", "delta", "ratio")
+                self.assertEqual(tuple(total[field] for field in fields), expected)
 
     def test_reports_file_and_counter_mismatches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -821,6 +825,7 @@ class CompareMinTxRunsTest(unittest.TestCase):
             total = rows[-1]
             self.assertEqual(total["row_type"], "phase_total")
             self.assertEqual((total["base"], total["new"]), ("20", "8"))
+            self.assertEqual(total["ratio"], "0.4")
             self.assertEqual(total["note"], "base_seen=2;new_seen=1;seeds=2")
 
 
