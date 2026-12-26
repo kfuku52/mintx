@@ -16,6 +16,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 RUN_ARGS = ("--base-pattern", "base", "--new-pattern", "new", "--variant", ".", "--seed", "1")
+SUMMARY_ARGS = ("--base-summary", "base.tsv", "--new-summary", "new.tsv")
 
 
 class SummarizeMintxRunDeltasTest(unittest.TestCase):
@@ -30,6 +31,137 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
 
     def invoke_run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         return self.invoke_cli(root, *RUN_ARGS, *args)
+
+    def test_help_explains_selection_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.invoke_cli(Path(tmp), "--help")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # argparse can wrap a hyphenated option across lines.
+            help_text = " ".join(result.stdout.split()).replace("- ", "-")
+            self.assertIn("Run pattern mode", help_text)
+            self.assertIn("--seed and --seeds", help_text)
+            self.assertIn("Summary mode", help_text)
+            self.assertIn("Files pair in order by default", help_text)
+            self.assertIn("--summary-key and --summary-label cannot be used together", help_text)
+            self.assertEqual(help_text.count("requires --summary-filter-groups"), 3)
+
+    def assert_selection_error(self, args: tuple[str, ...], *diagnostics: str) -> None:
+        for existing in (True, False):
+            with self.subTest(args=args, existing=existing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                out = root / "results" / "delta.tsv"
+                if existing:
+                    write_count_inputs(root)
+                    out.parent.mkdir()
+                    out.write_bytes(b"previous report\n")
+                result = self.invoke_cli(root, *args, "--out", str(out))
+                if existing:
+                    self.assertEqual(out.read_bytes(), b"previous report\n")
+                else:
+                    self.assertFalse(out.parent.exists())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                for diagnostic in diagnostics:
+                    self.assertIn(diagnostic, result.stderr)
+
+    def test_pattern_mode_rejects_summary_selections(self) -> None:
+        for option, value in (
+            ("--summary-key", "id"), ("--summary-label", "pair"),
+            ("--summary-filter", "id=a"), ("--base-summary-filter", "id=a"),
+            ("--new-summary-filter", "id=a"),
+        ):
+            self.assert_selection_error((*RUN_ARGS, option, value), option, "--base-summary", "--new-summary")
+
+    def test_group_options_require_a_group_file_in_both_modes(self) -> None:
+        for mode in (RUN_ARGS, SUMMARY_ARGS):
+            for extra in (
+                ("--summary-filter-group-next-stage", "next"),
+                ("--summary-filter-group-compare-variant=trial",),
+                ("--summary-filter-group-next-stage=",),
+                ("--summary-filter-group-compare-variant", ""),
+                ("--require-summary-filter-group-candidate-delta-gates",),
+            ):
+                option = extra[0].split("=")[0]
+                self.assert_selection_error((*mode, *extra), option, "--summary-filter-groups")
+
+    def test_summary_mode_rejects_seed_options_and_labels_with_keys(self) -> None:
+        for extra in (
+            ("--seed", "1"), ("--seeds", "1,2"), ("--seed=1",), ("--seeds=1,2",), ("--seed=",), ("--seeds=",),
+        ):
+            self.assert_selection_error(
+                (*SUMMARY_ARGS, *extra), extra[0].split("=")[0], "--base-pattern", "--new-pattern",
+            )
+        self.assert_selection_error(
+            (*SUMMARY_ARGS, "--summary-label=pair", "--summary-key", "id"), "--summary-key", "--summary-label",
+        )
+        self.assert_selection_error(
+            (*SUMMARY_ARGS, "--summary-filter-groups", "missing.tsv", "--seed=1"), "--seed", "--base-pattern",
+        )
+
+    def test_existing_mode_errors_take_priority(self) -> None:
+        self.assert_selection_error((*RUN_ARGS, *SUMMARY_ARGS), "use either", "--base-summary", "--base-pattern")
+        self.assert_selection_error(
+            (*RUN_ARGS, "--summary-filter-groups", "groups.tsv", "--summary-filter-group-next-stage", "next"),
+            "--summary-filter-groups requires --base-summary/--new-summary",
+        )
+        self.assert_selection_error(
+            (*RUN_ARGS, "--summary-metric", "count", "--summary-key", "id"),
+            "--summary-metric and --require-aggregate-summary-sum-delta require summary mode",
+        )
+        self.assert_selection_error(
+            ("--base-summary", "base.tsv", "--seeds=1,2"),
+            "--base-summary and --new-summary are both required",
+        )
+        self.assert_selection_error(
+            (*SUMMARY_ARGS, "--summary-key", "id", "--summary-label", "one", "--summary-label", "two"),
+            "--summary-label must be repeated once per summary pair",
+        )
+
+    def test_group_file_without_candidate_gates_keeps_its_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "groups.tsv").write_text("group\trecommended\nall\ttrue\n")
+            result = self.invoke_cli(
+                root, *SUMMARY_ARGS, "--summary-filter-groups", "groups.tsv",
+                "--require-summary-filter-group-candidate-delta-gates", "--out", "results/delta.tsv",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "summary filter groups contain no candidate_delta_gate values\n")
+            self.assertFalse((root / "results").exists())
+
+    def test_valid_selections_share_metrics_and_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_count_inputs(root)
+            (root / "groups.tsv").write_text(
+                "group\trecommended\tnext_recommendation_stage\tcompare_variant\tcandidate_delta_gate\n"
+                "id=a\ttrue\tnext\ttrial\tcount>=2\n"
+            )
+            grouped = (
+                *SUMMARY_ARGS, "--summary-key", "id", "--summary-filter", "side=unused",
+                "--base-summary-filter", "side=base", "--new-summary-filter", "side=new",
+                "--summary-filter-groups", "groups.tsv", "--summary-filter-group-next-stage", "next",
+                "--summary-filter-group-compare-variant", "trial", "--require-summary-filter-group-candidate-delta-gates",
+            )
+            for args, labels, expected_gates in (
+                ((*RUN_ARGS, "--seeds=2,1", "--seed=3"), ["1", "2", "3"], []),
+                ((*SUMMARY_ARGS, "--summary-label", "pair"), ["pair"], []),
+                (grouped, ["id=a"], [("2", "ok")]),
+            ):
+                with self.subTest(args=args):
+                    result = self.invoke_cli(
+                        root, *args, "--eval-metric", "count", "--report-metric", "count",
+                        "--require-eval-nonnegative", "count", "--require-new-report", "count=3",
+                        "--require-aggregate-eval-sum-delta", "count>=2", "--tolerance", "0",
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+                    metrics = [r for r in rows if r["row_type"] in ("seed_metric", "summary_metric")]
+                    self.assertEqual([r["seed"] for r in metrics if r["source"] == "eval"], labels)
+                    gates = [r for r in rows if r["row_type"] == "aggregate_summary_sum_delta_requirement"]
+                    self.assertEqual([(r["delta"], r["status"]) for r in gates], expected_gates)
 
     def assert_output_conflict(self, root: Path, source: Path, out: Path, *args: str) -> None:
         path = root / source
@@ -3638,6 +3770,14 @@ class SingleReportOutputTest(unittest.TestCase):
                     stdout = self.invoke(name)
                     self.assertEqual(stdout.returncode, 1, stdout.stderr)
                     self.assertEqual(stdout.stdout, expected.replace(b"\r\n", b"\n"))
+
+
+def write_count_inputs(root: Path) -> None:
+    for side, count in (("base", "1"), ("new", "3")):
+        (root / side).mkdir()
+        for name in ("mintx.eval.tsv", "mintx.report.tsv"):
+            (root / side / name).write_text(f"count\t{count}\n")
+        (root / f"{side}.tsv").write_text(f"id\tside\tcount\na\t{side}\t{count}\n")
 
 
 def write_run(

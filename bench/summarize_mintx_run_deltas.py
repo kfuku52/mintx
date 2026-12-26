@@ -147,6 +147,17 @@ def unique_selections(values: Iterable[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def validate_group_options(args: argparse.Namespace) -> None:
+    if args.summary_filter_groups:
+        return
+    if args.summary_filter_group_next_stage is not None:
+        raise SystemExit("--summary-filter-group-next-stage requires --summary-filter-groups")
+    if args.summary_filter_group_compare_variant is not None:
+        raise SystemExit("--summary-filter-group-compare-variant requires --summary-filter-groups")
+    if args.require_summary_filter_group_candidate_delta_gates:
+        raise SystemExit("--require-summary-filter-group-candidate-delta-gates requires --summary-filter-groups")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
@@ -163,48 +174,59 @@ def main() -> int:
             "first two columns. Duplicate metric names within a file are rejected."
         ),
     )
-    parser.add_argument("--base-pattern", help="baseline root pattern; may contain {seed}")
-    parser.add_argument("--new-pattern", help="candidate root pattern; may contain {seed}")
-    parser.add_argument(
+    runs = parser.add_argument_group(
+        "Run pattern mode",
+        "Use --base-pattern and --new-pattern with at least one seed. "
+        "--seed and --seeds are only valid in this mode.",
+    )
+    runs.add_argument("--base-pattern", help="baseline root pattern with optional {seed}")
+    runs.add_argument("--new-pattern", help="candidate root pattern with optional {seed}")
+    runs.add_argument(
         "--seeds",
         action="extend",
         type=lambda value: value.split(","),
         default=[],
         help="comma-separated seed list, repeatable",
     )
-    parser.add_argument(
+    runs.add_argument(
         "--seed", dest="seeds", metavar="SEED", action="append", help="seed to compare, repeatable"
     )
-    parser.add_argument("--variant", default="memory", help="run subdirectory; use '.' for root")
-    parser.add_argument("--eval-name", default="mintx.eval.tsv", help="run evaluation TSV (default: %(default)s)")
-    parser.add_argument("--report-name", default="mintx.report.tsv", help="run report TSV (default: %(default)s)")
-    parser.add_argument(
+    runs.add_argument("--variant", default="memory", help="run subdirectory (use '.' for root)")
+    runs.add_argument("--eval-name", default="mintx.eval.tsv", help="run evaluation TSV (default: %(default)s)")
+    runs.add_argument("--report-name", default="mintx.report.tsv", help="run report TSV (default: %(default)s)")
+    summaries = parser.add_argument_group(
+        "Summary mode",
+        "Use --base-summary and --new-summary. Files pair in order by default. "
+        "Pairing keys, labels and summary filters are valid only in summary mode. "
+        "--summary-key and --summary-label cannot be used together.",
+    )
+    summaries.add_argument(
         "--base-summary",
         action="append",
         type=Path,
         default=[],
         help="baseline wide compare/panel summary TSV; may be repeated",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--new-summary",
         action="append",
         type=Path,
         default=[],
         help="candidate wide compare/panel summary TSV; may be repeated",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-key",
         action="append",
         default=[],
         help="column used to pair multi-row summaries; may be repeated",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-label",
         action="append",
         default=[],
         help="display label for a single-row summary pair, repeatable",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-filter",
         action="append",
         default=[],
@@ -215,21 +237,21 @@ def main() -> int:
             "wins per flag. Side-specific filters override shared filters."
         ),
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--base-summary-filter",
         action="append",
         default=[],
         metavar="KEY=VALUE",
         help="keep only baseline summary rows with this value; may be repeated",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--new-summary-filter",
         action="append",
         default=[],
         metavar="KEY=VALUE",
         help="keep only candidate summary rows with this value; may be repeated",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-filter-groups",
         action="append",
         type=Path,
@@ -244,29 +266,27 @@ def main() -> int:
             "Each group uses the highest required_report_sum minimum per key."
         ),
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-filter-group-next-stage",
-        default="",
         help=(
-            "when reading --summary-filter-groups, keep only rows whose "
-            "next_recommendation_stage/summary_filter_group_next_stage is empty "
-            "or matches this value"
-        ),
-    )
-    parser.add_argument(
-        "--summary-filter-group-compare-variant",
-        default="",
-        help=(
-            "when reading --summary-filter-groups, keep rows whose compare_variant "
+            "requires --summary-filter-groups. Keep only rows where the stage "
+            "(next_recommendation_stage or summary_filter_group_next_stage) "
             "is empty or matches this value"
         ),
     )
-    parser.add_argument(
+    summaries.add_argument(
+        "--summary-filter-group-compare-variant",
+        help=(
+            "requires --summary-filter-groups. Keep rows whose compare_variant "
+            "is empty or matches this value"
+        ),
+    )
+    summaries.add_argument(
         "--require-summary-filter-group-candidate-delta-gates",
         action="store_true",
         help=(
-            "when --summary-filter-groups rows include candidate_delta_gate values, "
-            "treat those gates as aggregate summary sum-delta requirements"
+            "requires --summary-filter-groups with candidate_delta_gate values. "
+            "Enforce those gates as aggregate summary sum-delta requirements"
         ),
     )
     parser.add_argument(
@@ -281,7 +301,7 @@ def main() -> int:
         default=[],
         help="report metric to summarize; defaults to exact-prune report metrics",
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--summary-metric",
         action="append",
         default=[],
@@ -334,7 +354,7 @@ def main() -> int:
             "artifact-count drop after a non-default cleanup fires"
         ),
     )
-    parser.add_argument(
+    summaries.add_argument(
         "--require-aggregate-summary-sum-delta",
         action="append",
         default=[],
@@ -403,6 +423,16 @@ def main() -> int:
         seeds = parse_seed_args(repeated=args.seeds)
         if not seeds:
             raise SystemExit("at least one seed is required via --seeds or --seed")
+        for option, values in (
+            ("--summary-key", args.summary_key),
+            ("--summary-label", args.summary_label),
+            ("--summary-filter", args.summary_filter),
+            ("--base-summary-filter", args.base_summary_filter),
+            ("--new-summary-filter", args.new_summary_filter),
+        ):
+            if values:
+                raise SystemExit(f"{option} requires summary mode (--base-summary/--new-summary)")
+        validate_group_options(args)
         conflict = output_conflict(args.out, run_input_paths(args, seeds))
         if conflict:
             raise SystemExit(conflict)
@@ -635,6 +665,11 @@ def summarize_summaries(
         raise SystemExit("--base-summary and --new-summary must be repeated the same number of times")
     if args.summary_label and len(args.summary_label) != len(args.base_summary):
         raise SystemExit("--summary-label must be repeated once per summary pair")
+    if args.seeds:
+        raise SystemExit("--seed and --seeds require run pattern mode (--base-pattern/--new-pattern)")
+    if args.summary_key and args.summary_label:
+        raise SystemExit("--summary-key and --summary-label cannot be used together")
+    validate_group_options(args)
 
     shared_filters = parse_key_values(args.summary_filter, "--summary-filter")
     base_filters = shared_filters | parse_key_values(args.base_summary_filter, "--base-summary-filter")
@@ -642,8 +677,8 @@ def summarize_summaries(
     summary_filter_groups = read_summary_filter_groups(
         args.summary_filter_groups,
         args.require_summary_filter_group_candidate_delta_gates,
-        args.summary_filter_group_next_stage,
-        args.summary_filter_group_compare_variant,
+        args.summary_filter_group_next_stage or "",
+        args.summary_filter_group_compare_variant or "",
     )
     filter_group_report_sum_requirements = summary_filter_group_required_report_sums(
         summary_filter_groups,
