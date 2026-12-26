@@ -129,7 +129,7 @@ struct DbEnsureArgs {
     #[arg(long, default_value_t = DEFAULT_LOCK_TIMEOUT_SECS)]
     db_lock_timeout_secs: u64,
 
-    /// Poll interval while waiting for a DB lock.
+    /// Poll interval in milliseconds while waiting for a DB lock. Zero uses 1 ms.
     #[arg(long, default_value_t = DEFAULT_LOCK_POLL_MS)]
     db_lock_poll_ms: u64,
 
@@ -239,7 +239,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value_t = DEFAULT_LOCK_TIMEOUT_SECS)]
     db_lock_timeout_secs: u64,
 
-    /// Poll interval while waiting for a DB lock.
+    /// Poll interval in milliseconds while waiting for a DB lock. Zero uses 1 ms.
     #[arg(long, default_value_t = DEFAULT_LOCK_POLL_MS)]
     db_lock_poll_ms: u64,
 
@@ -2645,6 +2645,15 @@ fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     mintx_io::paths::append_suffix(path, &format!(".{suffix}"))
 }
 
+fn cache_lock_poll_delay(poll: Duration, remaining: Duration) -> Duration {
+    let interval = if poll.is_zero() {
+        Duration::from_millis(1)
+    } else {
+        poll
+    };
+    interval.min(remaining)
+}
+
 /// Keep the file inode stable. Closing the handle (including on process exit)
 /// releases its kernel lock; removing its pathname could admit a second writer.
 pub(crate) fn acquire_cache_lock(
@@ -2671,11 +2680,13 @@ pub(crate) fn acquire_cache_lock(
                 ensure!(!old_path.try_exists()?, "legacy cache lock exists at {}; finish older MinTx jobs before migrating the cache", old_path.display());
                 return Ok(file);
             }
-            Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < timeout => {
-                sleep(poll.min(timeout.saturating_sub(start.elapsed())));
-            }
             Err(std::fs::TryLockError::WouldBlock) => {
-                bail!("timed out waiting for cache lock {}", path.display())
+                let remaining = timeout.saturating_sub(start.elapsed());
+                let delay = cache_lock_poll_delay(poll, remaining);
+                if delay.is_zero() {
+                    bail!("timed out waiting for cache lock {}", path.display())
+                }
+                sleep(delay);
             }
             Err(std::fs::TryLockError::Error(error)) => {
                 return Err(error).context("failed to lock shared cache")
@@ -2906,6 +2917,18 @@ mod tests {
         assert_eq!(build.db_path, dmnd_path);
         assert!(!build.created);
         std::fs::remove_dir_all(temp).ok();
+    }
+
+    #[test]
+    fn cache_lock_poll_delay_preserves_nonzero_intervals_and_caps_at_remaining_time() {
+        let zero = Duration::ZERO;
+        let short = Duration::from_micros(500);
+        let long = Duration::from_millis(10);
+        assert_eq!(cache_lock_poll_delay(zero, long), Duration::from_millis(1));
+        assert_eq!(cache_lock_poll_delay(zero, short), short);
+        assert_eq!(cache_lock_poll_delay(zero, zero), zero);
+        assert_eq!(cache_lock_poll_delay(short, long), short);
+        assert_eq!(cache_lock_poll_delay(long, short), short);
     }
 
     #[test]
