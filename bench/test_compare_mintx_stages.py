@@ -297,12 +297,12 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
 """)
         binary.chmod(0o700)
 
-    def cli(self, paths=None, *, cwd=None):
+    def cli(self, paths=None, *, cwd=None, stdout=subprocess.PIPE):
         self.launches.write_text("")
         args = [arg for item in (paths or self.paths).items() for arg in item]
         return subprocess.run(
             [sys.executable, "-B", stages.__file__, *args, "--order", "ABBA"],
-            cwd=cwd, capture_output=True, text=True, timeout=5,
+            cwd=cwd, stdout=stdout, stderr=subprocess.PIPE, text=True, timeout=5,
         )
 
     def assert_failure(self, result, launches, *details):
@@ -377,6 +377,18 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
                 self.write_binary("B", suffix)
                 self.assert_failure(self.cli(), "AB", *details)
 
+    def test_closed_stdout_pipe_after_all_runs(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as stdout:
+            result = self.cli(stdout=stdout)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.launches.read_text(), "ABABBA")
+        self.assertEqual(result.stderr.count("stdout:"), 1)
+        self.assertEqual(result.stderr.splitlines()[-1], f"stdout: {os.strerror(errno.EPIPE)}")
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertNotIn("Exception ignored", result.stderr)
+
     def test_abba_with_symlinks_to_regular_files(self):
         links = {}
         for option, path in self.paths.items():
@@ -396,6 +408,7 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.launches.read_text(), "ABABBA")
         data = json.loads(result.stdout)
+        self.assertEqual(result.stdout, json.dumps(data, indent=2) + "\n")
         self.assertEqual(data["inputs"], [hashlib.sha256(b).hexdigest() for b in (b"left", b"right")])
         self.assertEqual(data["binaries"], {
             label: hashlib.sha256((self.root / label).read_bytes()).hexdigest() for label in "AB"

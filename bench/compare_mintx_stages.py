@@ -29,9 +29,9 @@ import threading
 import time
 
 if __package__:
-    from .mintx_metrics import _file_path, _regular_input_opener
+    from .mintx_metrics import _file_path, _regular_input_opener, print_report_stdout
 else:
-    from mintx_metrics import _file_path, _regular_input_opener
+    from mintx_metrics import _file_path, _regular_input_opener, print_report_stdout
 
 STAGES = ("build", "simplify", "compact", "inference")
 POLL_SECONDS = 0.05
@@ -237,7 +237,7 @@ def main(*, check_executables: bool = False):
                      _resolve_file(args.candidate, executable=check_executables),
                      _resolve_file(args.left), _resolve_file(args.right) if args.right else None,
                      args.threads, args.order)
-    print(json.dumps(result, indent=2))
+    print_report_stdout(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":
