@@ -41,6 +41,27 @@ fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     }
 }
 
+pub(crate) fn local_lineage(lineage: &str) -> Result<Option<&Path>> {
+    let path = Path::new(lineage);
+    let Some(mut meta) = entry_metadata(path)? else {
+        ensure!(
+            valid_name(lineage),
+            "invalid --lineage {lineage}: expected a local lineage directory, tar.gz, or versioned lineage name ending in _odb12 or _odb12.2"
+        );
+        return Ok(None);
+    };
+    if meta.is_symlink() {
+        meta = path
+            .metadata()
+            .with_context(|| format!("failed to resolve local lineage {lineage}"))?;
+    }
+    ensure!(
+        meta.is_dir() || meta.is_file(),
+        "expected a lineage directory or regular archive file at {lineage}"
+    );
+    Ok(Some(path))
+}
+
 pub fn ensure(
     lineage: &str,
     dir: Option<&Path>,
@@ -54,16 +75,10 @@ pub fn ensure(
     let root = resolve_db_root(dir)?;
     let cache = root.join("completeness").join(FORMAT);
     let locks = root.join("locks");
-    let local_hash = entry_metadata(local)?
-        .map(|_| fingerprint(local))
-        .transpose()?;
+    let local_hash = local_lineage(lineage)?.map(fingerprint).transpose()?;
     let key = if let Some(hash) = &local_hash {
         format!("local-{hash}")
     } else {
-        ensure!(
-            valid_name(lineage),
-            "expected a local lineage directory, tar.gz, or versioned lineage name ending in _odb12 or _odb12.2"
-        );
         lineage.to_owned()
     };
     let path = cache.join(format!("{key}.idx"));

@@ -42,6 +42,8 @@ mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa.gz \
 
 Supply `--lineage` and `--completeness-out` together. MinTx scores the final primary catalog in memory once and uses the same evidence for the selected subset. Without these options assembly skips marker scoring and lineage access. The index and evidence must fit alongside the assembly. They are released before optional quantification.
 
+After checking for output conflicts, `assemble` checks `--lineage` metadata before looking up public reads or creating a run cache. Local paths, including symlinks, must resolve to a directory or regular file. Only a valid versioned name with no local entry permits a managed lookup. Use `./embryophyta_odb12.2` to require a local path. MinTx checks lineage contents and loads the database later.
+
 Short and hybrid assemblies can report both sets. Hybrid estimates cover `-o` only, excluding the separate `--long-resolved` and `--long-combined` catalogs. Long-only assembly estimates the final consensus after any polishing and has no graph representatives. An empty catalog cannot be assessed.
 
 For public runs the [ENA nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) applies even with ORF passes disabled. Supply `--genetic-code ID` to override it or resolve conflicting run codes. Marker scoring does not require an ORF start.

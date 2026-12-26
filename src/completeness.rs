@@ -108,10 +108,7 @@ impl Database {
         settings: Settings,
     ) -> Result<Plan<'a>> {
         let root = crate::swissprot::resolve_db_root(self.db_dir.as_deref())?;
-        let path = Path::new(lineage);
-        let local = path.try_exists()?.then_some(path);
-        ensure!(local.is_some() || mintx_v3::completeness::valid_name(lineage),
-            "expected a local lineage directory, tar.gz, or versioned lineage name ending in _odb12 or _odb12.2");
+        let local = db::local_lineage(lineage)?;
         Ok(Plan {
             lineage,
             local,

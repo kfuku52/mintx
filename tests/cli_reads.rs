@@ -861,6 +861,21 @@ fn invalid_annotation_and_completeness_outputs_precede_read_resolution() {
 }
 
 #[test]
+fn lineage_preflight_preserves_output_and_flag_errors() {
+    let args = &["assemble", "-i", "ERR42", "--read-source", "ena"];
+    check_preflight_error(
+        args,
+        &["--lineage", "missing.tar.gz", "--completeness-out", "./out"],
+        "completeness-out path ./out aliases output out",
+    );
+    check_preflight_error(
+        args,
+        &["--lineage=missing", "--completeness-out=old", "--sra-lite"],
+        "--sra-lite cannot be combined with --read-source ena",
+    );
+}
+
+#[test]
 fn invalid_quant_threads_precede_read_resolution() {
     let flags = &["--transcripts", "dummy.fa", "-t", "0"];
     let message = "thread count must be positive";
@@ -1886,19 +1901,90 @@ mod sra {
         );
     }
 
+    #[test]
+    fn invalid_lineages_precede_public_read_resolution() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fs::write(dir.join("old"), b"keep groups").unwrap();
+        symlink("missing", dir.join("broken_odb12")).unwrap();
+        symlink("loop", dir.join("loop")).unwrap();
+        ok(Command::new("mkfifo")
+            .arg(dir.join("pipe"))
+            .output()
+            .unwrap());
+        symlink("pipe", dir.join("pipe_odb12")).unwrap();
+        for path in [
+            "missing.tar.gz",
+            "./absent_odb12",
+            "broken_odb12",
+            "loop",
+            "pipe",
+            "pipe_odb12",
+        ] {
+            check_local_failure(dir, &["--lineage", path, "--completeness-out", "old"], path);
+            assert_eq!(fs::read(dir.join("old")).unwrap(), b"keep groups");
+        }
+    }
+
+    #[test]
+    fn lineage_preflight_defers_content_and_database_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fs::create_dir(dir.join("source")).unwrap();
+        fs::write(dir.join("archive"), b"unread").unwrap();
+        symlink("source", dir.join("linked_odb12")).unwrap();
+        symlink("archive", dir.join("linked.tar.gz")).unwrap();
+        for path in [
+            "source",
+            "archive",
+            "linked_odb12",
+            "linked.tar.gz",
+            "absent_odb12",
+            "absent_odb12.2",
+        ] {
+            let out = mintx(dir, &["assemble", "--long", "ERR42", "-o", "out"])
+                .args(["--lineage", path, "--completeness-out", "summary"])
+                .args(["--db-dir", "db", "--no-auto-download-db"])
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains("MINTX_VDB_LIBRARY"),
+                "{path}: {err}"
+            );
+            assert!(!dir.join("db").exists());
+        }
+    }
+
     fn check_local_failure(dir: &Path, flags: &[&str], expected: &str) {
+        use std::time::{Duration, Instant};
+
         tool(dir, "curl", "echo unexpected > invoked; exit 1");
         fs::write(dir.join("out"), b"keep").unwrap();
         for input in [
             &["-i", "ERR42", "--read-source", "ena"][..],
             &["--long", "ERR42"],
         ] {
-            let out = mintx(dir, &["assemble"])
+            let mut child = mintx(dir, &["assemble"])
                 .args(input)
                 .args(["--sra-cache", "cache", "-o", "out"])
                 .args(flags)
-                .output()
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
                 .unwrap();
+            // A preflight regression must not hang the test opening a FIFO.
+            let start = Instant::now();
+            while child.try_wait().unwrap().is_none() {
+                if start.elapsed() > Duration::from_secs(10) {
+                    child.kill().unwrap();
+                    child.wait().unwrap();
+                    panic!("assemble blocked on {input:?} {flags:?}");
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let out = child.wait_with_output().unwrap();
             let err = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success() && err.contains(expected), "{out:?}");
             assert!(!err.contains("MINTX_VDB_LIBRARY"), "{err}");

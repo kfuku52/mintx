@@ -649,6 +649,11 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         }
         _ => {}
     }
+    if matches!(short, Some(ReadPlan::Public(..))) || matches!(long, Some(ReadPlan::Public(..))) {
+        if let Some(lineage) = &args.lineage {
+            crate::db::local_lineage(lineage)?;
+        }
+    }
     let long = long.map(|plan| plan.resolve(download)).transpose()?;
     let short = short.map(|plan| plan.resolve(download)).transpose()?;
     let short_code = short.as_ref().and_then(|r| r.genetic_code);
