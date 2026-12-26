@@ -213,8 +213,36 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             self.assertEqual(item["candidate_sum"], "1")
             self.assertEqual(item["summary_filters"], "")
 
+    def test_group_by_rejects_equals_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text(
+                "compare_variant\tseed\ttag\ttag=kind\tcount\n"
+                "base\t1\tother\tblue\t0\n"
+                "guarded\t1\tother\tblue\t1\n"
+            )
+            for options, existing in (
+                (("--group-by", "tag=kind"), False),
+                (("--group-by", "tag", "--group-by=tag=kind"), True),
+            ):
+                with self.subTest(options=options):
+                    if existing:
+                        out.write_bytes(b"keep me")
+                    result = run_summary(summary, out, *COUNT_GATE, *options)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("argument --group-by:", result.stderr)
+                    self.assertIn("tag=kind", result.stderr)
+                    if existing:
+                        self.assertEqual(out.read_bytes(), b"keep me")
+                    else:
+                        self.assertFalse(out.exists())
+
     def test_summary_filters_round_trip(self) -> None:
-        tags = ["two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]"]
+        tags = [
+            "two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]",
+            "kind=blue", " kind='blue' ",
+        ]
         with tempfile.TemporaryDirectory() as tmp:
             summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
             write_tsv(
@@ -222,6 +250,7 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                 [
                     {
                         "tag": tag,
+                        "tag=kind": "blue",
                         "other key": "Y",
                         "compare_variant": variant,
                         "seed": "1",
@@ -232,7 +261,8 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                 ],
             )
             result = run_summary(
-                summary, out, *COUNT_GATE, "--group-by", "tag", "--group-by", "other key"
+                summary, out, *COUNT_GATE, "--group-by", "tag", "--group-by", "other key",
+                "--pair-key", "tag=kind",
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             groups = read_tsv(out)
