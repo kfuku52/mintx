@@ -154,7 +154,8 @@ class Snapshot:
         self.label = label
         self.path = path
         self.rows = rows
-        self.by_tool = summarize_by_tool(rows, str(path))
+        self._rows_by_tool = _group_by_tool(rows)
+        self.by_tool = _summarize_groups(self._rows_by_tool, str(path))
 
 
 def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
@@ -173,14 +174,24 @@ def read_snapshot(spec: str | tuple[str, Path]) -> Snapshot:
 
 
 def summarize_by_tool(rows: list[dict[str, str]], source_path: str) -> dict[str, dict[str, object]]:
+    return _summarize_groups(_group_by_tool(rows), source_path)
+
+
+def _group_by_tool(rows: list[dict[str, str]]) -> dict[str, list[dict[str, str]]]:
     grouped: dict[str, list[dict[str, str]]] = {}
     for row in rows:
-        label = tool_label(row)
-        if label:
-            grouped.setdefault(label, []).append(row)
+        grouped.setdefault(tool_label(row), []).append(row)
+    return grouped
 
+
+def _summarize_groups(
+    grouped: dict[str, list[dict[str, str]]], source_path: str
+) -> dict[str, dict[str, object]]:
     out: dict[str, dict[str, object]] = {}
     for label, tool_rows in grouped.items():
+        # An explicitly requested empty label has metrics but no summary.
+        if not label:
+            continue
         summary: dict[str, object] = {
             "tool_label": label,
             "tool": first_nonempty(tool_rows, "tool"),
@@ -319,8 +330,7 @@ def source_paths(
 def snapshot_metric(snapshot: Snapshot, tool: str, metric: str) -> float | None:
     values = [
         value
-        for row in snapshot.rows
-        if tool_label(row) == tool
+        for row in snapshot._rows_by_tool.get(tool, ())
         for value in [metric_value(row, metric)]
         if value is not None
     ]

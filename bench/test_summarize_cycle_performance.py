@@ -12,6 +12,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import summarize_cycle_performance as cycle
+else:
+    import summarize_cycle_performance as cycle
+
 
 SCRIPT = Path(__file__).with_name("summarize_cycle_performance.py")
 CLI_TIMEOUT = 5
@@ -66,6 +71,56 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             self.assertEqual(first["current_groups"], "2")
             self.assertEqual(first["current_seconds"], "2")
             self.assertEqual((second["tool_label"], second["tool"]), ("alias", "B"))
+
+    def test_interleaved_tools_keep_distinct_summaries_and_metric_values(self) -> None:
+        rows = [
+            {"tool_label": "A", "report_x": "nan", "mean_report_x": "2", "x": "99", "source_paths": "z,b"},
+            {"tool_label": "B", "tool": "A", "report_x": "100", "seconds": "7"},
+            {"tool_label": "", "tool": "A", "report_x": "inf", "x_mean": "4", "_source_path": "b"},
+            {"tool": "A", "report_x": "-inf", "seconds": "invalid"},
+        ]
+        snapshot = cycle.Snapshot("now", Path("now.tsv"), rows)
+        self.assertEqual(cycle.summarize_by_tool(rows, "now.tsv"), snapshot.by_tool)
+        self.assertEqual(
+            snapshot.by_tool["A"],
+            {"tool_label": "A", "tool": "A", "groups": 3, "source_paths": ["b", "now.tsv", "z"]},
+        )
+        self.assertEqual(cycle.snapshot_metric(snapshot, "A", "report_x"), 3)
+        self.assertEqual(cycle.snapshot_metric(snapshot, "B", "report_x"), 100)
+        self.assertIsNone(cycle.snapshot_metric(snapshot, "A", "seconds"))
+        self.assertIsNone(cycle.snapshot_metric(snapshot, "missing", "report_x"))
+
+        rows[0]["mean_report_x"] = "8"
+        self.assertEqual(cycle.snapshot_metric(snapshot, "A", "report_x"), 6)
+
+    def test_explicit_empty_tool_label_has_metrics_but_no_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "snapshot.tsv"
+            source.write_text(
+                "tool_label\ttool\tseconds\t_source_path\n"
+                "\t\t2\tignored\n"
+                "\tA\t100\tother\n"
+                "\t\t4\tignored\n"
+            )
+            out = root / "report.tsv"
+            md = root / "report.md"
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT), "--snapshot", f"only={source}",
+                    "--tool-label", "", "--tool-label", "missing",
+                    "--out", str(out), "--markdown-out", str(md),
+                ],
+                check=True, capture_output=True, timeout=CLI_TIMEOUT,
+            )
+            empty, missing = read_tsv(out)
+            self.assertEqual((empty["tool_label"], empty["tool"], empty["source_paths"]), ("", "", ""))
+            self.assertEqual((empty["current_groups"], empty["current_seconds"]), ("0", "3"))
+            self.assertEqual((missing["current_groups"], missing["current_seconds"]), ("0", ""))
+            self.assertEqual(
+                md.read_text().splitlines()[2:],
+                ["|  | seconds | 3s |  | 3s |  | 0 |", "| missing | seconds |  |  |  |  |  |"],
+            )
 
     def test_rejects_invalid_snapshots_before_writing_either_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
