@@ -153,12 +153,33 @@ def fetch_ena_metadata(accession: str, timeout: int) -> tuple[dict[str, str], st
     }
     url = "https://www.ebi.ac.uk/ena/portal/api/filereport?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=timeout) as response:
-        rows = json.loads(response.read().decode())
+        try:
+            rows = json.loads(response.read().decode())
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"{accession}: invalid ENA read_run JSON: {exc}") from exc
+    if not isinstance(rows, list):
+        raise SystemExit(f"{accession}: expected a list of ENA read_run rows")
     if not rows:
         raise SystemExit(f"{accession}: no ENA read_run metadata found")
-    if len(rows) > 1:
-        rows = [row for row in rows if row.get("run_accession") == accession] or rows
-    return rows[0], url
+
+    matches = []
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            raise SystemExit(f"{accession}: ENA row {index} must be an object")
+        run = row.get("run_accession")
+        if not isinstance(run, str) or not run.strip():
+            raise SystemExit(f"{accession}: ENA row {index} has missing or invalid run_accession")
+        for field in ("library_strategy", "library_layout", "fastq_ftp", "scientific_name"):
+            if field in row and not isinstance(row[field], str):
+                raise SystemExit(f"{accession}: ENA row {index} field {field} must be a string")
+        if run == accession:
+            matches.append(row)
+    if not matches:
+        first = rows[0]["run_accession"]
+        raise SystemExit(f"{accession}: no exact ENA run_accession match (first result {first!r})")
+    if len(matches) > 1:
+        raise SystemExit(f"{accession}: ambiguous ENA response, {len(matches)} matching run_accession rows")
+    return matches[0], url
 
 
 def validate_metadata(metadata: dict[str, str]) -> None:
@@ -235,6 +256,8 @@ def subset_paired_fastq(
             left_handle.writelines(left_record)
             right_handle.writelines(right_record)
             pairs += 1
+    if not pairs:
+        raise RuntimeError("empty paired FASTQ subset: no read pairs found")
     return pairs
 
 
@@ -256,10 +279,20 @@ def read_fastq_record(handle) -> list[str] | None:
     first = handle.readline()
     if not first:
         return None
-    rest = [handle.readline() for _ in range(3)]
-    if any(line == "" for line in rest):
+    sequence, separator, quality = (handle.readline() for _ in range(3))
+    if not sequence or not separator or not quality:
         raise RuntimeError("truncated FASTQ record")
-    return [first, *rest]
+    if not first.startswith("@"):
+        raise RuntimeError("FASTQ header must start with @")
+    if len(first) < 2 or first[1].isspace() or not read_core_name(first):
+        raise RuntimeError("empty FASTQ read name")
+    if not separator.startswith("+"):
+        raise RuntimeError("FASTQ separator must start with +")
+    if sequence.isspace():
+        raise RuntimeError("empty FASTQ sequence")
+    if len(sequence.rstrip("\r\n")) != len(quality.rstrip("\r\n")):
+        raise RuntimeError("FASTQ sequence and quality lengths differ")
+    return [first, sequence, separator, quality]
 
 
 def read_core_name(header: str) -> str:
