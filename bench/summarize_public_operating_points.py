@@ -11,6 +11,7 @@ import sys
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 if __package__:
     from .mintx_metrics import output_conflict, write_report_tsv
@@ -176,6 +177,13 @@ EPSILON = 1e-12
 Identity = tuple[str, ...]
 InputRow = tuple[Identity, Path, dict[str, str]]
 Groups = dict[Identity, list[dict[str, str]]]
+MetricPairs = dict[str, float | None]
+PairRank = tuple[int, int, float, float, str]
+
+
+class RankedPair(NamedTuple):
+    row: dict[str, str]
+    rank: PairRank
 
 
 def main() -> int:
@@ -334,12 +342,12 @@ def summarize_pairs(
     include_baseline: bool,
     top_per_group: int,
 ) -> list[dict[str, str]]:
-    out: list[dict[str, str]] = []
+    out: list[RankedPair] = []
     for identity_rows in by_identity.values():
         baseline = select_baseline(identity_rows, baseline_label)
         if baseline is None:
             continue
-        candidates: list[dict[str, str]] = []
+        candidates: list[RankedPair] = []
         for row in identity_rows:
             if row_status(row) != "ok":
                 continue
@@ -347,14 +355,14 @@ def summarize_pairs(
                 continue
             if candidate_tools and row.get("tool", "") not in candidate_tools:
                 continue
-            candidates.append(pair_row(row, baseline))
-        candidates.sort(key=pair_rank_key)
+            candidates.append(ranked_pair(row, baseline))
+        candidates.sort(key=lambda pair: pair.rank)
         if top_per_group > 0:
             candidates = candidates[:top_per_group]
         out.extend(candidates)
         if include_baseline:
-            out.append(pair_row(baseline, baseline))
-    return sorted(out, key=global_rank_key)
+            out.append(ranked_pair(baseline, baseline))
+    return [pair.row for pair in sorted(out, key=global_rank_key)]
 
 
 def select_baseline(rows: list[dict[str, str]], baseline_label: str) -> dict[str, str] | None:
@@ -366,7 +374,7 @@ def baseline_match(row: dict[str, str], baseline_label: str) -> bool:
     return tool_label(row) == baseline_label or row.get("tool", "") == baseline_label
 
 
-def pair_row(row: dict[str, str], baseline: dict[str, str]) -> dict[str, str]:
+def ranked_pair(row: dict[str, str], baseline: dict[str, str]) -> RankedPair:
     out: dict[str, str] = {
         "dataset": row.get("dataset", ""),
         "accession": row.get("accession", ""),
@@ -387,47 +395,45 @@ def pair_row(row: dict[str, str], baseline: dict[str, str]) -> dict[str, str]:
     for field in PROVENANCE_FIELDS:
         out[field] = first_metric_or_raw(row, field)
         out[f"baseline_{field}"] = first_metric_or_raw(baseline, field)
-    add_metric_pairs(out, row, baseline)
-    add_flags(out)
-    return out
+    metrics = metric_pairs(row, baseline)
+    rank = add_flags_and_rank(out, metrics)
+    out.update({name: format_number(value) for name, value in metrics.items()})
+    return RankedPair(out, rank)
 
 
-def add_metric_pairs(out: dict[str, str], row: dict[str, str], baseline: dict[str, str]) -> None:
+def metric_pairs(row: dict[str, str], baseline: dict[str, str]) -> MetricPairs:
+    out: MetricPairs = {}
     for metric in METRICS:
         value = metric_value(row, metric)
         base = metric_value(baseline, metric)
-        out[f"{metric}_mean"] = format_number(value) if value is not None else ""
-        out[f"baseline_{metric}_mean"] = format_number(base) if base is not None else ""
+        out[f"{metric}_mean"] = value
+        out[f"baseline_{metric}_mean"] = base
         if metric == "remap_overall_alignment_rate":
-            out["remap_delta_vs_baseline"] = (
-                format_number(value - base) if value is not None and base is not None else ""
-            )
+            out["remap_delta_vs_baseline"] = difference(value, base)
             out["remap_ratio_to_baseline"] = ratio(value, base)
         elif metric in {"remap_per_assembly_mbase", "remap_per_nonredundant_mbase"}:
-            out[f"{metric}_delta_vs_baseline"] = (
-                format_number(value - base) if value is not None and base is not None else ""
-            )
+            out[f"{metric}_delta_vs_baseline"] = difference(value, base)
             out[f"{metric}_ratio_to_baseline"] = ratio(value, base)
         elif metric == "seconds":
             out["seconds_ratio_to_baseline"] = ratio(value, base)
             out["speedup_vs_baseline"] = ratio(base, value)
         elif metric == "peak_rss_bytes":
-            out["peak_rss_ratio_to_baseline"] = ratio(value, base)
-            out["rss_reduction_fraction"] = (
-                format_number(1.0 - value / base)
-                if value is not None and base not in (None, 0.0)
-                else ""
-            )
+            rss_ratio = ratio(value, base)
+            out["peak_rss_ratio_to_baseline"] = rss_ratio
+            out["rss_reduction_fraction"] = difference(1.0, rss_ratio)
         elif metric in {"assembly_bases", "assembly_nonredundant_bases"}:
             out[f"{metric}_ratio_to_baseline"] = ratio(value, base)
+    return out
 
 
-def add_flags(out: dict[str, str]) -> None:
-    remap = compare_delta(out.get("remap_delta_vs_baseline"), "higher")
-    density = compare_delta(out.get("remap_per_assembly_mbase_delta_vs_baseline"), "higher")
-    speed = compare_ratio(out.get("seconds_ratio_to_baseline"), "lower")
-    rss = compare_ratio(out.get("peak_rss_ratio_to_baseline"), "lower")
-    smaller = compare_ratio(out.get("assembly_bases_ratio_to_baseline"), "lower")
+def add_flags_and_rank(out: dict[str, str], metrics: MetricPairs) -> PairRank:
+    remap_delta = metrics["remap_delta_vs_baseline"]
+    density_delta = metrics["remap_per_assembly_mbase_delta_vs_baseline"]
+    remap = compare_delta(remap_delta, "higher")
+    density = compare_delta(density_delta, "higher")
+    speed = compare_ratio(metrics["seconds_ratio_to_baseline"], "lower")
+    rss = compare_ratio(metrics["peak_rss_ratio_to_baseline"], "lower")
+    smaller = compare_ratio(metrics["assembly_bases_ratio_to_baseline"], "lower")
     checks = [
         ("remap_ge_baseline", remap),
         ("remap_density_ge_baseline", density),
@@ -438,8 +444,17 @@ def add_flags(out: dict[str, str]) -> None:
     for name, value in checks:
         out[name] = bool_text(value)
     core = [remap, density, speed, rss]
-    out["core_win_count"] = str(sum(1 for value in core if value is True))
-    out["all_core_win"] = bool_text(all(value is True for value in core))
+    core_count = sum(1 for value in core if value is True)
+    all_core = core_count == len(core)
+    out["core_win_count"] = str(core_count)
+    out["all_core_win"] = bool_text(all_core)
+    return (
+        0 if all_core else 1,
+        -core_count,
+        descending_delta_key(density_delta),
+        descending_delta_key(remap_delta),
+        out["tool_label"],
+    )
 
 
 def row_status(row: dict[str, str]) -> str:
@@ -492,28 +507,34 @@ def parse_float(value: object | None) -> float | None:
     return parsed if math.isfinite(parsed) else None
 
 
-def ratio(numerator: float | None, denominator: float | None) -> str:
+def ratio(numerator: float | None, denominator: float | None) -> float | None:
     if numerator is None or denominator in (None, 0.0):
-        return ""
-    return format_number(numerator / denominator)
+        return None
+    value = numerator / denominator
+    return value if math.isfinite(value) else None
 
 
-def compare_delta(value: str | None, direction: str) -> bool | None:
-    parsed = parse_float(value)
-    if parsed is None:
+def difference(value: float | None, base: float | None) -> float | None:
+    if value is None or base is None:
+        return None
+    delta = value - base
+    return delta if math.isfinite(delta) else None
+
+
+def compare_delta(value: float | None, direction: str) -> bool | None:
+    if value is None:
         return None
     if direction == "higher":
-        return parsed >= -EPSILON
-    return parsed <= EPSILON
+        return value >= -EPSILON
+    return value <= EPSILON
 
 
-def compare_ratio(value: str | None, direction: str) -> bool | None:
-    parsed = parse_float(value)
-    if parsed is None:
+def compare_ratio(value: float | None, direction: str) -> bool | None:
+    if value is None:
         return None
     if direction == "lower":
-        return parsed <= 1.0 + EPSILON
-    return parsed >= 1.0 - EPSILON
+        return value <= 1.0 + EPSILON
+    return value >= 1.0 - EPSILON
 
 
 def bool_text(value: bool | None) -> str:
@@ -553,30 +574,19 @@ def core_win_failures(rows: list[dict[str, str]]) -> list[str]:
     return failures
 
 
-def descending_delta_key(value: str | None) -> float:
-    delta = parse_float(value)
-    return -delta if delta is not None else math.inf
+def descending_delta_key(value: float | None) -> float:
+    return -value if value is not None else math.inf
 
 
-PairRank = tuple[int, int, float, float, str]
-
-
-def pair_rank_key(row: dict[str, str]) -> PairRank:
-    all_core = 0 if row.get("all_core_win") == "true" else 1
-    core_count = -(int(row.get("core_win_count") or 0))
-    remap_density_delta = descending_delta_key(row.get("remap_per_assembly_mbase_delta_vs_baseline"))
-    remap_delta = descending_delta_key(row.get("remap_delta_vs_baseline"))
-    return (all_core, core_count, remap_density_delta, remap_delta, row.get("tool_label", ""))
-
-
-def global_rank_key(row: dict[str, str]) -> tuple[str, str, bool, PairRank | tuple[()]]:
+def global_rank_key(pair: RankedPair) -> tuple[str, str, bool, PairRank | tuple[()]]:
+    row = pair.row
     baseline = is_baseline_pair(row)
-    rank = () if baseline else pair_rank_key(row)
+    rank = () if baseline else pair.rank
     return (row.get("dataset", ""), row.get("accession", ""), baseline, rank)
 
 
-def format_number(value: float) -> str:
-    return f"{value:.12g}"
+def format_number(value: float | None) -> str:
+    return f"{value:.12g}" if value is not None else ""
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
