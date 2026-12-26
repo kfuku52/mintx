@@ -48,6 +48,8 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertIn("Summary mode", help_text)
             self.assertIn("Files pair in order by default", help_text)
             self.assertIn("--summary-key and --summary-label cannot be used together", help_text)
+            self.assertIn("use the literal header even if its cell is empty", help_text)
+            self.assertIn("prefer eval_KEY or report_KEY over KEY", help_text)
             self.assertEqual(help_text.count("requires --summary-filter-groups"), 3)
 
     def assert_selection_error(self, args: tuple[str, ...], *diagnostics: str) -> None:
@@ -392,6 +394,60 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     root, "new.tsv", actual, status, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
                 )
 
+    def test_summary_metric_values_respect_source_and_header_order(self) -> None:
+        for source, other in (("eval", "report"), ("report", "eval")):
+            key = f"{source}_score"
+            other_key = f"{other}_score"
+            for literal in ("4", ""):
+                row = {
+                    "score": "1", key: literal, f"{source}_{key}": "0",
+                    other_key: "2", f"{source}_{other_key}": "3",
+                    f"{source}_{source}_only": "5", "plain": "6",
+                }
+                for reverse in (False, True):
+                    with self.subTest(source=source, literal=literal, reverse=reverse):
+                        headers = dict(reversed(row.items())) if reverse else row
+                        values = deltas.summary_metric_values(headers, source)
+                        self.assertEqual(values[key], literal)
+                        self.assertEqual(values["score"], literal)
+                        self.assertEqual(values[f"{source}_{key}"], "0")
+                        self.assertEqual(values[other_key], "3")
+                        self.assertEqual(values[f"{source}_only"], "5")
+                        self.assertNotIn("only", values)
+                        self.assertEqual(values["plain"], "6")
+
+    def test_summary_numeric_and_exact_gates_use_literal_qualified_headers(self) -> None:
+        for literal, doubled, expected, numeric_status, exact_status in (
+            ("4", "0", "4", "ok", "ok"),
+            ("0", "4", "4", "failed", "failed"),
+            ("", "4", "", "missing", "ok"),
+        ):
+            with self.subTest(literal=literal), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                candidate = {
+                    "score": "1", "eval_score": literal, "eval_eval_score": doubled,
+                    "report_report_score": doubled, "report_score": literal,
+                }
+                write_summary_tsv(root / "base.tsv", [dict.fromkeys(candidate, "0")])
+                write_summary_tsv(root / "new.tsv", [candidate])
+                result = self.invoke_cli(
+                    root, *SUMMARY_ARGS, "--eval-metric", "score", "--report-metric", "score",
+                    "--require-aggregate-eval-sum-delta", "eval_score>=2",
+                    "--require-new-report-sum", "report_score>=2",
+                    "--require-new-report", f"report_score={expected}",
+                    "--require-aggregate-summary-sum-delta", "score<=1",
+                )
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(result.returncode, 0 if numeric_status == "ok" else 1)
+                rows = list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+                gates = {r["row_type"]: r for r in rows if r["row_type"].endswith("_requirement")}
+                self.assertEqual(gates["aggregate_eval_sum_delta_requirement"]["status"], numeric_status)
+                self.assertEqual(gates["new_report_sum_requirement"]["status"], numeric_status)
+                exact = gates["new_report_requirement"]
+                self.assertEqual((exact["new"], exact["status"]), (literal, exact_status))
+                raw = gates["aggregate_summary_sum_delta_requirement"]
+                self.assertEqual((raw["new"], raw["status"]), ("1", "ok"))
+
     def test_headerless_numeric_metrics_and_legacy_headers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -566,6 +622,35 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             (gate,) = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
             self.assertEqual((gate["seed"], gate["new"], gate["status"]), ("a=X,b=Y", "1", "failed"))
             self.assertEqual(gate["note"], "min_new_sum=5;base_seen=1;new_seen=1;expected=1")
+
+    def test_compare_group_replays_qualified_metrics_on_the_same_panel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_summary_tsv(root / "panel.tsv", [
+                {"compare_variant": "base", "id": "1", "score": "0", "eval_score": "0",
+                 "eval_eval_score": "0", "report_score": "0", "report_report_score": "0"},
+                {"compare_variant": "new", "id": "1", "score": "1", "eval_score": "4",
+                 "eval_eval_score": "0", "report_score": "5", "report_report_score": "0"},
+            ])
+            producer = subprocess.run(
+                [sys.executable, SCRIPT.with_name("summarize_compare_variant_delta_groups.py"),
+                 "--summary", "panel.tsv", "--baseline-variant", "base", "--candidate-variant", "new",
+                 "--pair-key", "id", "--group-by", "id", "--require-eval-sum-delta", "eval_score>=2",
+                 "--require-report-sum", "report_score>=2", "--require-passing-group", "--out", "groups.tsv"],
+                cwd=root, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(producer.returncode, 0, producer.stderr)
+            result = self.invoke_cli(
+                root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                "--base-summary-filter", "compare_variant=base", "--new-summary-filter", "compare_variant=new",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = csv.DictReader(io.StringIO(result.stdout), delimiter="\t")
+            self.assertCountEqual(
+                [(r["metric"], r["new"], r["status"]) for r in rows if r["row_type"].endswith("_requirement")],
+                [("eval_score", "4", "ok"), ("report_score", "5", "ok")],
+            )
 
     def test_compare_group_thresholds_survive_replay(self) -> None:
         def panel_row(variant: str, value: str) -> dict[str, str]:
