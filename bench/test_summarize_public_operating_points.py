@@ -298,6 +298,76 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             self.assertEqual(rows[0]["tool_label"], "mintx_adaptive:d067136_density")
             self.assertEqual(rows[0]["all_core_win"], "true")
 
+    def test_top_per_group_prefers_zero_to_negative_deltas(self) -> None:
+        # Faster candidates trade one metric win for speed, keeping three core wins.
+        rows = [
+            public_row("remap", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+            public_row("remap", "mintx", "a_loss", "9", "90", "500", "0.4", "1"),
+            public_row("remap", "mintx", "z_match", "11", "90", "500", "0.5", "1"),
+            public_row("density", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+            public_row("density", "mintx", "a_loss", "9", "90", "500", "0.6", "0.9"),
+            public_row("density", "mintx", "z_match", "11", "90", "500", "0.5", "1"),
+        ]
+        for row in rows:
+            row["dataset"] = "panel"
+
+        selected = run_summary(rows, "--top-per-group", "1")
+        self.assertEqual(
+            [(row["accession"], row["tool_label"]) for row in selected],
+            [("density", "z_match"), ("remap", "z_match")],
+        )
+
+    def test_full_output_breaks_core_ties_by_density_then_remap_then_label(self) -> None:
+        rows = run_summary(
+            [
+                public_row("D", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+                public_row("D", "mintx", "fewer_wins", "11", "110", "500", "0.9", "2"),
+                public_row("D", "mintx", "blank_density", "9", "90", "500", "0.8", ""),
+                public_row("D", "mintx", "density_loss", "9", "90", "500", "0.7", "0.9"),
+                public_row("D", "mintx", "blank_remap", "9", "90", "500", "", "1"),
+                public_row("D", "mintx", "infinite_remap", "9", "90", "500", "inf", "1"),
+                public_row("D", "mintx", "remap_loss", "9", "90", "500", "0.4", "1"),
+                public_row("D", "mintx", "match_b", "11", "90", "500", "0.5", "1"),
+                public_row("D", "mintx", "match_a", "11", "90", "500", "0.5", "1"),
+                public_row("D", "mintx", "remap_gain", "11", "90", "500", "0.6", "1"),
+            ]
+        )
+        self.assertEqual(
+            [
+                (
+                    row["tool_label"],
+                    row["core_win_count"],
+                    row["remap_per_assembly_mbase_delta_vs_baseline"],
+                    row["remap_delta_vs_baseline"],
+                )
+                for row in rows
+            ],
+            [
+                ("remap_gain", "3", "0", "0.1"),
+                ("match_a", "3", "0", "0"),
+                ("match_b", "3", "0", "0"),
+                ("remap_loss", "3", "0", "-0.1"),
+                ("blank_remap", "3", "0", ""),
+                ("infinite_remap", "3", "0", ""),
+                ("density_loss", "3", "-0.1", "0.2"),
+                ("blank_density", "3", "", "0.3"),
+                ("fewer_wins", "2", "1", "0.4"),
+            ],
+        )
+
+
+def run_summary(rows: list[dict[str, str]], *args: str) -> list[dict[str, str]]:
+    with tempfile.TemporaryDirectory() as tmp:
+        summary = Path(tmp) / "public.tsv"
+        out = Path(tmp) / "deltas.tsv"
+        write_tsv(summary, rows)
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out), *args],
+            check=True,
+            stdout=subprocess.PIPE,
+        )
+        return read_tsv(out)
+
 
 def public_row(
     dataset: str,

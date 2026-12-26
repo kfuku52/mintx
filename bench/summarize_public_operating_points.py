@@ -197,7 +197,11 @@ def main() -> int:
         "--top-per-group",
         type=int,
         default=0,
-        help="emit only the best N candidates per matched group; 0 keeps all",
+        help=(
+            "emit the best N candidates per matched group (0 keeps all). "
+            "Rank by all_core_win, core_win_count, remap density delta, then remap delta "
+            "(all descending, missing or nonfinite deltas last), then tool_label ascending"
+        ),
     )
     parser.add_argument(
         "--include-baseline",
@@ -500,23 +504,21 @@ def core_win_failures(rows: list[dict[str, str]]) -> list[str]:
     return failures
 
 
+def descending_delta_key(value: str | None) -> float:
+    delta = parse_float(value)
+    return -delta if delta is not None else math.inf
+
+
 def pair_rank_key(row: dict[str, str]) -> tuple[int, int, float, float, str]:
     all_core = 0 if row.get("all_core_win") == "true" else 1
     core_count = -(int(row.get("core_win_count") or 0))
-    remap_density_delta = -(parse_float(row.get("remap_per_assembly_mbase_delta_vs_baseline")) or -math.inf)
-    remap_delta = -(parse_float(row.get("remap_delta_vs_baseline")) or -math.inf)
+    remap_density_delta = descending_delta_key(row.get("remap_per_assembly_mbase_delta_vs_baseline"))
+    remap_delta = descending_delta_key(row.get("remap_delta_vs_baseline"))
     return (all_core, core_count, remap_density_delta, remap_delta, row.get("tool_label", ""))
 
 
-def global_rank_key(row: dict[str, str]) -> tuple[str, str, int, int, float, str]:
-    return (
-        row.get("dataset", ""),
-        row.get("accession", ""),
-        0 if row.get("all_core_win") == "true" else 1,
-        -(int(row.get("core_win_count") or 0)),
-        -(parse_float(row.get("remap_per_assembly_mbase_delta_vs_baseline")) or -math.inf),
-        row.get("tool_label", ""),
-    )
+def global_rank_key(row: dict[str, str]) -> tuple[str, str, int, int, float, float, str]:
+    return (row.get("dataset", ""), row.get("accession", ""), *pair_rank_key(row))
 
 
 def format_number(value: float) -> str:
