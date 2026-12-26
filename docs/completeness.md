@@ -141,6 +141,22 @@ The factor is an empirical approximation. It assumes that a profile's published 
 
 This is a fast heuristic. Divergence, very short coding regions, stops, large indels and repetitive sequence can hide matches. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
 
+## Completeness across full assemblies
+
+The scatter plot shows one point per full MinTx transcript assembly in the [evidence table](evidence/completeness_pairs.tsv) (16 runs, 14 species). [Phase 1](phase1_completeness.md) contributed 12 runs (8 eukaryotic species and 4 bacteria, 5 million read pairs each, assembler 0.3.11). Four existing [hold runs](selection_recovery.md#four-hold-runs) used assembler 0.7.0 (3 Arabidopsis, 1 Drosophila).
+
+The MinTx 0.7.2 native estimator and official BUSCO 6.0.0 (offline transcriptome mode) rescored each FASTA using the same lineage release and genetic code (6 for Tetrahymena).
+
+![Complete marker percentages by run](assets/completeness_comparison.svg)
+
+Separate panels show `eukaryota_odb12.2` (125 markers) and `bacteria_odb12` (116). Each run counts equally toward the mean signed difference (MinTx minus BUSCO) and mean absolute error in percentage points for complete markers (C = S + D). Arabidopsis suffixes show the final digits of run IDs. The overlapping Bacillus and Streptomyces coelicolor points tie exactly.
+
+Generate PNG, SVG and PDF from the repository root with Matplotlib and NumPy.
+
+```sh
+python3 -B bench/plot_completeness.py --input docs/evidence/completeness_pairs.tsv --out comparison
+```
+
 ## The v2 marker estimator and BUSCO on DRR186133
 
 MinTx `98cca69e` assembled 100,000,000 reads from Arabidopsis run DRR186133 (50 million pairs, 2 × 150 bp). The table compares the v2 marker estimator in MinTx 0.4.4 (v3 assembler, commit `93f0630b`) with official BUSCO 6.0.0 in transcriptome mode. Both used `embryophyta_odb12.2` dated 2026-05-13 and translation table 1. Exact agreement counts identical S/D/F/M calls by marker ID across all 1,658 markers.
