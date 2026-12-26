@@ -8,11 +8,16 @@ import math
 import statistics
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Optional
 
 if __package__:
     from . import mintx_metrics
 else:
     import mintx_metrics
+
+
+MetricStats = dict[str, Optional[float]]
+RankKey = tuple[int, str, int, float, float, str]
 
 
 IDENTITY_COLUMNS = [
@@ -521,6 +526,7 @@ def summarize_variants(
     for group in group_rows:
         by_tool_variant.setdefault((group["tool"], group["compare_variant"]), []).append(group)
 
+    ranks: dict[tuple[str, str], RankKey] = {}
     out_rows = [
         summarize_tool_variant(
             tool,
@@ -531,10 +537,11 @@ def summarize_variants(
             metrics,
             quality_metric,
             args,
+            ranks=ranks,
         )
         for (tool, variant), groups in by_tool_variant.items()
     ]
-    out_rows = sorted(out_rows, key=lambda row: rank_key(row, args))
+    out_rows.sort(key=lambda row: ranks[(row["tool"], row["compare_variant"])])
     annotate_selection(out_rows)
     return out_rows
 
@@ -577,6 +584,8 @@ def summarize_tool_variant(
     metrics: list[str],
     quality_metric: str,
     args: argparse.Namespace,
+    *,
+    ranks: dict[tuple[str, str], RankKey] | None = None,
 ) -> dict[str, str]:
     ok_groups = [group for group in groups if group.get("status") == "ok"]
     paired = [
@@ -607,22 +616,28 @@ def summarize_tool_variant(
         "missing_variant_groups": str(missing_variant_groups),
         "source_paths": ",".join(sorted({path for group in groups for path in group.get("_source_paths", [])})),
     }
+    stats: MetricStats = {}
     delta_counts: dict[str, int] = {}
     ratio_counts: dict[str, int] = {}
     for metric in metrics:
         delta_counts[metric], ratio_counts[metric] = add_metric_summary(
-            row, metric, ok_groups, paired
+            stats, metric, ok_groups, paired
         )
-    add_selection_metric_summary(row, args)
+    add_selection_metric_summary(stats, args)
     add_required_report_sums(
         row,
         ok_groups,
         report_sum_requirements_for_variant(args, variant),
         is_baseline=variant == args.baseline_variant,
     )
-    reasons = threshold_reasons(row, quality_metric, args, delta_counts, ratio_counts)
+    reasons = threshold_reasons(row, stats, quality_metric, args, delta_counts, ratio_counts)
     row["passes_thresholds"] = str(not reasons).lower()
     row["selection_reason"] = ",".join(reasons)
+    # Keep the full-precision sort key separate from the string-valued summary row.
+    if ranks is not None:
+        ranks[(tool, variant)] = rank_key(row, stats)
+    for key, value in stats.items():
+        row[key] = "" if value is None else format_number(value)
     return row
 
 
@@ -646,7 +661,7 @@ def report_sum_requirements_for_variant(
 
 
 def add_metric_summary(
-    row: dict[str, str],
+    stats: MetricStats,
     metric: str,
     groups: list[dict[str, object]],
     paired: list[tuple[dict[str, object], dict[str, object]]],
@@ -659,8 +674,8 @@ def add_metric_summary(
         if metric in group and metric in baseline_group
     ]
     deltas = [value - reference for value, reference in pairs]
-    add_stats(row, f"mean_{metric}", f"min_{metric}", f"max_{metric}", absolute)
-    add_stats(row, f"mean_delta_{metric}", f"min_delta_{metric}", f"max_delta_{metric}", deltas)
+    add_stats(stats, f"mean_{metric}", f"min_{metric}", f"max_{metric}", absolute)
+    add_stats(stats, f"mean_delta_{metric}", f"min_delta_{metric}", f"max_delta_{metric}", deltas)
     ratios: list[float] = []
     if metric in RATIO_METRICS:
         ratios = [
@@ -668,7 +683,7 @@ def add_metric_summary(
             for value, reference in pairs
             if math.isfinite(reference) and reference != 0.0
         ]
-        add_stats(row, f"mean_ratio_{metric}", f"min_ratio_{metric}", f"max_ratio_{metric}", ratios)
+        add_stats(stats, f"mean_ratio_{metric}", f"min_ratio_{metric}", f"max_ratio_{metric}", ratios)
     return len(deltas), len(ratios)
 
 
@@ -705,6 +720,7 @@ def annotate_selection(rows: list[dict[str, str]]) -> None:
 
 def threshold_reasons(
     row: dict[str, str],
+    stats: MetricStats,
     quality_metric: str,
     args: argparse.Namespace,
     delta_counts: dict[str, int],
@@ -724,19 +740,19 @@ def threshold_reasons(
     if row["paired_groups"] == "0":
         reasons.append("no_paired_baseline_groups")
     if quality_metric:
-        quality = parse_float(row.get(f"min_delta_{quality_metric}"))
+        quality = stats.get(f"min_delta_{quality_metric}")
         if quality is None or delta_counts.get(quality_metric) != included:
             reasons.append("missing_or_nonfinite_quality_delta")
         elif quality < -args.max_quality_loss:
             reasons.append("quality_loss")
     if args.precision_metric and delta_counts.get(args.precision_metric):
-        precision = parse_float(row[f"min_delta_{args.precision_metric}"])
+        precision = stats[f"min_delta_{args.precision_metric}"]
         if precision is None:
             reasons.append("nonfinite_precision_delta")
         elif precision < -args.max_precision_loss:
             reasons.append("precision_loss")
     if args.uncontained_metric and delta_counts.get(args.uncontained_metric):
-        uncontained = parse_float(row[f"max_delta_{args.uncontained_metric}"])
+        uncontained = stats[f"max_delta_{args.uncontained_metric}"]
         if uncontained is None:
             reasons.append("nonfinite_uncontained_delta")
         elif uncontained > args.max_uncontained_delta:
@@ -747,16 +763,16 @@ def threshold_reasons(
     ):
         if cap <= 0.0:
             continue
-        ratio = mean_ratio(row, metric)
+        ratio = mean_ratio(stats, metric)
         if not is_baseline and (ratio is None or ratio_counts.get(metric) != included):
             reasons.append(f"missing_or_nonfinite_{reason}")
         elif ratio is not None and ratio > cap:
             reasons.append(reason)
     if args.min_selection_delta is not None and not is_baseline:
-        delta = selection_metric_delta(row, args)
-        if delta is None or delta_counts.get(args.selection_metric) != included:
+        improvement = stats["selection_metric_improvement"]
+        if improvement is None or delta_counts.get(args.selection_metric) != included:
             reasons.append("missing_or_nonfinite_selection_metric_delta")
-        elif selection_metric_improvement(delta, args) < args.min_selection_delta:
+        elif improvement < args.min_selection_delta:
             reasons.append("selection_metric_delta")
     if row.get("required_report_sums_pass") == "false":
         reasons.append("report_sum_requirement")
@@ -800,61 +816,41 @@ def add_required_report_sums(
     row["failed_report_sum_requirements"] = "" if is_baseline else ",".join(failed)
 
 
-def add_selection_metric_summary(row: dict[str, str], args: argparse.Namespace) -> None:
-    if not args.selection_metric:
-        row["selection_metric_mean_delta"] = ""
-        row["selection_metric_improvement"] = ""
-        return
-    delta = selection_metric_delta(row, args)
-    if delta is None:
-        row["selection_metric_mean_delta"] = ""
-        row["selection_metric_improvement"] = ""
-        return
-    row["selection_metric_mean_delta"] = format_number(delta)
-    row["selection_metric_improvement"] = format_number(selection_metric_improvement(delta, args))
+def add_selection_metric_summary(stats: MetricStats, args: argparse.Namespace) -> None:
+    delta = stats.get(f"mean_delta_{args.selection_metric}") if args.selection_metric else None
+    stats["selection_metric_mean_delta"] = delta
+    stats["selection_metric_improvement"] = (
+        -delta if delta is not None and args.selection_metric_direction == "min" else delta
+    )
 
 
-def selection_metric_delta(row: dict[str, str], args: argparse.Namespace) -> float | None:
-    return parse_float(row.get(f"mean_delta_{args.selection_metric}"))
-
-
-def selection_metric_improvement(delta: float, args: argparse.Namespace) -> float:
-    return delta if args.selection_metric_direction == "max" else -delta
-
-
-def mean_ratio(row: dict[str, str], metric: str) -> float | None:
+def mean_ratio(stats: MetricStats, metric: str) -> float | None:
     # Without the base metric, mean_ratio_X belongs to a standalone ratio_X column.
-    if f"mean_{metric}" not in row:
+    if f"mean_{metric}" not in stats:
         return None
-    return parse_float(row.get(f"mean_ratio_{metric}"))
+    return stats.get(f"mean_ratio_{metric}")
 
 
-def rank_key(row: dict[str, str], args: argparse.Namespace) -> tuple[int, str, int, float, float, str]:
+def rank_key(row: dict[str, str], stats: MetricStats) -> RankKey:
     passes_rank = 0 if row["passes_thresholds"] == "true" else 1
-    baseline_rank = 0 if row["compare_variant"] == row["baseline_variant"] else 1
-    selection_delta = selection_metric_sort_value(row, args)
-    seconds_ratio = mean_ratio(row, "seconds")
+    is_baseline = row["compare_variant"] == row["baseline_variant"]
+    selection_key = 0.0
+    if row["selection_metric"] and not is_baseline:
+        improvement = stats["selection_metric_improvement"]
+        selection_key = -improvement if improvement is not None else float("inf")
+    seconds_ratio = mean_ratio(stats, "seconds")
     return (
         passes_rank,
         row["tool"],
-        baseline_rank,
-        selection_delta,
+        0 if is_baseline else 1,
+        selection_key,
         seconds_ratio if seconds_ratio is not None else float("inf"),
         row["compare_variant"],
     )
 
 
-def selection_metric_sort_value(row: dict[str, str], args: argparse.Namespace) -> float:
-    if not args.selection_metric or row["compare_variant"] == row["baseline_variant"]:
-        return 0.0
-    value = selection_metric_delta(row, args)
-    if value is None:
-        return float("inf")
-    return -selection_metric_improvement(value, args)
-
-
 def add_stats(
-    row: dict[str, str],
+    stats: MetricStats,
     mean_key: str,
     min_key: str,
     max_key: str,
@@ -863,9 +859,9 @@ def add_stats(
     # A nonfinite observation can disappear in min/max depending on input order.
     if not all(math.isfinite(item) for item in items):
         items = []
-    row[mean_key] = format_number(statistics.mean(items)) if items else ""
-    row[min_key] = format_number(min(items)) if items else ""
-    row[max_key] = format_number(max(items)) if items else ""
+    stats[mean_key] = statistics.mean(items) if items else None
+    stats[min_key] = min(items) if items else None
+    stats[max_key] = max(items) if items else None
 
 
 def object_values(groups: list[dict[str, object]], metric: str) -> list[float]:

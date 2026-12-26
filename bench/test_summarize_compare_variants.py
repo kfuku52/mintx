@@ -492,6 +492,22 @@ class ThresholdEvidenceTest(unittest.TestCase):
                 self.assert_rejected(rows["bad"], reason)
                 self.assertEqual(rows["absent"]["recommended"], "true")
 
+    def test_delta_limits_use_unrounded_extrema(self) -> None:
+        for option, cap, field, limit, reason in (
+            ("--quality-metric", "--max-quality-loss", "min", "-1", "quality_loss"),
+            ("--precision-metric", "--max-precision-loss", "min", "-1", "precision_loss"),
+            ("--uncontained-metric", "--max-uncontained-delta", "max", "1", "uncontained_increase"),
+        ):
+            with self.subTest(cap=cap):
+                rows = self.summarize(
+                    "report_count",
+                    {"default": ["0"], "at": [limit], "over": [limit + ".000000000003"]},
+                    "--metric", "report_count", option, "report_count", cap, "1",
+                )
+                self.assertEqual(rows["over"][f"{field}_delta_report_count"], limit)
+                self.assert_rejected(rows["over"], reason)
+                self.assertEqual(rows["at"]["recommended"], "true")
+
     def test_ratio_caps_require_every_included_pair(self) -> None:
         for metric, option, reason in (
             ("seconds", "--max-seconds-ratio", "seconds_ratio"),
@@ -520,12 +536,19 @@ class ThresholdEvidenceTest(unittest.TestCase):
             ("peak_rss_bytes", "--max-rss-ratio", "rss_ratio"),
         ):
             with self.subTest(metric=metric):
-                variants = {"default": ["1", "2"], "at_cap": ["0", "4"], "over_cap": ["3", "0"]}
+                variants = {
+                    "default": ["1", "2"],
+                    "at_cap": ["0", "4"],
+                    "over_cap": ["3", "0"],
+                    "just_over": ["1.000000000006", "2"],
+                }
                 rows = self.summarize(metric, variants, option, "1")
                 self.assertEqual(rows["at_cap"]["recommended"], "true")
                 self.assertEqual(rows["at_cap"][f"mean_ratio_{metric}"], "1")
                 self.assert_rejected(rows["over_cap"], reason)
                 self.assertEqual(rows["over_cap"]["selection_reason"], reason)
+                self.assertEqual(rows["just_over"][f"mean_ratio_{metric}"], "1")
+                self.assert_rejected(rows["just_over"], reason)
 
     def test_unusable_baseline_ratio_only_blocks_enabled_cap(self) -> None:
         for denominator in ("", "0", "inf"):
@@ -559,6 +582,31 @@ class ThresholdEvidenceTest(unittest.TestCase):
                 self.assert_rejected(rows[name], "selection_metric_delta")
         self.assertEqual(rows["valid"]["recommended"], "true")
         self.assertEqual(rows["default"]["passes_thresholds"], "true")
+
+    def test_selection_rank_and_minimum_use_unrounded_deltas(self) -> None:
+        for direction, sign in (("max", ""), ("min", "-")):
+            variants = {"default": ["0"], "a": [sign + "0.9999999999997"], "z": [sign + "1"]}
+            options = ("--selection-metric", "report_count", "--selection-metric-direction", direction)
+            with self.subTest(direction=direction, minimum=None):
+                rows = self.summarize("report_count", variants, *options)
+                self.assertEqual(rows["a"]["selection_metric_mean_delta"], sign + "1")
+                self.assertEqual(rows["a"]["selection_metric_improvement"], "1")
+                self.assertEqual(rows["z"]["recommended"], "true")
+                self.assertEqual(rows["a"]["selection_rank"], "2")
+            with self.subTest(direction=direction, minimum=1):
+                gated = self.summarize("report_count", variants, *options, "--min-selection-delta", "1")
+                self.assert_rejected(gated["a"], "selection_metric_delta")
+                self.assertEqual(gated["z"]["recommended"], "true")
+
+    def test_speed_rank_and_tiebreak_use_unrounded_ratios(self) -> None:
+        variants = {"default": ["1"], "a": ["1.000000000003"], "z": ["1"], "b": ["1"]}
+        for options in ((), ("--selection-metric", "report_count")):
+            with self.subTest(options=options):
+                rows = self.summarize("seconds", variants, *options, report_count="0")
+                self.assertEqual(rows["a"]["mean_ratio_seconds"], "1")
+                self.assertEqual(rows["b"]["recommended"], "true")
+                self.assertEqual(rows["z"]["selection_rank"], "2")
+                self.assertEqual(rows["a"]["selection_rank"], "3")
 
     def test_optional_ranking_prefers_finite_evidence(self) -> None:
         for metric, value, options in (
