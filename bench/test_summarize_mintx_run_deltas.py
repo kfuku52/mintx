@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -2878,6 +2879,84 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(report_requirement["status"], "ok")
             self.assertEqual(report_requirement["new"], "2")
             self.assertEqual(report_requirement["base_path"], str(delta_groups))
+
+
+class SingleReportOutputTest(unittest.TestCase):
+    """Exercise the shared --out behavior through each CLI, including both delta modes."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for side, count in (("base", 2), ("new", 1)):
+            (self.root / side).mkdir()
+            (self.root / side / "mintx.report.tsv").write_text(f"count\t{count}\n")
+            (self.root / f"{side}.tsv").write_text(f"seed\treport_count\n1\t{count}\n")
+
+        summaries = ("--base-summary", "base.tsv", "--new-summary", "new.tsv")
+        gate = ("--require-new-report", "count=2")
+        self.commands = {
+            "compare": (
+                SCRIPT.with_name("compare_mintx_runs.py"), *RUN_ARGS,
+                "--phase-key", "count", "--counter-key", "count", "--fail-on-mismatch",
+            ),
+            "runs": (SCRIPT, *RUN_ARGS, *gate),
+            "summaries": (SCRIPT, *summaries, *gate),
+            "groups": (
+                SCRIPT.with_name("summarize_mintx_report_sum_groups.py"), "--summary", "new.tsv",
+                "--require-sum", "count>=2", "--require-passing-group",
+            ),
+        }
+
+    def invoke(self, name: str, *args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [sys.executable, *self.commands[name], *args], cwd=self.root, capture_output=True, timeout=5,
+        )
+
+    def test_invalid_destinations(self) -> None:
+        os.mkfifo(self.root / "pipe")
+        (self.root / "pipe-link").symlink_to("pipe")
+        (self.root / "loop").symlink_to("loop")
+        # resolve() normalizes this link, but open() must traverse the missing directory.
+        (self.root / "broken").symlink_to("missing/../target")
+        (self.root / "file").write_bytes(b"keep")
+        nonregular = ("pipe", "pipe-link", "missing/../pipe", "base")
+        for name in self.commands:
+            for out in (*nonregular, "loop", "broken", "file/report.tsv"):
+                with self.subTest(name=name, out=out):
+                    result = self.invoke(name, "--out", out)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(f"--out {out}".encode(), result.stderr)
+                    self.assertNotIn(b"Traceback", result.stderr)
+                    if out in nonregular:
+                        self.assertIn(b"not a regular file", result.stderr)
+                    self.assertFalse((self.root / "missing").exists())
+        self.assertEqual((self.root / "file").read_bytes(), b"keep")
+
+    def assert_gate_report(self, name: str, path: Path) -> None:
+        result = self.invoke(name, "--out", str(path))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stderr, b"")
+        self.assertEqual(result.stdout, f"{path}\n".encode())
+
+    def test_failed_gates_write_nested_files_and_follow_output_links(self) -> None:
+        for name in self.commands:
+            with self.subTest(name=name):
+                out = self.root / name / "nested" / "report.tsv"
+                self.assert_gate_report(name, out)
+                expected = out.read_bytes()
+                self.assertTrue(expected.endswith(b"\r\n"))
+                link = self.root / f"{name}.tsv"
+                link.symlink_to(out)
+                out.write_bytes(b"replace")
+                self.assert_gate_report(name, link)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(out.read_bytes(), expected)
+                if name != "groups":
+                    stdout = self.invoke(name)
+                    self.assertEqual(stdout.returncode, 1, stdout.stderr)
+                    self.assertEqual(stdout.stdout, expected.replace(b"\r\n", b"\n"))
 
 
 def write_run(

@@ -140,6 +140,19 @@ def preflight_outputs(
         raise SystemExit(f"{flag} {path}: {reason}") from None
 
 
+def write_report_tsv(path: Path, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
+    try:
+        check_output_path("--out", path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", newline="") as handle:
+            writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+    except (OSError, RuntimeError, UnicodeError, csv.Error) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        raise SystemExit(f"--out {path}: {reason}") from None
+
+
 def read_wide_tsv(source: str | Path) -> tuple[list[str], list[dict[str, str]]]:
     """Read a header and complete rows before any filtering or aggregation."""
     path = Path(source)

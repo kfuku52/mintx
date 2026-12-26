@@ -9,15 +9,14 @@ non-finite cells are ignored.
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 from collections.abc import Iterable
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, write_report_tsv
 
 
 FIELDNAMES = [
@@ -308,10 +307,7 @@ def format_number(value: float) -> str:
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
+    write_report_tsv(path, FIELDNAMES, rows)
 
 
 if __name__ == "__main__":

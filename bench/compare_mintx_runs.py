@@ -12,9 +12,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report
+    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report, write_report_tsv
 else:
-    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report
+    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report, write_report_tsv
 
 
 DEFAULT_PRINCIPAL_FILES = [
@@ -387,11 +387,7 @@ def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
         writer.writeheader()
         writer.writerows(rows)
         return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(rows)
+    write_report_tsv(path, FIELDNAMES, rows)
     print(path)
 
 
