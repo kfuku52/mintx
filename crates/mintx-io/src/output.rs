@@ -78,9 +78,10 @@ impl StagedFile {
         })
     }
 
-    fn check_len(&self, destination: &Path) -> Result<()> {
-        // After an append the cursor follows the new end, even if another
-        // handle changed the size. Only net size changes are detectable.
+    fn check_stage(&self, destination: &Path) -> Result<()> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+
         let context = || {
             format!(
                 "cannot verify staged file size for {}",
@@ -89,7 +90,16 @@ impl StagedFile {
         };
         let expected = self.written;
         let position = (&self.file).stream_position().with_context(context)?;
-        let actual = self.file.metadata().with_context(context)?.len();
+        let metadata = self.file.metadata().with_context(context)?;
+        #[cfg(unix)]
+        ensure!(
+            metadata.nlink() <= 1,
+            "staged file for {} has multiple hard links",
+            destination.display()
+        );
+        // After an append the cursor follows the new end, even if another
+        // handle changed the size. Only net size changes are detectable.
+        let actual = metadata.len();
         ensure!(
             actual == expected && position == actual,
             "staged file for {} changed size (expected {expected} bytes, found {actual}, cursor at {position})",
@@ -129,7 +139,7 @@ impl StagedFile {
     ) -> Result<()> {
         // Report staging errors first because a hard link at the staging path
         // can also change the destination's ctime. Neither name is locked.
-        self.check_len(path)?;
+        self.check_stage(path)?;
         let staged = self
             .take_checked_path()
             .with_context(|| format!("cannot verify staged file for {}", path.display()))?;
@@ -210,13 +220,16 @@ impl Output {
         })
     }
 
+    /// Finish and publish the staged file. On Unix, reject extra hard links
+    /// to the stage. These checks are best effort and can miss changes after
+    /// inspection or same-size edits without an extra link.
     pub fn finish(self) -> Result<()> {
         // Check before draining buffers and again in publish after gzip framing.
         let file = match &self.stream {
             Stream::Plain(writer) => writer.get_ref(),
             Stream::Gzip(writer) => writer.get_ref().get_ref(),
         };
-        file.check_len(&self.path)?;
+        file.check_stage(&self.path)?;
         let temp = match self.stream {
             Stream::Plain(writer) => writer.into_inner().map_err(|e| e.into_error())?,
             Stream::Gzip(writer) => writer.into_inner().map_err(|e| e.into_error())?.finish()?,
@@ -619,6 +632,94 @@ mod tests {
         fs::remove_file(&staged)?;
         assert_rejected(output, &path)?;
         assert!(!staged.try_exists()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn stage_with_alias(
+        path: &Path,
+        alias: &Path,
+        peer: Option<&Path>,
+    ) -> Result<(Output, PathBuf)> {
+        if let Some(peer) = peer {
+            fs::create_dir(path.parent().unwrap())?;
+            fs::write(path, b"previous")?;
+            fs::hard_link(path, peer)?;
+        }
+        let mut output = Output::new(path)?;
+        output.write_all(b"current")?;
+        output.flush()?;
+        let staged = staging_path(path)?;
+        fs::hard_link(&staged, alias)?;
+        Ok((output, staged))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_rejects_extra_hard_link_to_staged_file() -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        for name in ["result", "result.gz"] {
+            for existing in [false, true] {
+                for edit in [false, true] {
+                    let dir = tempfile::tempdir()?;
+                    let path = dir.path().join("out").join(name);
+                    let peer = dir.path().join("peer");
+                    let alias = dir.path().join("alias");
+                    let (output, staged) =
+                        stage_with_alias(&path, &alias, existing.then_some(&peer))?;
+                    let original = staged.metadata()?;
+                    let mut prefix = fs::read(&staged)?;
+                    if edit {
+                        prefix[0] ^= 1;
+                        File::options()
+                            .write(true)
+                            .open(&alias)?
+                            .write_all(&prefix[..1])?;
+                    }
+                    assert_eq!(staged.metadata()?.len(), original.len());
+
+                    let err = output.finish().unwrap_err().to_string();
+                    assert!(
+                        err.contains("hard link") && err.contains(&path.display().to_string()),
+                        "{err}"
+                    );
+                    assert!(!staged.try_exists()?);
+                    assert_eq!(alias.metadata()?.ino(), original.ino());
+                    // Dropping the gzip encoder may append a trailer.
+                    assert!(fs::read(&alias)?.starts_with(&prefix));
+                    if existing {
+                        assert_eq!(fs::read(&path)?, b"previous");
+                        assert_eq!(path.metadata()?.ino(), peer.metadata()?.ino());
+                    } else {
+                        assert!(!path.try_exists()?);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_replaces_hard_linked_destination_after_stage_alias_is_removed() -> Result<()> {
+        use std::io::Read;
+
+        for name in ["result", "result.gz"] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("out").join(name);
+            let peer = dir.path().join("peer");
+            let alias = dir.path().join("alias");
+            let (output, staged) = stage_with_alias(&path, &alias, Some(&peer))?;
+            fs::remove_file(&alias)?;
+            output.finish()?;
+
+            let mut contents = String::new();
+            crate::open_text(&path)?.read_to_string(&mut contents)?;
+            assert_eq!(contents, "current");
+            assert_eq!(fs::read(peer)?, b"previous");
+            assert!(!staged.try_exists()?);
+        }
         Ok(())
     }
 
