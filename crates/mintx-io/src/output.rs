@@ -1,5 +1,5 @@
 //! Stage each result beside its destination. Select compression by the final
-//! name and finish the stream before atomically replacing the destination.
+//! name and finish the stream before publishing it.
 use std::fs::{create_dir_all, File, FileType};
 use std::io::{self, BufWriter, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -105,6 +105,41 @@ impl StagedFile {
         path.disable_cleanup(false);
         Ok(path)
     }
+
+    fn publish(
+        mut self,
+        path: &Path,
+        initial: Option<DestinationEntry>,
+        current: Option<DestinationEntry>,
+    ) -> Result<()> {
+        // Report staging errors first because a hard link at the staging path
+        // can also change the destination's ctime. Neither name is locked.
+        self.check_len(path)?;
+        let staged = self
+            .take_checked_path()
+            .with_context(|| format!("cannot verify staged file for {}", path.display()))?;
+        let changed = || format!("output path {} changed during write", path.display());
+        if current != initial {
+            self.path = Some(staged);
+            anyhow::bail!(changed());
+        }
+        // Enforce absence at publication. An existing entry can still change
+        // between the metadata check and replacement.
+        let result = if initial.is_none() {
+            staged.persist_noclobber(path)
+        } else {
+            staged.persist(path)
+        };
+        if let Err(err) = result {
+            // Recheck the name on drop before cleaning up a failed publication.
+            self.path = Some(err.path);
+            if initial.is_none() && err.error.kind() == io::ErrorKind::AlreadyExists {
+                return Err(err.error).with_context(changed);
+            }
+            return Err(err.error).with_context(|| format!("publishing {}", path.display()));
+        }
+        Ok(())
+    }
 }
 
 impl Drop for StagedFile {
@@ -168,30 +203,14 @@ impl Output {
             Stream::Gzip(writer) => writer.get_ref().get_ref(),
         };
         file.check_len(&self.path)?;
-        let mut temp = match self.stream {
+        let temp = match self.stream {
             Stream::Plain(writer) => writer.into_inner().map_err(|e| e.into_error())?,
             Stream::Gzip(writer) => writer.into_inner().map_err(|e| e.into_error())?.finish()?,
         };
         // Direct callers can skip preflight, and the destination may have changed.
         crate::paths::check_output("output", &self.path, &self.path)?;
         let current = destination_entry(&self.path)?;
-        // Report staging errors first because a hard link at the staging path
-        // can also change the destination's ctime. Neither name is locked.
-        temp.check_len(&self.path)?;
-        let staged = temp
-            .take_checked_path()
-            .with_context(|| format!("cannot verify staged file for {}", self.path.display()))?;
-        ensure!(
-            current == self.initial_entry,
-            "output path {} changed during write",
-            self.path.display()
-        );
-        if let Err(err) = staged.persist(&self.path) {
-            // Recheck the name on drop before cleaning up a failed rename.
-            temp.path = Some(err.path);
-            return Err(err.error).with_context(|| format!("publishing {}", self.path.display()));
-        }
-        Ok(())
+        temp.publish(&self.path, self.initial_entry, current)
     }
 }
 
@@ -253,7 +272,11 @@ mod tests {
     }
 
     fn assert_destination_changed(output: Output, path: &Path) {
-        let err = output.finish().unwrap_err().to_string();
+        assert_changed_error(output.finish().unwrap_err(), path);
+    }
+
+    fn assert_changed_error(err: anyhow::Error, path: &Path) {
+        let err = err.to_string();
         assert!(
             err.contains("changed") && err.contains(&path.display().to_string()),
             "{err}"
@@ -343,6 +366,87 @@ mod tests {
                 assert_eq!(contents, "second");
                 assert_eq!(fs::read_dir(dir.path())?.count(), 1);
             }
+        }
+        Ok(())
+    }
+
+    fn check_late_entry(path: &Path, create: impl FnOnce() -> io::Result<()>) -> Result<()> {
+        let dir = path.parent().unwrap();
+        let (file, staged) = NamedTempFile::new_in(dir)?.into_parts();
+        let mut temp = StagedFile {
+            file,
+            path: Some(staged),
+        };
+        temp.write_all(b"ours")?;
+        // The competing entry arrives after finish's last destination lookup.
+        let current = destination_entry(path)?;
+        create()?;
+        let err = temp.publish(path, None, current).unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_changed_error(err, path);
+        assert_eq!(fs::read_dir(dir)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn publication_preserves_a_late_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result");
+        check_late_entry(&path, || fs::write(&path, b"theirs"))?;
+        assert_eq!(fs::read(path)?, b"theirs");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn publication_preserves_a_late_dangling_link() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result");
+        check_late_entry(&path, || std::os::unix::fs::symlink("missing", &path))?;
+        assert_eq!(fs::read_link(path)?, Path::new("missing"));
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_writers_to_an_absent_path_have_one_winner() -> Result<()> {
+        use std::{io::Read, sync::Barrier, thread};
+
+        for name in ["result", "result.gz"] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join(name);
+            let mut writers = Vec::new();
+            for i in 0..10 {
+                let contents = format!("writer {i}");
+                let mut output = Output::new(&path)?;
+                output.write_all(contents.as_bytes())?;
+                output.flush()?;
+                writers.push((contents, output));
+            }
+            let start = &Barrier::new(writers.len());
+            let mut winners = Vec::new();
+            thread::scope(|scope| {
+                let mut handles = Vec::new();
+                for (contents, output) in writers {
+                    handles.push(scope.spawn(move || {
+                        start.wait();
+                        (contents, output.finish())
+                    }));
+                }
+                for handle in handles {
+                    let (contents, result) = handle.join().unwrap();
+                    match result {
+                        Ok(()) => winners.push(contents),
+                        Err(err) => assert_changed_error(err, &path),
+                    }
+                }
+            });
+            let mut contents = String::new();
+            crate::open_text(&path)?.read_to_string(&mut contents)?;
+            assert_eq!(winners, [contents], "{name}");
+            assert_eq!(fs::read_dir(dir.path())?.count(), 1);
         }
         Ok(())
     }
