@@ -184,6 +184,7 @@ def main() -> int:
         required=True,
         help=(
             "panel_summary.tsv or real_read_summary.tsv. Repeat for multiple files. "
+            "Each file requires a 'tool' header and a nonblank tool in every data row. "
             "Each physical file counts once, using its first supplied path."
         ),
     )
@@ -346,7 +347,11 @@ def read_inputs(paths: Iterable[str | Path]) -> list[dict[str, str]]:
         headers, records = mintx_metrics.read_wide_tsv(source)
         if "_summary_path" in headers:
             raise SystemExit(f"{source}: reserved header '_summary_path'")
-        for row in records:
+        if "tool" not in headers:
+            raise SystemExit(f"{source}: missing required header 'tool'")
+        for ordinal, row in enumerate(records, 1):
+            if not row["tool"].strip():
+                raise SystemExit(f"{source}: data row {ordinal}: blank tool")
             row["_summary_path"] = str(source)
         rows.extend(records)
     return rows

@@ -104,6 +104,15 @@ class SummaryFilesTest(unittest.TestCase):
         self.summarize(self.panel)
         self.assertEqual(self.out.read_bytes(), expected)
 
+    def test_tool_names_survive_blank_lines_and_a_header_only_summary(self) -> None:
+        empty = self.root / "empty.tsv"
+        empty.write_bytes(b"tool\tstatus\n")
+        self.panel.write_bytes(b'tool\tstatus\n" test "\tok\n\ntest\tok\n"two\nlines"\tok\n')
+        result = self.run_cli("--summary", empty, "--summary", self.panel, "--out", self.out)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        names = [row["tool"] for row in read_tsv(self.out)]
+        self.assertCountEqual(names, [" test ", "test", "two\nlines"])
+
     def test_render_errors_leave_outputs_untouched(self) -> None:
         existing = self.root / "existing.tsv"
         existing.write_bytes(b"previous result\n")
@@ -227,6 +236,12 @@ class SummaryFilesTest(unittest.TestCase):
             "'ratio_seconds'",
             "mean_ratio_seconds",
         )
+
+    def test_blank_tool_rejected_before_numeric_auto_selection(self) -> None:
+        self.panel.write_bytes(b"tool\tstatus\tseconds\tratio_seconds\n\tok\t1\t1\n")
+        result = self.run_cli("--summary", self.panel, "--out", self.out, "--include-all-numeric")
+        self.assert_cli_error(result, self.panel, "data row 1: blank tool")
+        self.assertFalse(self.out.parent.exists())
 
     def test_empty_selection_metric_cannot_read_an_unrelated_delta(self) -> None:
         self.panel.write_text(
@@ -362,18 +377,25 @@ class SummaryFilesTest(unittest.TestCase):
     def test_malformed_summary_leaves_existing_output_untouched(self) -> None:
         bad = self.root / "bad.tsv"
         out = self.root / "existing.tsv"
-        out.write_bytes(b"previous result\n")
         for data, reason in (
             (b"", "missing TSV header"),
             (b"tool\t \n", "blank header"),
             (b"tool\treport_count\treport_count\ntest\t2\t4\n", "duplicate header"),
             (b"tool\t_summary_path\n", "_summary_path"),
+            (b"status\n", "missing required header 'tool'"),
+            (b"tool_label\tstatus\ntest\tok\n", "missing required header 'tool'"),
+            (b'tool\n""\n', "data row 1: blank tool"),
+            (
+                b'tool\ttool_label\tstatus\n"two\nlines"\tx\tok\n\n" \t "\ty\tfailed\n',
+                "data row 2: blank tool",
+            ),
             (b"tool\tstatus\ntest\n", "line 2: expected 2 columns, got 1"),
             (b"tool\tstatus\n\tok\textra\n", "line 2: expected 2 columns, got 3"),
             (b'tool\tstatus\ntest\t"ok\n', "invalid TSV"),
             (b"tool\n\xff\n", "invalid UTF-8"),
         ):
-            with self.subTest(reason=reason):
+            with self.subTest(data=data):
+                out.write_bytes(b"previous result\n")
                 bad.write_bytes(data)
                 result = self.run_cli("--summary", self.panel, "--summary", bad, "--out", out)
                 self.assert_cli_error(result, bad, reason)
