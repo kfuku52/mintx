@@ -11,6 +11,7 @@ import sys
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from reprlib import Repr
 from typing import NamedTuple
 
 if __package__:
@@ -174,6 +175,10 @@ OUTPUT_FIELDS = [
 
 EPSILON = 1e-12
 
+# Keep normal metric names intact without echoing arbitrarily large headers.
+_COLUMN_REPR = Repr()
+_COLUMN_REPR.maxstring = 120
+
 Identity = tuple[str, ...]
 InputRow = tuple[Identity, Path, dict[str, str]]
 Groups = dict[Identity, list[dict[str, str]]]
@@ -195,14 +200,23 @@ def main() -> int:
         required=True,
         help=(
             "public panel TSV, summary.tsv, or summary.aggregate.tsv (repeatable). "
-            "Use UTF-8 with an optional leading BOM and unique column headers"
+            "Each input must use UTF-8 (optional leading BOM), strict TSV quoting "
+            "and unique, nonblank headers including 'tool'. Quote fields containing "
+            "tabs or newlines. Blank lines after the header are ignored. "
+            "Every other row must have one cell per column, even if filtered out. "
+            "Empty cells are allowed. Rows with an empty tool are skipped. "
+            "All inputs are checked before writing the report"
         ),
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
         "--baseline-label",
         default="rnaspades",
-        help="tool_label or tool value to use as the per-group baseline",
+        help=(
+            "match the per-group baseline by label or tool. Labels use a nonempty "
+            "tool_label, otherwise tool:tool_variant (tool alone for an empty or "
+            "default variant). The first row for each label in a group supplies its values"
+        ),
     )
     parser.add_argument(
         "--group-column",
@@ -211,7 +225,7 @@ def main() -> int:
         help=(
             "override the default identity columns used to pair rows (repeatable). "
             "Each requested column must appear in every input header. "
-            "Quoted tabs stay within their field. "
+            "An input column named _tool_label can group rows but never sets their labels. "
             "By default, missing identity columns count as empty values"
         ),
     )
@@ -279,53 +293,71 @@ def open_summary(path: Path) -> Iterator[csv.DictReader]:
         if not stat.S_ISREG(path.stat().st_mode):
             raise SystemExit(f"{path}: not a regular file")
         with path.open(encoding="utf-8-sig", newline="") as handle:
-            yield csv.DictReader(handle, delimiter="\t")
+            reader = csv.DictReader(handle, delimiter="\t", strict=True)
+            yield reader
     except OSError as exc:
         raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
     except UnicodeDecodeError as exc:
         raise SystemExit(f"{path}: invalid UTF-8: {exc}") from exc
     except csv.Error as exc:
-        raise SystemExit(f"{path}: invalid TSV: {exc}") from exc
+        # DictReader updates its own line_num only after a successful read.
+        raise SystemExit(f"{path}:{reader.reader.line_num}: invalid TSV: {exc}") from exc
+
+
+def _validate_header(path: Path, reader: csv.DictReader, requested_group_columns: list[str]) -> int:
+    """Check this summary's header and return the required row width."""
+    fields = reader.fieldnames
+    if not fields:
+        raise SystemExit(f"{path}:1: missing header")
+    location = f"{path}:{reader.line_num}"
+    headers: set[str] = set()
+    for index, name in enumerate(fields, 1):
+        if not name.strip():
+            raise SystemExit(f"{location}: blank header in column {index}")
+        if name in headers:
+            raise SystemExit(f"{location}: duplicate header {_COLUMN_REPR.repr(name)}")
+        headers.add(name)
+    if "tool" not in headers:
+        raise SystemExit(f"{location}: missing required 'tool' column in TSV header")
+    for name in requested_group_columns:
+        if name not in headers:
+            raise SystemExit(
+                f"{location}: missing --group-column {_COLUMN_REPR.repr(name)} in TSV header"
+            )
+    return len(headers)
 
 
 def read_inputs(paths: list[Path], requested_group_columns: list[str]) -> Iterator[InputRow]:
     group_columns = requested_group_columns or DEFAULT_GROUP_COLUMNS
     for path in paths:
         with open_summary(path) as reader:
-            headers: set[str] = set()
-            for name in reader.fieldnames or ():
-                if name in headers:
-                    raise SystemExit(f"{path}: duplicate header {name!r}")
-                headers.add(name)
-            for name in requested_group_columns:
-                if name not in headers:
-                    raise SystemExit(f"{path}: missing --group-column {name!r} in TSV header")
+            width = _validate_header(path, reader, requested_group_columns)
             for row in reader:
-                if not row.get("tool"):
-                    continue
-                identity = []
-                for name in group_columns:
-                    # Absent default headers and empty cells are valid. A short row
-                    # has None for a declared column that has no cell at all.
-                    value = row.get(name, "")
-                    if value is None:
-                        raise SystemExit(
-                            f"{path}:{reader.line_num}: missing value for group column {name!r}"
-                        )
-                    identity.append(value)
-                yield tuple(identity), path, row
+                # DictReader puts extras under None and pads short rows with None.
+                # Explicit empty cells are strings, including an empty tool.
+                if None in row:
+                    raise SystemExit(f"{path}:{reader.line_num}: extra cells after column {width}")
+                if None in row.values():
+                    location = f"{path}:{reader.line_num}"
+                    for name in group_columns:
+                        if row.get(name, "") is None:
+                            column = _COLUMN_REPR.repr(name)
+                            raise SystemExit(f"{location}: missing value for group column {column}")
+                    count = sum(value is not None for value in row.values())
+                    raise SystemExit(
+                        f"{location}: short row: expected {width} columns, got {count}"
+                    )
+                if row["tool"]:
+                    yield tuple(row.get(name, "") for name in group_columns), path, row
 
 
 def collapse_duplicate_labels(rows: Iterable[InputRow]) -> Groups:
     grouped: dict[tuple[Identity, str], dict[str, str]] = {}
     source_paths: dict[tuple[Identity, str], set[str]] = {}
     for identity, path, row in rows:
-        label = tool_label(row)
-        key = (identity, label)
+        key = (identity, tool_label(row))
         if key not in grouped:
-            copied = dict(row)
-            copied["_tool_label"] = label
-            grouped[key] = copied
+            grouped[key] = dict(row)
         source_paths.setdefault(key, set()).add(str(path))
     by_identity: Groups = {}
     for key, row in grouped.items():
@@ -473,8 +505,6 @@ def row_status(row: dict[str, str]) -> str:
 
 
 def tool_label(row: dict[str, str]) -> str:
-    if row.get("_tool_label"):
-        return row["_tool_label"]
     if row.get("tool_label"):
         return row["tool_label"]
     variant = row.get("tool_variant", "")

@@ -85,6 +85,93 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
                     for message in diagnostics:
                         self.assertIn(message, result.stderr)
 
+    def test_malformed_later_summary_fails_before_filtering_or_writing(self) -> None:
+        long_name = "x" * 256
+        cases = [
+            ("", 1, "missing header"),
+            ("\n", 1, "missing header"),
+            ("tool\t\n", 1, "blank header"),
+            ("tool\t  \n", 1, "blank header"),
+            (f"tool\t{long_name}\t{long_name}\n", 1, "duplicate header"),
+            ("tool_label\tstatus\nother\tok\n", 1, "missing required 'tool' column"),
+            ('"tool"x\tstatus\n', 1, "invalid TSV"),
+            ('tool\tstatus\n"win"ner\tok\n', 2, "invalid TSV"),
+            ('tool\tnote\nother\t"unfinished\n', 2, "invalid TSV"),
+            ("tool\tstatus\nmintx\tok\textra\n", 2, "extra cells"),
+            ('tool\tnote\nother\t"two\nlines"\n\nother\tok\t\n', 5, "extra cells"),
+            ("tool\tstatus\n\tfailed\textra\n", 2, "extra cells"),
+            ("tool\tstatus\tnote\nother\tok\n", 2, "short row"),
+            ("tool\tstatus\tnote\nmintx\tfailed\n", 2, "short row"),
+            ('tool\tstatus\n""\n', 2, "short row"),
+            ("tool\tstatus\tdataset\n\tfailed\n", 2, "missing value for group column 'dataset'"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, later = root / "first.tsv", root / "later.tsv"
+            first.write_text("tool\tstatus\nrnaspades\tok\nmintx\tok\n")
+            for data, line, reason in cases:
+                later.write_text(data)
+                for existing in (True, False):
+                    with self.subTest(data=data, existing=existing):
+                        out = root / "report.tsv" if existing else root / "new" / "report.tsv"
+                        if existing:
+                            out.write_bytes(b"previous report\n")
+                        result = run_cli(
+                            out, "--summary", first, "--summary", later, "--candidate-tool", "mintx"
+                        )
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                        self.assertIn(f"{later}:{line}:", result.stderr)
+                        self.assertIn(reason, result.stderr)
+                        self.assertNotIn(long_name, result.stderr)
+                        if existing:
+                            self.assertEqual(out.read_bytes(), b"previous report\n")
+                        else:
+                            self.assertFalse(out.parent.exists())
+
+    def test_input_underscore_tool_label_cannot_hide_loss(self) -> None:
+        baseline = public_row("A", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1")
+        winner = public_row("A", "mintx", "winner", "9", "90", "500", "0.6", "2")
+        loser = public_row("A", "other", "loser", "12", "90", "500", "0.6", "2")
+        winner["_tool_label"] = loser["_tool_label"] = "shared"
+        duplicate = dict(winner, _tool_label="different", seconds_mean="8")
+        result, report = run_summary_cli(
+            [baseline, winner, loser, duplicate], "--require-all-core-win"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("A loser ", result.stderr)
+        self.assertEqual(
+            [(row["tool_label"], row["seconds_mean"], row["all_core_win"]) for row in report],
+            [("winner", "9", "true"), ("loser", "12", "false")],
+        )
+
+    def test_underscore_tool_label_groups_without_overriding_variant_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "input.tsv", Path(tmp) / "report.tsv"
+            summary.write_text(
+                "tool\ttool_variant\t_tool_label\tstatus\tseconds\n"
+                "\n"
+                'rnaspades\tdefault\t"one\ttwo\nthree"\tok\t10\n'
+                'mintx\tfast\t"one\ttwo\nthree"\tok\t9\n'
+                "\tignored\tother\tok\t1\n"
+                "rnaspades\t\tother\tok\t20\n"
+                "mintx\tfast\tother\tok\t\n",
+                encoding="utf-8-sig",
+            )
+            result = run_cli(out, "--summary", summary, "--group-column", "_tool_label")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(
+                [
+                    (
+                        r["tool_label"], r["baseline_label"],
+                        r["seconds_mean"], r["baseline_seconds_mean"],
+                    )
+                    for r in read_tsv(out)
+                ],
+                [("mintx:fast", "rnaspades", "9", "10"), ("mintx:fast", "rnaspades", "", "20")],
+            )
+
     def test_quoted_tabs_cannot_pair_unrelated_rows(self) -> None:
         baseline = public_row(
             "project\tone", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"
