@@ -7,10 +7,12 @@ import argparse
 import datetime as dt
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
@@ -62,6 +64,8 @@ def main() -> int:
 
     if args.max_pairs <= 0:
         raise SystemExit("--max-pairs must be positive")
+    if args.timeout <= 0:
+        raise SystemExit("--timeout must be positive")
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -154,6 +158,20 @@ def validate_destination(path: Path) -> None:
         raise SystemExit(f"{path}: destination is not a regular file")
 
 
+def _metadata_failure_reason(exc: OSError | http.client.HTTPException) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code} {exc.reason}"
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, TimeoutError):
+        return f"{str(reason) or 'timed out'}. Try increasing --timeout"
+    if isinstance(reason, http.client.IncompleteRead):
+        return f"incomplete HTTP response ({len(reason.partial)} bytes received). Retry the request"
+    if isinstance(reason, http.client.HTTPException):
+        # Protocol errors such as BadStatusLine can contain raw server data.
+        return f"HTTP protocol error ({type(reason).__name__})"
+    return str(reason) or type(reason).__name__
+
+
 def fetch_ena_metadata(accession: str, timeout: int) -> tuple[dict[str, str], str]:
     params = {
         "accession": accession,
@@ -162,11 +180,19 @@ def fetch_ena_metadata(accession: str, timeout: int) -> tuple[dict[str, str], st
         "format": "json",
     }
     url = "https://www.ebi.ac.uk/ena/portal/api/filereport?" + urllib.parse.urlencode(params)
-    with urllib.request.urlopen(url, timeout=timeout) as response:
-        try:
-            rows = json.loads(response.read().decode())
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise SystemExit(f"{accession}: invalid ENA read_run JSON: {exc}") from exc
+    operation = "open"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            operation = "read"
+            body = response.read()
+    except (OSError, http.client.HTTPException) as exc:
+        raise SystemExit(
+            f"{accession}: failed to {operation} ENA read_run metadata: {_metadata_failure_reason(exc)}"
+        ) from exc
+    try:
+        rows = json.loads(body.decode())
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"{accession}: invalid ENA read_run JSON: {exc}") from exc
     if not isinstance(rows, list):
         raise SystemExit(f"{accession}: expected a list of ENA read_run rows")
     if not rows:

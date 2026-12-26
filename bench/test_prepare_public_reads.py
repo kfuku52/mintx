@@ -1,5 +1,6 @@
 import contextlib
 import gzip
+import http.client
 import io
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 from bench import prepare_public_reads as prep
@@ -26,15 +28,52 @@ def prepare(folder, *flags, responses=None):
         responses = [json.dumps([ENA_ROW]).encode()]
         if "--dry-run" not in flags:
             responses.extend(gzip.compress(f"@x/{i}\nACGT\n+\n!!!!\n".encode()) for i in (1, 2))
+    replies = (io.BytesIO(body) if isinstance(body, bytes) else body for body in responses)
     with (
         patch.object(sys, "argv", argv),
-        patch.object(prep.urllib.request, "urlopen", side_effect=map(io.BytesIO, responses)),
+        patch.object(prep.urllib.request, "urlopen", side_effect=replies),
         contextlib.redirect_stdout(io.StringIO()),
     ):
         return prep.main()
 
 
 class PublicReadPublicationTest(unittest.TestCase):
+    def test_nonpositive_timeout_rejected_before_io(self):
+        for timeout in ("0", "-1"):
+            argv = ["prepare", "--accession", "test", "--outdir", "unused", "--timeout", timeout]
+            with (
+                self.subTest(timeout=timeout),
+                patch.object(sys, "argv", argv),
+                patch.object(Path, "mkdir") as mkdir,
+                patch.object(prep.urllib.request, "urlopen") as urlopen,
+            ):
+                with self.assertRaisesRegex(SystemExit, "--timeout must be positive"):
+                    prep.main()
+                mkdir.assert_not_called()
+                urlopen.assert_not_called()
+
+    def test_metadata_transport_errors_keep_cause_without_response_body(self):
+        for operation, error, reason in (
+            ("open", urllib.error.URLError("host unreachable"), "host unreachable"),
+            ("open", urllib.error.URLError(TimeoutError()), "timed out.*--timeout"),
+            ("open", urllib.error.HTTPError("https://example.invalid", 503, "Unavailable", {}, None), "HTTP 503"),
+            ("open", http.client.BadStatusLine("private payload"), "BadStatusLine"),
+            ("open", TimeoutError(), "timed out"),
+            ("read", TimeoutError("read timed out"), "timed out"),
+            ("read", http.client.IncompleteRead(b"private payload", 7), "incomplete"),
+            ("read", ConnectionResetError("connection reset"), "connection reset"),
+        ):
+            with self.subTest(error=error), patch.object(prep.urllib.request, "urlopen") as urlopen:
+                if operation == "open":
+                    urlopen.side_effect = error
+                else:
+                    urlopen.return_value.__enter__.return_value.read.side_effect = error
+                message = f"test: .*{operation} ENA .*metadata.*{reason}"
+                with self.assertRaisesRegex(SystemExit, message) as caught:
+                    prep.fetch_ena_metadata("test", 5)
+                self.assertIs(caught.exception.__cause__, error)
+                self.assertNotIn("private payload", str(caught.exception))
+
     def test_ena_requires_one_exact_run_in_well_formed_rows(self):
         match = {"run_accession": "test"}
         other = {"run_accession": "TEST"}
@@ -169,6 +208,8 @@ class PublicReadPublicationTest(unittest.TestCase):
                 self.assertEqual(json.loads(saved[2])["pairs_written"], 1)
                 self.assertEqual([gzip.decompress(data) for data in saved[:2]], [raw, mate])
                 for responses, error, reason in (
+                    ((TimeoutError("timed out"),), SystemExit, "test: .*ENA .*metadata.*timed out"),
+                    ((report, TimeoutError("FASTQ timeout")), TimeoutError, "FASTQ timeout"),
                     ((json.dumps([ENA_ROW, ENA_ROW]).encode(),), SystemExit, "ambiguous"),
                     ((report, gzip.compress(raw), gzip.compress(mate)[:-4]), EOFError, "end-of-stream"),
                     ((report, left, right), RuntimeError, "length"),
