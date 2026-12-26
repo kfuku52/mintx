@@ -83,13 +83,13 @@ class AggregateGeneIsoformPanelTests(unittest.TestCase):
         self.runs.write_bytes(b"old runs\n")
         self.aggregate.write_bytes(b"old aggregate\n")
 
-    def cli(self, runs=None, aggregate=None):
+    def cli(self, runs=None, aggregate=None, *, panels=("b", "a"), seeds=("2", "1")):
         return subprocess.run(
             [
                 sys.executable, "-B", str(SCRIPT),
                 "--base-dir", str(self.base),
-                "--panels", "b", "a",
-                "--seeds", "2", "1",
+                "--panels", *panels,
+                "--seeds", *seeds,
                 "--runs-out", str(runs or self.runs),
                 "--aggregate-out", str(aggregate or self.aggregate),
             ],
@@ -103,14 +103,88 @@ class AggregateGeneIsoformPanelTests(unittest.TestCase):
             if path.is_symlink() or path.is_file()
         }
 
-    def assert_rejected(self, *messages, **outputs):
+    def assert_rejected(self, *messages, **options):
         before = self.snapshot()
-        result = self.cli(**outputs)
+        result = self.cli(**options)
         self.assertEqual(self.snapshot(), before)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("Traceback", result.stderr)
         for message in messages:
             self.assertIn(str(message), result.stderr)
+
+    def test_duplicate_and_blank_labels(self):
+        for kind, labels in (("panel", ("b", "a")), ("seed", ("2", "1"))):
+            option = kind + "s"
+            with self.subTest(duplicate=kind):
+                self.assert_rejected(
+                    f"duplicate {kind}", repr(labels[0]), **{option: (*labels, labels[0])}
+                )
+            for blank in ("", " \t"):
+                with self.subTest(kind=kind, blank=blank):
+                    self.assert_rejected(
+                        f"blank {kind}", "position 2", **{option: (labels[0], blank)}
+                    )
+
+    def test_only_exact_combined_panel_is_reserved(self):
+        reserved = self.base / "combined"
+        reserved.symlink_to(self.base / "a")
+        self.assert_rejected("panel", "combined", "reserved", panels=("b", "combined"))
+        reserved.unlink()
+        (self.base / "Combined").symlink_to(self.base / "a")
+        (self.base / "a" / "seedcombined").symlink_to(self.last)
+        result = self.cli(panels=("Combined",), seeds=("combined",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.runs.read_bytes().startswith(RUN_HEADER + b"Combined\tcombined\t"))
+
+    def test_duplicate_run_paths(self):
+        (self.base / "alias").symlink_to(self.base / "b")
+        for alias in ("./b", "a/../b", "alias"):
+            with self.subTest(alias=alias):
+                self.assert_rejected(
+                    "duplicate run", "panel 'b', seed '2'", f"panel {alias!r}, seed '2'",
+                    panels=("b", alias), seeds=("2",),
+                )
+        self.assert_rejected(
+            "duplicate run", "panel 'a', seed '1'", "panel 'a', seed '1/.'",
+            panels=("a",), seeds=("1", "1/."),
+        )
+
+    def test_duplicate_run_via_linked_files(self):
+        source = self.base / "b" / "seed2"
+        for link in (Path.symlink_to, Path.hardlink_to):
+            with self.subTest(link=link.__name__):
+                for name in TABLES:
+                    (self.last / name).unlink()
+                    link(self.last / name, source / name)
+                self.assert_rejected("duplicate run", "panel 'b', seed '2'", "panel 'a', seed '1'")
+
+    def test_copies_partial_sharing_and_swapped_inputs_are_distinct(self):
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = self.runs.read_bytes(), self.aggregate.read_bytes()
+        source = self.base / "b" / "seed2"
+        # Both files can be parsed in either role, but have different identities.
+        for name in (SIM, GENE):
+            (source / name).write_text(TABLES[SIM] + TABLES[GENE].partition("\n")[2])
+        for inputs in (
+            (None, GENE, REPORT),
+            (SIM, None, REPORT),
+            (SIM, GENE, None),
+            (GENE, SIM, REPORT),
+        ):
+            with self.subTest(inputs=inputs):
+                for name, target in zip((SIM, GENE, REPORT), inputs, strict=True):
+                    path = self.last / name
+                    path.unlink()
+                    if target is None:
+                        path.write_text(TABLES[name])
+                    else:
+                        path.hardlink_to(source / target)
+                self.runs.unlink()
+                self.aggregate.unlink()
+                result = self.cli()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((self.runs.read_bytes(), self.aggregate.read_bytes()), expected)
 
     def test_exact_reports(self):
         (self.last / SIM).write_text(TABLES[SIM].replace("records\t10", "records\t14"))
