@@ -1,0 +1,564 @@
+{
+  "files": [
+    "bench/test_v3_redundancy.py",
+    "bench/v3_redundancy.py",
+    "crates/mintx-v3/src/completeness_profile.rs",
+    "crates/mintx-v3/src/filters.rs",
+    "crates/mintx-v3/src/lib.rs",
+    "crates/mintx-v3/src/paths.rs",
+    "crates/mintx-v3/src/redundancy.rs",
+    "crates/mintx-v3/src/representatives.rs",
+    "docs/completeness.md",
+    "docs/evidence/v3_redundancy.json",
+    "docs/evidence/v3_redundancy.tsv",
+    "docs/guide.md",
+    "docs/v3.md",
+    "docs/v3_redundancy.md",
+    "src/assembler.rs",
+    "tests/cli_completeness.rs",
+    "tests/cli_v3.rs"
+  ],
+  "baseline_commit": "0a7eeea50f6bf657c0e50ecd3f093915bfd9682a",
+  "version": "0.7.0",
+  "source_sha256": {
+    "baseline": "69f10519fb4e134c2a0ec9cbcc28ca21d6bef19037b52b876cc2c6a6f1568bba",
+    "updated": "2729377c8f88722b1a3cd2ab64ed5af829b74d1c5e488b4ec6ea83fbd9e587c5"
+  },
+  "cargo_lock_sha256": "6cb87517ad6307fa9ed2de0e59a502b3fb232f50d77f8847a911e41735875270",
+  "worker_sha256": "99cb0e5bc5be756f14776657fb9e9d944375b38d58a96655efacaaa7b04139a7",
+  "driver_sha256": "7c8cf63931e7c4d6384184be14f7375f0d467c33613dbe1bf472fcc28bf4df9e",
+  "binaries_sha256": {
+    "baseline": "a2c01339041c987150cc2838ea610e4939d412ce0ca70ef80dc5d15a9ef7d2ad",
+    "updated": "71f7063d2d383305d25c644114638c5dc6a3233e99e9789e98538902907b48b0"
+  },
+  "scorer_sha256": "851d257f37644972f87f38095da3cedcca840591b1db2533086136e1ef969e6b",
+  "minimap2_sha256": "329f3305001ed8435d8d401f6bf0bc4248b83b105da440c6e8ae9db07016a87c",
+  "campaign": "mintx-phase1-02e2ce601ec4502842b62776",
+  "snapshot_sha256": "3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1",
+  "lock_sha256": "dd5fb7fe02c9908d6addf1b25e0c1fd50e6f4ff3e72dcdd7aba01710b7773151",
+  "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
+  "seed": 20261221,
+  "pairs": 5000000,
+  "threads": 4,
+  "minimap2": "2.31-r1302",
+  "minimap2_source_sha256": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
+  "estimator": "mintx-completeness-v2-estimate",
+  "lineages": [
+    {
+      "name": "eukaryota_odb12.2",
+      "date": "2026-05-13",
+      "sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
+      "n": 125
+    },
+    {
+      "name": "bacteria_odb12",
+      "date": "2026-05-22",
+      "sha256": "8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6",
+      "n": 116
+    }
+  ],
+  "bacterial_index_sha256": "320750348646a29123d45b77a7e810f0d2297b285765f8b3720cc959b32a12f4",
+  "inputs": {
+    "SRR32097004": {
+      "group": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000004985.1",
+      "references": {
+        "rna.fna.gz": "e4802e31a317f20f39ecccec0395dfe6f1dacb2e02c6413819d478382410a3ac",
+        "genomic.fna.gz": "b95145971c4fb44ceedb2baa702485716f6b2497dfcc4a83a0dc328b275b414c"
+      },
+      "raw_sha256": [
+        "37c263a993ac6ca7b45902d9dab2d22166128ac884fa404e52a92cc9e4dd427b",
+        "fc1cd1807176ffec74c785359ddf69beaf8d55efd23a0bb411df20995481b647"
+      ],
+      "mates_sha256": [
+        "76f1cf44420bd99a205bb49aade3c123c9a27c1a524189427dd3f5803afa419d",
+        "0f40bea7baa0685079b78d9ed729d3fb229d00c75f5d690fe678066b0714c8d8"
+      ],
+      "eligible_sha256": "838f2c0361ce770d1c7054c6fc9a309df3f4f3be51a21a8346802820ba565e9f",
+      "eligible": 11204,
+      "qc_receipt_sha256": "3cbedadc54feae0b78648a5b981140eb5b5f47dc3ba15cfce45448de736166c1",
+      "command_sha256": "d1f6e7db4db940cb5f56de0b4876d1530a5158e8beba2f054a6b1b989f5a7313",
+      "builds": {
+        "baseline": {
+          "map_sha256": "f9c7fb0e75d89f752c92ce6610d80b4a9983a338ed88cec4aece8898fb4558af",
+          "confidence_sha256": "8d3cdd22dbc4ad62c069a76fa12aff7f23d94eda21460896ee7278998995efca",
+          "first": {
+            "build_ms": 7203,
+            "simplify_ms": 554,
+            "compact_ms": 530,
+            "inference_ms": 1861,
+            "total_ms": 10465
+          },
+          "repeat": {
+            "build_ms": 10649,
+            "simplify_ms": 1007,
+            "compact_ms": 781,
+            "inference_ms": 4822,
+            "total_ms": 17676
+          }
+        },
+        "updated": {
+          "map_sha256": "dd303744f2f30876ae2fb238dd37999712a662505c75475c490a9bd13dfaec76",
+          "confidence_sha256": "824fbf7d2ff6be6462126cce03d72f953e127889ea31b295c612da4f7e172387",
+          "first": {
+            "build_ms": 30255,
+            "simplify_ms": 1917,
+            "compact_ms": 1369,
+            "inference_ms": 8872,
+            "total_ms": 43162
+          },
+          "repeat": {
+            "build_ms": 12789,
+            "simplify_ms": 860,
+            "compact_ms": 803,
+            "inference_ms": 5130,
+            "total_ms": 19921
+          }
+        }
+      }
+    },
+    "SRR32251897": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000005845.2",
+      "references": {
+        "cds.bed": "9023702202deea0ae800aa0cf11b515d8c7150d5e1ee53abec0597f96118ad42",
+        "genomic.fna.gz": "a96d3cfa58c88d477013c768f90a11d2386d42a70d566abfb6d9013dcbd24255"
+      },
+      "raw_sha256": [
+        "305109654fe368a8ec5c081eeb3fa7ccf4d20df4b6835ac2bc33290bcf5cf880",
+        "f6679d10ce0de503677f59e555f80a9731db7e28effed86226fb944d427f1578"
+      ],
+      "mates_sha256": [
+        "18ffcf0142df56650635e99f16ce2e70018e9b023ef378decea6369dd5e5bd02",
+        "8d81e7e90fb87a6a4146ebcc37622dee59c408627300f40cd5b8ec434bdde19f"
+      ],
+      "eligible_sha256": "f34609f9d990b6a89d160f5283a6071d5f58869dfaf1e275d59f76af51de8f93",
+      "eligible": 4152,
+      "qc_receipt_sha256": "64c7f5a033d619653cbaba0fbe767f827670cb329b403c1bdb0351191abc27f8",
+      "command_sha256": "69479a915e1cc4d9f7b0f6a5617e22c87baf73e94afa043303fea518dbd40bbb",
+      "builds": {
+        "baseline": {
+          "map_sha256": "bc55b4cde37b120054139e4a0e802094905ce8fe5eb8dac54a7197a22aaab9d6",
+          "confidence_sha256": "08312a774acf6f42185c33a99965a05b4897600791d4499c3aadd53e9f59b4dd",
+          "first": {
+            "build_ms": 11328,
+            "simplify_ms": 450,
+            "compact_ms": 427,
+            "inference_ms": 15367,
+            "total_ms": 27827
+          },
+          "repeat": {
+            "build_ms": 32951,
+            "simplify_ms": 838,
+            "compact_ms": 775,
+            "inference_ms": 29478,
+            "total_ms": 64360
+          }
+        },
+        "updated": {
+          "map_sha256": "a1701b3ee2ba3836c4f1c8f25bdf292f14341f381b93f4f5a2ce152d471bc3c4",
+          "confidence_sha256": "8e7f3234d88fc909bc4c312452dfe15755cec2eef322c4196b6cb90007933e62",
+          "first": {
+            "build_ms": 56078,
+            "simplify_ms": 1481,
+            "compact_ms": 1052,
+            "inference_ms": 50803,
+            "total_ms": 109699
+          },
+          "repeat": {
+            "build_ms": 28946,
+            "simplify_ms": 1605,
+            "compact_ms": 814,
+            "inference_ms": 29243,
+            "total_ms": 60840
+          }
+        }
+      }
+    },
+    "SRR9945457": {
+      "group": "eukaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000188695.1",
+      "references": {
+        "rna.fna.gz": "49543c709c64ef538766fcc88d85140dc57e605df09ce90087d59f70354da3d7",
+        "genomic.fna.gz": "fbc6cd23b8358fb3ebc5777952f33576db7a21b065a2738431e42f85e15a27bb"
+      },
+      "raw_sha256": [
+        "3ff71c973452cba43f83cfd30c9bfa24001e2b0556cc704226c1c92fa8eb91b8",
+        "1e5d868b520f4a619c0103290dd258caf07ad6c318e74aa52603db9b05f8c3d1"
+      ],
+      "mates_sha256": [
+        "ed8d0b72e70c721862c15085189d1c8d76133a511420b3b7d84324a2df886759",
+        "0b9f63a15a6052822a86df5938d075c3b1ef920a15afdb08f02d2d6cc53f888f"
+      ],
+      "eligible_sha256": "12975e5c24de8a7051e1d9e911d2131cd24a153084d92fba4cd48c757b8386db",
+      "eligible": 10374,
+      "qc_receipt_sha256": "c55621c7fa694279e755def6f30378b4b55838986c0177aabedc2d8d3dcf8e1e",
+      "command_sha256": "192056ffc0e6857c9d88c9c6376555c9e11a0e858ffc7d3e40888fec14836762",
+      "builds": {
+        "baseline": {
+          "map_sha256": "726a077a231f18ddc947ff9ae9297490d073e4262c71f6f7b6bd0d7a85a4ae2c",
+          "confidence_sha256": "9b19eba18aa7393e84e875904e68c929d7ee8f6e97f4e3455e97fb902bea20b7",
+          "first": {
+            "build_ms": 6375,
+            "simplify_ms": 497,
+            "compact_ms": 440,
+            "inference_ms": 1043,
+            "total_ms": 8479
+          },
+          "repeat": {
+            "build_ms": 7713,
+            "simplify_ms": 928,
+            "compact_ms": 811,
+            "inference_ms": 2093,
+            "total_ms": 11732
+          }
+        },
+        "updated": {
+          "map_sha256": "002ee4d6154d14587a87d2bc661d94968fa78189e2c1876bc157661bd82a379f",
+          "confidence_sha256": "51f6e35d24401eb815e6281c1576b8bd0ace659357ee070d7f67492477ef9d49",
+          "first": {
+            "build_ms": 21413,
+            "simplify_ms": 2046,
+            "compact_ms": 1916,
+            "inference_ms": 4798,
+            "total_ms": 30574
+          },
+          "repeat": {
+            "build_ms": 7674,
+            "simplify_ms": 629,
+            "compact_ms": 633,
+            "inference_ms": 1875,
+            "total_ms": 10988
+          }
+        }
+      }
+    },
+    "DRR191208": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009045.1",
+      "references": {
+        "cds.bed": "e1ab67e68ea4d9301c622e3f1eeea695da119eef5e68fa742bad83872ace86d2",
+        "genomic.fna.gz": "1a9e4f66533db783e9ecb6727355993a16a00ef36fa512dcac2de39eff1ae8c5"
+      },
+      "raw_sha256": [
+        "6e341ba07a667412442657e10953a13d3620c1340d5a84a0135d4760743da415",
+        "087a8d1e8301a845198c069933b21adc5e3308d86673b6d942c3c7b38987e95c"
+      ],
+      "mates_sha256": [
+        "931c67ab7989a85d99e97098e1fa26de9472ba5986069940708db2f73665bc50",
+        "79f7723ef02615266886e9b93168b401bacf389b2a1008843963c66407cdd0e2"
+      ],
+      "eligible_sha256": "fab985a6556232370b5c8ec891aea4f380522376f28f2ebf94f2a90a203af480",
+      "eligible": 3693,
+      "qc_receipt_sha256": "e36c3198ea78bdda7cfb8217ae7c23efbf905d30ca2359ccf2b0a0b0d42cc978",
+      "command_sha256": "168f90456f3d77fde6c61bd7779c22acd1022dcf5bb9c84a5f475003628bcb1f",
+      "builds": {
+        "baseline": {
+          "map_sha256": "25c88bc6fc976d8d56781d038279a3414d94a69cee92bceaa1ecb0bb0f6e7f2a",
+          "confidence_sha256": "462ef67a5e734268516bff98edb795aeb31f8f07f81a3fb9ea0853bc6dbd3ba0",
+          "first": {
+            "build_ms": 13898,
+            "simplify_ms": 7144,
+            "compact_ms": 903,
+            "inference_ms": 3748,
+            "total_ms": 25847
+          },
+          "repeat": {
+            "build_ms": 26475,
+            "simplify_ms": 9539,
+            "compact_ms": 1450,
+            "inference_ms": 5746,
+            "total_ms": 43431
+          }
+        },
+        "updated": {
+          "map_sha256": "7e31717ec70e04fb87cbaa5ccd8bf144ae7ac6b03f6972ed2f76b8016a56bd7b",
+          "confidence_sha256": "4b6cf4d6807be2c70b0084a5b7d0acfa8889f66529e11b74c822ab0563daaa64",
+          "first": {
+            "build_ms": 53289,
+            "simplify_ms": 16966,
+            "compact_ms": 2497,
+            "inference_ms": 10825,
+            "total_ms": 83723
+          },
+          "repeat": {
+            "build_ms": 27503,
+            "simplify_ms": 9735,
+            "compact_ms": 1269,
+            "inference_ms": 6481,
+            "total_ms": 45212
+          }
+        }
+      }
+    },
+    "SRR10584696": {
+      "group": "eukaryote",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000372725.1",
+      "references": {
+        "rna.fna.gz": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3",
+        "genomic.fna.gz": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944"
+      },
+      "raw_sha256": [
+        "b5148c3529240457e54c992cfb53f09835e3142cd222f69bd9662a3615974c87",
+        "d09b449c66d77a7406030d7ae32f0e8a51d7645e9adf582c7235918d4894c025"
+      ],
+      "mates_sha256": [
+        "7228ffd6061a0b01c28b022fd4f91339e6d74d5c6d2c8b5345056d4e4630efac",
+        "93b6f44cee4342de02286470f8c5c9a1f242dc194848f4bb4c3415351fe5772d"
+      ],
+      "eligible_sha256": "be6e3d072ad923a521fcd03d94101bd78f8062406d403b4d6631e40b0caea79b",
+      "eligible": 22515,
+      "qc_receipt_sha256": "7c7a605fc2bf8ebcc76db0481c6aa61deb78cbd52db123f78be0a6679fde9807",
+      "command_sha256": "d76316b06caa1379496b045b45a992295a0393aeecdcb38cf302221a73ddf5f9",
+      "builds": {
+        "baseline": {
+          "map_sha256": "c4b298c06cdaaa39d80f595b5fd15d143d5f8d37a056cbfa037d4160ef844892",
+          "confidence_sha256": "a8075f9565cf5eb1c853214f875eebc52e35963c4c052a51863637344491893e",
+          "first": {
+            "build_ms": 5439,
+            "simplify_ms": 707,
+            "compact_ms": 595,
+            "inference_ms": 2040,
+            "total_ms": 8985
+          },
+          "repeat": {
+            "build_ms": 10184,
+            "simplify_ms": 1209,
+            "compact_ms": 863,
+            "inference_ms": 2171,
+            "total_ms": 14660
+          },
+          "recheck": {
+            "build_ms": 6792,
+            "simplify_ms": 1091,
+            "compact_ms": 1479,
+            "inference_ms": 3472,
+            "total_ms": 13112
+          }
+        },
+        "updated": {
+          "map_sha256": "0530a63aada79de77c4a156e96b5b4ce58b51f4cea2004395ac94ab4bcbc6db0",
+          "confidence_sha256": "0163e30508586b429fe9ab016a2045ead31a1101843ef97067c3991eb9ab4e06",
+          "first": {
+            "build_ms": 9905,
+            "simplify_ms": 2028,
+            "compact_ms": 1101,
+            "inference_ms": 3241,
+            "total_ms": 16519
+          },
+          "repeat": {
+            "build_ms": 9254,
+            "simplify_ms": 797,
+            "compact_ms": 805,
+            "inference_ms": 4952,
+            "total_ms": 16632
+          },
+          "recheck": {
+            "build_ms": 5702,
+            "simplify_ms": 831,
+            "compact_ms": 734,
+            "inference_ms": 2006,
+            "total_ms": 9518
+          }
+        }
+      }
+    },
+    "SRR14352896": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009725.1",
+      "references": {
+        "cds.bed": "101918d5560f1d964abde6f2d554e0c4f2057606e393a044bbbbd171058cdbd6",
+        "genomic.fna.gz": "cfaccf8f61d32314e91d1c6258ecc266f3d458d6dae21c15d2c9b736a0502577"
+      },
+      "raw_sha256": [
+        "920e977df95e770c559ec4d9cbdc8e31955c3c76b2472a6eb04a00622bd4d90f",
+        "fb88f7b6a10e01ef744b46f8f4b8868fe33abcb278a01bd8f9c50d8280eb9966"
+      ],
+      "mates_sha256": [
+        "7cc387a55c7e60850bb2ed45158af42a65c30c285d07de5ebdc9bb485c7e5ad8",
+        "28b5bd91c69177b757db9b62c601f59e81cd66718000921e61520f8a6b2da667"
+      ],
+      "eligible_sha256": "1dbbfc0eef34642fa3961a77d8cb48c342eb5d2084c5d0575e8769a63dee5eb0",
+      "eligible": 2872,
+      "qc_receipt_sha256": "8ace2d6f3f8e0189be4cb6fe0b6919ecf00a6c768f786c4c3801396229c5bf17",
+      "command_sha256": "d63a19888a1d402a6491e3cc4f477ab29da776ca2c9198188a5c71465722a040",
+      "builds": {
+        "baseline": {
+          "map_sha256": "9d77a73a1693792fed36a6a31b12bd098f35f98c40516ed9193b402ce515ef7d",
+          "confidence_sha256": "ccdb198e8feef703d0b30a47da266f87aa04cb43e5c228fe23f3ad3db193cb3c",
+          "first": {
+            "build_ms": 12069,
+            "simplify_ms": 252,
+            "compact_ms": 251,
+            "inference_ms": 1553,
+            "total_ms": 14188
+          },
+          "repeat": {
+            "build_ms": 24451,
+            "simplify_ms": 1042,
+            "compact_ms": 892,
+            "inference_ms": 6082,
+            "total_ms": 32613
+          },
+          "recheck": {
+            "build_ms": 17632,
+            "simplify_ms": 291,
+            "compact_ms": 311,
+            "inference_ms": 1909,
+            "total_ms": 20208
+          }
+        },
+        "updated": {
+          "map_sha256": "116af21ee6fa249e6a1e8ed89cc0f766f79c5c2aa27288c0fbd8f3bd8acccfc4",
+          "confidence_sha256": "b164a870421c9a41745a175f4df7a1b3adf621a48066cb8b65640b5be82cb798",
+          "first": {
+            "build_ms": 20945,
+            "simplify_ms": 507,
+            "compact_ms": 378,
+            "inference_ms": 4532,
+            "total_ms": 26449
+          },
+          "repeat": {
+            "build_ms": 25550,
+            "simplify_ms": 435,
+            "compact_ms": 372,
+            "inference_ms": 3231,
+            "total_ms": 29645
+          },
+          "recheck": {
+            "build_ms": 10714,
+            "simplify_ms": 215,
+            "compact_ms": 244,
+            "inference_ms": 1486,
+            "total_ms": 12714
+          }
+        }
+      }
+    },
+    "SRR24874357": {
+      "group": "bacterium",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000203835.1",
+      "references": {
+        "cds.bed": "5faee3a3792279c8b52a90221abc985a50a893c0fca356ba8295d703735d2c96",
+        "genomic.fna.gz": "a4fe6af87988f85040c3cda3695828b7bc6b306eada9f0177971c2a61540b97c"
+      },
+      "raw_sha256": [
+        "ca779baa53b511c42d15969526498effbae1ade6c203ced3e32c46e0574df85d",
+        "2e4c00f53dabef855f34a58135e9243c219c9ff4bd421429b37889990fa88ed2"
+      ],
+      "mates_sha256": [
+        "074f07cbdb462960cd2945178db39dfd1e2d15e3d142d1bd1d823cd3de4e92bd",
+        "92f8fbe40f1d900ba46bf53a606e841f9982b9b8b250ce7176a444a809bd8ec7"
+      ],
+      "eligible_sha256": "4b6f31482fe680151394bb46b77fa5a65a43cd4bcb1a831b83567e54e6b47fb5",
+      "eligible": 7091,
+      "qc_receipt_sha256": "edb6dd9922f829cd085c4d99e17b304fbb1e12d95f1a88ec037ce75351f37168",
+      "command_sha256": "e63ed6c5f36921f2645e3965710de776146357b4c287b809bba3d1c002f33eec",
+      "builds": {
+        "baseline": {
+          "map_sha256": "15eaa99245c62a2f22428b62727b66dee7b97b76b4146fc4cdd609d0a4f6aee3",
+          "confidence_sha256": "ce722c4395e7047ca7ef95aacd1eef36d539450d8ff6e064ad9c3b38e9833850",
+          "first": {
+            "build_ms": 7546,
+            "simplify_ms": 541,
+            "compact_ms": 465,
+            "inference_ms": 3511,
+            "total_ms": 12394
+          },
+          "repeat": {
+            "build_ms": 7381,
+            "simplify_ms": 536,
+            "compact_ms": 473,
+            "inference_ms": 3458,
+            "total_ms": 12189
+          }
+        },
+        "updated": {
+          "map_sha256": "e3532d164d4c9e1e12dde8e176d33fe8f8454a94dd6e99c375388db4c6ba9aa9",
+          "confidence_sha256": "3f4186ba8fe09c22583d380f411893c5b20c6c20ee884ed9698656bc0b0c4bcd",
+          "first": {
+            "build_ms": 9869,
+            "simplify_ms": 560,
+            "compact_ms": 538,
+            "inference_ms": 7274,
+            "total_ms": 18541
+          },
+          "repeat": {
+            "build_ms": 8859,
+            "simplify_ms": 578,
+            "compact_ms": 453,
+            "inference_ms": 3109,
+            "total_ms": 13235
+          }
+        }
+      }
+    },
+    "SRR31059543": {
+      "group": "eukaryote",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000004695.1",
+      "references": {
+        "rna.fna.gz": "8b4f14ac9abbb275447ef1b4ff51343f2c81920dbf0ca4a603b0a09943ad76d9",
+        "genomic.fna.gz": "6f8307eb5ff78950071f2460d554bf790b3f7c36819bc7c0bf3631db751ff055"
+      },
+      "raw_sha256": [
+        "683651db1801856f4ffd96d09fe1d9ae2037a44e52881811889c6700879dfb41",
+        "ca00eb57caaa0888d798148f24ccf1a8697705df76e1c21787cad6b371659474"
+      ],
+      "mates_sha256": [
+        "fe4ab284291da98cd9824d5fd20287887914199be9cff80c39ef766722c4d337",
+        "214f9d7f860ea6e40c1d88a33833ba2f62353a73384029048885afda65ea142d"
+      ],
+      "eligible_sha256": "c3942c32f72796eb739c6af165abd8e4a3e1ea1bfd657bdbb1bbb63e7fbebe85",
+      "eligible": 9795,
+      "qc_receipt_sha256": "69abe7e75b777f7b3bd656b05860e0dea6853ebff6b29fd791b8fd8820b3f198",
+      "command_sha256": "fa674c6170b41b88ce3e7e8f2a0973bec7fe8fb13961ec1a1ee0a4597deac282",
+      "builds": {
+        "baseline": {
+          "map_sha256": "b777ce4ae8f9c10c851f692661a392096609c28dd085d70e77f15607d94b1b7b",
+          "confidence_sha256": "f33a8dbcd8f3b2f7cdcab21b4dff70080ca3caa012f463f844ca4d7c6ecb1ea5",
+          "first": {
+            "build_ms": 13159,
+            "simplify_ms": 715,
+            "compact_ms": 479,
+            "inference_ms": 1267,
+            "total_ms": 15737
+          },
+          "repeat": {
+            "build_ms": 10357,
+            "simplify_ms": 606,
+            "compact_ms": 387,
+            "inference_ms": 1630,
+            "total_ms": 13136
+          }
+        },
+        "updated": {
+          "map_sha256": "9452398b80adb34c0f5b0506b3f378af473e78fc075d158013d7eef8b6bd3af7",
+          "confidence_sha256": "5151eca0ad49a9b1271b951a4a1e3620e83c2a4b4f45ce0842b417bb0dc4c354",
+          "first": {
+            "build_ms": 10600,
+            "simplify_ms": 577,
+            "compact_ms": 399,
+            "inference_ms": 1246,
+            "total_ms": 12944
+          },
+          "repeat": {
+            "build_ms": 13005,
+            "simplify_ms": 700,
+            "compact_ms": 393,
+            "inference_ms": 1301,
+            "total_ms": 15515
+          }
+        }
+      }
+    }
+  },
+  "tsv_sha256": "d873f449b4b9fb1b1cb4dd61f95cf75366d09559dfcf692181ae31107b1898d2"
+}

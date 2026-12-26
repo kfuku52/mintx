@@ -45,6 +45,8 @@ For short reads, `--read-source auto` (default) chooses SRA when MinTx can load 
 
 MinTx builds a sparse graph and uses fragments that span alternative paths to reconstruct transcripts. By default it uses up to four threads, chooses the k-mer length, detects paired overlaps and estimates whether to correct substitutions. The minimum output length is 150 bases. The default `--high-depth auto` checks local fragment support for short, incomplete paths.
 
+For paired short reads alone, MinTx also checks for [redundant walks](v3_redundancy.md) before ORF selection. Check `--filtered removed.fa` and the report for exact containment, weak variants and incomplete walks. To retain more fragments or explore rare variants, compare a separate assembly with `--keep-short-fragments`. This also disables earlier paired fragment filters and branch retries.
+
 For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default. See [assembly options and limits](v3.md) for details. If you used earlier commands, see the [migration notes](v3.md#migrating-development-commands).
 
 ### Memory and temporary files
@@ -99,6 +101,8 @@ For per-transcript diagnostics, add `--component-confidence work/mintx-v3/confid
 ### Representatives and smaller catalogs
 
 Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and write one [representative transcript](v3.md#representative-transcripts) per inferred isoform group. Shared sequence can group similar genes together. If you have gene IDs, use [`mintx representatives`](v3.md#with-gene-assignments) on an existing FASTA to select one transcript per assigned gene.
+
+With paired short reads alone, `--organism prokaryote` favors longer transcripts when choosing representatives because several coding regions can share one transcript. `--keep-short-fragments` retains the previous ORF-first ranking. Use the full catalog when missing a coding region would be costly.
 
 For a base or record limit, [`mintx select`](v3.md#ranking-a-catalog) ranks transcripts using a MinTx abundance or confidence table. It preserves the IDs and the full catalog. With an abundance table, add `--require-fragment-support` to keep only transcripts with at least one unique or ambiguous fragment.
 
