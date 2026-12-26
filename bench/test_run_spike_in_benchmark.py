@@ -5,11 +5,61 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bench import run_spike_in_benchmark as benchmark
 
 
 class RunSpikeInBenchmarkTests(unittest.TestCase):
+    def test_outputs_preserve_tmp_files_and_links(self) -> None:
+        cases = (
+            (benchmark.atomic_write_json, {"a": 1}, b'{\n  "a": 1\n}\n'),
+            (benchmark.write_rows, [{"b": "1"}, {"a": "2"}], b"b\ta\r\n1\t\r\n\t2\r\n"),
+        )
+        for write, value, expected in cases:
+            for link in (False, True):
+                with (
+                    self.subTest(writer=write.__name__, link=link),
+                    tempfile.TemporaryDirectory() as root,
+                ):
+                    path = Path(root) / "output"
+                    path.write_text("old")
+                    scratch = Path(root) / "output.tmp"
+                    if link:
+                        scratch.symlink_to(Path(root) / "other")
+                    scratch.write_text("keep")
+                    before = set(Path(root).iterdir())
+
+                    write(path, value)
+
+                    self.assertEqual(path.read_bytes(), expected)
+                    self.assertEqual(path.stat().st_mode, scratch.stat().st_mode)
+                    self.assertEqual(scratch.is_symlink(), link)
+                    self.assertEqual(scratch.read_text(), "keep")
+                    self.assertEqual(set(Path(root).iterdir()), before)
+
+    def test_failed_row_write_discards_header(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "output"
+            path.write_text("old")
+            with patch.object(
+                csv.DictWriter, "writerows", side_effect=OSError("write failed")
+            ):
+                with self.assertRaisesRegex(OSError, "write failed"):
+                    benchmark.write_rows(path, [{"a": "1"}])
+            self.assertEqual(path.read_text(), "old")
+            self.assertEqual(list(Path(root).iterdir()), [path])
+
+    def test_failed_json_replace_preserves_destination(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "output"
+            path.write_text("old")
+            with patch.object(Path, "replace", side_effect=OSError("replace failed")):
+                with self.assertRaisesRegex(OSError, "replace failed"):
+                    benchmark.atomic_write_json(path, {"a": 1})
+            self.assertEqual(path.read_text(), "old")
+            self.assertEqual(list(Path(root).iterdir()), [path])
+
     def test_manifest_hash_verification(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             root_path = Path(root)

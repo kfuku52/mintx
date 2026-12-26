@@ -24,6 +24,11 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TextIO
 
+try:
+    from .atomic_output import staged_output
+except ImportError:
+    from atomic_output import staged_output  # type: ignore[no-redef]
+
 
 SOURCES = {
     "left": {
@@ -180,23 +185,19 @@ def main(argv: list[str] | None = None) -> int:
 def acquire(path: Path, url: str, expected: dict[str, object]) -> None:
     if path.exists() and checksums_match(path, expected):
         return
-    partial = path.with_name(path.name + ".part")
-    if partial.exists():
-        partial.unlink()
     request = urllib.request.Request(url, headers={"User-Agent": "mintx-benchmark/1"})
-    with urllib.request.urlopen(request) as response, partial.open("wb") as output:
-        shutil.copyfileobj(response, output, length=1024 * 1024)
-    if not checksums_match(partial, expected):
-        observed = {
-            algorithm: digest(partial, algorithm)
-            for algorithm in ("md5", "sha256")
-            if algorithm in expected
-        }
-        partial.unlink()
-        raise SystemExit(
-            f"checksum mismatch for {url}: expected={expected}, observed={observed}"
-        )
-    partial.replace(path)
+    with staged_output(path) as partial:
+        with urllib.request.urlopen(request) as response, partial.open("wb") as output:
+            shutil.copyfileobj(response, output, length=1024 * 1024)
+        if not checksums_match(partial, expected):
+            observed = {
+                algorithm: digest(partial, algorithm)
+                for algorithm in ("md5", "sha256")
+                if algorithm in expected
+            }
+            raise SystemExit(
+                f"checksum mismatch for {url}: expected={expected}, observed={observed}"
+            )
 
 
 def checksums_match(path: Path, expected: dict[str, object]) -> bool:
@@ -423,9 +424,8 @@ def normalize_read_id(name: str) -> str:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(text)
-    temporary.replace(path)
+    with staged_output(path) as temporary:
+        temporary.write_text(text)
 
 
 if __name__ == "__main__":

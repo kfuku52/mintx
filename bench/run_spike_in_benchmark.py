@@ -20,8 +20,10 @@ from pathlib import Path
 
 try:
     from . import evaluate_spike_in
+    from .atomic_output import staged_output
 except ImportError:
     import evaluate_spike_in  # type: ignore[no-redef]
+    from atomic_output import staged_output  # type: ignore[no-redef]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -398,18 +400,15 @@ def write_rows(path: Path, rows: list[dict[str, str]]) -> None:
         for field in row:
             if field not in fields:
                 fields.append(field)
-    temporary = path.with_name(path.name + ".tmp")
-    with temporary.open("w", newline="") as handle:
+    with staged_output(path) as temporary, temporary.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
-    temporary.replace(path)
 
 
 def atomic_write_json(path: Path, value: object) -> None:
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2) + "\n")
-    temporary.replace(path)
+    with staged_output(path) as temporary:
+        temporary.write_text(json.dumps(value, indent=2) + "\n")
 
 
 if __name__ == "__main__":
