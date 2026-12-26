@@ -83,11 +83,16 @@ def expand_pattern(pattern: str, seed: str) -> Path:
     return Path(expanded)
 
 
-def _file_path(value: str) -> Path:
+def _file_path_string(value: str) -> str:
+    """Validate a file argument while preserving its spelling for provenance."""
     # Path would silently turn "report/" or "report/." into "report".
     if os.path.basename(value) in ("", ".", "..") or "\0" in value:
         raise argparse.ArgumentTypeError(f"expected a file path, got {value!r}")
-    return Path(value)
+    return value
+
+
+def _file_path(value: str) -> Path:
+    return Path(_file_path_string(value))
 
 
 def output_conflict(

@@ -180,6 +180,7 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
+        type=mintx_metrics._file_path_string,
         required=True,
         help=(
             "panel_summary.tsv or real_read_summary.tsv. Repeat for multiple files. "

@@ -220,18 +220,21 @@ def main() -> int:
     args = parser.parse_args()
 
     out = args.out
-    inputs = (
-        Path(path)
-        for _, metadata, summary, *_ in args.aggregate + args.single
-        for path in (metadata, summary)
-    )
+    try:
+        inputs = [
+            _file_path(path)
+            for _, metadata, summary, *_ in args.aggregate + args.single
+            for path in (metadata, summary)
+        ]
+        variant_rules = {
+            (str(_file_path(summary_path)), tool): variant
+            for summary_path, tool, variant in args.tool_variant or []
+        }
+    except argparse.ArgumentTypeError as exc:
+        parser.error(str(exc))
     if conflict := output_conflict(out, inputs):
         raise SystemExit(conflict)
 
-    variant_rules = {
-        (str(Path(summary_path)), tool): variant
-        for summary_path, tool, variant in args.tool_variant or []
-    }
     rows: list[dict[str, str]] = []
     for dataset, metadata_path, summary_path in args.aggregate:
         metadata = read_metadata(Path(metadata_path))

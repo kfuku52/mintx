@@ -16,6 +16,7 @@ from pathlib import Path
 if __package__:
     from .mintx_metrics import (
         _file_path,
+        _file_path_string,
         format_threshold,
         output_conflict,
         read_wide_tsv,
@@ -26,6 +27,7 @@ if __package__:
 else:
     from mintx_metrics import (
         _file_path,
+        _file_path_string,
         format_threshold,
         output_conflict,
         read_wide_tsv,
@@ -67,6 +69,7 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
+        type=_file_path_string,
         required=True,
         help=(
             "wide compare/panel summary TSV. Repeat --summary to combine files. "
