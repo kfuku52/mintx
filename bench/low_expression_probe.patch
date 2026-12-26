@@ -33,11 +33,13 @@
              if i % 1024 == 0 {
 --- a/crates/mintx-v3/src/paths.rs
 +++ b/crates/mintx-v3/src/paths.rs
-@@ -6,6 +6,7 @@
+@@ -6,8 +6,9 @@
  mod links;
  mod phase;
  mod prefix;
 +pub(crate) mod probe;
+ #[path = "redundancy.rs"]
+ mod redundancy;
  mod rephase;
  mod splice;
 
