@@ -74,8 +74,9 @@ offending path and leaves `--out` untouched.
 The `phase_total` row sums `total_ms` across seeds for each side. `delta` is
 `new - base` and `ratio` is `new / base` (blank if `base` is zero). Timing
 differences alone do not fail the comparison. A missing, nonnumeric or
-nonfinite `total_ms` in any report causes exit 1 and marks the row
-`missing` even if it shows partial sums.
+nonfinite `total_ms` in any report marks the row `missing` even if it shows
+partial sums. This mismatch gives exit 0 without `--fail-on-mismatch` and
+exit 1 with it.
 
 Run reports and evaluations in `compare_mintx_runs.py` and
 `summarize_mintx_run_deltas.py` may be absent. Existing paths must resolve
@@ -83,6 +84,32 @@ to readable regular files. Quoted fields may span lines, and omitted
 values in short rows count as missing. Malformed quoting or extra fields
 beyond the header width (two fields for headerless data) stop the command
 before it writes `--out`. The error gives the input path and line number.
+
+Compare two local wide TSV files from the repository root. Use a fresh
+temporary directory for the inputs and report.
+
+```bash
+tmp=$(mktemp -d) &&
+printf 'id\tseconds\teval_score\treport_count\nA\t5\t7\t4\nB\t6\t8\t3\n' > "$tmp/base.tsv" &&
+printf 'id\tseconds\teval_score\treport_count\nB\t5\t8\t5\nA\t4\t9\t4\n' > "$tmp/new.tsv" &&
+python bench/summarize_mintx_run_deltas.py \
+  --base-summary "$tmp/base.tsv" --new-summary "$tmp/new.tsv" \
+  --summary-key id --summary-metric seconds \
+  --eval-metric score --report-metric count \
+  --require-aggregate-summary-sum-delta 'seconds<=0' \
+  --require-aggregate-eval-sum-delta 'score>=0' \
+  --require-new-report-sum 'count>=9' --out "$tmp/delta.tsv"
+```
+
+`--summary-key id` pairs rows by ID regardless of order. Each ID must occur
+once in each file. The totals change from 11 to 9 for `seconds` (delta -2),
+15 to 17 for `eval_score` (delta +2) and 7 to 9 for `report_count`. All
+three requirements pass and the command exits 0.
+
+With `count>=10` instead, the command writes `delta.tsv` with status
+`failed` on the `new_report_sum_requirement` row and exits 1. A duplicate
+key or malformed header stops the command before it creates or changes
+`delta.tsv`.
 
 ## CI
 
