@@ -487,7 +487,7 @@ def main() -> int:
             if values:
                 raise SystemExit(f"{option} requires summary mode (--base-summary/--new-summary)")
         validate_group_options(args)
-        conflict = output_conflict(args.out, run_input_paths(args, seeds))
+        conflict = output_conflict(args.out, run_input_paths(args, seeds), protect_missing=True)
         if conflict:
             raise SystemExit(conflict)
         rows, failed = summarize_runs(
