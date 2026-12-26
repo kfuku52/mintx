@@ -32,6 +32,15 @@ pub struct Resource {
     pub source: String,
 }
 
+// Only an absent entry is a miss. A dangling symlink still occupies the path.
+fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+    match path.symlink_metadata() {
+        Ok(meta) => Ok(Some(meta)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("failed to inspect {}", path.display())),
+    }
+}
+
 pub fn ensure(
     lineage: &str,
     dir: Option<&Path>,
@@ -45,9 +54,8 @@ pub fn ensure(
     let root = resolve_db_root(dir)?;
     let cache = root.join("completeness").join(FORMAT);
     let locks = root.join("locks");
-    let local_hash = local
-        .try_exists()?
-        .then(|| fingerprint(local))
+    let local_hash = entry_metadata(local)?
+        .map(|_| fingerprint(local))
         .transpose()?;
     let key = if let Some(hash) = &local_hash {
         format!("local-{hash}")
@@ -62,10 +70,9 @@ pub fn ensure(
     // Atomic replacement lets readers use a valid, even read-only, index
     // without waiting for a lock. Retry under lock on a miss.
     let cached = |locked: bool| -> Result<Option<Resource>> {
-        if !path.try_exists()? {
+        let Some(meta) = entry_metadata(&path)? else {
             return Ok(None);
-        }
-        let meta = fs::symlink_metadata(&path)?;
+        };
         ensure!(
             meta.is_file(),
             "expected regular index file {}",
@@ -288,8 +295,11 @@ fn files(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn fingerprint(path: &Path) -> Result<String> {
+    let meta = path
+        .metadata()
+        .with_context(|| format!("failed to resolve local lineage {}", path.display()))?;
     let mut sha = Sha256::new();
-    if path.is_dir() {
+    if meta.is_dir() {
         for file in files(path)? {
             let full = path.join(&file);
             let meta = fs::symlink_metadata(&full)?;
@@ -300,7 +310,11 @@ fn fingerprint(path: &Path) -> Result<String> {
             io::copy(&mut File::open(full)?, &mut sha)?;
         }
     } else {
-        ensure!(path.is_file(), "expected regular lineage archive");
+        ensure!(
+            meta.is_file(),
+            "expected regular lineage archive {}",
+            path.display()
+        );
         io::copy(&mut File::open(path)?, &mut sha)?;
     }
     Ok(format!("{:x}", sha.finalize()))

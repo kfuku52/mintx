@@ -456,6 +456,63 @@ fn legacy_odb12_accepts_release_12_1_without_changing_length_rules() {
     assert!(run(dir, &ensure, false).contains("wrong lengths_cutoff format"));
 }
 
+#[cfg(unix)]
+#[test]
+fn local_lineage_symlink_takes_precedence_over_named_lookup() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let link = dir.join("toy_odb12");
+    let args = ["db", "ensure", "completeness", "--lineage", "toy_odb12"];
+    symlink("source", &link).unwrap();
+    let err = run(dir, &args, false);
+    assert!(err.contains("local lineage toy_odb12"), "{err}");
+    assert!(!err.contains("--no-auto-download-db"), "{err}");
+    assert!(!dir.join("db").exists());
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("source"));
+    assert!(!dir.join("source").exists());
+
+    // Once the target exists, the link and the directory share a local index.
+    lineage(dir, false);
+    assert!(run(dir, &args, true).contains("installed toy_odb12 "));
+    let direct = ["db", "ensure", "completeness", "--lineage", "source"];
+    assert!(!run(dir, &direct, true).contains("installed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn cached_index_symlinks_are_rejected_before_locking() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir
+        .join("db/completeness")
+        .join(mintx_v3::completeness::FORMAT);
+    fs::create_dir_all(&cache).unwrap();
+    let index = cache.join("toy_odb12.idx");
+    let target = dir.join("target");
+    symlink(&target, &index).unwrap();
+    let reject = || {
+        let args = ["db", "ensure", "completeness", "--lineage", "toy_odb12"];
+        let err = run(dir, &args, false);
+        assert!(
+            err.contains(&format!("expected regular index file {}", index.display())),
+            "{err}"
+        );
+        assert!(!err.contains("--no-auto-download-db"), "{err}");
+        assert!(!dir.join("db/locks").exists());
+        assert_eq!(fs::read_link(&index).unwrap(), target);
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    };
+    reject();
+    assert!(!target.exists());
+    fs::write(&target, "keep").unwrap();
+    reject();
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+}
+
 #[test]
 fn cached_index_over_budget_does_not_retry_or_download() {
     let tmp = tempfile::tempdir().unwrap();
