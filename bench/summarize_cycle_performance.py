@@ -7,16 +7,20 @@ import argparse
 import csv
 import math
 import re
-import stat
 import statistics
-import tempfile
 from collections.abc import Collection
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv
+    from . import mintx_metrics
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv
+    import mintx_metrics
+
+
+# Keep the original path helpers available to callers of this module.
+same_output_path = mintx_metrics.same_output_path
+output_needs_path = mintx_metrics.output_needs_path
+check_output_path = mintx_metrics.check_output_path
 
 
 DEFAULT_METRICS = [
@@ -141,93 +145,8 @@ def main() -> int:
     return 0
 
 
-def same_output_path(left: Path, right: Path) -> bool:
-    if left == right:
-        return True
-    if len(left.parts) != len(right.parts):
-        return False
-
-    # Compare existing prefixes by inode. For missing components, only case
-    # or Unicode differences need a lookup on the destination filesystem.
-    ambiguous = []
-    while not left.exists() and not right.exists():
-        a, b = left.name, right.name
-        if a != b:
-            if a.isascii() and b.isascii() and a.lower() != b.lower():
-                return False
-            ambiguous.append((a, b))
-        left, right = left.parent, right.parent
-
-    if not (left.exists() and right.exists() and left.samefile(right)):
-        return False
-    if ambiguous and not left.is_dir():
-        return False
-    for a, b in ambiguous:
-        with tempfile.TemporaryDirectory(dir=left) as tmp:
-            (Path(tmp) / a).touch(exist_ok=False)
-            if not (Path(tmp) / b).exists():
-                return False
-    return True
-
-
-def output_needs_path(output: Path, other: Path) -> bool:
-    target = output.resolve()
-    candidate = other.resolve()
-    required = {target, *target.parents}
-    # mkdir still needs "new" in "new/../report", even though resolve drops it.
-    if ".." in output.parts:
-        required.update(parent.resolve() for parent in output.parents)
-    return any(same_output_path(candidate, path) for path in required)
-
-
-def check_output_path(flag: str, path: Path) -> None:
-    # mkdir can create missing parents, but cannot replace a dangling link.
-    for parent in path.parents:
-        if parent.is_dir():
-            break
-        # A missing component before ".." can hide an existing file or link.
-        if ".." in parent.parts:
-            parent = parent.parent.resolve() / parent.name
-        if (parent.exists() or parent.is_symlink()) and not parent.is_dir():
-            raise SystemExit(f"{flag} {path}: {parent} is not a directory")
-
-    target = path.resolve()
-    if path.is_symlink() and not target.parent.is_dir():
-        raise SystemExit(f"{flag} {path}: {target.parent} is not a directory")
-    # stat the supplied path to catch invalid components inside symlinks.
-    # Creating missing parents can also make a path through ".." reachable.
-    for destination in (path, target):
-        try:
-            mode = destination.stat().st_mode
-        except FileNotFoundError:
-            continue
-        if not stat.S_ISREG(mode):
-            raise SystemExit(f"{flag} {path} is not a regular file")
-        break
-
-
 def preflight_outputs(out: Path, markdown_out: Path | None, inputs: Collection[Path]) -> None:
-    outputs = [("--out", out)]
-    if markdown_out is not None:
-        outputs.append(("--markdown-out", markdown_out))
-
-    try:
-        for flag, path in outputs:
-            conflict = output_conflict(path, inputs, output_flag=flag)
-            if conflict:
-                raise SystemExit(conflict)
-        if markdown_out is not None and (
-            output_conflict(markdown_out, [out])
-            or output_needs_path(markdown_out, out)
-            or output_needs_path(out, markdown_out)
-        ):
-            raise SystemExit(f"--markdown-out {markdown_out} conflicts with --out {out}")
-
-        for flag, path in outputs:
-            check_output_path(flag, path)
-    except (OSError, RuntimeError) as exc:
-        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
-        raise SystemExit(f"{flag} {path}: {reason}") from None
+    mintx_metrics.preflight_outputs(("--out", out), ("--markdown-out", markdown_out), inputs)
 
 
 class Snapshot:
@@ -249,7 +168,7 @@ def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
 
 def read_snapshot(spec: str | tuple[str, Path]) -> Snapshot:
     label, path = parse_snapshot_spec(spec) if isinstance(spec, str) else spec
-    _, rows = read_wide_tsv(path)
+    _, rows = mintx_metrics.read_wide_tsv(path)
     return Snapshot(label, path, rows)
 
 

@@ -5,7 +5,14 @@ from __future__ import annotations
 
 import argparse
 import csv
+import math
+import statistics
 from pathlib import Path
+
+if __package__:
+    from .mintx_metrics import preflight_outputs, read_wide_tsv
+else:
+    from mintx_metrics import preflight_outputs, read_wide_tsv
 
 
 DATASET_NAMES = (
@@ -92,29 +99,42 @@ def parse_args() -> argparse.Namespace:
 
 
 def read_summary_row(path: Path) -> dict[str, str]:
-    with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        try:
-            return next(reader)
-        except StopIteration as exc:
-            raise ValueError(f"empty summary: {path}") from exc
+    _, rows = read_wide_tsv(path)
+    if not rows:
+        raise SystemExit(f"{path}: empty summary")
+    return rows[0]
+
+
+def summary_path(outdir: Path, dataset: str, scenario: str, seed: str, summary_name: str) -> Path:
+    return outdir / dataset / scenario / seed / summary_name
 
 
 def per_dataset_row(outdir: Path, dataset: str, scenario: str, seed: str, summary_name: str) -> dict[str, str]:
-    summary_path = outdir / dataset / scenario / seed / summary_name
-    summary = read_summary_row(summary_path)
+    path = summary_path(outdir, dataset, scenario, seed, summary_name)
+    summary = read_summary_row(path)
     row = {"dataset": dataset}
     for column in PER_DATASET_COLUMNS[1:]:
         source = SUMMARY_COLUMNS[column]
         value = summary.get(source, "")
-        if column == "peak_rss_mb" and value:
-            value = str(float(value) / 1_000_000.0)
+        if value:
+            try:
+                number = float(value)
+            except ValueError:
+                raise SystemExit(f"{path}: {source}: invalid number {value!r}") from None
+            if not math.isfinite(number):
+                raise SystemExit(f"{path}: {source}: non-finite number {value!r}")
+            if column == "peak_rss_mb":
+                value = str(number / 1_000_000.0)
         row[column] = value
     return row
 
 
 def mean(values: list[float]) -> float | str:
-    return sum(values) / len(values) if values else ""
+    if not values:
+        return ""
+    total = sum(values)
+    # Preserve ordinary rounding, using an exact sum only on overflow.
+    return total / len(values) if math.isfinite(total) else statistics.mean(values)
 
 
 def aggregate_row(
@@ -147,21 +167,24 @@ def write_tsv(path: Path, fieldnames: list[str], rows: list[dict[str, object]]) 
 
 def main() -> int:
     args = parse_args()
-    rows = [
-        per_dataset_row(args.outdir, dataset, args.scenario, args.seed, args.summary_name)
-        for dataset in args.datasets
-    ]
     per_dataset_out = args.per_dataset_out or args.outdir / "per_dataset_comparison.tsv"
     aggregate_out = args.aggregate_out or args.outdir / "aggregate_comparison.tsv"
-    write_tsv(per_dataset_out, list(PER_DATASET_COLUMNS), rows)
+    summaries = [
+        (args.outdir, dataset, args.scenario, args.seed, args.summary_name)
+        for dataset in args.datasets
+    ]
+    preflight_outputs(
+        ("--per-dataset-out", per_dataset_out),
+        ("--aggregate-out", aggregate_out),
+        [summary_path(*spec) for spec in summaries],
+    )
+    rows = [per_dataset_row(*spec) for spec in summaries]
+    aggregate = aggregate_row(rows, args.cycle, args.panel, args.tool, args.preset)
     aggregate_columns = ["cycle", "measured_cycle", "panel", "tool", "preset"] + [
         f"mean_{column}" for column in PER_DATASET_COLUMNS[1:]
     ]
-    write_tsv(
-        aggregate_out,
-        aggregate_columns,
-        [aggregate_row(rows, args.cycle, args.panel, args.tool, args.preset)],
-    )
+    write_tsv(per_dataset_out, list(PER_DATASET_COLUMNS), rows)
+    write_tsv(aggregate_out, aggregate_columns, [aggregate])
     return 0
 
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import csv
 import stat
-from collections.abc import Iterable, Iterator
+import tempfile
+from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 
 
@@ -41,6 +42,102 @@ def output_conflict(
         except (OSError, RuntimeError) as exc:
             return f"{source}: {exc}"
     return None
+
+
+def same_output_path(left: Path, right: Path) -> bool:
+    if left == right:
+        return True
+    if len(left.parts) != len(right.parts):
+        return False
+
+    # Compare existing prefixes by inode. For missing components, only case
+    # or Unicode differences need a lookup on the destination filesystem.
+    ambiguous = []
+    while not left.exists() and not right.exists():
+        a, b = left.name, right.name
+        if a != b:
+            if a.isascii() and b.isascii() and a.lower() != b.lower():
+                return False
+            ambiguous.append((a, b))
+        left, right = left.parent, right.parent
+
+    if not (left.exists() and right.exists() and left.samefile(right)):
+        return False
+    if ambiguous and not left.is_dir():
+        return False
+    for a, b in ambiguous:
+        with tempfile.TemporaryDirectory(dir=left) as tmp:
+            (Path(tmp) / a).touch(exist_ok=False)
+            if not (Path(tmp) / b).exists():
+                return False
+    return True
+
+
+def output_needs_path(output: Path, other: Path) -> bool:
+    target = output.resolve()
+    candidate = other.resolve()
+    required = {target, *target.parents}
+    # mkdir still needs "new" in "new/../report", even though resolve drops it.
+    if ".." in output.parts:
+        required.update(parent.resolve() for parent in output.parents)
+    return any(same_output_path(candidate, path) for path in required)
+
+
+def check_output_path(flag: str, path: Path) -> None:
+    # mkdir can create missing parents, but cannot replace a dangling link.
+    for parent in path.parents:
+        if parent.is_dir():
+            break
+        # A missing component before ".." can hide an existing file or link.
+        if ".." in parent.parts:
+            parent = parent.parent.resolve() / parent.name
+        if (parent.exists() or parent.is_symlink()) and not parent.is_dir():
+            raise SystemExit(f"{flag} {path}: {parent} is not a directory")
+
+    target = path.resolve()
+    if path.is_symlink() and not target.parent.is_dir():
+        raise SystemExit(f"{flag} {path}: {target.parent} is not a directory")
+    # stat the supplied path to catch invalid components inside symlinks.
+    # Creating missing parents can also make a path through ".." reachable.
+    for destination in (path, target):
+        try:
+            mode = destination.stat().st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(mode):
+            raise SystemExit(f"{flag} {path} is not a regular file")
+        break
+
+
+def preflight_outputs(
+    first: tuple[str, Path],
+    second: tuple[str, Path | None],
+    inputs: Collection[Path],
+) -> None:
+    """Check both report destinations against the inputs and each other before writing."""
+    first_flag, out = first
+    second_flag, other = second
+    outputs = [first]
+    if other is not None:
+        outputs.append((second_flag, other))
+
+    try:
+        for flag, path in outputs:
+            conflict = output_conflict(path, inputs, output_flag=flag)
+            if conflict:
+                raise SystemExit(conflict)
+        if other is not None and (
+            output_conflict(other, [out])
+            or output_needs_path(other, out)
+            or output_needs_path(out, other)
+        ):
+            raise SystemExit(f"{second_flag} {other} conflicts with {first_flag} {out}")
+
+        for flag, path in outputs:
+            check_output_path(flag, path)
+    except (OSError, RuntimeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
+        raise SystemExit(f"{flag} {path}: {reason}") from None
 
 
 def read_wide_tsv(source: str | Path) -> tuple[list[str], list[dict[str, str]]]:

@@ -1,4 +1,5 @@
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -10,38 +11,155 @@ SCRIPT = Path(__file__).with_name("aggregate_cycle_panel.py")
 
 
 class AggregateCyclePanelTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.first = self._write_summary(self.root, "ds-a", seconds="2.0", rss="1000000")
+        self.second = self._write_summary(self.root, "ds-b", seconds="4.0", rss="3000000")
+        self.per_dataset = self.root / "per_dataset_comparison.tsv"
+        self.aggregate = self.root / "aggregate_comparison.tsv"
+
+    def _run(self, *args, datasets=("ds-a", "ds-b")):
+        return subprocess.run(
+            [
+                sys.executable, str(SCRIPT), "--outdir", self.root, "--cycle", "504",
+                "--datasets", *datasets, *args,
+            ],
+            capture_output=True, text=True, timeout=5,
+        )
+
+    def _assert_rejected(self, *args, error):
+        self.per_dataset.write_bytes(b"old per-dataset")
+        self.aggregate.write_bytes(b"old aggregate")
+        result = self._run(*args)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn(error, result.stderr)
+        self.assertEqual(self.per_dataset.read_bytes(), b"old per-dataset")
+        self.assertEqual(self.aggregate.read_bytes(), b"old aggregate")
+
     def test_writes_numbered_per_dataset_and_aggregate_tables(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            outdir = Path(tmp)
-            self._write_summary(outdir, "ds-a", seconds="2.0", rss="1000000")
-            self._write_summary(outdir, "ds-b", seconds="4.0", rss="3000000")
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(SCRIPT),
-                    "--outdir",
-                    str(outdir),
-                    "--cycle",
-                    "504",
-                    "--datasets",
-                    "ds-a",
-                    "ds-b",
-                ],
-                check=True,
-            )
+        per_dataset = self._read_rows(self.per_dataset)
+        self.assertEqual(["ds-a", "ds-b"], [row["dataset"] for row in per_dataset])
+        self.assertEqual("1.0", per_dataset[0]["peak_rss_mb"])
+        self.assertEqual("3.0", per_dataset[1]["peak_rss_mb"])
 
-            per_dataset = self._read_rows(outdir / "per_dataset_comparison.tsv")
-            self.assertEqual(["ds-a", "ds-b"], [row["dataset"] for row in per_dataset])
-            self.assertEqual("1.0", per_dataset[0]["peak_rss_mb"])
-            self.assertEqual("3.0", per_dataset[1]["peak_rss_mb"])
+        aggregate = self._read_rows(self.aggregate)
+        self.assertEqual("Cycle504", aggregate[0]["cycle"])
+        self.assertEqual("504", aggregate[0]["measured_cycle"])
+        self.assertEqual("3.0", aggregate[0]["mean_seconds"])
+        self.assertEqual("2.0", aggregate[0]["mean_peak_rss_mb"])
+        self.assertEqual("0.33", aggregate[0]["mean_full_contained"])
 
-            aggregate = self._read_rows(outdir / "aggregate_comparison.tsv")
-            self.assertEqual("Cycle504", aggregate[0]["cycle"])
-            self.assertEqual("504", aggregate[0]["measured_cycle"])
-            self.assertEqual("3.0", aggregate[0]["mean_seconds"])
-            self.assertEqual("2.0", aggregate[0]["mean_peak_rss_mb"])
-            self.assertEqual("0.33", aggregate[0]["mean_full_contained"])
+    def test_rejects_either_report_aliasing_a_summary(self):
+        original = self.second.read_bytes()
+        hardlink = self.root / "hardlink"
+        hardlink.hardlink_to(self.second)
+        symlink = self.root / "symlink"
+        symlink.symlink_to(self.second)
+        for flag in ("--per-dataset-out", "--aggregate-out"):
+            for alias in (self.second, hardlink, symlink):
+                with self.subTest(flag=flag, alias=alias):
+                    self._assert_rejected(
+                        flag, alias, error=f"{flag} {alias} conflicts with input file {self.second}",
+                    )
+                    self.assertEqual(self.second.read_bytes(), original)
+
+    def test_protects_missing_custom_summary_before_reading(self):
+        missing = self.root / "ds-b" / "custom" / "seed2" / "results.tsv"
+        self._assert_rejected(
+            "--scenario", "custom", "--seed", "seed2", "--summary-name", "results.tsv",
+            "--aggregate-out", missing,
+            error=f"--aggregate-out {missing} conflicts with input file {missing}",
+        )
+        self.assertFalse(missing.parent.exists())
+
+    def test_rejects_identical_linked_and_nested_reports(self):
+        parent = self.root / "new"
+        child = parent / "nested" / "report.tsv"
+        existing = self.root / "report.tsv"
+        existing.write_bytes(b"original")
+        alias = self.root / "alias"
+        alias.hardlink_to(existing)
+        for per, agg in (
+            (parent, parent), (existing, alias), (parent, child), (child, parent),
+            (parent, parent / ".." / "other.tsv"),
+        ):
+            with self.subTest(per=per, agg=agg):
+                self._assert_rejected(
+                    "--per-dataset-out", per, "--aggregate-out", agg,
+                    error=f"--aggregate-out {agg} conflicts with --per-dataset-out {per}",
+                )
+                self.assertFalse(parent.exists())
+                self.assertEqual(existing.read_bytes(), b"original")
+
+    def test_rejects_blocked_and_nonregular_destinations(self):
+        blocker = self.root / "file"
+        blocker.write_bytes(b"keep")
+        fifo = self.root / "pipe"
+        os.mkfifo(fifo)
+        link = self.root / "linked-pipe"
+        link.symlink_to(fifo)
+        for flag in ("--per-dataset-out", "--aggregate-out"):
+            for target in (self.root, blocker / "new" / "report", fifo, link):
+                with self.subTest(flag=flag, target=target):
+                    self._assert_rejected(flag, target, error=f"{flag} {target}")
+                    self.assertEqual(blocker.read_bytes(), b"keep")
+
+    def test_validates_the_entire_summary_before_writing(self):
+        for data, error in (
+            (b"seconds\n\n", "empty summary"),
+            (b"seconds\tseconds\n1\t2\n", "duplicate header 'seconds'"),
+            (b"seconds\n1\n2\t3\n", "line 3: expected 1 columns, got 2"),
+            (b"seconds\n\xff\n", "invalid UTF-8"),
+        ):
+            with self.subTest(error=error):
+                self.second.write_bytes(data)
+                self._assert_rejected(error=f"{self.second}: {error}")
+        self.second.unlink()
+        os.mkfifo(self.second)
+        self._assert_rejected(error=f"{self.second}: not a regular file")
+
+    def test_rejects_bad_metrics_with_source_path_and_column(self):
+        for column, value in (
+            ("seconds", "oops"), ("peak_rss_bytes", "NaN"),
+            ("eval_path_full_recall", "-inf"), ("assembly_bases", "1e999"),
+        ):
+            with self.subTest(column=column, value=value):
+                self.second.write_text(f"{column}\n{value}\n")
+                self._assert_rejected(error=f"{self.second}: {column}")
+
+    def test_nested_reports_use_first_row_and_preserve_optional_blanks(self):
+        self.first.write_bytes(b'\xef\xbb\xbfseconds\tpeak_rss_bytes\n\n"2.00"\t\nignored\t1\n')
+        self.second.write_bytes(b"seconds\tpeak_rss_bytes\n\t3000000\n")
+        per = self.root / "new" / "details" / "report.tsv"
+        agg = self.root / "new" / "totals" / "report.tsv"
+        result = self._run("--per-dataset-out", per, "--aggregate-out", agg)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = self._read_rows(per)
+        self.assertEqual([row["seconds"] for row in rows], ["2.00", ""])
+        self.assertEqual([row["peak_rss_mb"] for row in rows], ["", "3.0"])
+        (summary,) = self._read_rows(agg)
+        self.assertEqual(summary["mean_seconds"], "2.0")
+        self.assertEqual(summary["mean_peak_rss_mb"], "3.0")
+        self.assertEqual(summary["mean_full_contained"], "")
+
+    def test_ordinary_means_keep_original_rounding(self):
+        self._write_summary(self.root, "ds-c", seconds="1.3", rss="")
+        result = self._run(datasets=("ds-a", "ds-b", "ds-c"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "2.433333333333333")
+
+    def test_finite_values_with_overflowing_sum_have_a_finite_mean(self):
+        for path in (self.first, self.second):
+            path.write_bytes(b"seconds\n1e308\n")
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "1e+308")
 
     def _write_summary(self, outdir, dataset, seconds, rss):
         path = outdir / dataset / "degraded" / "seed1" / "summary.tsv"
@@ -71,6 +189,7 @@ class AggregateCyclePanelTest(unittest.TestCase):
             writer = csv.DictWriter(handle, fieldnames=list(fields), delimiter="\t")
             writer.writeheader()
             writer.writerow(fields)
+        return path
 
     def _read_rows(self, path):
         with path.open(newline="") as handle:
