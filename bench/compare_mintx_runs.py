@@ -13,11 +13,12 @@ from pathlib import Path
 
 if __package__:
     from .mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         expand_pattern,
         optional_input_mode as principal_mode,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_metric_tsv as read_report,
         write_lf_tsv,
@@ -25,11 +26,12 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         expand_pattern,
         optional_input_mode as principal_mode,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_metric_tsv as read_report,
         write_lf_tsv,
@@ -168,7 +170,7 @@ def main() -> int:
         raise SystemExit("at least one seed is required via --seeds or --seed")
 
     principal_files = args.principal_file or DEFAULT_PRINCIPAL_FILES
-    conflict = output_conflict(
+    preflight, conflict = preflight_report(
         args.out, selected_input_paths(args, seeds, principal_files), protect_missing=True
     )
     if conflict:
@@ -187,7 +189,7 @@ def main() -> int:
         phase_keys,
         require_all=args.require_all,
     )
-    write_tsv(args.out, rows)
+    write_tsv(args.out, rows, preflight=preflight)
     if args.fail_on_mismatch and has_mismatch:
         return 1
     return 0
@@ -427,11 +429,13 @@ def row(
     }
 
 
-def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
+def write_tsv(
+    path: Path | None, rows: list[dict[str, str]], *, preflight: ReportDestination | None = None
+) -> None:
     if path is None:
         write_lf_tsv(sys.stdout, FIELDNAMES, rows)
         return
-    write_report_tsv(path, FIELDNAMES, rows)
+    write_report_tsv(path, FIELDNAMES, rows, preflight=preflight)
     print_output_path(path)
 
 
