@@ -77,7 +77,11 @@ def main() -> int:
         "--pair-key",
         action="append",
         default=[],
-        help="column used to pair baseline/candidate rows inside each group; may be repeated",
+        help=(
+            "column used to pair rows within each group (repeatable). "
+            "Every selected baseline and candidate row must have a nonempty value "
+            "in each --pair-key column."
+        ),
     )
     parser.add_argument(
         "--filter",
@@ -331,8 +335,8 @@ def summarize_groups(
     for key in sorted(base_groups.keys() | candidate_groups.keys()):
         base_group = base_groups.get(key, [])
         candidate_group = candidate_groups.get(key, [])
-        base_index = index_rows(base_group, pair_key)
-        candidate_index = index_rows(candidate_group, pair_key)
+        base_index = index_rows(base_group, pair_key, side="baseline")
+        candidate_index = index_rows(candidate_group, pair_key, side="candidate")
         paired_keys = sorted(set(base_index) & set(candidate_index))
         missing_base = sorted(set(candidate_index) - set(base_index))
         missing_candidate = sorted(set(base_index) - set(candidate_index))
@@ -413,10 +417,17 @@ def group_key(row: dict[str, str], group_by: list[str]) -> tuple[str, ...]:
     return tuple(row.get(column, "") for column in group_by)
 
 
-def index_rows(rows: list[dict[str, str]], pair_key: list[str]) -> dict[tuple[str, ...], dict[str, str]]:
+def index_rows(
+    rows: list[dict[str, str]], pair_key: list[str], *, side: str = "selected"
+) -> dict[tuple[str, ...], dict[str, str]]:
     indexed: dict[tuple[str, ...], dict[str, str]] = {}
     for row in rows:
         key = tuple(row.get(column, "") for column in pair_key)
+        if "" in key:
+            missing = [column for column, value in zip(pair_key, key) if value == ""]
+            source = row.get("_source_path")
+            prefix = f"{source}: " if source else ""
+            raise SystemExit(f"{prefix}{side} row missing key columns: {', '.join(missing)}")
         if key in indexed:
             raise SystemExit(f"duplicate pair key: {format_pair_key(pair_key, key)}")
         indexed[key] = row
