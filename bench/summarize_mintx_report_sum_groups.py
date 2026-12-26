@@ -11,14 +11,13 @@ from __future__ import annotations
 import argparse
 import csv
 import math
-import stat
 from collections.abc import Iterable
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict
+    from .mintx_metrics import output_conflict, read_wide_tsv
 else:
-    from mintx_metrics import output_conflict
+    from mintx_metrics import output_conflict, read_wide_tsv
 
 
 FIELDNAMES = [
@@ -133,45 +132,20 @@ def read_inputs(
         path = Path(source)
         try:
             info = path.stat()
-            if not stat.S_ISREG(info.st_mode):
-                raise SystemExit(f"{source}: not a regular file")
-            identity = (info.st_dev, info.st_ino)
-            if identity in seen:
-                continue
-            seen.add(identity)
-            with path.open(encoding="utf-8-sig", newline="") as handle:
-                reader = csv.reader(handle, delimiter="\t", strict=True)
-                headers = next(reader, [])
-                validate_header(source, headers)
-                headers_by_path[path] = headers
-                for cells in reader:
-                    if len(cells) != len(headers):
-                        raise SystemExit(
-                            f"{source}: line {reader.line_num}: expected {len(headers)} "
-                            f"columns, got {len(cells)}"
-                        )
-                    item = dict(zip(headers, cells))
-                    item["_source_path"] = str(source)
-                    rows.append(item)
         except OSError as exc:
             raise SystemExit(f"{source}: {exc.strerror or exc}") from exc
-        except (UnicodeError, csv.Error) as exc:
-            raise SystemExit(f"{source}: invalid TSV: {exc}") from exc
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        headers, items = read_wide_tsv(source)
+        if "_source_path" in headers:
+            raise SystemExit(f"{source}: reserved header '_source_path'")
+        headers_by_path[path] = headers
+        for item in items:
+            item["_source_path"] = str(source)
+        rows.extend(items)
     return rows, headers_by_path
-
-
-def validate_header(source: str | Path, headers: list[str]) -> None:
-    if not headers:
-        raise SystemExit(f"{source}: missing TSV header")
-    seen: set[str] = set()
-    for index, name in enumerate(headers, 1):
-        if not name.strip():
-            raise SystemExit(f"{source}: blank header in column {index}")
-        if name == "_source_path":
-            raise SystemExit(f"{source}: reserved header {name!r}")
-        if name in seen:
-            raise SystemExit(f"{source}: duplicate header {name!r}")
-        seen.add(name)
 
 
 def parse_requirements(

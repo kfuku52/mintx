@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import stat
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
@@ -24,13 +25,61 @@ def output_conflict(
 ) -> str | None:
     if out is None:
         return None
-    resolved = out.resolve()
-    out_exists = resolved.exists()
+    # On Python 3.11, resolve() raises RuntimeError for symlink loops.
+    try:
+        resolved = out.resolve()
+        out_exists = resolved.exists()
+    except (OSError, RuntimeError) as exc:
+        return f"{output_flag} {out}: {exc}"
     for source in inputs:
         # Resolve even missing inputs, then check existing files for hard links.
-        if resolved == source.resolve() or (out_exists and source.exists() and resolved.samefile(source)):
-            return f"{output_flag} {out} conflicts with input file {source}"
+        try:
+            if resolved == source.resolve() or (
+                out_exists and source.exists() and resolved.samefile(source)
+            ):
+                return f"{output_flag} {out} conflicts with input file {source}"
+        except (OSError, RuntimeError) as exc:
+            return f"{source}: {exc}"
     return None
+
+
+def read_wide_tsv(source: str | Path) -> tuple[list[str], list[dict[str, str]]]:
+    """Read a header and complete rows before any filtering or aggregation."""
+    path = Path(source)
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SystemExit(f"{source}: not a regular file")
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            reader = csv.reader(handle, delimiter="\t", strict=True)
+            headers = next(reader, [])
+            if not headers:
+                raise SystemExit(f"{source}: missing TSV header")
+            seen: set[str] = set()
+            for index, name in enumerate(headers, 1):
+                if not name.strip():
+                    raise SystemExit(f"{source}: blank header in column {index}")
+                if name in seen:
+                    raise SystemExit(f"{source}: duplicate header {name!r}")
+                seen.add(name)
+
+            rows = []
+            for cells in reader:
+                # A blank line yields [] and a quoted empty cell yields [""].
+                if not cells:
+                    continue
+                if len(cells) != len(headers):
+                    raise SystemExit(
+                        f"{source}: line {reader.line_num}: expected {len(headers)} "
+                        f"columns, got {len(cells)}"
+                    )
+                rows.append(dict(zip(headers, cells)))
+            return headers, rows
+    except OSError as exc:
+        raise SystemExit(f"{source}: {exc.strerror or exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise SystemExit(f"{source}: invalid UTF-8: {exc}") from exc
+    except csv.Error as exc:
+        raise SystemExit(f"{source}: line {reader.line_num}: invalid TSV: {exc}") from exc
 
 
 def _metric_rows(path: Path) -> Iterator[tuple[int, list[str]]]:

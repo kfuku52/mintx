@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv
+    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv, read_wide_tsv
 else:
-    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv
+    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv, read_wide_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -915,7 +915,7 @@ def filtered_summary_rows(
     filters: dict[str, str],
     group_filters: list[SummaryFilterGroup],
 ) -> list[dict[str, str]]:
-    rows = read_tsv_dicts(path)
+    _, rows = read_wide_tsv(path)
     if filters:
         rows = [
             row
@@ -953,7 +953,8 @@ def read_summary_filter_groups(
     replay_phases: dict[tuple[tuple[str, str], ...], set[str]] = {}
     replay_orders: dict[tuple[tuple[str, str], ...], set[str]] = {}
     for path in paths:
-        for row in read_tsv_dicts(path):
+        _, table_rows = read_wide_tsv(path)
+        for row in table_rows:
             row_stages = summary_filter_group_row_stages(row)
             if len(row_stages) > 1:
                 raise SystemExit(
@@ -1262,13 +1263,6 @@ def summary_filter_group_note(group: SummaryFilterGroup) -> str:
         f"required_report_sums={len(group.required_report_sums)};"
         f"required_summary_sum_deltas={len(group.required_summary_sum_deltas)}"
     )
-
-
-def read_tsv_dicts(path: Path) -> list[dict[str, str]]:
-    if not path.is_file():
-        raise SystemExit(f"summary file does not exist: {path}")
-    with path.open(newline="") as handle:
-        return list(csv.DictReader(handle, delimiter="\t"))
 
 
 def summary_metric_values(row: dict[str, str], source: str) -> dict[str, str]:

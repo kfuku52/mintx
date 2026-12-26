@@ -112,12 +112,12 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
         )
         self.assertEqual(split, [])
 
-    def test_bom_quoted_fields_and_blank_cells(self) -> None:
+    def test_bom_quoted_fields_blank_cells_and_empty_lines(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.tsv"
             out = Path(tmp) / "groups.tsv"
             summary.write_bytes(
-                b'\xef\xbb\xbf"count"\tnote\r\n"2"\t"tab\t""quote""\r\nnewline"\r\n\t\r\n'
+                b'\xef\xbb\xbf"count"\tnote\r\n\r\n"2"\t"tab\t""quote""\r\nnewline"\r\n\r\n\t\r\n'
             )
             result = run_count_gate(out, summary)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -140,6 +140,7 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                 "whitespace": b"count\t  \n42\t0\n",
                 "reserved": b"count\t_source_path\n42\tfake\n",
                 "short": b"count\tnote\n42\n",
+                "quoted_empty": b'count\tnote\n42\ta\n""\n',
                 "long": b"count\n42\textra\n",
                 "quoting": b'count\tnote\n42\t"unclosed\n',
                 "encoding": b"count\n\xff\n",

@@ -255,6 +255,83 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     self.assertEqual((metric["new"], metric["status"]), (value, status))
                     self.assertEqual(by_type["new_report_sum_requirement"]["status"], status)
 
+    def test_invalid_wide_tables_cannot_pass_summary_gate(self) -> None:
+        for name, data, diagnostic in (
+            ("new.tsv", b"", "missing TSV header"),
+            ("new.tsv", b"id\tcount\tcount\na\t0\t12\n", "duplicate header 'count'"),
+            ("base.tsv", b"id\tcount\t  \na\t0\t\n", "blank header"),
+            ("new.tsv", b"id\tcount\na\t12\textra\n", "expected 2 columns, got 3"),
+            ("new.tsv", b"id\tcount\na\t12\n\nb\n", "line 4: expected 2 columns, got 1"),
+            ("new.tsv", b'id\tcount\na\t"12\n', "invalid TSV"),
+            ("base.tsv", b"id\tcount\na\t\xff\n", "invalid UTF-8"),
+            ("groups.tsv", b"group\trecommended\trecommended\nall\tfalse\ttrue\n", "duplicate header"),
+            ("groups.tsv", b"group\trecommended\nall\ttrue\textra\n", "expected 2 columns, got 3"),
+            ("groups.tsv", b"group\trecommended\tcompare_variant\nall\ttrue\n", "expected 3 columns, got 2"),
+            ("groups.tsv", b'group\trecommended\nall\t"true"x\n', "invalid TSV"),
+        ):
+            with self.subTest(name=name, data=data), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "base.tsv").write_bytes(b"id\tcount\na\t0\n")
+                (root / "new.tsv").write_bytes(b"id\tcount\na\t12\n")
+                (root / "groups.tsv").write_bytes(b"group\trecommended\nall\ttrue\n")
+                (root / name).write_bytes(data)
+                out = root / "delta.tsv"
+                out.write_bytes(b"keep me")
+                result = self.invoke_cli(
+                    root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                    "--summary-key", "id", "--summary-filter", "id=a",
+                    "--summary-filter-groups", "groups.tsv",
+                    "--require-aggregate-summary-sum-delta", "count>=10", "--out", str(out),
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(name, result.stderr)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                self.assertEqual(out.read_bytes(), b"keep me")
+
+    def test_invalid_summary_paths_do_not_create_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.tsv").write_bytes(b"id\tcount\na\t0\n")
+            (root / "directory").mkdir()
+            (root / "loop").symlink_to("loop")
+            for name in ("missing.tsv", "directory", "loop"):
+                with self.subTest(name=name):
+                    result = self.invoke_cli(
+                        root, "--base-summary", "base.tsv", "--new-summary", name,
+                        "--out", "results/delta.tsv",
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(name, result.stderr)
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertFalse((root / "results").exists())
+
+    def test_wide_table_can_supply_both_sides_with_distinct_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "panel.tsv").write_bytes(
+                b'\xef\xbb\xbf"id"\t_source_path\tcount\tnote\r\n\r\n'
+                b'"a\tb\nc"\tbase\t0\t\r\n\r\n"a\tb\nc"\tnew\t12\t\r\n'
+            )
+            (root / "groups.tsv").write_bytes(b"\xef\xbb\xbfgroup\trecommended\n\nall\ttrue\n")
+            out = root / "delta.tsv"
+            result = self.invoke_cli(
+                root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                "--base-summary-filter", "_source_path=base", "--new-summary-filter", "_source_path=new",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+                "--require-aggregate-summary-sum-delta", "count>=10", "--out", str(out),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, f"{out}\n")
+            self.assertEqual(result.stderr, "")
+            rows = read_tsv(out)
+            [pair] = [r for r in rows if r["row_type"] == "summary_metric" and r["source"] == "summary"]
+            self.assertEqual((pair["seed"], pair["delta"]), ("id=a\tb\nc", "12"))
+            [gate] = [r for r in rows if r["row_type"] == "aggregate_summary_sum_delta_requirement"]
+            self.assertEqual(gate["status"], "ok")
+
     def test_invalid_run_inputs_preserve_output(self) -> None:
         oversized = b"x" * (csv.field_size_limit() + 1)
         for name, content, diagnostic in (
