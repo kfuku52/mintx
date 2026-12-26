@@ -213,9 +213,18 @@ and transfer. A concurrent request for that lock fails with a diagnostic.
 Leave `.lock` and the run files in place while MinTx is running. Before
 installing each file and again before saving the verification record, MinTx
 rechecks the lock, read files and record. It rejects symlinks and special
-files. On Unix it also rejects hard links and a replaced lock. If a check
-fails, wait for all users of the cache to finish, inspect the reported path
-and correct it before retrying.
+files. On Unix it also rejects hard links and a replaced lock.
+
+For each file already verified during installation, including a cache hit,
+MinTx compares the size and, where available, the modification time. On Unix
+it also compares the device, inode and status change time. These checks
+detect common same-size replacements and in-place writes without hashing
+the files again. Reading a file does not trigger a failure because MinTx
+ignores access time. Changes that preserve the checked metadata or occur
+after the last check can go undetected.
+
+If a check fails, wait for all users of the cache to finish, inspect the
+reported path and correct it before retrying.
 
 For `assemble`, `quant` and `long-quant`, result paths (including optional
 outputs) cannot be inside a selected run directory or name that directory

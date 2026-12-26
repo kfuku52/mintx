@@ -2277,6 +2277,94 @@ mod sra {
     }
 
     #[test]
+    fn ena_publication_rejects_same_size_replacement() {
+        let swap = r#"
+            /usr/bin/touch -m -r "$first" replacement
+            /bin/mv replacement "$first"
+        "#;
+        for cached in [false, true] {
+            check_first_mate_during_second_request(cached, Some(swap));
+        }
+    }
+
+    #[test]
+    fn ena_publication_rejects_same_size_overwrite() {
+        // Force a distinct mtime even on filesystems with coarse timestamps.
+        let overwrite = r#"
+            /bin/cat replacement > "$first"
+            /usr/bin/touch -m -t 200001010000 "$first"
+        "#;
+        for cached in [false, true] {
+            check_first_mate_during_second_request(cached, Some(overwrite));
+        }
+    }
+
+    #[test]
+    fn ena_publication_allows_reading_first_mate() {
+        for cached in [false, true] {
+            check_first_mate_during_second_request(cached, None);
+        }
+    }
+
+    fn check_first_mate_during_second_request(cached: bool, change: Option<&str>) {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, true);
+        let first = "DRR016127_1.fastq.gz";
+        let second = "DRR016127_2.fastq.gz";
+        let cache = "mintx/sra/ena/DRR016127";
+        let run_dir = dir.join(cache);
+        if cached {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&run_dir)
+                .unwrap();
+            fs::copy(dir.join(first), run_dir.join(first)).unwrap();
+        }
+        let mut replacement = fs::read(dir.join(first)).unwrap();
+        replacement[0] ^= 1;
+        fs::write(dir.join("replacement"), &replacement).unwrap();
+        let script = format!(
+            r#"
+            case "$*" in
+              */{second})
+                first={cache}/{first}
+                /bin/cat "$first" > observed
+                {} ;;
+            esac
+            {ENA_CURL}"#,
+            change.unwrap_or_default()
+        );
+        tool(dir, "curl", &script);
+        let run = || assemble(dir, "DRR016127", &["--read-source", "ena"]);
+        let out = run();
+        same(dir, first, "observed");
+        let requests = || fs::read_to_string(dir.join("requests")).unwrap();
+        assert_eq!(requests().matches(first).count(), usize::from(!cached));
+        if change.is_some() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            let expected = format!("cached file changed: {}", run_dir.join(first).display());
+            assert!(!out.status.success() && err.contains(&expected), "{err}");
+            assert_eq!(fs::read(run_dir.join(first)).unwrap(), replacement);
+            assert!(!run_dir.join(second).exists());
+            assert!(!run_dir.join("filereport.json").exists());
+
+            // Repair the first mate and reuse the completed second partial.
+            tool(dir, "curl", ENA_CURL);
+            ok(run());
+        } else {
+            ok(out);
+        }
+        assert_eq!(requests().matches(second).count(), 1);
+        same(dir, first, &format!("{cache}/{first}"));
+        same(dir, second, &format!("{cache}/{second}"));
+        same(dir, "report.json", &format!("{cache}/filereport.json"));
+    }
+
+    #[test]
     fn sra_publication_rechecks_lock_archive_and_marker() {
         let tmp = public_runs();
         let dir = tmp.path();
