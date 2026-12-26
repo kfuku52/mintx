@@ -462,9 +462,9 @@ pub struct AssembleArgs {
 }
 
 impl AssembleArgs {
-    // The library checks its own paths, but cannot see binary-only annotation
-    // inputs or outputs. Check them together before either assembly entry point.
-    fn plan_annotation(
+    // The library sees the read files, but only the CLI knows about run
+    // directories and annotation paths. Check both before either assembly mode.
+    fn plan_outputs(
         &self,
         short: Option<&Resolved>,
         long: Option<&Resolved>,
@@ -472,7 +472,45 @@ impl AssembleArgs {
         genetic_code: GeneticCode,
         threads: usize,
     ) -> Result<Option<(SwissProtGuideMode, SwissProtAnnotationOptions)>> {
+        let mut inputs = Vec::new();
+        for (label, requested, resolved) in [
+            ("left", self.left.as_deref(), short),
+            ("long", self.long.as_deref(), long),
+        ] {
+            if let (Some(path), Some(run)) = (requested, resolved) {
+                if self.annotation_out.is_some() {
+                    inputs.push((label, Some(run.path.as_path())));
+                    inputs.push(("right", run.right.as_deref()));
+                }
+                if let Some(cache) = crate::run_cache(path, run) {
+                    inputs.push(("run cache", Some(cache)));
+                }
+            }
+        }
+        if inputs.is_empty() && self.annotation_out.is_none() {
+            return Ok(None);
+        }
+        let mut outputs = vec![
+            ("output", Some(self.output.as_path())),
+            ("representatives", self.representatives.as_deref()),
+            ("representative-map", self.representative_map.as_deref()),
+            ("representative-quant", self.representative_quant.as_deref()),
+            ("quant-out", self.quant_out.as_deref()),
+            ("bootstrap-out", self.quant.bootstrap_out.as_deref()),
+            ("long-evidence", self.long_evidence.as_deref()),
+            ("long-resolved", self.long_resolved.as_deref()),
+            ("long-combined", self.long_combined.as_deref()),
+            ("report", self.report.as_deref()),
+            ("gfa", self.gfa.as_deref()),
+            ("component-confidence", self.component_confidence.as_deref()),
+            ("filtered", self.filtered.as_deref()),
+        ];
+        if let Some(plan) = completeness {
+            inputs.extend(plan.inputs());
+            outputs.extend(plan.outputs());
+        }
         let Some(out) = &self.annotation_out else {
+            mintx_io::paths::validate_paths(&inputs, &outputs, None)?;
             return Ok(None);
         };
         let mode = match self.annotation_mode {
@@ -498,40 +536,6 @@ impl AssembleArgs {
             top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             sketch_max_query_fanout: 0,
         };
-        let mut inputs = Vec::new();
-        for (label, requested, resolved) in [
-            ("left", self.left.as_ref(), short),
-            ("long", self.long.as_ref(), long),
-        ] {
-            if let Some(run) = resolved {
-                inputs.push((label, Some(run.path.as_path())));
-                inputs.push(("right", run.right.as_deref()));
-                if requested != Some(&run.path) {
-                    // A run ID can also name an unrelated output directory.
-                    // Protect the resolved cache or prefetch directory and its metadata.
-                    inputs.push(("run cache", run.path.parent()));
-                }
-            }
-        }
-        let mut outputs = vec![
-            ("output", Some(self.output.as_path())),
-            ("representatives", self.representatives.as_deref()),
-            ("representative-map", self.representative_map.as_deref()),
-            ("representative-quant", self.representative_quant.as_deref()),
-            ("quant-out", self.quant_out.as_deref()),
-            ("bootstrap-out", self.quant.bootstrap_out.as_deref()),
-            ("long-evidence", self.long_evidence.as_deref()),
-            ("long-resolved", self.long_resolved.as_deref()),
-            ("long-combined", self.long_combined.as_deref()),
-            ("report", self.report.as_deref()),
-            ("gfa", self.gfa.as_deref()),
-            ("component-confidence", self.component_confidence.as_deref()),
-            ("filtered", self.filtered.as_deref()),
-        ];
-        if let Some(plan) = completeness {
-            inputs.extend(plan.inputs());
-            outputs.extend(plan.outputs());
-        }
         outputs.push(("annotation-out", Some(out.as_path())));
         options.validate_paths(mode, &inputs, &outputs)?;
         Ok(Some((mode, options)))
@@ -632,7 +636,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             )
         })
         .transpose()?;
-    let annotation = args.plan_annotation(
+    let annotation = args.plan_outputs(
         short.as_ref(),
         long.as_ref(),
         plan.as_ref(),

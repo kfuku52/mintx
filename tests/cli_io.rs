@@ -1,5 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::process::Command;
+
+use flate2::{write::GzEncoder, Compression};
 
 #[test]
 fn assembly_rejects_colliding_outputs_before_writing() {
@@ -10,6 +13,7 @@ fn assembly_rejects_colliding_outputs_before_writing() {
     let mut paths = vec![
         ("input.fa", "report"),
         ("alias.fa", "report"),
+        ("new/../alias.fa", "report"),
         ("out.fa", "./out.fa"),
     ];
     if dir.path().join("INPUT.FA").exists() {
@@ -28,7 +32,149 @@ fn assembly_rejects_colliding_outputs_before_writing() {
         assert!(!result.status.success());
         assert!(String::from_utf8_lossy(&result.stderr).contains("aliases"));
         assert_eq!(fs::read(dir.path().join("input.fa")).unwrap(), reads);
+        assert_eq!(fs::read(dir.path().join("alias.fa")).unwrap(), reads);
+        assert!(!dir.path().join("new").exists());
         assert!(!dir.path().join("out.fa").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn missing_parent_does_not_hide_a_directory_symlink() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let fasta = b">tx\nACGTACGTACGTACGTACGT\n";
+    let map = b"tx\tg\n";
+    fs::create_dir_all(dir.join("data/subdir")).unwrap();
+    std::os::unix::fs::symlink("data/subdir", dir.join("link")).unwrap();
+    fs::write(dir.join("input.fa"), fasta).unwrap();
+    fs::write(dir.join("data/genes.tsv"), map).unwrap();
+    let run = |out: &str| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "representatives",
+                "-i",
+                "input.fa",
+                "--gene-map",
+                "data/genes.tsv",
+                "-o",
+                out,
+            ])
+            .output()
+            .unwrap()
+    };
+    // The second ".." must follow the symlink before moving up a directory.
+    let result = run("new/../link/../genes.tsv");
+    assert!(!result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("aliases gene-map"));
+    assert_eq!(fs::read(dir.join("data/genes.tsv")).unwrap(), map);
+    assert!(!dir.join("new").exists());
+
+    let result = run("new/../link/../selected.fa");
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        fs::read(dir.join("data/selected.fa")).unwrap(),
+        b">tx len=20\nACGTACGTACGTACGTACGT\n"
+    );
+    assert_eq!(fs::read(dir.join("input.fa")).unwrap(), fasta);
+    assert_eq!(fs::read(dir.join("data/genes.tsv")).unwrap(), map);
+}
+
+#[test]
+fn cached_run_report_is_protected_without_annotation() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let cache = dir.join("sra/ena/ERR42");
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(&cache).unwrap();
+    let seq = "AGGCACGATAGTACTCCTGTAAAAGTGGGCAGATTGGCCCGATACTCCTACGGTTACAAGGCTATGAACTGCACTCAGAT";
+    fs::write(dir.join("tx.fa"), format!(">tx\n{seq}\n")).unwrap();
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+    for i in 0..5 {
+        writeln!(gzip, "@r{i}\n{seq}\n+\n{}", "I".repeat(seq.len())).unwrap();
+    }
+    let reads = gzip.finish().unwrap();
+    fs::write(cache.join("ERR42.fastq.gz"), &reads).unwrap();
+    let report = serde_json::json!([{
+        "run_accession": "ERR42", "library_layout": "SINGLE",
+        "fastq_ftp": "ftp.sra.ebi.ac.uk/vol1/fastq/ERR/ERR42/ERR42.fastq.gz",
+        "fastq_md5": format!("{:x}", md5::compute(&reads)), "fastq_bytes": reads.len().to_string(),
+    }])
+    .to_string();
+    let marker = "sra/ena/ERR42/filereport.json";
+    fs::write(dir.join(marker), &report).unwrap();
+    fs::write(dir.join("old.fa"), b"previous assembly").unwrap();
+    let run = |command: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .env("MINTX_CURL", dir.join("no-network"))
+            .args([command, "-i", "ERR42"])
+            .args(["--sra-cache", "sra", "--read-source", "ena"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (command, args) in [
+        ("quant", ["--transcripts", "tx.fa", "-o", marker]),
+        ("assemble", ["-o", "old.fa", "--report", marker]),
+    ] {
+        let result = run(command, &args);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("overlaps run cache"),
+            "{result:?}"
+        );
+        assert_eq!(fs::read_to_string(dir.join(marker)).unwrap(), report);
+        assert_eq!(fs::read(dir.join("old.fa")).unwrap(), b"previous assembly");
+    }
+
+    // The accession itself can name an unrelated results directory.
+    let result = run("assemble", &["-l", "40", "-o", "ERR42/assembly.fa"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(fs::read(dir.join("ERR42/assembly.fa"))
+        .unwrap()
+        .starts_with(b">"));
+    let result = run("quant", &["--transcripts", "tx.fa", "-o", "ERR42/fit.tsv"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(fs::read_to_string(dir.join("ERR42/fit.tsv"))
+        .unwrap()
+        .contains("\ntx\t"));
+    assert_eq!(fs::read_to_string(dir.join(marker)).unwrap(), report);
+    assert_eq!(fs::read(cache.join("ERR42.fastq.gz")).unwrap(), reads);
+}
+
+#[test]
+fn prefetch_outputs_are_checked_before_opening_the_archive() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::create_dir(dir.join("SRR42")).unwrap();
+    fs::write(dir.join("SRR42/SRR42.sra"), b"unreadable archive").unwrap();
+    fs::write(dir.join("SRR42/metadata"), b"original").unwrap();
+    fs::write(dir.join("tx.fa"), b">tx\nACGT\n").unwrap();
+    for args in [
+        "assemble --long SRR42 --long-evidence",
+        "long-quant --long SRR42 --transcripts tx.fa --supported",
+        "quant -i SRR42 --transcripts tx.fa --bootstraps 1 --bootstrap-out",
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args(args.split_ascii_whitespace())
+            .args(["SRR42/metadata", "-o", "result"])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("overlaps run cache"),
+            "{result:?}"
+        );
+        assert_eq!(fs::read(dir.join("SRR42/metadata")).unwrap(), b"original");
+        assert!(!dir.join("result").exists());
     }
 }
 
@@ -104,8 +250,6 @@ fn previously_cached_swissprot_requires_a_valid_gzip_trailer() {
     let cache = dir.path().join("swissprot/current");
     fs::create_dir_all(&cache).unwrap();
     let path = cache.join("uniprot_sprot.fasta.gz");
-    use flate2::{write::GzEncoder, Compression};
-    use std::io::Write;
     let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
     gzip.write_all(b">test\nM\n").unwrap();
     let mut bytes = gzip.finish().unwrap();

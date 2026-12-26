@@ -27,7 +27,7 @@ pub fn validate_paths(
                     bail!("{label} path {} is a directory", path.display());
                 }
                 for (other_label, other, other_resolved) in &seen {
-                    let same_inode = same_file(path, other)?;
+                    let same_inode = same_file(&resolved, other_resolved)?;
                     if same_inode || paths_overlap(&resolved, other_resolved)? {
                         let relation = if resolved.components().count()
                             == other_resolved.components().count()
@@ -51,7 +51,8 @@ pub fn validate_paths(
     if let Some((label, path)) = directory {
         let resolved = resolve(path)?;
         for (other_label, other, other_resolved) in seen {
-            if paths_overlap(&resolved, &other_resolved)? || same_file(path, other)? {
+            if paths_overlap(&resolved, &other_resolved)? || same_file(&resolved, &other_resolved)?
+            {
                 bail!(
                     "{label} path {} overlaps {other_label} {}",
                     path.display(),
@@ -75,18 +76,22 @@ fn resolve_absolute(path: &Path, links: usize) -> Result<PathBuf> {
         Err(e) => return Err(e.into()),
     }
     let parent = path.parent().context("missing root directory")?;
-    if let Ok(target) = fs::read_link(path) {
-        if links >= 40 {
-            bail!("too many symbolic links");
-        }
-        return resolve_absolute(&parent.join(target), links + 1);
-    }
     let mut resolved = resolve_absolute(parent, links)?;
     match path.components().next_back() {
         Some(Component::ParentDir) => {
             resolved.pop();
         }
-        Some(Component::Normal(name)) => resolved.push(name),
+        Some(Component::Normal(name)) => {
+            // Creating a missing parent can make a later symlink reachable
+            // through "..". Look it up relative to the resolved parent.
+            if let Ok(target) = fs::read_link(resolved.join(name)) {
+                if links >= 40 {
+                    bail!("too many symbolic links");
+                }
+                return resolve_absolute(&resolved.join(target), links + 1);
+            }
+            resolved.push(name);
+        }
         _ => {}
     }
     Ok(resolved)

@@ -7,7 +7,7 @@ mod simulate;
 mod swissprot;
 
 use std::num::{NonZeroU64, NonZeroUsize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -325,6 +325,26 @@ enum Command {
     Simulate(simulate::SimulateArgs),
 }
 
+// Accession resolution selects a private cache or prefetch directory. A local
+// file keeps its original path and can share its directory with results.
+fn run_cache<'a>(requested: &Path, run: &'a accession::Resolved) -> Option<&'a Path> {
+    if requested == run.path {
+        return None;
+    }
+    run.path.parent()
+}
+
+fn validate_run_outputs(
+    requested: &Path,
+    run: &accession::Resolved,
+    outputs: &[(&str, Option<&Path>)],
+) -> Result<()> {
+    if let Some(cache) = run_cache(requested, run) {
+        mintx_io::paths::validate_paths(&[("run cache", Some(cache))], outputs, None)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Completeness(args) => completeness::run(args),
@@ -346,11 +366,24 @@ fn main() -> Result<()> {
             threads,
             max_memory,
         } => {
-            let long = download.resolve_with_code(long)?;
-            let code = genetic_code.or(long.genetic_code).unwrap_or_default();
+            let reads = download.resolve_with_code(long.clone())?;
+            validate_run_outputs(
+                &long,
+                &reads,
+                &[
+                    ("output", Some(&output)),
+                    ("supported", supported.as_deref()),
+                    ("retained", retained.as_deref()),
+                    ("coding-rescue", coding_rescue.as_deref()),
+                    ("representatives", representatives.as_deref()),
+                    ("representative-map", representative_map.as_deref()),
+                    ("representative-quant", representative_quant.as_deref()),
+                ],
+            )?;
+            let code = genetic_code.or(reads.genetic_code).unwrap_or_default();
             let stats = mintx_v3::long::quant::quantify(
                 &transcripts,
-                &long.path,
+                &reads.path,
                 &output,
                 mintx_v3::long::quant::Options {
                     platform: long_platform,
@@ -448,7 +481,16 @@ fn main() -> Result<()> {
             representative_map,
             representative_quant,
         } => {
-            let short = download.resolve(left, right, interleaved, trim_quality)?;
+            let short = download.resolve(left.clone(), right, interleaved, trim_quality)?;
+            validate_run_outputs(
+                &left,
+                &short,
+                &[
+                    ("output", Some(&output)),
+                    ("bootstrap-out", quant.bootstrap_out.as_deref()),
+                    ("representative-quant", representative_quant.as_deref()),
+                ],
+            )?;
             let stats = mintx_v3::quant::quantify_with_settings(
                 &transcripts,
                 mintx_v3::Library {

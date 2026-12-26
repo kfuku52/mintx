@@ -75,6 +75,8 @@ Use [`mintx long-quant`](long_reads.md#long-read-counts-and-partial-transcripts)
 
 Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzip output for `assemble`, `completeness`, `quant`, `long-quant`, `select` and `representatives`, except that `--annotation-out` requires plain TSV. Other paths stay plain. MinTx finishes each file before replacing its destination.
 
+Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside that run’s cache or prefetch directory to protect the reads and their metadata. For local read files, you can save results alongside the reads.
+
 | Assembly option | Output |
 |---|---|
 | `-o`, `--output` | Primary transcript FASTA. |
