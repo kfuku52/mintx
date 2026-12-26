@@ -16,6 +16,7 @@ if __package__:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _metric_key,
         _regular_input_opener,
         expand_pattern,
         finite_ratio,
@@ -31,6 +32,7 @@ else:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _metric_key,
         _regular_input_opener,
         expand_pattern,
         finite_ratio,
@@ -92,12 +94,6 @@ FIELDNAMES = [
     "new_sha256",
     "note",
 ]
-
-
-def _metric_key(value: str) -> str:
-    if value == "":
-        raise argparse.ArgumentTypeError("metric name must not be empty")
-    return value
 
 
 def main() -> int:

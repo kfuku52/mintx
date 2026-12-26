@@ -43,6 +43,12 @@ def format_threshold(value: float) -> str:
     return compact if float(compact) == value else repr(value)
 
 
+def _metric_key(value: str) -> str:
+    if value == "":
+        raise argparse.ArgumentTypeError("metric name must not be empty")
+    return value
+
+
 def _group_by_column(value: str) -> str:
     if "=" in value:
         raise argparse.ArgumentTypeError(f"column name {value!r} cannot contain '='")

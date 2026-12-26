@@ -18,6 +18,7 @@ if __package__:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _metric_key,
         expand_pattern,
         finite_ratio,
         format_threshold,
@@ -33,6 +34,7 @@ else:
         ReportDestination,
         _file_path,
         _file_path_string,
+        _metric_key,
         expand_pattern,
         finite_ratio,
         format_threshold,
@@ -353,18 +355,21 @@ def main() -> int:
     parser.add_argument(
         "--eval-metric",
         action="append",
+        type=_metric_key,
         default=[],
         help="evaluation metric to summarize; defaults to preferred quality metrics",
     )
     parser.add_argument(
         "--report-metric",
         action="append",
+        type=_metric_key,
         default=[],
         help="report metric to summarize; defaults to exact-prune report metrics",
     )
     summaries.add_argument(
         "--summary-metric",
         action="append",
+        type=_metric_key,
         default=[],
         help=(
             "raw wide-summary metric column to summarize in --base-summary/--new-summary mode; "
@@ -374,12 +379,14 @@ def main() -> int:
     parser.add_argument(
         "--require-eval-nonnegative",
         action="append",
+        type=_metric_key,
         default=[],
         help="fail if candidate-baseline delta is below -tolerance for this eval metric",
     )
     parser.add_argument(
         "--require-eval-nonincreasing",
         action="append",
+        type=_metric_key,
         default=[],
         help="fail if candidate-baseline delta is above tolerance for this eval metric",
     )
