@@ -58,6 +58,13 @@ class WritePreparedOutputsTest(unittest.TestCase):
         self.assertEqual(len(message.splitlines()), 1)
 
     def test_preflight_prioritizes_conflicts_before_invalid_destinations(self) -> None:
+        # A later input conflicting with --out outranks an earlier Markdown conflict.
+        with self.assertRaises(SystemExit) as error:
+            cycle.preflight_outputs(self.out, self.md, [self.md, self.out])
+        self.assertEqual(
+            str(error.exception), f"--out {self.out} conflicts with input file {self.out}"
+        )
+
         # The first output is both a directory and an ancestor of the second.
         with self.assertRaises(SystemExit) as error:
             cycle.preflight_outputs(self.root, self.md, [self.md])
@@ -69,6 +76,56 @@ class WritePreparedOutputsTest(unittest.TestCase):
         self.assertEqual(
             str(error.exception), f"--markdown-out {self.md} conflicts with --out {self.root}"
         )
+
+    def test_preflight_guards_both_reports_during_one_input_walk(self) -> None:
+        first, second = self.root / "first.tsv", self.root / "second.tsv"
+        originals = {first: b"tool\tseconds\nA\t1\n", second: b"tool\tseconds\nA\t2\n"}
+        for path, data in originals.items():
+            path.write_bytes(data)
+        resolve = Path.resolve
+        for md, affected in ((None, self.out), (self.md, self.out), (self.md, self.md)):
+            flag = "--out" if affected == self.out else "--markdown-out"
+            other = self.md if affected == self.out else self.out
+            for change in ("symlink", "hardlink", "edit", "delete", "create", "peer"):
+                with self.subTest(md=md, flag=flag, change=change):
+                    target = other if change == "peer" else first
+                    affected.unlink(missing_ok=True)
+                    other.unlink(missing_ok=True)
+                    if change != "create":
+                        affected.write_bytes(b"old")
+                    other.write_bytes(b"unchanged")
+                    visited = []
+
+                    def change_during_resolve(path, *args, **kwargs):
+                        if path in originals:
+                            visited.append(path)
+                        if path != second or visited.count(second) > 1:
+                            return resolve(path, *args, **kwargs)
+                        if change in ("edit", "create"):
+                            affected.write_bytes(b"other writer")
+                        else:
+                            affected.unlink()
+                            if change == "hardlink":
+                                os.link(target, affected)
+                            elif change != "delete":
+                                affected.symlink_to(target.name)
+                        return resolve(path, *args, **kwargs)
+
+                    with patch.object(Path, "resolve", change_during_resolve):
+                        with self.assertRaises(SystemExit) as error:
+                            cycle.preflight_outputs(self.out, md, [first, second])
+                    self.assertIn(f"{flag} {affected}: destination changed", str(error.exception))
+                    self.assertEqual(visited, [first, second])
+                    for path, data in originals.items():
+                        self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(other.read_bytes(), b"unchanged")
+                    if change == "delete":
+                        self.assertFalse(os.path.lexists(affected))
+                    elif change in ("edit", "create"):
+                        self.assertEqual(affected.read_bytes(), b"other writer")
+                    else:
+                        self.assertTrue(affected.samefile(target))
+                        self.assertEqual(affected.is_symlink(), change != "hardlink")
 
     def test_checks_first_report_again_after_second_open(self) -> None:
         original = self.root / "original"
