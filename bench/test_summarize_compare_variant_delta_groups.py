@@ -21,6 +21,7 @@ else:
 
 
 SCRIPT = Path(__file__).with_name("summarize_compare_variant_delta_groups.py")
+DELTAS_SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 COUNT_HEADER = "compare_variant\tseed\tcount\n"
 COUNT_TSV = COUNT_HEADER + "base\t1\t0\nguarded\t1\t1\n"
 COUNT_GATE = ("--require-report-sum", "count>=1")
@@ -418,6 +419,7 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             rows = read_tsv(out)
             by_key = {(item["group"], item["row_type"]): item for item in rows}
             arabidopsis_eval = by_key[("species=arabidopsis", "eval_sum_delta")]
+            self.assertEqual(arabidopsis_eval["requirement"], "delta<=-1")
             self.assertEqual(arabidopsis_eval["passes_requirement"], "true")
             self.assertEqual(arabidopsis_eval["base_sum"], "4")
             self.assertEqual(arabidopsis_eval["candidate_sum"], "2")
@@ -432,6 +434,7 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             )
 
             arabidopsis_report = by_key[("species=arabidopsis", "report_sum")]
+            self.assertEqual(arabidopsis_report["requirement"], "sum>=1")
             self.assertEqual(arabidopsis_report["passes_requirement"], "true")
             self.assertEqual(arabidopsis_report["candidate_sum"], "2")
             self.assertEqual(arabidopsis_report["candidate_nonzero_rows"], "1")
@@ -439,6 +442,9 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                 arabidopsis_report["required_report_sum"],
                 "component_path_exact_delete_pruned_paths>=1",
             )
+            for item in (arabidopsis_eval, arabidopsis_report):
+                self.assertEqual(item["candidate_delta_gate"], "")
+                self.assertEqual(item["required_summary_sum_delta"], "")
 
             yeast_eval = by_key[("species=yeast", "eval_sum_delta")]
             self.assertEqual(yeast_eval["passes_requirement"], "false")
@@ -549,6 +555,96 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             rows = read_tsv(out)
             self.assertIn("false", {row["passes_requirement"] for row in rows})
+
+    def test_summary_delta_prefix_fallback_round_trips_through_run_deltas(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "summary.tsv"
+            groups_path = Path(tmp) / "groups.tsv"
+            deltas = Path(tmp) / "deltas.tsv"
+            summary.write_text("id\tcompare_variant\tsummary_gain\n1\tbase\t10\n1\tnew\t11\n")
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT),
+                    "--summary", str(summary),
+                    "--baseline-variant", "base",
+                    "--candidate-variant", "new",
+                    "--pair-key", "id",
+                    "--require-summary-sum-delta", "gain>=1",
+                    "--require-passing-group",
+                    "--out", str(groups_path),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=5,
+            )
+            (group,) = read_tsv(groups_path)
+            self.assertEqual(group["metric"], "gain")
+            self.assertEqual(group["metric_column"], "summary_gain")
+            self.assertEqual(group["requirement"], "delta>=1")
+            self.assertEqual(group["candidate_delta_gate"], "summary_gain>=1")
+            self.assertEqual(group["required_summary_sum_delta"], "summary_gain>=1")
+
+            result = subprocess.run(
+                [
+                    sys.executable, str(DELTAS_SCRIPT),
+                    "--base-summary", str(summary),
+                    "--new-summary", str(summary),
+                    "--base-summary-filter", "compare_variant=base",
+                    "--new-summary-filter", "compare_variant=new",
+                    "--summary-key", "id",
+                    "--summary-filter-groups", str(groups_path),
+                    "--require-summary-filter-group-candidate-delta-gates",
+                    "--out", str(deltas),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            requirements = [
+                item for item in read_tsv(deltas)
+                if item["row_type"] == "aggregate_summary_sum_delta_requirement"
+            ]
+            self.assertCountEqual(
+                [item["note"].split(";", 1)[0] for item in requirements],
+                [
+                    "summary_filter_group_candidate_delta_gate",
+                    "summary_filter_group_required_summary_sum_delta",
+                ],
+            )
+            for item in requirements:
+                self.assertEqual(item["metric"], "summary_gain")
+                self.assertEqual(item["status"], "ok")
+                self.assertEqual(item["delta"], "1")
+
+    def test_summary_delta_gates_preserve_exact_keys_and_threshold_precision(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text(
+                "seed\tcompare_variant\tgain\tsummary_gain\tsummary_cost\n"
+                "1\tbase\t10\t11\t0\n"
+                "1\tguarded\t11\t10\t1\n"
+            )
+            result = run_summary(
+                summary, out,
+                "--require-summary-sum-delta", "gain>=1",
+                "--require-summary-sum-delta", "summary_gain<=-1",
+                "--require-summary-sum-delta", "cost<=1.0000000000000002",
+                "--require-passing-group",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            by_metric = {item["metric"]: item for item in read_tsv(out)}
+            for metric, column, comparison in [
+                ("gain", "gain", ">=1"),
+                ("summary_gain", "summary_gain", "<=-1"),
+                ("cost", "summary_cost", "<=1.0000000000000002"),
+            ]:
+                with self.subTest(metric=metric):
+                    item = by_metric[metric]
+                    self.assertEqual(item["metric_column"], column)
+                    self.assertEqual(item["requirement"], f"delta{comparison}")
+                    self.assertEqual(item["candidate_delta_gate"], f"{column}{comparison}")
+                    self.assertEqual(item["required_summary_sum_delta"], f"{column}{comparison}")
 
     def test_summary_delta_requirement_can_be_used_without_eval_or_report_gate(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
