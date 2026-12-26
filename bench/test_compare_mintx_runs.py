@@ -279,6 +279,29 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(count["new"], "6")
             self.assertEqual(count["delta"], "-2")
 
+    def test_phase_totals_require_finite_sums_and_delta(self) -> None:
+        large = str(int(1e308))
+        for base, new, expected in (
+            ("1", "1e308", ("missing", "2", "", "")),
+            ("1e308", "1", ("missing", "", "2", "")),
+            ("-5e307", "5e307", ("missing", f"-{large}", large, "")),
+            ("0", "2", ("ok", "0", "4", "4")),
+        ):
+            with self.subTest(base=base, new=new), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for seed in ("1", "2"):
+                    write_report(root / f"base-{seed}", f"count\t{base}\n")
+                    write_report(root / f"new-{seed}", f"count\t{new}\n")
+                args = ("--seeds", "1,2", "--phase-key", "count")
+                code = 0 if expected[0] == "ok" else 1
+                rows = self.run_cli(root, *args, "--fail-on-mismatch", expected_exit=code)
+                self.assertEqual(rows, self.run_cli(root, *args))
+                first, second, total = rows
+                self.assertEqual((first["status"], second["status"]), ("ok", "ok"))
+                self.assertEqual(total["row_type"], "phase_total")
+                self.assertEqual(total["note"], "base_seen=2;new_seen=2;seeds=2")
+                self.assertEqual((total["status"], total["base"], total["new"], total["delta"]), expected)
+
     def test_reports_file_and_counter_mismatches(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

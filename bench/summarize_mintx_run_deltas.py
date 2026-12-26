@@ -1402,9 +1402,10 @@ def metric_row(
         delta = ""
         ratio = ""
     elif base_float is not None and new_float is not None:
-        status = "ok"
+        difference = new_float - base_float
+        status = "ok" if math.isfinite(difference) else "missing"
         values = (base_float, new_float)
-        delta = format_number(new_float - base_float)
+        delta = format_number(difference)
         ratio = format_number(new_float / base_float if base_float else math.nan)
     else:
         status = "same" if base == new else "different"
@@ -1435,9 +1436,9 @@ def eval_gate_failed(
     args: argparse.Namespace,
 ) -> bool:
     base, new = values
-    if base is None or new is None:
-        return metric in set(args.require_eval_nonnegative + args.require_eval_nonincreasing)
-    delta = new - base
+    delta = new - base if base is not None and new is not None else math.nan
+    if not math.isfinite(delta):
+        return metric in args.require_eval_nonnegative or metric in args.require_eval_nonincreasing
     if metric in args.require_eval_nonnegative and delta < -args.tolerance:
         return True
     if metric in args.require_eval_nonincreasing and delta > args.tolerance:
@@ -1490,18 +1491,24 @@ def aggregate_row(
     new_values = values["new"]
     base = reducer(base_values)
     new = reducer(new_values)
+    delta = new - base
+    complete = len(base_values) == len(new_values) == expected and math.isfinite(delta)
     return make_row(
         row_type,
         "",
         source,
         metric,
-        "ok" if len(base_values) == expected and len(new_values) == expected else "partial",
+        "ok" if complete else "partial",
         base=format_number(base),
         new=format_number(new),
-        delta=format_number(new - base),
+        delta=format_number(delta),
         ratio=format_number(new / base if base else math.nan),
         note=f"base_seen={len(base_values)};new_seen={len(new_values)};expected={expected}",
     )
+
+
+def report_sum_passes(new_sum: float, minimum: float, tolerance: float) -> bool:
+    return math.isfinite(new_sum) and new_sum + tolerance >= minimum
 
 
 def add_new_report_sum_requirements(
@@ -1520,10 +1527,10 @@ def add_new_report_sum_requirements(
         new_sum = sum_values(new_values)
         if not new_values:
             status = "missing"
-        elif new_sum + tolerance < minimum:
-            status = "failed"
-        else:
+        elif report_sum_passes(new_sum, minimum, tolerance):
             status = "ok"
+        else:
+            status = "failed"
         failed = failed or status != "ok"
         rows.append(
             make_row(
@@ -1817,10 +1824,10 @@ def add_summary_filter_group_report_sum_requirements(
                 status = "missing"
             elif len(new_values) != expected:
                 status = "partial"
-            elif new_sum + tolerance < minimum:
-                status = "failed"
-            else:
+            elif report_sum_passes(new_sum, minimum, tolerance):
                 status = "ok"
+            else:
+                status = "failed"
             failed = failed or status != "ok"
             rows.append(
                 make_row(
@@ -1850,6 +1857,9 @@ def delta_requirement_passes(
     threshold: float,
     tolerance: float,
 ) -> bool:
+    # The delta is nonfinite if either sum or the subtraction overflows.
+    if not math.isfinite(delta):
+        return False
     if operator == "<=":
         return delta <= threshold + tolerance
     if operator == ">=":

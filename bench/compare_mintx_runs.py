@@ -283,7 +283,10 @@ def compare_runs(
         new_seen = int(totals["new_seen"])
         base_value = totals["base"] if base_seen else math.nan
         new_value = totals["new"] if new_seen else math.nan
-        status = "ok" if base_seen == len(seeds) and new_seen == len(seeds) else "missing"
+        delta = new_value - base_value
+        # A nonfinite total on either side also makes the delta nonfinite.
+        complete = base_seen == new_seen == len(seeds) and math.isfinite(delta)
+        status = "ok" if complete else "missing"
         if status != "ok":
             has_mismatch = True
         rows.append(
@@ -294,7 +297,7 @@ def compare_runs(
                 status,
                 base=format_number(base_value),
                 new=format_number(new_value),
-                delta=format_number(new_value - base_value),
+                delta=format_number(delta),
                 ratio=format_number(new_value / base_value if base_value else math.nan),
                 note=f"base_seen={base_seen};new_seen={new_seen};seeds={len(seeds)}",
             )
