@@ -18,6 +18,7 @@ else:
 
 
 DeltaRequirement = tuple[str, str, float]
+FileIdentity = tuple[int, int]
 
 
 DEFAULT_EVAL_METRICS = [
@@ -130,6 +131,10 @@ def main() -> int:
             "Seeds count once across --seed and --seeds. Metrics count once per "
             "source (--eval-metric, --report-metric, --summary-metric). Both keep "
             "first-seen order. "
+            "Without --summary-key, --base-summary and --new-summary files are "
+            "paired in order. Either file may be reused, but repeating the same "
+            "ordered pair is an error even with symlinks, hard links or different "
+            "--summary-label values. "
             "Two-column run eval and report TSVs may be headerless or use metric/value "
             "or key/value headers in either order. Wider TSVs use named columns or the "
             "first two columns. Duplicate metric names within a file are rejected."
@@ -174,7 +179,7 @@ def main() -> int:
         "--summary-label",
         action="append",
         default=[],
-        help="label for a single-row summary pair; may be repeated",
+        help="display label for a single-row summary pair, repeatable",
     )
     parser.add_argument(
         "--summary-filter",
@@ -824,6 +829,14 @@ def summarize_summaries(
     return rows, failed
 
 
+def summary_file_identity(path: Path) -> FileIdentity:
+    try:
+        info = path.stat()
+    except OSError as exc:
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
+    return info.st_dev, info.st_ino
+
+
 def summary_pairs(
     base_paths: list[Path],
     new_paths: list[Path],
@@ -871,7 +884,15 @@ def summary_pairs(
             raise SystemExit("summary filters matched no paired rows")
         return pairs
 
+    seen_pairs: dict[tuple[FileIdentity, FileIdentity], int] = {}
     for index, (base_path, new_path) in enumerate(zip(base_paths, new_paths), start=1):
+        identity = (summary_file_identity(base_path), summary_file_identity(new_path))
+        if identity in seen_pairs:
+            raise SystemExit(
+                f"duplicate summary pair {index} (same files as pair {seen_pairs[identity]}): "
+                f"--base-summary {base_path} --new-summary {new_path}"
+            )
+        seen_pairs[identity] = index
         base_rows = filtered_summary_rows(base_path, base_filters, group_filters)
         new_rows = filtered_summary_rows(new_path, new_filters, group_filters)
         if len(base_rows) != 1 or len(new_rows) != 1:

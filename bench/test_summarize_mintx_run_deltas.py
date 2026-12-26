@@ -311,6 +311,88 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
                     self.assertFalse((root / "results").exists())
 
+    def test_duplicate_summary_pair_cannot_inflate_aggregate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.tsv").write_text("id\tcount\nA\t0\n")
+            (root / "new.tsv").write_text("id\tcount\nA\t6\n")
+            pair = ("--base-summary", "base.tsv", "--new-summary", "new.tsv")
+            gate = ("--require-aggregate-summary-sum-delta", "count>=10")
+            result = self.invoke_cli(root, *pair, *gate)
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr, "")
+            rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+            [requirement] = [r for r in rows if r["row_type"] == "aggregate_summary_sum_delta_requirement"]
+            self.assertEqual((requirement["delta"], requirement["status"]), ("6", "failed"))
+
+            result = self.invoke_cli(root, *pair, *pair, *gate)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("duplicate summary pair", result.stderr)
+            self.assertIn("base.tsv", result.stderr)
+            self.assertIn("new.tsv", result.stderr)
+
+    def test_duplicate_summary_pair_ignores_labels_and_links_before_output(self) -> None:
+        for link, out in ((Path.symlink_to, "delta.tsv"), (Path.hardlink_to, "nested/delta.tsv")):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for side, count in (("base", 0), ("new", 6)):
+                    path = root / f"{side}.tsv"
+                    path.write_text(f"id\tcount\nA\t{count}\n")
+                    link(root / f"{side}-alias.tsv", path)
+                (root / "delta.tsv").write_text("keep me")
+                result = self.invoke_cli(
+                    root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                    "--base-summary", "new.tsv", "--new-summary", "base.tsv",
+                    "--base-summary", "base-alias.tsv", "--new-summary", "new-alias.tsv",
+                    "--summary-label", "first", "--summary-label", "reverse", "--summary-label", "last",
+                    "--out", out,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("duplicate summary pair", result.stderr)
+                self.assertIn("base-alias.tsv", result.stderr)
+                self.assertIn("new-alias.tsv", result.stderr)
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                self.assertEqual((root / "delta.tsv").read_text(), "keep me")
+                self.assertFalse((root / "nested").exists())
+
+    def test_distinct_ordered_summary_pairs_can_share_files_and_contents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, count in (("base", 0), ("new", 6), ("base-copy", 0), ("new-copy", 6)):
+                (root / name).write_text(f"id\tcount\nA\t{count}\n")
+            pairs = [
+                ("base", "new", "6"), ("base", "new-copy", "6"), ("base-copy", "new", "6"),
+                ("base", "base", "0"), ("new", "base", "-6"),
+            ]
+            args = []
+            for base, new, _ in pairs:
+                args.extend(("--base-summary", base, "--new-summary", new))
+            result = self.invoke_cli(root, *args, "--require-aggregate-summary-sum-delta", "count>=10")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            metrics = [r for r in rows if r["row_type"] == "summary_metric" and r["source"] == "summary"]
+            self.assertEqual([(r["base_path"], r["new_path"], r["delta"]) for r in metrics], pairs)
+            [gate] = [r for r in rows if r["row_type"] == "aggregate_summary_sum_delta_requirement"]
+            self.assertEqual((gate["delta"], gate["status"]), ("12", "ok"))
+
+    def test_repeated_keyed_summaries_still_report_duplicate_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, key in (("base", "A"), ("other", "B"), ("new", "A")):
+                (root / name).write_text(f"id\tcount\n{key}\t6\n")
+            for second_base, side in (("base", "baseline"), ("other", "candidate")):
+                with self.subTest(side=side):
+                    result = self.invoke_cli(
+                        root, "--base-summary", "base", "--new-summary", "new",
+                        "--base-summary", second_base, "--new-summary", "new", "--summary-key", "id",
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(f"duplicate {side} summary key", result.stderr)
+                    self.assertIn("id=A", result.stderr)
+
     def test_wide_table_can_supply_both_sides_with_distinct_filters(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
