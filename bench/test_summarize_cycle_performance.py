@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,16 +13,29 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_cycle_performance.py")
+CLI_TIMEOUT = 5
 
 
 class SummarizeCyclePerformanceTest(unittest.TestCase):
     def assert_rejected(self, *args: str, error: str) -> None:
         result = subprocess.run(
-            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True
+            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=CLI_TIMEOUT
         )
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(error, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def assert_writes_reports(self, source: Path, out: Path, md: Path) -> None:
+        result = subprocess.run(
+            [
+                sys.executable, str(SCRIPT), "--snapshot", f"only={source}",
+                "--out", str(out), "--markdown-out", str(md),
+            ],
+            capture_output=True, text=True, check=True, timeout=CLI_TIMEOUT,
+        )
+        self.assertEqual(result.stdout.splitlines(), [str(out), str(md)])
+        self.assertEqual(read_tsv(out)[0]["current_seconds"], "1")
+        self.assertIn("| A | seconds | 1s |  | 1s |  | 0 |", md.read_text())
 
     def test_rejects_either_output_aliasing_any_snapshot_before_writing(self) -> None:
         for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
@@ -73,6 +87,126 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     self.assertFalse(out.exists())
                 else:
                     self.assertEqual(out.read_bytes(), b"old report")
+
+    def test_rejects_invalid_destinations_before_writing_either_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "snapshot.tsv"
+            source.write_bytes(b"tool\tseconds\nA\t1\n")
+            other = root / "other"
+            directory = root / "directory"
+            directory.mkdir()
+            blocker = root / "file"
+            blocker.write_bytes(b"keep this file")
+            blocked_link = root / "blocked"
+            blocked_link.symlink_to(blocker / ".." / "report")
+            fifo = root / "pipe"
+            os.mkfifo(fifo)
+            loop = root / "loop"
+            loop.symlink_to(loop)
+            dangling = root / "dangling"
+            dangling.symlink_to("absent")
+            with self.subTest(flag="--out", markdown=False):
+                self.assert_rejected(
+                    "--snapshot", f"only={source}", "--out", str(fifo), error=f"--out {fifo}",
+                )
+
+            for target in (
+                directory,
+                alias_path(directory, "symlink"),
+                blocker / "nested" / "report",
+                root / "missing" / ".." / "file" / ".." / "report",
+                blocked_link,
+                dangling / "report",
+                fifo,
+                alias_path(fifo, "symlink"),
+                root / "missing" / ".." / "pipe",
+                loop,
+            ):
+                for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
+                    with self.subTest(flag=flag, target=target):
+                        other.write_bytes(b"old report")
+                        self.assert_rejected(
+                            "--snapshot", f"only={source}", flag, str(target), other_flag, str(other),
+                            error=f"{flag} {target}",
+                        )
+                        self.assertEqual(other.read_bytes(), b"old report")
+                        self.assertEqual(blocker.read_bytes(), b"keep this file")
+                        self.assertEqual(source.read_bytes(), b"tool\tseconds\nA\t1\n")
+                        self.assertFalse((root / "missing").exists())
+
+    def test_rejects_either_output_as_an_ancestor_of_the_other(self) -> None:
+        for kind in ("existing", "missing", "via_symlink", "dotdot", "case"):
+            for tsv_parent in (True, False):
+                with self.subTest(kind=kind, tsv_parent=tsv_parent), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    source = root / "snapshot.tsv"
+                    source.write_bytes(b"tool\tseconds\nA\t1\n")
+                    parent = root / "report"
+                    if kind == "existing":
+                        parent.write_bytes(b"old report")
+                    base = parent
+                    if kind == "via_symlink":
+                        alias = root / "alias"
+                        alias.symlink_to(root)
+                        base = alias / "report"
+                    elif kind == "dotdot":
+                        base = parent / ".."
+                    elif kind == "case":
+                        base = root / "REPORT"
+                    child = base / "nested" / "child"
+                    out, md = (parent, child) if tsv_parent else (child, parent)
+                    if kind == "case" and not (root / "SNAPSHOT.TSV").exists():
+                        self.assert_writes_reports(source, out, md)
+                        continue
+                    self.assert_rejected(
+                        "--snapshot", f"only={source}", "--out", str(out), "--markdown-out", str(md),
+                        error=f"--markdown-out {md} conflicts with --out {out}",
+                    )
+                    if kind == "existing":
+                        self.assertEqual(parent.read_bytes(), b"old report")
+                    else:
+                        self.assertFalse(parent.exists())
+
+    def test_missing_unicode_outputs_follow_local_filesystem_rules(self) -> None:
+        for layout in ("same", "tsv_parent", "markdown_parent"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "cafe\u0301.tsv"
+                original = b"tool\tseconds\nA\t1\n"
+                source.write_bytes(original)
+                before = list(root.iterdir())
+                out = root / "r\u00e9port"
+                md = root / "re\u0301port"
+                if layout == "tsv_parent":
+                    md /= "nested/report.md"
+                elif layout == "markdown_parent":
+                    out /= "nested/report.tsv"
+
+                if (root / "caf\u00e9.tsv").exists():
+                    self.assert_rejected(
+                        "--snapshot", f"only={source}", "--out", str(out), "--markdown-out", str(md),
+                        error=f"--markdown-out {md} conflicts with --out {out}",
+                    )
+                    self.assertEqual(list(root.iterdir()), before)
+                else:
+                    self.assert_writes_reports(source, out, md)
+                self.assertEqual(source.read_bytes(), original)
+
+    def test_writes_nested_outputs_and_overwrites_regular_files_through_links(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "snapshot.tsv"
+            source.write_bytes(b"tool\tseconds\nA\t1\n")
+            out = root / "new" / "tables" / "report.tsv"
+            md = root / "new" / "notes" / "report.md"
+            self.assert_writes_reports(source, out, md)
+            expected_tsv, expected_md = out.read_bytes(), md.read_bytes()
+            out.write_bytes(b"old TSV")
+            md.write_bytes(b"old Markdown")
+            self.assert_writes_reports(source, alias_path(out, "symlink"), alias_path(md, "hardlink"))
+            self.assertEqual(out.read_bytes(), expected_tsv)
+            self.assertEqual(md.read_bytes(), expected_md)
 
     def test_rejects_duplicate_snapshot_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
