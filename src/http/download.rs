@@ -49,7 +49,7 @@ pub fn regular_size(path: &Path) -> Result<Option<u64>> {
     Ok(regular_metadata(path)?.map(|meta| meta.len()))
 }
 
-fn regular_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn regular_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     let meta = match path.symlink_metadata() {
         Ok(m) => m,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),

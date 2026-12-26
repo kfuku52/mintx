@@ -17,6 +17,7 @@ use ureq::{
     Agent,
 };
 
+pub(crate) use download::regular_metadata;
 pub use download::{digest, regular_size, Download};
 
 const FILE_TIMEOUT: Duration = Duration::from_secs(86_400);

@@ -1148,6 +1148,90 @@ fn transfer_with_change(dir: &Path, change: &str, ok: bool) -> String {
 }
 
 #[cfg(unix)]
+fn check_swissprot_transfer_edits(repair: bool) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    gzip(&dir.join("mirror.gz"), b">placeholder\nX\n");
+    let entries = [
+        ("uniprot_sprot.fasta.gz", repair.then_some("broken")),
+        ("manifest.tsv", Some("before")),
+        ("gzip-verified-v1", Some("stale!")),
+    ];
+    for (name, original) in entries {
+        if let Some(bytes) = original {
+            fs::write(cache.join(name), bytes).unwrap();
+        }
+    }
+
+    for (name, original) in entries {
+        let reject = |action: &str, expected: Option<&str>| {
+            let err = transfer_with_change(dir, &format!("{action} {name}"), false);
+            assert!(
+                err.contains("cache file changed") && err.contains(name),
+                "{err}"
+            );
+            for (other, old) in entries {
+                let path = cache.join(other);
+                let contents = if other == name { expected } else { old };
+                match contents {
+                    Some(bytes) => assert_eq!(fs::read(path).unwrap(), bytes.as_bytes(), "{other}"),
+                    None => assert!(!path.try_exists().unwrap(), "{other}"),
+                }
+            }
+        };
+        let path = cache.join(name);
+        if let Some(bytes) = original {
+            // Match size and mtime across the rename. The following in-place
+            // edit then changes mtime from the epoch without a sleep.
+            let replacement = cache.join("replacement");
+            fs::write(&replacement, "edited").unwrap();
+            assert_eq!(bytes.len(), "edited".len());
+            for file in [&path, &replacement] {
+                fs::File::options()
+                    .write(true)
+                    .open(file)
+                    .unwrap()
+                    .set_modified(std::time::UNIX_EPOCH)
+                    .unwrap();
+            }
+            reject("/bin/mv replacement", Some("edited"));
+            reject("printf update >", Some("update"));
+            reject("/bin/rm", None);
+        }
+        reject("printf added >", Some("added"));
+        if let Some(bytes) = original {
+            fs::write(path, bytes).unwrap();
+        } else {
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    let log = transfer_with_change(dir, ":", true);
+    assert!(log.contains("downloaded=true"), "{log}");
+    assert_eq!(read(&cache, "uniprot_sprot.fasta.gz"), ">placeholder\nX\n");
+    assert!(read(&cache, "manifest.tsv").contains("resource\tswissprot\n"));
+
+    // A valid new stamp allows reuse without taking the lock.
+    fs::write(dir.join("db/locks/swissprot_current.lock"), "busy").unwrap();
+    let offline = "db ensure swissprot --db-dir db --no-auto-download-db";
+    assert!(run(dir, &[offline], true).contains("downloaded=false wait_ms=0"));
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_rejects_transfer_edits_during_install() {
+    check_swissprot_transfer_edits(false);
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_rejects_transfer_edits_during_repair() {
+    check_swissprot_transfer_edits(true);
+}
+
+#[cfg(unix)]
 #[test]
 fn swissprot_rechecks_index_after_transfer_for_install_and_repair() {
     for repair in [false, true] {
