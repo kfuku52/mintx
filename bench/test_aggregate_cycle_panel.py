@@ -45,6 +45,7 @@ class AggregateCyclePanelTest(unittest.TestCase):
         self.assertIn(error, result.stderr)
         self.assertEqual(self.per_dataset.read_bytes(), b"old per-dataset")
         self.assertEqual(self.aggregate.read_bytes(), b"old aggregate")
+        return result
 
     def test_writes_numbered_per_dataset_and_aggregate_tables(self):
         result = self._run()
@@ -77,6 +78,23 @@ class AggregateCyclePanelTest(unittest.TestCase):
                     datasets=("ds-a", "ds-b", label),
                     error=f"duplicate summary: dataset 'ds-a' ({self.first}) and dataset {label!r} ({alias})",
                 )
+
+    def test_rejects_invalid_summary_names_without_changing_reports(self):
+        for name in ("summary.tsv/", "summary.tsv/.", "", ".", "..", "nested/.."):
+            with self.subTest(name=name):
+                result = self._assert_rejected(
+                    "--summary-name", name, error="argument --summary-name: expected a file path",
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_accepts_nested_summary_name(self):
+        name = "nested/results.tsv"
+        path = self.first.parent / name
+        path.parent.mkdir()
+        path.symlink_to(self.second)
+        result = self._run("--summary-name", name, datasets=("ds-a",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._read_rows(self.aggregate)[0]["mean_seconds"], "4.0")
 
     def test_rejects_shared_absolute_summary_before_creating_reports(self):
         result = self._run("--summary-name", self.first)
