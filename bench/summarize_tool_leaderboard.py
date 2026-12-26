@@ -151,6 +151,8 @@ def main() -> int:
             "summary.tsv, summary.aggregate.tsv, panel_summary.tsv, or real_read_summary.tsv. "
             "Use UTF-8 TSV (optional BOM) with unique nonblank headers and matching row widths. "
             "The tool column is required. _summary_path is reserved. "
+            "A nonempty status must be exactly 'ok' or 'available' for success. "
+            "Aggregate fields determine success only when status is absent or empty. "
             "Repeat for multiple files. Each regular file counts once, even via symlinks or "
             "hard links. The first path is kept for provenance and all rows are included."
         ),
@@ -541,8 +543,8 @@ def _label_source(path: str, parts: tuple[str, ...], label_columns: list[str]) -
 
 def row_status(row: dict[str, str]) -> str:
     status = row.get("status")
-    if status in {"ok", "available"}:
-        return "ok"
+    if status:
+        return "ok" if status in {"ok", "available"} else "failed"
     if row.get("statuses") == "ok" or row.get("failed_runs") == "0" and row.get("missing_runs") == "0":
         return "ok"
     return "failed"
