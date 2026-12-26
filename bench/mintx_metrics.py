@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shutil
 import stat
 import tempfile
 from collections.abc import Collection, Iterable, Iterator
@@ -180,14 +181,26 @@ def write_prepared_outputs(*prepared: tuple[str, Path, bytes]) -> None:
 
 
 def write_report_tsv(path: Path, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
+    """Render before opening the destination. The final in-place copy is not atomic."""
     try:
         check_output_path("--out", path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", newline="") as handle:
-            writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames)
+        with tempfile.SpooledTemporaryFile(
+            mode="w+", encoding="utf-8", newline="", max_size=1024 * 1024
+        ) as report:
+            writer = csv.DictWriter(report, delimiter="\t", fieldnames=fieldnames)
             writer.writeheader()
-            writer.writerows(rows)
-    except (OSError, RuntimeError, UnicodeError, csv.Error) as exc:
+            for row in rows:
+                try:
+                    writer.writerow(row)
+                except (AttributeError, TypeError) as exc:
+                    raise SystemExit(f"--out {path}: invalid TSV row: {exc}") from None
+            report.seek(0)
+
+            check_output_path("--out", path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8", newline="") as handle:
+                shutil.copyfileobj(report, handle, length=64 * 1024)
+    except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"--out {path}: {reason}") from None
 
