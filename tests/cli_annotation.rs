@@ -971,6 +971,51 @@ fn swissprot_cache_rejects_stamp_refresh_over_local_mirror() {
 }
 
 #[test]
+fn swissprot_offline_refresh_preserves_manifest_and_reuses_only_matching_stamp() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    let stamp = cache.join("gzip-verified-v1");
+    let manifest = cache.join("manifest.tsv");
+    gzip(&fasta, b">placeholder\nX\n");
+    fs::write(&stamp, b"stale").unwrap();
+    fs::write(&manifest, b"keep").unwrap();
+    let ensure = "db ensure swissprot --db-dir db --no-auto-download-db";
+    let original = fs::read(&fasta).unwrap();
+    let log = run(dir, &[ensure], true);
+    assert!(
+        log.contains(&format!("bytes={} downloaded=false", original.len())),
+        "{log}"
+    );
+    let verified = fs::read(&stamp).unwrap();
+    assert_ne!(verified, b"stale");
+
+    // A matching stamp still bypasses lock acquisition.
+    let legacy = dir.join("db/locks/swissprot_current.lock");
+    fs::write(&legacy, b"busy").unwrap();
+    assert!(run(dir, &[ensure], true).contains("downloaded=false wait_ms=0"));
+    fs::remove_file(legacy).unwrap();
+
+    let mut bad = b"bad".to_vec();
+    bad.resize(original.len(), 0);
+    let mut replacement = fs::File::create(dir.join("replacement")).unwrap();
+    replacement.write_all(&bad).unwrap();
+    replacement.set_modified(std::time::UNIX_EPOCH).unwrap();
+    drop(replacement);
+    fs::rename(dir.join("replacement"), &fasta).unwrap();
+    let err = run(dir, &[ensure], false);
+    assert!(
+        err.contains("invalid cached Swiss-Prot gzip FASTA"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&stamp).unwrap(), verified);
+    assert_eq!(fs::read(&fasta).unwrap(), bad);
+    assert_eq!(fs::read(&manifest).unwrap(), b"keep");
+}
+
+#[test]
 fn swissprot_cache_replaces_plain_metadata_and_ignores_unused_manifest() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
