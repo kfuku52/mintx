@@ -222,8 +222,13 @@ struct SwissProtAnnotateArgs {
     #[arg(long, visible_alias = "threads", default_value_t = 1)]
     diamond_threads: usize,
 
-    /// Minimum top-hit bitscore margin used to mark candidate hits as unambiguous.
-    #[arg(long, default_value_t = DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN)]
+    /// Minimum top-hit bitscore margin for an unambiguous hit (finite and non-negative).
+    #[arg(
+        long,
+        default_value_t = DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
+        allow_hyphen_values = true,
+        value_parser = parse_bitscore_margin
+    )]
     top_hit_min_bitscore_margin: f64,
 
     /// In sketch mode, skip query peptide k-mers whose query fanout is above this limit. Zero disables.
@@ -241,6 +246,15 @@ struct SwissProtAnnotateArgs {
     /// Compatibility option. Kernel locks are released when their owner exits.
     #[arg(long, hide = true, default_value_t = DEFAULT_LOCK_STALE_SECS)]
     db_lock_stale_secs: u64,
+}
+
+fn parse_bitscore_margin(value: &str) -> Result<f64> {
+    let margin: f64 = value.parse()?;
+    ensure!(
+        margin.is_finite() && margin >= 0.0,
+        "must be finite and non-negative"
+    );
+    Ok(margin)
 }
 
 #[derive(Debug, Clone)]
@@ -2290,6 +2304,14 @@ fn fasta_query_lengths(path: &Path) -> Result<Vec<(String, usize)>> {
     Ok(records)
 }
 
+fn diamond_line_context(path: &Path, line_idx: usize) -> String {
+    format!(
+        "failed to parse DIAMOND outfmt6 line {} from {}",
+        line_idx + 1,
+        path.display()
+    )
+}
+
 fn read_diamond_hits(path: &Path) -> Result<HashMap<String, Vec<DiamondHit>>> {
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     let reader = BufReader::new(file);
@@ -2299,33 +2321,42 @@ fn read_diamond_hits(path: &Path) -> Result<HashMap<String, Vec<DiamondHit>>> {
         if line.trim().is_empty() {
             continue;
         }
-        let hit = parse_diamond_hit(&line).with_context(|| {
-            format!(
-                "failed to parse DIAMOND outfmt6 line {} from {}",
-                line_idx + 1,
-                path.display()
-            )
-        })?;
+        let hit = parse_diamond_hit(&line).with_context(|| diamond_line_context(path, line_idx))?;
         hits.entry(hit.qseqid.clone()).or_default().push(hit);
     }
     Ok(hits)
 }
 
-fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
-    let fields = line.split('\t').collect::<Vec<_>>();
+fn parse_diamond_scores(fields: &[&str]) -> Result<(f64, f64)> {
     if fields.len() < 13 {
         bail!("expected at least 13 DIAMOND columns, saw {}", fields.len());
     }
+    let pident: f64 = fields[2].parse().context("invalid pident")?;
+    ensure!(
+        (0.0..=100.0).contains(&pident),
+        "invalid pident: expected a finite percentage from 0 to 100"
+    );
+    let bitscore: f64 = fields[11].parse().context("invalid bitscore")?;
+    ensure!(
+        bitscore.is_finite(),
+        "invalid bitscore: expected a finite number"
+    );
+    Ok((pident, bitscore))
+}
+
+fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
+    let fields: Vec<_> = line.splitn(14, '\t').collect();
+    let (pident, bitscore) = parse_diamond_scores(&fields)?;
     Ok(DiamondHit {
         qseqid: fields[0].to_string(),
         sseqid: fields[1].to_string(),
-        pident: fields[2].parse().context("invalid pident")?,
+        pident,
         length: fields[3].parse().context("invalid alignment length")?,
         qstart: fields[6].parse().context("invalid qstart")?,
         qend: fields[7].parse().context("invalid qend")?,
         sstart: fields[8].parse().context("invalid sstart")?,
         send: fields[9].parse().context("invalid send")?,
-        bitscore: fields[11].parse().context("invalid bitscore")?,
+        bitscore,
         qframe: fields[12].parse().context("invalid qframe")?,
     })
 }
@@ -2905,6 +2936,7 @@ mod tests {
         let body = std::fs::read_to_string(&out).unwrap();
         assert!(body.contains("q1\tsp|P1|MATCH"));
         assert!(!body.contains("sp|P2|MISS"));
+        assert_eq!(read_diamond_hits(&out).unwrap()["q1"][0].pident, 100.0);
         std::fs::remove_dir_all(temp).ok();
     }
 
@@ -3029,6 +3061,30 @@ mod tests {
             encoded = (encoded << 8) | u64::from(aa.to_ascii_uppercase());
         }
         encoded
+    }
+
+    #[test]
+    fn diamond_ranking_fields_reject_nonfinite_scores_and_invalid_percentages() {
+        let parse = |identity: &str, score: &str| {
+            parse_diamond_hit(&format!(
+                "q\tp\t{identity}\t20\t0\t0\t60\t1\t1\t20\t1e-20\t{score}\t-1"
+            ))
+        };
+        for value in ["NaN", "inf", "-inf", "1e999", "invalid"] {
+            let err = parse("50", value).unwrap_err();
+            assert!(err.to_string().contains("bitscore"), "{value}: {err}");
+            let err = parse(value, "50").unwrap_err();
+            assert!(err.to_string().contains("pident"), "{value}: {err}");
+        }
+        for value in ["-0.01", "100.01"] {
+            let err = parse(value, "50").unwrap_err();
+            assert!(err.to_string().contains("pident"), "{value}: {err}");
+        }
+
+        let low = parse("0", "-2.5e1").unwrap();
+        assert_eq!((low.pident, low.bitscore), (0.0, -25.0));
+        let high = parse("100", "0").unwrap();
+        assert_eq!((high.pident, high.bitscore), (100.0, 0.0));
     }
 
     #[test]

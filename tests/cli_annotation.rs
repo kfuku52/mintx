@@ -617,6 +617,154 @@ fn shared_https_override_and_local_lineage_use_the_same_database_directory() {
     assert!(!dir.join("default-db").exists());
 }
 
+#[test]
+fn invalid_bitscore_margins_fail_before_cache_or_output_writes() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    #[cfg(unix)]
+    executable(&dir.join("tool"), "echo invoked > called");
+    fs::write(dir.join("hits"), "previous").unwrap();
+    for value in ["NaN", "inf", "-inf", "1e999", "-0.01", "-1"] {
+        let err = run(
+            dir,
+            &[
+                "swissprot annotate --query reads.fa --diamond-bin ./tool",
+                "--swissprot-url proteins.fa.gz --evidence-out hits",
+                "--candidate-summary new/summary.tsv",
+                "--top-hit-min-bitscore-margin",
+                value,
+            ],
+            false,
+        );
+        assert!(err.contains("--top-hit-min-bitscore-margin"), "{err}");
+        assert!(err.contains("finite and non-negative"), "{err}");
+        assert!(!dir.join("default-db").exists());
+        assert!(!dir.join("called").exists());
+        assert!(!dir.join("new").exists());
+        assert_eq!(read(dir, "hits"), "previous");
+    }
+}
+
+#[cfg(unix)]
+fn diamond_rows_fixture() -> tempfile::TempDir {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("uniprot_sprot.dmnd"), "index").unwrap();
+    for query in ["primary.fa", "alt.fa"] {
+        fs::write(dir.join(query), format!(">q\n{CODING}\n")).unwrap();
+    }
+    executable(
+        &dir.join("tool"),
+        r#"
+        mode=$1
+        while [ "$#" -gt 0 ]; do
+            case "$1" in
+                --query) query=$2 ;;
+                --out) out=$2 ;;
+            esac
+            shift
+        done
+        if [ "$mode" = blastx ] && [ -f blastp.tsv ]; then
+            echo 'Error: Invalid genetic code id.' >&2
+            exit 1
+        fi
+        if [ "$mode" = blastp ]; then query=blastp; fi
+        /bin/cat "$query.tsv" > "$out"
+    "#,
+    );
+    tmp
+}
+
+#[cfg(unix)]
+const DIAMOND_QUERY: &str = "swissprot annotate --query primary.fa --diamond-bin ./tool \
+                             --no-auto-download-db --evidence-out hits";
+
+#[cfg(unix)]
+#[test]
+fn diamond_invalid_ranking_fields_preserve_evidence_and_summary() {
+    let tmp = diamond_rows_fixture();
+    let dir = tmp.path();
+    let good = "q\tA\t100\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tA\n";
+    let outputs = ["hits", "alt.fa.swissprot.tsv", "summary.tsv"];
+    for name in outputs {
+        fs::write(dir.join(name), "previous").unwrap();
+    }
+    for (file, column, identity, score) in [
+        ("primary.fa.tsv", "bitscore", "95", "NaN"),
+        ("alt.fa.tsv", "pident", "inf", "49"),
+        ("alt.fa.tsv", "pident", "101", "49"),
+    ] {
+        fs::write(dir.join("primary.fa.tsv"), good).unwrap();
+        fs::write(dir.join("alt.fa.tsv"), good).unwrap();
+        let rows =
+            format!("{good}q\tB\t{identity}\t20\t0\t0\t1\t60\t1\t20\t1e-20\t{score}\t1\tB\n");
+        fs::write(dir.join(file), rows).unwrap();
+        let err = run(
+            dir,
+            &[
+                DIAMOND_QUERY,
+                LOCAL,
+                "--candidate-fasta alt=alt.fa --candidate-summary summary.tsv",
+            ],
+            false,
+        );
+        assert!(err.contains("DIAMOND outfmt6 line 2"), "{err}");
+        assert!(err.contains(column), "{err}");
+        for name in outputs {
+            assert_eq!(read(dir, name), "previous", "{name}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_checks_translated_scores_before_discarding_duplicate_subjects() {
+    let tmp = diamond_rows_fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("hits"), "previous").unwrap();
+    let rows = "0:60:1:q\tA\t100\t20\t0\t0\t1\t20\t1\t20\t1e-20\t50\t0\tA\n\
+                0:60:-1:q\tA\t90\t20\t0\t0\t1\t20\t1\t20\t1e-20\t-inf\t0\tA\n";
+    fs::write(dir.join("blastp.tsv"), rows).unwrap();
+    let args = [DIAMOND_QUERY, LOCAL, "--genetic-code 6"];
+    let err = run(dir, &args, false);
+    assert!(err.contains("line 2") && err.contains("bitscore"), "{err}");
+    assert_eq!(read(dir, "hits"), "previous");
+
+    fs::write(dir.join("blastp.tsv"), rows.replace("-inf", "45")).unwrap();
+    run(dir, &args, true);
+    assert_eq!(
+        read(dir, "hits"),
+        "q\tA\t100\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tA\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_zero_margin_allows_ties_and_identity_endpoints() {
+    let tmp = diamond_rows_fixture();
+    let dir = tmp.path();
+    let rows = "q\tB\t0\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tB\n\
+                q\tA\t100\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tA\n";
+    fs::write(dir.join("primary.fa.tsv"), rows).unwrap();
+    fs::write(dir.join("alt.fa.tsv"), rows).unwrap();
+    for (margin, ambiguous) in [("", true), ("--top-hit-min-bitscore-margin=0", false)] {
+        run(
+            dir,
+            &[
+                DIAMOND_QUERY,
+                LOCAL,
+                "--candidate-fasta alt=alt.fa --candidate-summary summary.tsv",
+                margin,
+            ],
+            true,
+        );
+        assert_eq!(read(dir, "hits"), rows);
+        let summary = read(dir, "summary.tsv");
+        let expected = format!("\tA\tA\t50.000000\t50.000000\t0.000000\t{ambiguous}\t");
+        assert!(summary.contains(&expected), "{summary}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn diamond_is_default_and_publishes_only_validated_evidence() {

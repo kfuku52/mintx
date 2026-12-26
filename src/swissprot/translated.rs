@@ -8,7 +8,9 @@ use std::path::Path;
 use anyhow::{ensure, Context, Result};
 use mintx_v3::genetic_code::GeneticCode;
 
-use super::{for_each_fasta_record, translated_frame, FRAMES};
+use super::{
+    diamond_line_context, for_each_fasta_record, parse_diamond_scores, translated_frame, FRAMES,
+};
 
 pub(super) fn search(
     input: &Path,
@@ -53,8 +55,10 @@ pub(super) fn search(
     let mut output = tempfile::NamedTempFile::new_in(parent)?;
     if has_frames {
         blastp(&proteins, &hits)?;
+        let file =
+            File::open(&hits).with_context(|| format!("failed to open {}", hits.display()))?;
         let mut writer = BufWriter::new(output.as_file_mut());
-        restore(BufReader::new(File::open(hits)?), &mut writer)?;
+        restore(&hits, BufReader::new(file), &mut writer)?;
         writer.flush()?;
     }
     output.persist(evidence)?;
@@ -83,12 +87,15 @@ fn flush(hits: &mut Vec<Hit>, out: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-fn restore(input: impl BufRead, out: &mut impl Write) -> Result<()> {
+fn restore(path: &Path, input: impl BufRead, out: &mut impl Write) -> Result<()> {
     let mut hits = Vec::new();
     let mut last = 0;
-    for line in input.lines() {
-        let line = line?;
+    for (line_idx, line) in input.lines().enumerate() {
+        let line = line.with_context(|| format!("failed to read {}", path.display()))?;
         let mut fields: Vec<_> = line.splitn(14, '\t').collect();
+        // Frame merging can discard rows before the final evidence is parsed.
+        let (_, score) =
+            parse_diamond_scores(&fields).with_context(|| diamond_line_context(path, line_idx))?;
         ensure!(fields.len() == 14, "malformed DIAMOND blastp row");
         let mut header = fields[0].splitn(4, ':');
         let mut next = || header.next().context("missing translated query metadata");
@@ -123,7 +130,7 @@ fn restore(input: impl BufRead, out: &mut impl Write) -> Result<()> {
         fields[7] = &qend;
         fields[12] = &strand;
         hits.push(Hit {
-            score: fields[11].parse()?,
+            score,
             subject: fields[1].to_string(),
             row: fields.join("\t"),
         });
@@ -151,6 +158,7 @@ mod tests {
         ] {
             let mut out = Vec::new();
             restore(
+                Path::new("hits.tsv"),
                 hit(&format!("1:20:{frame}:tx:one"), "p", 42).as_bytes(),
                 &mut out,
             )
@@ -161,7 +169,27 @@ mod tests {
             assert_eq!((h.qframe, h.qstart, h.qend), (frame, start, end));
         }
         for invalid in ["1:20:0:q", "1:11:1:q", "1:20:7:q", "1:20:1", "q"] {
-            assert!(restore(hit(invalid, "p", 42).as_bytes(), &mut Vec::new()).is_err());
+            let row = hit(invalid, "p", 42);
+            assert!(restore(Path::new("hits.tsv"), row.as_bytes(), &mut Vec::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn restore_validates_scores_even_for_discarded_frames() {
+        let best = hit("0:20:1:x", "a", 50);
+        let duplicate = hit("0:20:-1:x", "a", 45);
+        for (column, row) in [
+            ("pident", duplicate.replace("\t100\t", "\t101\t")),
+            ("bitscore", duplicate.replace("\t45\t", "\t-inf\t")),
+        ] {
+            let rows = format!("{best}{row}");
+            let err = restore(Path::new("hits.tsv"), rows.as_bytes(), &mut Vec::new()).unwrap_err();
+            let message = format!("{err:#}");
+            assert!(
+                message.contains("DIAMOND outfmt6 line 2 from hits.tsv"),
+                "{message}"
+            );
+            assert!(message.contains(column), "{message}");
         }
     }
 
@@ -173,7 +201,7 @@ mod tests {
         }
         rows += &hit("1:20:1:y", "a", 1);
         let mut out = Vec::new();
-        restore(rows.as_bytes(), &mut out).unwrap();
+        restore(Path::new("hits.tsv"), rows.as_bytes(), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         let hits: Vec<_> = text
             .lines()

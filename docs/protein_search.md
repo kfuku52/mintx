@@ -24,6 +24,10 @@ qseqid  sseqid  pident  length  mismatch  gapopen  qstart  qend  sstart  send  e
 
 The two IDs precede percentage identity, alignment length in columns, mismatches and gap openings. Coordinates are one-based and inclusive, in nucleotides for the query and amino acids for the subject. Query coordinates decrease on the reverse strand. The last four fields give the E-value, bit score, signed query frame (±1, ±2 or ±3) and subject title.
 
+Both `bitscore` and `pident` must be finite. Percentage identity must be between 0 and 100 inclusive. If a row violates these limits, MinTx reports the column and line number and leaves existing evidence and candidate summaries unchanged.
+
+`swissprot annotate` requires a finite, non-negative `--top-hit-min-bitscore-margin` (default 5). A candidate with two or more accessions is ambiguous when the top two bit scores differ by less than this margin. A margin of 0 permits ties.
+
 ## Native search method
 
 1. **Find seeds.** [MinTx](../src/swissprot/native.rs) translates all six frames with the chosen genetic code. Stops and ambiguous residues break seeds. MinTx masks biased 16-residue windows and recurring 8-mers for seeding but retains the residues for alignment. A spaced seed uses six of nine positions in a 13-letter alphabet. The index keeps the first 1,024 positions per seed. Runs of at least 60 residues can also use five positions if the combined list has at most 1,536 entries.
