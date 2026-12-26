@@ -226,6 +226,91 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                     self.assertEqual(gate["status"], "failed")
                     self.assertEqual(gate["note"], "min_new_sum=2;base_seen=1;new_seen=1;expected=1")
 
+    def test_repeated_report_sum_uses_strongest_minimum(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                (root / side).mkdir()
+                (root / side / "mintx.report.tsv").write_text("count\t1\n")
+            for first, second, minimum, status, code in (
+                (5, 1, 5, "failed", 1),
+                (1, 5, 5, "failed", 1),
+                (1, 1, 1, "ok", 0),
+            ):
+                with self.subTest(first=first, second=second):
+                    result = self.invoke_run_cli(
+                        root, "--require-new-report-sum", f"count>={first}",
+                        "--require-new-report-sum", f"count>={second}",
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+                    (gate,) = [r for r in rows if r["row_type"] == "new_report_sum_requirement"]
+                    self.assertEqual((gate["metric"], gate["new"], gate["status"]), ("count", "1", status))
+                    self.assertEqual(gate["note"], f"min_new_sum={minimum};base_seen=1;new_seen=1;expected=1")
+
+    def test_conflicting_report_values_rejected_before_writing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "new").mkdir()
+            (root / "new" / "mintx.report.tsv").write_text("engine\tv1\n")
+            out = root / "summary.tsv"
+            out.write_text("previous summary\n")
+            result = self.invoke_run_cli(
+                root, "--require-new-report", "engine=v2", "--require-new-report", "engine=v1",
+                "--out", str(out),
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("Traceback", result.stderr)
+            for text in ("conflicting", "--require-new-report", "engine", "v2", "v1"):
+                self.assertIn(text, result.stderr)
+            self.assertEqual(out.read_text(), "previous summary\n")
+
+    def test_duplicate_report_requirement_with_summary_filter_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                write_summary_tsv(
+                    root / f"{side}.tsv",
+                    [{"tool": side, "report_engine": "v1"}, {"tool": "other", "report_engine": "v2"}],
+                )
+            result = self.invoke_cli(
+                root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                "--summary-filter", "tool=unused", "--summary-filter", "tool=base",
+                "--new-summary-filter", "tool=unused", "--new-summary-filter", "tool=new",
+                "--require-new-report", "engine=v1", "--require-new-report", "engine=v1",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+            (gate,) = [r for r in rows if r["row_type"] == "new_report_requirement"]
+            self.assertEqual((gate["metric"], gate["new"], gate["status"]), ("engine", "v1", "ok"))
+
+    def test_strongest_report_sum_minimum_is_per_summary_filter_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summaries = [{"id": key, "report_count": "2"} for key in ("a", "b")]
+            for side in ("base", "new"):
+                write_summary_tsv(root / f"{side}.tsv", summaries)
+            write_summary_tsv(
+                root / "groups.tsv",
+                [
+                    {"group": "id=a", "recommended": "true", "required_report_sum": "count>=10;count>=2"},
+                    {"group": "id=b", "recommended": "true", "required_report_sum": "count>=2;count>=2"},
+                ],
+            )
+            result = self.invoke_cli(
+                root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+            gates = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
+            counts = ";base_seen=1;new_seen=1;expected=1"
+            self.assertCountEqual(
+                [(r["seed"], r["status"], r["note"]) for r in gates],
+                [("id=a", "failed", "min_new_sum=10" + counts), ("id=b", "ok", "min_new_sum=2" + counts)],
+            )
+
     def test_run_selections_keep_first_seen_order_and_distinct_gates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -205,7 +205,8 @@ def main() -> int:
         metavar="TSV",
         help=(
             "group TSV whose passing or recommended groups are used as OR filters "
-            "on both summary sides; may be repeated"
+            "on both summary sides. May be repeated. Each group uses the highest "
+            "required_report_sum minimum per key."
         ),
     )
     parser.add_argument(
@@ -271,7 +272,10 @@ def main() -> int:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="fail unless each candidate report has exactly this value; may be repeated",
+        help=(
+            "fail unless each candidate report has exactly this value. "
+            "May be repeated if values for the same key agree."
+        ),
     )
     parser.add_argument(
         "--require-new-report-sum",
@@ -279,8 +283,8 @@ def main() -> int:
         default=[],
         metavar="KEY>=VALUE",
         help=(
-            "fail unless the candidate numeric report values sum to at least VALUE; "
-            "useful to ensure a non-default gate actually fired"
+            "fail unless the candidate numeric report values sum to at least VALUE. "
+            "For repeated keys, the highest minimum applies."
         ),
     )
     parser.add_argument(
@@ -332,7 +336,7 @@ def main() -> int:
         required_aggregate_summary_sum_delta,
     )
     report_metrics = unique_selections(args.report_metric) or DEFAULT_REPORT_METRICS
-    required_new_report = parse_key_values(args.require_new_report)
+    required_new_report = parse_key_values(args.require_new_report, reject_conflicts=True)
     required_new_report_sum = parse_minimum_sum_requirements(args.require_new_report_sum)
     report_metrics = with_required_report_metrics(report_metrics, required_new_report_sum)
     summary_mode = bool(args.base_summary or args.new_summary)
@@ -392,7 +396,7 @@ def run_input_paths(args: argparse.Namespace, seeds: list[str]) -> Iterator[Path
             yield root / args.report_name
 
 
-def parse_key_values(items: list[str]) -> dict[str, str]:
+def parse_key_values(items: list[str], *, reject_conflicts: bool = False) -> dict[str, str]:
     parsed: dict[str, str] = {}
     for item in items:
         if "=" not in item:
@@ -400,6 +404,10 @@ def parse_key_values(items: list[str]) -> dict[str, str]:
         key, value = item.split("=", 1)
         if not key:
             raise SystemExit(f"empty key in --require-new-report {item!r}")
+        if reject_conflicts and key in parsed and parsed[key] != value:
+            raise SystemExit(
+                f"conflicting --require-new-report values for {key!r}: {parsed[key]!r} and {value!r}"
+            )
         parsed[key] = value
     return parsed
 
@@ -423,7 +431,8 @@ def parse_minimum_sum_requirements(
             ) from exc
         if not math.isfinite(value):
             raise SystemExit(f"non-finite value in {option_name} {item!r}")
-        parsed[key] = value
+        if key not in parsed or value > parsed[key]:
+            parsed[key] = value
     return parsed
 
 
