@@ -7,6 +7,7 @@ import argparse
 import csv
 import math
 import sys
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 if __package__:
@@ -170,6 +171,10 @@ OUTPUT_FIELDS = [
 
 EPSILON = 1e-12
 
+Identity = tuple[str, ...]
+InputRow = tuple[Identity, Path, dict[str, str]]
+Groups = dict[Identity, list[dict[str, str]]]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -178,7 +183,10 @@ def main() -> int:
         action="append",
         type=Path,
         required=True,
-        help="public panel TSV, summary.tsv, or summary.aggregate.tsv; may be repeated",
+        help=(
+            "public panel TSV, summary.tsv, or summary.aggregate.tsv (repeatable). "
+            "Use UTF-8 with an optional leading BOM and unique column headers"
+        ),
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
@@ -190,7 +198,12 @@ def main() -> int:
         "--group-column",
         action="append",
         default=[],
-        help="override default identity columns used to pair rows; may be repeated",
+        help=(
+            "override the default identity columns used to pair rows (repeatable). "
+            "Each requested column must appear in every input header. "
+            "Quoted tabs stay within their field. "
+            "By default, missing identity columns count as empty values"
+        ),
     )
     parser.add_argument(
         "--candidate-tool",
@@ -203,7 +216,8 @@ def main() -> int:
         type=int,
         default=0,
         help=(
-            "emit the best N candidates per matched group (0 keeps all). "
+            "emit the best N candidates per matched group. "
+            "N must be non-negative (0 keeps all). "
             "Rank by all_core_win, core_win_count, remap density delta, then remap delta "
             "(all descending, missing or nonfinite deltas last), then tool_label ascending"
         ),
@@ -230,10 +244,12 @@ def main() -> int:
 
     if conflict := output_conflict(args.out, args.summary):
         raise SystemExit(conflict)
+    if args.top_per_group < 0:
+        parser.error(f"--top-per-group must be non-negative, got {args.top_per_group}")
 
-    rows = collapse_duplicate_labels(read_inputs(args.summary), args.group_column)
+    groups = collapse_duplicate_labels(read_inputs(args.summary, args.group_column))
     out_rows = summarize_pairs(
-        rows,
+        groups,
         args.baseline_label,
         set(args.candidate_tool),
         args.include_baseline,
@@ -247,64 +263,61 @@ def main() -> int:
     return 1 if failures else 0
 
 
-def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
-    rows: list[dict[str, str]] = []
+def read_inputs(paths: list[Path], requested_group_columns: list[str]) -> Iterator[InputRow]:
+    group_columns = requested_group_columns or DEFAULT_GROUP_COLUMNS
     for path in paths:
-        with path.open(newline="") as handle:
-            for row in csv.DictReader(handle, delimiter="\t"):
-                copied = dict(row)
-                copied["_source_path"] = str(path)
-                rows.append(copied)
-    return rows
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            reader = csv.DictReader(handle, delimiter="\t")
+            headers: set[str] = set()
+            for name in reader.fieldnames or ():
+                if name in headers:
+                    raise SystemExit(f"{path}: duplicate header {name!r}")
+                headers.add(name)
+            for name in requested_group_columns:
+                if name not in headers:
+                    raise SystemExit(f"{path}: missing --group-column {name!r} in TSV header")
+            for row in reader:
+                if not row.get("tool"):
+                    continue
+                identity = []
+                for name in group_columns:
+                    # Absent default headers and empty cells are valid. A short row
+                    # has None for a declared column that has no cell at all.
+                    value = row.get(name, "")
+                    if value is None:
+                        raise SystemExit(
+                            f"{path}:{reader.line_num}: missing value for group column {name!r}"
+                        )
+                    identity.append(value)
+                yield tuple(identity), path, row
 
 
-def collapse_duplicate_labels(
-    rows: list[dict[str, str]], requested_group_columns: list[str]
-) -> list[dict[str, str]]:
-    group_columns = selected_group_columns(rows, requested_group_columns)
-    grouped: dict[tuple[tuple[str, ...], str], dict[str, str]] = {}
-    source_paths: dict[tuple[tuple[str, ...], str], set[str]] = {}
-    ordered_keys: list[tuple[tuple[str, ...], str]] = []
-    for row in rows:
-        tool = row.get("tool", "")
-        if not tool:
-            continue
+def collapse_duplicate_labels(rows: Iterable[InputRow]) -> Groups:
+    grouped: dict[tuple[Identity, str], dict[str, str]] = {}
+    source_paths: dict[tuple[Identity, str], set[str]] = {}
+    for identity, path, row in rows:
         label = tool_label(row)
-        identity = tuple(row.get(column, "") for column in group_columns)
         key = (identity, label)
         if key not in grouped:
             copied = dict(row)
-            copied["_identity_key"] = "\t".join(identity)
             copied["_tool_label"] = label
             grouped[key] = copied
-            ordered_keys.append(key)
-        if row.get("_source_path"):
-            source_paths.setdefault(key, set()).add(row["_source_path"])
-    collapsed: list[dict[str, str]] = []
-    for key in ordered_keys:
-        row = grouped[key]
-        row["_source_paths"] = ",".join(sorted(source_paths.get(key, set())))
-        collapsed.append(row)
-    return collapsed
-
-
-def selected_group_columns(rows: list[dict[str, str]], requested: list[str]) -> list[str]:
-    if requested:
-        return requested
-    return [column for column in DEFAULT_GROUP_COLUMNS if any(column in row for row in rows)]
+        source_paths.setdefault(key, set()).add(str(path))
+    by_identity: Groups = {}
+    for key, row in grouped.items():
+        identity, _ = key
+        row["_source_paths"] = ",".join(sorted(source_paths[key]))
+        by_identity.setdefault(identity, []).append(row)
+    return by_identity
 
 
 def summarize_pairs(
-    rows: list[dict[str, str]],
+    by_identity: Groups,
     baseline_label: str,
     candidate_tools: set[str],
     include_baseline: bool,
     top_per_group: int,
 ) -> list[dict[str, str]]:
-    by_identity: dict[str, list[dict[str, str]]] = {}
-    for row in rows:
-        by_identity.setdefault(row.get("_identity_key", ""), []).append(row)
-
     out: list[dict[str, str]] = []
     for identity_rows in by_identity.values():
         baseline = select_baseline(identity_rows, baseline_label)

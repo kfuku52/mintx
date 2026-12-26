@@ -20,6 +20,159 @@ SCRIPT = Path(__file__).with_name("summarize_public_operating_points.py")
 
 
 class SummarizePublicOperatingPointsTest(unittest.TestCase):
+    def test_invalid_headers_and_limits_leave_output_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "public.tsv"
+            write_tsv(
+                summary,
+                [
+                    public_row("A", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"),
+                    public_row("B", "mintx", "winner", "9", "90", "500", "0.6", "2"),
+                ],
+            )
+            later = root / "later.tsv"
+            later.write_text("dataset\ttool\n")
+            short = root / "short.tsv"
+            short.write_text("tool\tdataset\nrnaspades\n")
+            repeated = root / "repeated.tsv"
+            repeated.write_text("tool\tdataset\ttool\n", encoding="utf-8-sig")
+            duplicate = root / "duplicate.tsv"
+            duplicate.write_text(
+                "tool\tstatus\tseconds\tseconds\tpeak_rss_bytes\t"
+                "remap_overall_alignment_rate\tremap_per_assembly_mbase\n"
+                "rnaspades\tok\t10\t10\t100\t0.5\t1\n"
+                "mintx\tok\t12\t9\t90\t0.6\t2\n"
+            )
+            for args, diagnostics in [
+                (
+                    ["--summary", summary, "--group-column", "datset", "--require-all-core-win"],
+                    (summary.name, "--group-column", "missing", "datset"),
+                ),
+                (
+                    [
+                        "--summary", summary, "--summary", later,
+                        "--group-column", "dataset", "--group-column", "accession",
+                    ],
+                    (later.name, "--group-column", "missing", "accession"),
+                ),
+                (
+                    ["--summary", summary, "--summary", repeated],
+                    (repeated.name, "duplicate header", "tool"),
+                ),
+                (
+                    ["--summary", short, "--group-column", "dataset"],
+                    (f"{short.name}:2", "missing", "dataset"),
+                ),
+                (
+                    ["--summary", duplicate, "--require-all-core-win"],
+                    (duplicate.name, "duplicate header", "seconds"),
+                ),
+                (
+                    ["--summary", summary, "--top-per-group", "-1"],
+                    ("--top-per-group", "non-negative"),
+                ),
+            ]:
+                with self.subTest(args=args):
+                    out = root / "deltas.tsv"
+                    out.write_bytes(b"previous report\n")
+                    result = run_cli(out, *args)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(out.read_bytes(), b"previous report\n")
+                    self.assertNotIn("Traceback", result.stderr)
+                    for message in diagnostics:
+                        self.assertIn(message, result.stderr)
+
+    def test_quoted_tabs_cannot_pair_unrelated_rows(self) -> None:
+        baseline = public_row(
+            "project\tone", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1"
+        )
+        baseline["accession"] = "run"
+        candidate = public_row("project", "mintx", "winner", "9", "90", "500", "0.6", "2")
+        candidate["accession"] = "one\trun"
+        result, report = run_summary_cli(
+            [baseline, candidate], "--include-baseline", "--require-all-core-win"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no public operating-point candidate rows were emitted", result.stderr)
+        self.assertEqual([row["tool_label"] for row in report], ["rnaspades"])
+
+    def test_explicit_group_values_are_preserved_before_adding_provenance(self) -> None:
+        baseline = public_row("A", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1")
+        candidate = public_row("A", "mintx", "winner", "9", "90", "500", "0.6", "2")
+        baseline["_source_path"] = "first"
+        candidate["_source_path"] = "second"
+        result, report = run_summary_cli(
+            [baseline, candidate], "--group-column", "_source_path", "--require-all-core-win"
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no public operating-point candidate rows were emitted", result.stderr)
+        self.assertEqual(report, [])
+
+    def test_quoted_groups_keep_separate_baselines_and_limits(self) -> None:
+        rows = []
+        for dataset, accession, seconds in [
+            ("project\tone", 'run\n"two"', "10"),
+            ("project", 'one\trun\n"two"', "20"),
+        ]:
+            for row in [
+                public_row(dataset, "rnaspades", "rnaspades", seconds, "100", "500", "0.5", "1"),
+                public_row(dataset, "mintx", "winner", "9", "90", "500", "0.6", "2"),
+                public_row(dataset, "mintx", "loss", "30", "90", "500", "0.6", "2"),
+            ]:
+                row["accession"] = accession
+                rows.append(row)
+        report = run_summary(
+            rows,
+            "--group-column", "dataset",
+            "--group-column", "accession",
+            "--top-per-group", "1",
+            "--require-all-core-win",
+        )
+        self.assertEqual(
+            [
+                (r["dataset"], r["accession"], r["tool_label"], r["baseline_seconds_mean"])
+                for r in report
+            ],
+            [
+                ("project", 'one\trun\n"two"', "winner", "20"),
+                ("project\tone", 'run\n"two"', "winner", "10"),
+            ],
+        )
+
+    def test_bom_and_heterogeneous_defaults_keep_repeated_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "z.tsv", root / "a.tsv"
+            out = root / "deltas.tsv"
+            header = (
+                "tool\tdataset\tstatus\tseconds\tpeak_rss_bytes\t"
+                "remap_overall_alignment_rate\tremap_per_assembly_mbase"
+            )
+            first.write_text(
+                f"{header}\n"
+                "rnaspades\tA\tok\t10\t100\t0.5\t1\n"
+                "mintx\tA\tok\t9\t90\t0.6\t2\n",
+                encoding="utf-8-sig",
+            )
+            second.write_text(
+                f"{header}\tseed\n"
+                "mintx\tA\tok\t12\t90\t0.6\t2\t\n"
+                "other\tA\tok\t12\t90\t0.6\t2\t42\n"
+            )
+            result = run_cli(
+                out,
+                "--summary", first,
+                "--summary", second,
+                "--top-per-group", "0",
+                "--require-all-core-win",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = read_tsv(out)
+            self.assertEqual(len(report), 1)
+            self.assertEqual(report[0]["seconds_mean"], "9")
+            self.assertEqual(report[0]["source_paths"], f"{second},{first}")
+
     def test_output_cannot_overwrite_repeated_summaries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -455,12 +608,16 @@ def run_summary_cli(
         summary = Path(tmp) / "public.tsv"
         out = Path(tmp) / "deltas.tsv"
         write_tsv(summary, rows)
-        result = subprocess.run(
-            [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out), *args],
-            capture_output=True,
-            text=True,
-        )
+        result = run_cli(out, "--summary", summary, *args)
         return result, read_tsv(out)
+
+
+def run_cli(out: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, SCRIPT, "--out", out, *args],
+        capture_output=True,
+        text=True,
+    )
 
 
 def public_row(
