@@ -351,6 +351,114 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                         self.assertIn(repr(text), error)
                         self.assertIn(diagnostic, error)
 
+    def test_compare_group_literal_comma_cannot_select_a_passing_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "source.tsv").write_bytes(
+                b"compare_variant\tid\ta\treport_count\nbase\t1\tX,b=Y\t1\nnew\t1\tX,b=Y\t9\n"
+            )
+            producer = subprocess.run(
+                [sys.executable, SCRIPT.with_name("summarize_compare_variant_delta_groups.py"),
+                 "--summary", "source.tsv", "--baseline-variant", "base", "--candidate-variant", "new",
+                 "--pair-key", "id", "--group-by", "a", "--require-report-sum", "count>=5",
+                 "--require-passing-group", "--out", "groups.tsv"],
+                cwd=root, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(producer.returncode, 0, producer.stderr)
+            (group,) = read_tsv(root / "groups.tsv")
+            self.assertEqual(group["group"], "a=X,b=Y")
+            self.assertEqual(group["summary_filters"], "--variant-delta-summary-filter a=X,b=Y")
+            (root / "panel.tsv").write_bytes(
+                b"id\ta\tb\treport_count\n1\tX,b=Y\tY\t1\n2\tX\tY\t9\n"
+            )
+            result = self.invoke_cli(
+                root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr, "")
+            rows = list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+            (pair,) = [r for r in rows if r["row_type"] == "summary_metric" and r["metric"] == "count"]
+            self.assertEqual((pair["seed"], pair["new"]), ("id=1", "1"))
+            (gate,) = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
+            self.assertEqual((gate["seed"], gate["new"], gate["status"]), ("a=X,b=Y", "1", "failed"))
+            self.assertEqual(gate["note"], "min_new_sum=5;base_seen=1;new_seen=1;expected=1")
+
+    def test_report_groups_round_trip_quoted_values_and_literal_separators(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            labels = ["X|Y", "  O'Brien, \"West\"  "]
+            write_summary_tsv(root / "panel.tsv", [
+                {"id": str(i), "tag": tag, "report_count": str(i)}
+                for i, tag in enumerate(["skip", *labels])
+            ])
+            producer = subprocess.run(
+                [sys.executable, SCRIPT.with_name("summarize_mintx_report_sum_groups.py"),
+                 "--summary", "panel.tsv", "--group-by", "tag", "--require-sum", "count>=1",
+                 "--out", "groups.tsv"],
+                cwd=root, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(producer.returncode, 0, producer.stderr)
+            result = self.invoke_cli(
+                root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                "--summary-key", "id", "--summary-filter-groups", "groups.tsv", "--report-metric", "count",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+            audits = [r["seed"] for r in rows if r["row_type"] == "summary_filter_group"]
+            self.assertEqual(audits, sorted(f"tag={tag}" for tag in labels))
+            pairs = [r["seed"] for r in rows if r["row_type"] == "summary_metric" and r["metric"] == "count"]
+            self.assertEqual(pairs, ["id=1", "id=2"])
+
+    def test_group_hints_must_match_the_options_and_label_in_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "panel.tsv").write_bytes(b"id\ta\tb\tc\n1\tX\tY\tZ\n2\tX,b=Y\tY\tZ\n")
+            option = "--variant-delta-summary-filter"
+            label = "a=X,b=Y,c=Z"
+            unsorted_hint = f"{option} c=Z {option} a=X,b=Y"
+            for group, hint, expected in (
+                ("c=Z,a=X,b=Y", unsorted_hint, ["id=2"]),
+                (label, unsorted_hint, ["id=1"]),
+                (label, "", ["id=1"]),
+                (label, f"{option} a=X,b=Y", ["id=1"]),
+                (label, f"{option} a=X,b=Y --summary-filter c=Z", ["id=1"]),
+                (label, f"{option} {label} {option}", ["id=1"]),
+                (label, f"{option} '{label}", ["id=1"]),
+                (label, f"{option} {label} ; touch marker", ["id=1"]),
+                ("a=X|b=Y|c=Z", f"{option} {label}", ["id=1"]),
+                ("all", f"{option} a=X", ["id=1", "id=2"]),
+            ):
+                with self.subTest(group=group, hint=hint):
+                    write_summary_tsv(root / "groups.tsv", [
+                        {"group": group, "summary_filters": hint, "recommended": "true"},
+                    ])
+                    result = self.invoke_cli(
+                        root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                        "--summary-key", "id", "--summary-filter-groups", "groups.tsv", "--summary-metric", "id",
+                    )
+                    self.assertFalse((root / "marker").exists())
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    rows = csv.DictReader(io.StringIO(result.stdout), delimiter="\t")
+                    pairs = [r["seed"] for r in rows if r["row_type"] == "summary_metric" and r["metric"] == "id"]
+                    self.assertEqual(pairs, expected)
+
+    def test_group_hints_preserve_clause_and_duplicate_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            option = "--variant-delta-summary-filter"
+            for item, diagnostic in (
+                ("id=b", "conflicting values for 'id'"), ("=b", "empty key"), ("bad", "not KEY=VALUE"),
+            ):
+                with self.subTest(item=item):
+                    group = f"id=a,{item}"
+                    write_summary_tsv(root / "groups.tsv", [{
+                        "group": group, "recommended": "true", "summary_filters": f"{option} id=a {option} {item}",
+                    }])
+                    error = self.summary_filter_error(root, "--summary-filter-groups", "groups.tsv")
+                    self.assertIn(diagnostic, error)
+                    self.assertIn(repr(group), error)
+
     def test_empty_summary_values_and_equivalent_group_encodings(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -719,6 +827,54 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
             (gate,) = [r for r in rows if r["row_type"] == "new_report_requirement"]
             self.assertEqual((gate["metric"], gate["new"], gate["status"]), ("engine", "v1", "ok"))
+
+    def test_identical_group_labels_keep_all_four_requirements_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            label = "a=X,b=Y,b=Z"
+            option = "--variant-delta-summary-filter"
+            groups = []
+            for a, b, order, minimum in (("X,b=Y", "Z", "1", "5"), ("X", "Y,b=Z", "2", "8")):
+                groups.append({
+                    "group": label, "recommended": "true", "next_replay_order": order,
+                    "summary_filters": f"{option} a={a} {option} b={b}",
+                    "required_report_sum": f"count>={minimum}",
+                    "required_eval_sum_delta": f"score>={minimum}",
+                    "required_summary_sum_delta": f"gain>={minimum}",
+                    "candidate_delta_gate": f"effect>={minimum}",
+                })
+            write_summary_tsv(root / "groups.tsv", groups)
+            for side, values in (("base", ["0", "0", "0"]), ("new", ["1", "4", "5"])):
+                write_summary_tsv(root / f"{side}.tsv", [
+                    {"id": str(i), "a": "X,b=Y" if i == 0 else "X", "b": "Z" if i == 0 else "Y,b=Z",
+                     "report_count": value, "eval_score": value, "gain": value, "effect": value}
+                    for i, value in enumerate(values)
+                ])
+            result = self.invoke_cli(
+                root, "--base-summary", "base.tsv", "--new-summary", "new.tsv", "--summary-key", "id",
+                "--summary-filter-groups", "groups.tsv", "--require-summary-filter-group-candidate-delta-gates",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(result.stderr, "")
+            rows = list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+            audits = [r for r in rows if r["row_type"] == "summary_filter_group"]
+            self.assertEqual(
+                [(r["seed"], r["summary_filter_group_replay_order"], r["summary_filter_group_required_report_sum"])
+                 for r in audits],
+                [(label, "1", "count>=5"), (label, "2", "count>=8")],
+            )
+            # A pooled sum of 10 would pass both thresholds for every metric.
+            for metric in ("count", "score", "gain", "effect"):
+                with self.subTest(metric=metric):
+                    gates = [r for r in rows if r["row_type"].endswith("_requirement") and r["metric"] == metric]
+                    self.assertEqual(
+                        [(r["seed"], r["new"], r["status"]) for r in gates],
+                        [(label, "1", "failed"), (label, "9", "ok")],
+                    )
+                    self.assertIn(">=5;" if metric != "count" else "min_new_sum=5;", gates[0]["note"])
+                    self.assertIn(">=8;" if metric != "count" else "min_new_sum=8;", gates[1]["note"])
+                    self.assertIn("base_seen=1;new_seen=1;expected=1", gates[0]["note"])
+                    self.assertIn("base_seen=2;new_seen=2;expected=2", gates[1]["note"])
 
     def test_strongest_report_sum_minimum_is_per_summary_filter_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

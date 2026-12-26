@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import shlex
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -32,6 +33,8 @@ else:
 
 DeltaRequirement = tuple[str, str, float]
 FileIdentity = tuple[int, int]
+GroupKey = tuple[tuple[str, str], ...]
+GroupNumericValues = dict[tuple[GroupKey, str, str], dict[str, list[float]]]
 
 
 DEFAULT_EVAL_METRICS = [
@@ -113,6 +116,11 @@ class SummaryFilterGroup:
     next_stages: list[str]
     replay_phases: list[str]
     replay_orders: list[str]
+
+    @property
+    def key(self) -> GroupKey:
+        # Distinct filter tuples can have the same comma-separated display label.
+        return tuple(sorted(self.filters.items()))
 
 
 def parse_tolerance(value: str) -> float:
@@ -228,7 +236,9 @@ def main() -> int:
         help=(
             "repeatable TSV of passing or recommended groups, matched with OR "
             "on both sides. Use 'all' or nonempty KEY=VALUE clauses separated "
-            "by commas (legacy '|'). Repeated keys must agree within a group. "
+            "by commas (legacy '|'). To preserve literal commas and pipes, "
+            "summary_filters tokens must reproduce the group exactly in order. "
+            "Repeated keys must agree within a group. "
             "Each group uses the highest required_report_sum minimum per key."
         ),
     )
@@ -701,14 +711,15 @@ def summarize_summaries(
     rows: list[dict[str, str]] = []
     rows.extend(summary_filter_group_rows(summary_filter_groups))
     numeric_values: dict[tuple[str, str], dict[str, list[float]]] = {}
-    group_numeric_values: dict[tuple[str, str, str], dict[str, list[float]]] = {}
-    group_expected: dict[str, int] = {}
+    group_numeric_values: GroupNumericValues = {}
+    group_expected: dict[GroupKey, int] = {}
     failed = False
     for pair in pairs:
-        pair_filter_groups = matching_summary_filter_groups(pair, summary_filter_groups)
-        for group in pair_filter_groups:
-            group_label = format_summary_filter_group(group.filters)
-            group_expected[group_label] = group_expected.get(group_label, 0) + 1
+        pair_group_keys = [
+            group.key for group in matching_summary_filter_groups(pair, summary_filter_groups)
+        ]
+        for group_key in pair_group_keys:
+            group_expected[group_key] = group_expected.get(group_key, 0) + 1
         for metric in eval_metrics:
             row, values = metric_row(
                 "summary_metric",
@@ -723,14 +734,8 @@ def summarize_summaries(
             failed = failed or eval_gate_failed(metric, values, args)
             rows.append(row)
             add_numeric_values(numeric_values, "eval", metric, values)
-            for group in pair_filter_groups:
-                add_group_numeric_values(
-                    group_numeric_values,
-                    format_summary_filter_group(group.filters),
-                    "eval",
-                    metric,
-                    values,
-                )
+            for group_key in pair_group_keys:
+                add_group_numeric_values(group_numeric_values, group_key, "eval", metric, values)
 
         for metric in report_metrics:
             row, values = metric_row(
@@ -745,14 +750,8 @@ def summarize_summaries(
             )
             rows.append(row)
             add_numeric_values(numeric_values, "report", metric, values)
-            for group in pair_filter_groups:
-                add_group_numeric_values(
-                    group_numeric_values,
-                    format_summary_filter_group(group.filters),
-                    "report",
-                    metric,
-                    values,
-                )
+            for group_key in pair_group_keys:
+                add_group_numeric_values(group_numeric_values, group_key, "report", metric, values)
 
         for metric in summary_metrics:
             row, values = metric_row(
@@ -767,14 +766,8 @@ def summarize_summaries(
             )
             rows.append(row)
             add_numeric_values(numeric_values, "summary", metric, values)
-            for group in pair_filter_groups:
-                add_group_numeric_values(
-                    group_numeric_values,
-                    format_summary_filter_group(group.filters),
-                    "summary",
-                    metric,
-                    values,
-                )
+            for group_key in pair_group_keys:
+                add_group_numeric_values(group_numeric_values, group_key, "summary", metric, values)
 
         new_report = summary_metric_values(pair["new_row"], "report")
         for key, expected in required_new_report.items():
@@ -986,16 +979,16 @@ def read_summary_filter_groups(
 ) -> list[SummaryFilterGroup]:
     if not paths:
         return []
-    groups: dict[tuple[tuple[str, str], ...], list[dict[str, str]]] = {}
-    source_paths: dict[tuple[tuple[str, str], ...], set[Path]] = {}
-    summary_filter_group_paths: dict[tuple[tuple[str, str], ...], list[str]] = {}
-    candidate_delta_gates: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    required_eval_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    required_report_sums: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    required_summary_sum_deltas: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    next_stages: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    replay_phases: dict[tuple[tuple[str, str], ...], set[str]] = {}
-    replay_orders: dict[tuple[tuple[str, str], ...], set[str]] = {}
+    groups: dict[GroupKey, list[dict[str, str]]] = {}
+    source_paths: dict[GroupKey, set[Path]] = {}
+    summary_filter_group_paths: dict[GroupKey, list[str]] = {}
+    candidate_delta_gates: dict[GroupKey, set[str]] = {}
+    required_eval_sum_deltas: dict[GroupKey, set[str]] = {}
+    required_report_sums: dict[GroupKey, set[str]] = {}
+    required_summary_sum_deltas: dict[GroupKey, set[str]] = {}
+    next_stages: dict[GroupKey, set[str]] = {}
+    replay_phases: dict[GroupKey, set[str]] = {}
+    replay_orders: dict[GroupKey, set[str]] = {}
     for path in paths:
         _, table_rows = read_wide_tsv(path)
         for row in table_rows:
@@ -1015,7 +1008,9 @@ def read_summary_filter_groups(
                 and safe_label(row_compare_variant) != safe_label(compare_variant)
             ):
                 continue
-            group = parse_summary_filter_group(row.get("group", ""), path)
+            group = parse_summary_filter_group(
+                row.get("group", ""), path, row.get("summary_filters", "")
+            )
             key = tuple(sorted(group.items()))
             groups.setdefault(key, []).append(row)
             source_paths.setdefault(key, set()).add(path)
@@ -1082,11 +1077,11 @@ def read_summary_filter_groups(
 
 def summary_filter_group_sort_key(
     group: SummaryFilterGroup,
-) -> tuple[float, str, tuple[tuple[str, str], ...]]:
+) -> tuple[float, str, GroupKey]:
     return (
         min_numeric_metadata_value(group.replay_orders),
         ";".join(group.replay_phases),
-        tuple(sorted(group.filters.items())),
+        group.key,
     )
 
 
@@ -1229,13 +1224,15 @@ def summary_filter_group_rows(groups: list[SummaryFilterGroup]) -> list[dict[str
     return rows
 
 
-def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
+def parse_summary_filter_group(
+    group_text: str, path: Path, summary_filters: str = ""
+) -> dict[str, str]:
     if not group_text:
         raise SystemExit(f"{path} summary filter group row is missing group")
     if group_text == "all":
         return {}
     group: dict[str, str] = {}
-    for item in split_summary_filter_group_items(group_text):
+    for item in split_summary_filter_group_items(group_text, summary_filters):
         if not item:
             raise SystemExit(f"{path} summary filter group has an empty clause: {group_text!r}")
         if "=" not in item:
@@ -1251,7 +1248,22 @@ def parse_summary_filter_group(group_text: str, path: Path) -> dict[str, str]:
     return group
 
 
-def split_summary_filter_group_items(group_text: str) -> list[str]:
+def split_summary_filter_group_items(group_text: str, summary_filters: str = "") -> list[str]:
+    # The producers quote each KEY=VALUE as one argument, even if it contains separators.
+    if summary_filters:
+        try:
+            tokens = shlex.split(summary_filters)
+        except ValueError:
+            tokens = []
+        items = tokens[1::2]
+        if (
+            items
+            and len(tokens) % 2 == 0
+            and all(option == "--variant-delta-summary-filter" for option in tokens[::2])
+            and all(item.find("=") > 0 for item in items)
+            and ",".join(items) == group_text
+        ):
+            return items
     return group_text.split("," if "," in group_text else "|")
 
 
@@ -1505,8 +1517,8 @@ def add_numeric_values(
 
 
 def add_group_numeric_values(
-    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
-    group: str,
+    numeric_values: GroupNumericValues,
+    group_key: GroupKey,
     source: str,
     metric: str,
     values: tuple[float | None, float | None],
@@ -1514,7 +1526,7 @@ def add_group_numeric_values(
     base, new = values
     if base is None and new is None:
         return
-    item = numeric_values.setdefault((group, source, metric), {"base": [], "new": []})
+    item = numeric_values.setdefault((group_key, source, metric), {"base": [], "new": []})
     if base is not None:
         item["base"].append(base)
     if new is not None:
@@ -1662,8 +1674,8 @@ def add_aggregate_sum_delta_requirements(
 
 def add_summary_filter_group_candidate_delta_gate_requirements(
     rows: list[dict[str, str]],
-    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
-    group_expected: dict[str, int],
+    numeric_values: GroupNumericValues,
+    group_expected: dict[GroupKey, int],
     groups: list[SummaryFilterGroup],
     tolerance: float,
 ) -> bool:
@@ -1672,14 +1684,15 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
         if not group.candidate_delta_gates:
             continue
         group_label = format_summary_filter_group(group.filters)
-        expected = group_expected.get(group_label, 0)
+        group_key = group.key
+        expected = group_expected.get(group_key, 0)
         requirements = parse_delta_requirements(
             group.candidate_delta_gates,
             "--require-summary-filter-group-candidate-delta-gates",
         )
         for metric, operator, threshold in requirements:
             values = numeric_values.get(
-                (group_label, "summary", metric),
+                (group_key, "summary", metric),
                 {"base": [], "new": []},
             )
             base_values = values["base"]
@@ -1721,8 +1734,8 @@ def add_summary_filter_group_candidate_delta_gate_requirements(
 
 def add_summary_filter_group_required_summary_delta_requirements(
     rows: list[dict[str, str]],
-    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
-    group_expected: dict[str, int],
+    numeric_values: GroupNumericValues,
+    group_expected: dict[GroupKey, int],
     groups: list[SummaryFilterGroup],
     tolerance: float,
 ) -> bool:
@@ -1731,14 +1744,15 @@ def add_summary_filter_group_required_summary_delta_requirements(
         if not group.required_summary_sum_deltas:
             continue
         group_label = format_summary_filter_group(group.filters)
-        expected = group_expected.get(group_label, 0)
+        group_key = group.key
+        expected = group_expected.get(group_key, 0)
         requirements = parse_delta_requirements(
             group.required_summary_sum_deltas,
             "--summary-filter-groups required_summary_sum_delta",
         )
         for metric, operator, threshold in requirements:
             values = numeric_values.get(
-                (group_label, "summary", metric),
+                (group_key, "summary", metric),
                 {"base": [], "new": []},
             )
             base_values = values["base"]
@@ -1780,8 +1794,8 @@ def add_summary_filter_group_required_summary_delta_requirements(
 
 def add_summary_filter_group_eval_delta_requirements(
     rows: list[dict[str, str]],
-    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
-    group_expected: dict[str, int],
+    numeric_values: GroupNumericValues,
+    group_expected: dict[GroupKey, int],
     groups: list[SummaryFilterGroup],
     tolerance: float,
 ) -> bool:
@@ -1790,14 +1804,15 @@ def add_summary_filter_group_eval_delta_requirements(
         if not group.required_eval_sum_deltas:
             continue
         group_label = format_summary_filter_group(group.filters)
-        expected = group_expected.get(group_label, 0)
+        group_key = group.key
+        expected = group_expected.get(group_key, 0)
         requirements = parse_delta_requirements(
             group.required_eval_sum_deltas,
             "--summary-filter-groups required_eval_sum_delta",
         )
         for metric, operator, threshold in requirements:
             values = numeric_values.get(
-                (group_label, "eval", metric),
+                (group_key, "eval", metric),
                 {"base": [], "new": []},
             )
             base_values = values["base"]
@@ -1838,8 +1853,8 @@ def add_summary_filter_group_eval_delta_requirements(
 
 def add_summary_filter_group_report_sum_requirements(
     rows: list[dict[str, str]],
-    numeric_values: dict[tuple[str, str, str], dict[str, list[float]]],
-    group_expected: dict[str, int],
+    numeric_values: GroupNumericValues,
+    group_expected: dict[GroupKey, int],
     groups: list[SummaryFilterGroup],
     tolerance: float,
 ) -> bool:
@@ -1848,14 +1863,15 @@ def add_summary_filter_group_report_sum_requirements(
         if not group.required_report_sums:
             continue
         group_label = format_summary_filter_group(group.filters)
-        expected = group_expected.get(group_label, 0)
+        group_key = group.key
+        expected = group_expected.get(group_key, 0)
         requirements = parse_minimum_sum_requirements(
             group.required_report_sums,
             "--summary-filter-groups required_report_sum",
         )
         for metric, minimum in requirements.items():
             values = numeric_values.get(
-                (group_label, "report", metric),
+                (group_key, "report", metric),
                 {"base": [], "new": []},
             )
             base_values = values["base"]
