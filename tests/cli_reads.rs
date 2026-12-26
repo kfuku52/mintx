@@ -680,10 +680,13 @@ fn hybrid_limits_leave_long_reads_intact_and_replay_a_pending_fasta_header() {
     assert!(gunzip(dir, "long.gz").contains("tx1"));
 }
 
-fn check_numeric_error(args: &[&str], flags: &[&str], message: &str) {
+fn check_preflight_error(args: &[&str], flags: &[&str], message: &str) {
     let tmp = setup();
     let dir = tmp.path();
+    fs::create_dir(dir.join("scratch")).unwrap();
+    fs::write(dir.join("tx.fa"), format!(">tx\n{INSERT}\n")).unwrap();
     fs::write(dir.join("out"), b"keep").unwrap();
+    fs::write(dir.join("groups.tsv"), b"keep groups").unwrap();
     let out = mintx(dir, args)
         .args(flags)
         .args(["--sra-cache", "cache", "-o", "out"])
@@ -692,44 +695,98 @@ fn check_numeric_error(args: &[&str], flags: &[&str], message: &str) {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{args:?} {flags:?}: {out:?}");
     assert!(err.contains(message), "{args:?} {flags:?}: {err}");
+    assert!(
+        !err.contains("MINTX_CURL") && !err.contains("MINTX_VDB_LIBRARY"),
+        "{err}"
+    );
     assert!(!dir.join("cache").exists(), "{args:?} {flags:?}");
     assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
+    assert_eq!(fs::read(dir.join("groups.tsv")).unwrap(), b"keep groups");
 }
 
 #[test]
 fn invalid_short_assembly_options_precede_read_resolution() {
     let args = &["assemble", "-i", "ERR42", "--read-source", "ena"];
-    check_numeric_error(args, &["-t", "0"], "v3 thread count must be positive");
-    check_numeric_error(
+    check_preflight_error(args, &["-t", "0"], "v3 thread count must be positive");
+    check_preflight_error(
         args,
         &["-l", "0"],
         "minimum transcript length must be positive",
     );
     let k_error = "v3 k must be 0 (automatic) or odd between 15 and 31";
     for k in ["13", "24", "33"] {
-        check_numeric_error(args, &["--k", k], k_error);
+        check_preflight_error(args, &["--k", k], k_error);
     }
-    check_numeric_error(args, &["--long", "SRR43", "--k", "24"], k_error);
+    check_preflight_error(args, &["--long", "SRR43", "--k", "24"], k_error);
+    check_preflight_error(args, &["--k", "24", "--scratch-dir", "missing"], k_error);
 }
 
 #[test]
 fn invalid_long_assembly_options_precede_read_resolution() {
     let args = &["assemble", "--long", "ERR42"];
     let message = "minimum length and thread count must be positive";
-    check_numeric_error(args, &["--threads", "0"], message);
-    check_numeric_error(args, &["--min-len", "0"], message);
+    check_preflight_error(args, &["--threads", "0"], message);
+    check_preflight_error(args, &["--min-len", "0"], message);
 }
 
 #[test]
 fn invalid_quant_threads_precede_read_resolution() {
     let flags = &["--transcripts", "dummy.fa", "-t", "0"];
     let message = "thread count must be positive";
-    check_numeric_error(
+    check_preflight_error(
         &["quant", "-i", "ERR42", "--read-source", "ena"],
         flags,
         message,
     );
-    check_numeric_error(&["long-quant", "--long", "ERR42"], flags, message);
+    check_preflight_error(&["long-quant", "--long", "ERR42"], flags, message);
+}
+
+#[test]
+fn invalid_scratch_options_precede_read_resolution() {
+    let assemble = &["assemble", "-i", "ERR42", "--read-source", "ena"];
+    let quant = &["quant", "-i", "ERR42", "--read-source", "ena"];
+    for path in ["missing", "1.fq"] {
+        let message = format!("--scratch-dir {path}");
+        check_preflight_error(assemble, &["--scratch-dir", path], &message);
+        check_preflight_error(
+            quant,
+            &["--transcripts", "tx.fa", "--scratch-dir", path],
+            &message,
+        );
+    }
+    check_preflight_error(
+        assemble,
+        &["--fragment-storage", "memory", "--scratch-dir", "scratch"],
+        "--scratch-dir is incompatible with --fragment-storage memory",
+    );
+    check_preflight_error(
+        assemble,
+        &["--long", "SRR43", "--scratch-dir", "missing"],
+        "--scratch-dir missing",
+    );
+}
+
+#[test]
+fn invalid_catalog_inputs_precede_read_resolution() {
+    let quant = &["quant", "-i", "ERR42", "--read-source", "ena"];
+    for path in ["missing", "scratch"] {
+        let flags = &["--transcripts", path];
+        let message = format!("--transcripts {path}");
+        check_preflight_error(quant, flags, &message);
+        check_preflight_error(&["long-quant", "--long", "ERR42"], flags, &message);
+        check_preflight_error(
+            quant,
+            &[
+                "--transcripts",
+                "tx.fa",
+                "--representative-map",
+                path,
+                "--representative-quant",
+                "groups.tsv",
+            ],
+            &format!("--representative-map {path}"),
+        );
+    }
 }
 
 #[test]
@@ -1708,6 +1765,27 @@ mod sra {
             report[0]["tax_id"] = "5911".into();
         }
         fs::write(dir.join("report.json"), report.to_string()).unwrap();
+    }
+
+    #[test]
+    fn valid_local_inputs_reach_mocked_read_resolution() {
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, true);
+        fs::write(dir.join("catalog"), format!(">tx\n{INSERT}\n")).unwrap();
+        symlink("catalog", dir.join("tx.fa")).unwrap();
+        symlink(".", dir.join("scratch")).unwrap();
+        let header = mintx_v3::representatives::MAP_HEADER;
+        let map = format!("{header}\ntx\ttx\t{}\t0\n", INSERT.len());
+        fs::write(dir.join("map"), map).unwrap();
+        let out = mintx(dir, &["quant", "-i", "DRR016127", "--read-source", "ena"])
+            .args(["--scratch-dir", "scratch", "--transcripts", "tx.fa"])
+            .args(["--representative-map", "map"])
+            .args(["--representative-quant", "groups", "-o", "out"])
+            .output()
+            .unwrap();
+        check_fragments(out, 8);
+        assert!(dir.join("requests").exists());
     }
 
     #[test]

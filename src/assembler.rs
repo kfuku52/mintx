@@ -590,6 +590,14 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     if args.left.is_some() {
         ensure!(threads > 0, "v3 thread count must be positive");
         Config::validate_lengths(args.k, args.min_len)?;
+        if let Some(dir) = &args.scratch_dir {
+            ensure!(
+                args.fragment_storage != Some(FragmentStorage::Memory),
+                "--scratch-dir is incompatible with --fragment-storage memory (got {})",
+                dir.display()
+            );
+            crate::validate_scratch_dir(dir)?;
+        }
     } else {
         ensure!(
             args.min_len > 0 && threads > 0,

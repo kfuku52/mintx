@@ -9,7 +9,7 @@ mod swissprot;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{ensure, Context, Result};
 use clap::{Parser, Subcommand};
 use mintx_v3::ReadLimit;
 
@@ -325,6 +325,28 @@ enum Command {
     Simulate(simulate::SimulateArgs),
 }
 
+fn validate_scratch_dir(dir: &Path) -> Result<()> {
+    ensure!(
+        dir.is_dir(),
+        "invalid scratch directory (--scratch-dir {})",
+        dir.display()
+    );
+    Ok(())
+}
+
+fn validate_catalog_input(flag: &str, path: &Path) -> Result<()> {
+    // Follow symlinks without opening a stream before the library reads it.
+    let metadata = path
+        .metadata()
+        .with_context(|| format!("failed to inspect {flag} {}", path.display()))?;
+    ensure!(
+        !metadata.is_dir(),
+        "{flag} {} is a directory",
+        path.display()
+    );
+    Ok(())
+}
+
 // Accession resolution selects a private cache or prefetch directory. A local
 // file keeps its original path and can share its directory with results.
 fn run_cache<'a>(requested: &Path, run: &'a accession::Resolved) -> Option<&'a Path> {
@@ -369,6 +391,7 @@ fn main() -> Result<()> {
             threads,
             max_memory,
         } => {
+            validate_catalog_input("--transcripts", &transcripts)?;
             let reads = download.resolve_with_code(long.clone())?;
             validate_run_outputs(
                 &long,
@@ -484,6 +507,13 @@ fn main() -> Result<()> {
             representative_map,
             representative_quant,
         } => {
+            if let Some(dir) = &scratch_dir {
+                validate_scratch_dir(dir)?;
+            }
+            validate_catalog_input("--transcripts", &transcripts)?;
+            if let Some(map) = &representative_map {
+                validate_catalog_input("--representative-map", map)?;
+            }
             let short = download.resolve(left.clone(), right, interleaved, trim_quality)?;
             validate_run_outputs(
                 &left,
