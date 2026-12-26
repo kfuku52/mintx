@@ -18,6 +18,7 @@ if __package__:
     from .mintx_metrics import (
         ReportDestination,
         _file_path,
+        _regular_input_opener,
         preflight_report,
         print_output_path,
         write_report_tsv,
@@ -26,6 +27,7 @@ else:
     from mintx_metrics import (
         ReportDestination,
         _file_path,
+        _regular_input_opener,
         preflight_report,
         print_output_path,
         write_report_tsv,
@@ -307,7 +309,7 @@ def open_summary(path: Path) -> Iterator[csv.DictReader]:
     try:
         if not stat.S_ISREG(path.stat().st_mode):
             raise SystemExit(f"{path}: not a regular file")
-        with path.open(encoding="utf-8-sig", newline="") as handle:
+        with open(path, encoding="utf-8-sig", newline="", opener=_regular_input_opener) as handle:
             reader = csv.DictReader(handle, delimiter="\t", strict=True)
             yield reader
     except OSError as exc:
