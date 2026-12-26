@@ -12,10 +12,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 if __package__:
+    from . import compare_mintx_runs as compare
     from . import summarize_mintx_run_deltas as deltas
 else:
+    import compare_mintx_runs as compare
     import summarize_mintx_run_deltas as deltas
 
 
@@ -3979,6 +3982,58 @@ class SingleReportOutputTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stderr, b"")
         self.assertEqual(result.stdout, f"{path}\n".encode())
+
+    def test_preserves_destination_changes_after_first_input_read(self) -> None:
+        for tool, reader, args, first in (
+            (compare, "read_report", RUN_ARGS, "base/mintx.report.tsv"),
+            (deltas, "read_metric_tsv", RUN_ARGS, "base/mintx.eval.tsv"),
+            (deltas, "read_wide_tsv", SUMMARY_ARGS, "base.tsv"),
+        ):
+            read = getattr(tool, reader)
+            for change in ("symlink", "hardlink", "edit", "delete", "create"):
+                with self.subTest(reader=reader, change=change):
+                    root = self.root / f"{reader}-{change}"
+                    root.mkdir()
+                    write_count_inputs(root)
+                    source = root / first
+                    original = source.read_bytes()
+                    out = root / "report.tsv"
+                    if change != "create":
+                        out.write_bytes(b"before")
+                        os.utime(out, (1, 1))
+
+                    def read_then_change(path):
+                        result = read(path)
+                        if path == source:
+                            if change in ("symlink", "hardlink", "delete"):
+                                out.unlink()
+                            if change == "symlink":
+                                out.symlink_to(source)
+                            elif change == "hardlink":
+                                os.link(source, out)
+                            elif change in ("edit", "create"):
+                                out.write_bytes(b"edited")
+                        return result
+
+                    paths = {side: str(root / side) for side in ("base", "new", "base.tsv", "new.tsv")}
+                    argv = [tool.__name__, *(paths.get(arg, arg) for arg in args), "--out", str(out)]
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with mock.patch.object(tool, reader, read_then_change), mock.patch.multiple(
+                        sys, argv=argv, stdout=stdout, stderr=stderr
+                    ):
+                        with self.assertRaises(SystemExit) as error:
+                            tool.main()
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn(f"--out {out}", str(error.exception))
+                    self.assertNotIn("Traceback", stderr.getvalue())
+                    self.assertEqual(source.read_bytes(), original)
+                    if change in ("symlink", "hardlink"):
+                        self.assertTrue(out.samefile(source))
+                        self.assertEqual(out.is_symlink(), change == "symlink")
+                    elif change == "delete":
+                        self.assertFalse(os.path.lexists(out))
+                    else:
+                        self.assertEqual(out.read_bytes(), b"edited")
 
     def test_missing_run_inputs_through_a_symlinked_parent(self) -> None:
         (self.root / "link").symlink_to("base", target_is_directory=True)

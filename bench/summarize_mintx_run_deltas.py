@@ -9,16 +9,18 @@ import shlex
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Union
 
 if __package__:
     from .mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         expand_pattern,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_metric_tsv,
         read_wide_tsv,
@@ -27,11 +29,12 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         expand_pattern,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_metric_tsv,
         read_wide_tsv,
@@ -460,7 +463,9 @@ def main() -> int:
     if (summary_metrics or required_aggregate_summary_sum_delta) and not summary_mode:
         raise SystemExit("--summary-metric and --require-aggregate-summary-sum-delta require summary mode")
     if summary_mode:
-        conflict = output_conflict(args.out, args.base_summary + args.new_summary + args.summary_filter_groups)
+        preflight, conflict = preflight_report(
+            args.out, chain(args.base_summary, args.new_summary, args.summary_filter_groups)
+        )
         if conflict:
             raise SystemExit(conflict)
         rows, failed = summarize_summaries(
@@ -489,7 +494,7 @@ def main() -> int:
             if values:
                 raise SystemExit(f"{option} requires summary mode (--base-summary/--new-summary)")
         validate_group_options(args)
-        conflict = output_conflict(args.out, run_input_paths(args, seeds), protect_missing=True)
+        preflight, conflict = preflight_report(args.out, run_input_paths(args, seeds), protect_missing=True)
         if conflict:
             raise SystemExit(conflict)
         rows, failed = summarize_runs(
@@ -501,7 +506,7 @@ def main() -> int:
             required_new_report_sum,
             required_aggregate_eval_sum_delta,
         )
-    write_tsv(args.out, rows)
+    write_tsv(args.out, rows, preflight=preflight)
     return 1 if failed else 0
 
 
@@ -2101,11 +2106,13 @@ def make_row(
     }
 
 
-def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
+def write_tsv(
+    path: Path | None, rows: list[dict[str, str]], *, preflight: ReportDestination | None = None
+) -> None:
     if path is None:
         write_lf_tsv(sys.stdout, FIELDNAMES, rows)
         return
-    write_report_tsv(path, FIELDNAMES, rows)
+    write_report_tsv(path, FIELDNAMES, rows, preflight=preflight)
     print_output_path(path)
 
 

@@ -113,6 +113,20 @@ def print_output_path(path: Path) -> None:
         print(text.encode(encoding, "backslashreplace").decode(encoding))
 
 
+ReportDestination = tuple[Path, Optional[tuple[int, ...]]]
+
+
+def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _stat_if_present(path: Path) -> os.stat_result | None:
+    try:
+        return path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def output_conflict(
     out: Path | None,
     inputs: Iterable[Path],
@@ -120,14 +134,32 @@ def output_conflict(
     output_flag: str = "--out",
     protect_missing: bool = False,
 ) -> str | None:
+    _, conflict = preflight_report(out, inputs, output_flag=output_flag, protect_missing=protect_missing)
+    return conflict
+
+
+def preflight_report(
+    out: Path | None,
+    inputs: Iterable[Path],
+    *,
+    output_flag: str = "--out",
+    protect_missing: bool = False,
+) -> tuple[ReportDestination | None, str | None]:
+    """Snapshot --out before checking inputs once. Return the snapshot and any conflict.
+
+    Pass the snapshot to write_report_tsv after reading the inputs. Defer output
+    validation so a dangling link to a missing input still reports the conflict.
+    """
     if out is None:
-        return None
+        return None, None
     # On Python 3.11, resolve() raises RuntimeError for symlink loops.
     try:
         resolved = out.resolve()
-        out_exists = resolved.exists()
+        info = _stat_if_present(resolved)
     except (OSError, RuntimeError) as exc:
-        return f"{output_flag} {out}: {exc}"
+        return None, f"{output_flag} {out}: {exc}"
+    out_exists = info is not None
+    destination = (resolved, _report_file_state(info) if info is not None else None)
     # Even an existing destination can require mkdir before a ".." component.
     may_create = protect_missing and (not out_exists or ".." in out.parts)
     out_required = None
@@ -136,12 +168,13 @@ def output_conflict(
             # A missing component before ".." can hide an existing hard link.
             target = source.resolve()
             conflict = resolved == target
-            if not conflict and out_exists and target.exists():
-                conflict = resolved.samefile(target)
+            if not conflict and info is not None:
+                source_info = _stat_if_present(target)
+                conflict = source_info is not None and os.path.samestat(info, source_info)
             # The original spelling still matters for required directories.
             check_directories = may_create and not conflict and not source.exists()
         except (OSError, RuntimeError) as exc:
-            return f"{source}: {exc}"
+            return None, f"{source}: {exc}"
 
         if check_directories:
             # Neither file may occupy a directory needed by the other.
@@ -152,10 +185,10 @@ def output_conflict(
                 if not conflict and not out_exists:
                     conflict = _matches_required_path(resolved, _required_paths(source, target))
             except (OSError, RuntimeError) as exc:
-                return f"{output_flag} {out} checking input file {source}: {exc}"
+                return None, f"{output_flag} {out} checking input file {source}: {exc}"
         if conflict:
-            return f"{output_flag} {out} conflicts with input file {source}"
-    return None
+            return None, f"{output_flag} {out} conflicts with input file {source}"
+    return destination, None
 
 
 def same_output_path(left: Path, right: Path) -> bool:
@@ -231,8 +264,7 @@ def check_output_path(flag: str, path: Path) -> None:
         break
 
 
-_ReportDestination = tuple[Path, Optional[tuple[int, ...]]]
-OutputSnapshots = dict[tuple[str, Path], _ReportDestination]
+OutputSnapshots = dict[tuple[str, Path], ReportDestination]
 
 
 def preflight_outputs(
@@ -361,11 +393,7 @@ def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str,
     writer.writerows(rows)
 
 
-def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-
-
-def _report_destination(path: Path, flag: str = "--out") -> _ReportDestination:
+def _report_destination(path: Path, flag: str = "--out") -> ReportDestination:
     check_output_path(flag, path)
     # A missing parent in "new/../report" can hide an existing destination.
     target = path.resolve()
@@ -431,10 +459,19 @@ def write_report_tsv(
     rows: Iterable[dict[str, str]],
     *,
     lf_records: bool = False,
+    preflight: ReportDestination | None = None,
 ) -> None:
-    """Render before opening the destination. The final in-place copy is not atomic."""
+    """Guard the destination from preflight (or entry) through rendering.
+
+    This is best effort. Changes leaving the same resolved path and file metadata
+    can go undetected, and the final descriptor check and in-place copy are not atomic.
+    """
     try:
-        target, original = _report_destination(path)
+        current = _report_destination(path)
+        if preflight is None:
+            preflight = current
+        elif current != preflight:
+            raise SystemExit(f"--out {path}: destination changed while comparing inputs")
         with tempfile.SpooledTemporaryFile(
             mode="w+", encoding="utf-8", newline="", max_size=1024 * 1024
         ) as report:
@@ -448,7 +485,7 @@ def write_report_tsv(
                     raise SystemExit(f"--out {path}: invalid TSV row: {exc}") from None
             report.seek(0)
 
-            _publish_report(path, report, target, original)
+            _publish_report(path, report, *preflight)
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"--out {path}: {reason}") from None
