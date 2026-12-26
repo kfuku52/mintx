@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,9 +13,84 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_compare_variant_delta_groups.py")
+COUNT_HEADER = "compare_variant\tseed\tcount\n"
+COUNT_TSV = COUNT_HEADER + "base\t1\t0\nguarded\t1\t1\n"
+COUNT_GATE = ("--require-report-sum", "count>=1")
 
 
 class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
+    def test_out_cannot_alias_any_summary(self) -> None:
+        for name in ("first", "second", "symlink", "hardlink"):
+            with self.subTest(out=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first, second, out = root / "first", root / "second", root / name
+                first.write_text(COUNT_HEADER + "base\t1\t0\n")
+                second.write_text(COUNT_HEADER + "guarded\t1\t1\n")
+                original = first.read_bytes(), second.read_bytes()
+                (root / "symlink").symlink_to(second)
+                (root / "hardlink").hardlink_to(second)
+                result = run_summary(first, out, "--summary", str(second), *COUNT_GATE)
+                source = first if out == first else second
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, f"--out {out} conflicts with input file {source}\n")
+                self.assertEqual((first.read_bytes(), second.read_bytes()), original)
+
+    def test_invalid_summary_preserves_output(self) -> None:
+        header = COUNT_HEADER.encode()
+        cases = [
+            (b"compare_variant\tseed\n", "report metric column not found"),
+            (header.rstrip() + b"\tcount\nguarded\t1\t0\t1\n", "duplicate header 'count'"),
+            (header.rstrip() + b"\t_source_path\n", "reserved header '_source_path'"),
+            (header + b"unused\t1\n", "line 2: expected 3 columns, got 2"),
+            (header + b"unused\t1\t1\textra\n", "line 2: expected 3 columns, got 4"),
+            (header + b'base\t1\t"0', "invalid TSV"),
+            (header + b"base\t1\t\xff\n", "invalid UTF-8"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "first.tsv", root / "second.tsv", root / "out.tsv"
+            first.write_text(COUNT_HEADER + "base\t1\t0\n")
+            for data, diagnostic in cases:
+                with self.subTest(diagnostic=diagnostic):
+                    second.write_bytes(data)
+                    out.write_bytes(b"keep")
+                    result = run_summary(first, out, "--summary", str(second), *COUNT_GATE)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertTrue(result.stderr.startswith(f"{second}: "), result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+                    self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_fifo_paths_fail_without_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text(COUNT_TSV)
+            out.write_bytes(b"keep")
+            fifo, link = Path(tmp) / "fifo", Path(tmp) / "link"
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            for src, dst in [(fifo, out), (summary, fifo), (summary, link)]:
+                with self.subTest(src=src, dst=dst):
+                    result = run_summary(src, dst, *COUNT_GATE)
+                    label = str(src) if src == fifo else f"--out {dst}"
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stderr, f"{label}: not a regular file\n")
+                    self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_bom_and_regular_file_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "out.tsv"
+            (root / "input").write_text(COUNT_TSV, encoding="utf-8-sig")
+            summary.symlink_to(root / "input")
+            (root / "output").touch()
+            out.symlink_to(root / "output")
+            result = run_summary(summary, out, *COUNT_GATE, "--require-passing-group")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(out.is_symlink())
+            (item,) = read_tsv(root / "output")
+            self.assertEqual(item["source_paths"], str(summary))
+            self.assertEqual(item["candidate_sum"], "1")
+
     def test_passing_flags_distinguish_groups_with_the_same_display_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.tsv"
@@ -135,7 +211,7 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                 ],
             )
 
-            out = root / "delta_groups.tsv"
+            out = root / "nested" / "delta_groups.tsv"
             subprocess.run(
                 [
                     sys.executable,
@@ -365,6 +441,7 @@ def run_summary(summary: Path, out: Path, *options: str) -> subprocess.Completed
         ],
         capture_output=True,
         text=True,
+        timeout=5,
     )
 
 

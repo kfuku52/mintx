@@ -8,6 +8,11 @@ import csv
 import math
 from pathlib import Path
 
+if __package__:
+    from .mintx_metrics import output_conflict, read_wide_tsv
+else:
+    from mintx_metrics import output_conflict, read_wide_tsv
+
 
 DeltaRequirement = tuple[str, str, float]
 SumRequirement = tuple[str, float]
@@ -135,6 +140,9 @@ def main() -> int:
     if not eval_requirements and not summary_requirements and not report_requirements:
         raise SystemExit("at least one eval, summary, or report requirement is required")
 
+    conflict = output_conflict(args.out, args.summary)
+    if conflict:
+        raise SystemExit(conflict)
     rows, headers_by_path = read_inputs(args.summary)
     shared_filters = parse_filters(args.filter, "--filter")
     base_filters = {
@@ -189,14 +197,13 @@ def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, lis
     rows: list[dict[str, str]] = []
     headers_by_path: dict[Path, list[str]] = {}
     for path in paths:
-        with path.open(newline="") as handle:
-            reader = csv.DictReader(handle, delimiter="\t")
-            headers = list(reader.fieldnames or [])
-            headers_by_path[path] = headers
-            for row in reader:
-                item = dict(row)
-                item["_source_path"] = str(path)
-                rows.append(item)
+        headers, source_rows = read_wide_tsv(path)
+        if "_source_path" in headers:
+            raise SystemExit(f"{path}: reserved header '_source_path'")
+        headers_by_path[path] = headers
+        for row in source_rows:
+            row["_source_path"] = str(path)
+        rows.extend(source_rows)
     return rows, headers_by_path
 
 
@@ -271,7 +278,16 @@ def resolve_metric_column(
     for candidate in candidates:
         if all(candidate in headers for headers in header_sets):
             return candidate
-    raise SystemExit(f"{source} metric column not found in every summary: {', '.join(candidates)}")
+    missing = [
+        path
+        for path, headers in headers_by_path.items()
+        if not any(candidate in headers for candidate in candidates)
+    ]
+    # Each file may have a different spelling, with no column common to all.
+    paths = ", ".join(map(str, missing or headers_by_path))
+    raise SystemExit(
+        f"{paths}: {source} metric column not found in every summary: {', '.join(candidates)}"
+    )
 
 
 def summarize_groups(
@@ -628,11 +644,18 @@ def format_number(value: float) -> str:
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if (path.exists() or path.is_symlink()) and not path.is_file():
+            raise SystemExit(f"--out {path}: not a regular file")
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n"
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+    except OSError as exc:
+        raise SystemExit(f"--out {path}: {exc.strerror or exc}") from exc
 
 
 if __name__ == "__main__":
