@@ -18,6 +18,8 @@ MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.
 
 Secrets in paths remain visible. Reusing a cache leaves its existing manifest unchanged, so check older manifests before sharing them.
 
+When refreshing `gzip-verified-v1` for an existing FASTA, MinTx uses metadata from the file it opened for validation. Just before writing the stamp, it rechecks the held lock, the FASTA and the stamp destination. On Unix these checks include file identity and hard links. A detected change stops the refresh and leaves the cache entries in place. The stamp is a metadata shortcut. It cannot detect edits that preserve all checked metadata or prevent changes after the final check.
+
 ## DIAMOND indexes
 
 MinTx downloads a missing or corrupt cached gzip FASTA only if `uniprot_sprot.dmnd` is absent or a plain empty file. This check runs even without `--diamond-db` because a later search could reuse an index built from a different FASTA. Any other entry, including a dangling or looping symlink or a link to an empty file, stops the download and leaves the cache files unchanged. Use `--db-dir` to select a fresh directory.

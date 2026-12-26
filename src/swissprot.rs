@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::fs::{copy, create_dir_all, rename, symlink_metadata, File, OpenOptions};
+use std::fs::{copy, create_dir_all, rename, symlink_metadata, File, Metadata, OpenOptions};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -596,27 +596,71 @@ pub fn ensure_swissprot(options: SwissProtEnsureOptions) -> Result<SwissProtReso
         lock_wait_ms,
     })
 }
-fn cache_identity(path: &Path) -> Result<(u64, String)> {
-    let metadata = path.metadata()?;
+
+fn cache_metadata(path: &Path) -> Result<Option<Metadata>> {
+    if http::regular_size(path)?.is_none() {
+        return Ok(None);
+    }
+    let metadata = symlink_metadata(path)
+        .with_context(|| format!("failed to inspect Swiss-Prot cache file {}", path.display()))?;
     ensure!(
         metadata.is_file(),
-        "invalid Swiss-Prot cache {}",
+        "not a regular cache file: {}",
         path.display()
     );
-    let bytes = metadata.len();
-    let modified = metadata.modified()?.duration_since(UNIX_EPOCH)?.as_nanos();
-    let stamp = format!("{bytes} {modified}");
+    Ok(Some(metadata))
+}
+
+#[derive(PartialEq, Eq)]
+struct CacheIdentity {
+    bytes: u64,
+    modified: SystemTime,
     #[cfg(unix)]
-    let stamp = {
-        use std::os::unix::fs::MetadataExt;
-        format!(
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+fn cache_identity(metadata: &Metadata) -> Result<CacheIdentity> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(CacheIdentity {
+        bytes: metadata.len(),
+        modified: metadata.modified()?,
+        #[cfg(unix)]
+        device: metadata.dev(),
+        #[cfg(unix)]
+        inode: metadata.ino(),
+        #[cfg(unix)]
+        changed: (metadata.ctime(), metadata.ctime_nsec()),
+    })
+}
+
+impl CacheIdentity {
+    fn stamp(&self) -> Result<String> {
+        // Device is useful for live comparisons but is not part of gzip-verified-v1.
+        let modified = self.modified.duration_since(UNIX_EPOCH)?.as_nanos();
+        let stamp = format!("{} {modified}", self.bytes);
+        #[cfg(unix)]
+        let stamp = format!(
             "{stamp} {} {} {}",
-            metadata.ino(),
-            metadata.ctime(),
-            metadata.ctime_nsec()
-        )
-    };
-    Ok((bytes, stamp))
+            self.inode, self.changed.0, self.changed.1
+        );
+        Ok(stamp)
+    }
+}
+
+fn recheck_cache_entry(path: &Path, before: Option<&Metadata>) -> Result<()> {
+    let current = cache_metadata(path)?;
+    ensure!(
+        before.map(cache_identity).transpose()?
+            == current.as_ref().map(cache_identity).transpose()?,
+        "Swiss-Prot cache file changed during validation: {}",
+        path.display()
+    );
+    Ok(())
 }
 
 fn cache_is_read_only(error: &anyhow::Error) -> bool {
@@ -631,19 +675,69 @@ fn cache_is_read_only(error: &anyhow::Error) -> bool {
         })
 }
 
+fn stage_verification_stamp(
+    paths: &SwissProtPaths,
+    metadata: &Metadata,
+) -> Result<tempfile::NamedTempFile> {
+    let stamp = cache_identity(metadata)?.stamp()?;
+    let mut marker = tempfile::NamedTempFile::new_in(&paths.release_dir)?;
+    marker.write_all(stamp.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let read_bits = metadata.permissions().mode() & 0o444;
+        marker
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600 | read_bits))?;
+    }
+    Ok(marker)
+}
+
+fn finalize_cached_fasta(
+    paths: &SwissProtPaths,
+    lock: &File,
+    checked: &Metadata,
+    previous_stamp: Option<&Metadata>,
+) -> Result<()> {
+    let marker = stage_verification_stamp(paths, checked);
+    // Only stamp I/O is optional on a read-only mirror. Never suppress a
+    // failed consistency check, even when staging the stamp failed.
+    verify_cache_lock(lock, &paths.lock_path)?;
+    recheck_cache_entry(&paths.fasta_path, Some(checked))?;
+    recheck_cache_entry(&paths.stamp_path, previous_stamp)?;
+    let recorded = marker.and_then(|marker| {
+        if previous_stamp.is_some() {
+            marker.persist(&paths.stamp_path)?;
+        } else {
+            marker.persist_noclobber(&paths.stamp_path)?;
+        }
+        Ok(())
+    });
+    if let Err(error) = recorded {
+        if !cache_is_read_only(&error) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
 fn ensure_cached_fasta(
     paths: &SwissProtPaths,
     options: &SwissProtEnsureOptions,
 ) -> Result<(u64, bool, u128)> {
     let stamp_path = &paths.stamp_path;
     let verified_bytes = || -> Result<Option<u64>> {
-        if http::regular_size(&paths.fasta_path)?.is_none()
-            || !matches!(http::regular_size(stamp_path)?, Some(1..=512))
-        {
+        let Some(metadata) = cache_metadata(&paths.fasta_path)? else {
+            return Ok(None);
+        };
+        if !matches!(http::regular_size(stamp_path)?, Some(1..=512)) {
             return Ok(None);
         }
-        let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
-        Ok((std::fs::read_to_string(stamp_path).ok().as_deref() == Some(&stamp)).then_some(bytes))
+        let stamp = cache_identity(&metadata)?.stamp()?;
+        Ok(
+            (std::fs::read_to_string(stamp_path).ok().as_deref() == Some(&stamp))
+                .then_some(metadata.len()),
+        )
     };
     if let Some(bytes) = verified_bytes()? {
         return Ok((bytes, false, 0));
@@ -658,8 +752,9 @@ fn ensure_cached_fasta(
         Ok(lock) => lock,
         Err(error) if cache_is_read_only(&error) && paths.fasta_path.is_file() => {
             // Shared read-only mirrors cannot record the validation stamp.
-            validate_gzip_nonempty(&paths.fasta_path)?;
-            return Ok((paths.fasta_path.metadata()?.len(), false, 0));
+            let checked = validate_gzip_nonempty(&paths.fasta_path)?;
+            recheck_cache_entry(&paths.fasta_path, Some(&checked))?;
+            return Ok((checked.len(), false, 0));
         }
         Err(error) => return Err(error),
     };
@@ -667,37 +762,9 @@ fn ensure_cached_fasta(
     if let Some(bytes) = verified_bytes()? {
         return Ok((bytes, false, waited));
     }
-    let cached = http::regular_size(&paths.fasta_path)?;
-    let install_reason = match cached {
-        None => {
-            let missing = format!(
-                "Swiss-Prot FASTA is missing at {}",
-                paths.fasta_path.display()
-            );
-            ensure!(
-                options.auto_download,
-                "{missing} and automatic DB download is disabled"
-            );
-            Some(missing)
-        }
-        Some(_) => match validate_gzip_nonempty(&paths.fasta_path) {
-            Ok(()) => None,
-            Err(error) => {
-                let invalid = format!(
-                    "invalid cached Swiss-Prot gzip FASTA {}",
-                    paths.fasta_path.display()
-                );
-                if !options.auto_download {
-                    return Err(error).context(invalid);
-                }
-                Some(format!("{invalid}: {error:#}"))
-            }
-        },
-    };
-    let downloaded = install_reason.is_some();
     let local = local_source(&options.url);
-    let check_writes = || -> Result<()> {
-        if let Some(reason) = &install_reason {
+    let check_writes = |install_reason: Option<&str>| -> Result<()> {
+        if let Some(reason) = install_reason {
             check_fasta_install(&paths.fasta_path, reason)?;
             http::regular_size(&paths.fasta_path)?;
             http::regular_size(&paths.manifest_path)?;
@@ -710,7 +777,9 @@ fn ensure_cached_fasta(
                 &[
                     (
                         "Swiss-Prot manifest",
-                        downloaded.then_some(paths.manifest_path.as_path()),
+                        install_reason
+                            .is_some()
+                            .then_some(paths.manifest_path.as_path()),
                     ),
                     ("Swiss-Prot verification", Some(stamp_path)),
                 ],
@@ -719,73 +788,89 @@ fn ensure_cached_fasta(
         }
         Ok(())
     };
-    check_writes()?;
-    if let Some(reason) = &install_reason {
-        if cached.is_some() {
-            eprintln!("mintx: {reason}, downloading again");
-        }
-        if local.is_none() {
-            http::Download {
-                name: &options.release,
-                urls: std::slice::from_ref(&options.url),
-                size: None,
-                md5: None,
+    let cached = cache_metadata(&paths.fasta_path)?;
+    let reason = if let Some(before) = &cached {
+        let previous_stamp = cache_metadata(stamp_path)?;
+        match validate_gzip_nonempty(&paths.fasta_path) {
+            Ok(checked) => {
+                check_writes(None)?;
+                finalize_cached_fasta(paths, &lock, &checked, previous_stamp.as_ref())?;
+                return Ok((checked.len(), false, waited));
             }
-            .fetch(&paths.partial_path)
-            .context("downloading Swiss-Prot FASTA")?;
+            Err(error) => {
+                let invalid = format!(
+                    "invalid cached Swiss-Prot gzip FASTA {}",
+                    paths.fasta_path.display()
+                );
+                if !options.auto_download {
+                    return Err(error).context(invalid);
+                }
+                // A concurrent edit can also cause a decoding error. Do not
+                // mistake a changed cache entry for a file to repair.
+                recheck_cache_entry(&paths.fasta_path, Some(before))?;
+                recheck_cache_entry(stamp_path, previous_stamp.as_ref())?;
+                format!("{invalid}: {error:#}")
+            }
         }
-        let staging = tempfile::tempdir_in(&paths.release_dir)?;
-        let staged = staging.path().join(SWISSPROT_FASTA_NAME);
-        if let Some(local) = local {
-            // Opening a FIFO would block while holding the cache lock.
-            let copy_context = || format!("failed to copy local DB file {}", local.display());
-            ensure!(
-                local.metadata().with_context(copy_context)?.is_file(),
-                "local Swiss-Prot mirror {} is not a regular file",
-                local.display()
-            );
-            copy(local, &staged).with_context(copy_context)?;
-        } else {
-            // A failed format check must not leave a poisoned partial.
-            rename(&paths.partial_path, &staged)?;
-        }
-        validate_gzip_nonempty(&staged)
-            .context("downloaded Swiss-Prot file is not valid gzip FASTA")?;
-        write_manifest(
-            &staging.path().join("manifest.tsv"),
-            &options.release,
-            &options.url,
-            &paths.fasta_path,
-            staged.metadata()?.len(),
-        )?;
-        // A copy, download or gzip validation can take a long time. Recheck
-        // the whole installation before publishing even the manifest.
-        verify_cache_lock(&lock, &paths.lock_path)?;
-        check_writes()?;
-        rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
-        rename(&staged, &paths.fasta_path)?;
-    }
-    let (bytes, stamp) = cache_identity(&paths.fasta_path)?;
-    let record = || -> Result<()> {
-        let mut marker = tempfile::NamedTempFile::new_in(&paths.release_dir)?;
-        marker.write_all(stamp.as_bytes())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let read_bits = paths.fasta_path.metadata()?.permissions().mode() & 0o444;
-            marker
-                .as_file()
-                .set_permissions(std::fs::Permissions::from_mode(0o600 | read_bits))?;
-        }
-        marker.persist(stamp_path)?;
-        Ok(())
+    } else {
+        let missing = format!(
+            "Swiss-Prot FASTA is missing at {}",
+            paths.fasta_path.display()
+        );
+        ensure!(
+            options.auto_download,
+            "{missing} and automatic DB download is disabled"
+        );
+        missing
     };
-    if let Err(error) = record() {
-        if downloaded || !cache_is_read_only(&error) {
-            return Err(error);
-        }
+    check_writes(Some(&reason))?;
+    if cached.is_some() {
+        eprintln!("mintx: {reason}, downloading again");
     }
-    Ok((bytes, downloaded, waited))
+    if local.is_none() {
+        http::Download {
+            name: &options.release,
+            urls: std::slice::from_ref(&options.url),
+            size: None,
+            md5: None,
+        }
+        .fetch(&paths.partial_path)
+        .context("downloading Swiss-Prot FASTA")?;
+    }
+    let staging = tempfile::tempdir_in(&paths.release_dir)?;
+    let staged = staging.path().join(SWISSPROT_FASTA_NAME);
+    if let Some(local) = local {
+        // Opening a FIFO would block while holding the cache lock.
+        let copy_context = || format!("failed to copy local DB file {}", local.display());
+        ensure!(
+            local.metadata().with_context(copy_context)?.is_file(),
+            "local Swiss-Prot mirror {} is not a regular file",
+            local.display()
+        );
+        copy(local, &staged).with_context(copy_context)?;
+    } else {
+        // A failed format check must not leave a poisoned partial.
+        rename(&paths.partial_path, &staged)?;
+    }
+    let staged_metadata = validate_gzip_nonempty(&staged)
+        .context("downloaded Swiss-Prot file is not valid gzip FASTA")?;
+    write_manifest(
+        &staging.path().join("manifest.tsv"),
+        &options.release,
+        &options.url,
+        &paths.fasta_path,
+        staged_metadata.len(),
+    )?;
+    // A copy, download or gzip validation can take a long time. Recheck
+    // the whole installation before publishing even the manifest.
+    verify_cache_lock(&lock, &paths.lock_path)?;
+    check_writes(Some(&reason))?;
+    rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
+    rename(&staged, &paths.fasta_path)?;
+    let installed =
+        cache_metadata(&paths.fasta_path)?.context("missing installed Swiss-Prot FASTA")?;
+    stage_verification_stamp(paths, &installed)?.persist(stamp_path)?;
+    Ok((installed.len(), true, waited))
 }
 
 pub fn annotate_output_with_swissprot(
@@ -1040,8 +1125,10 @@ fn local_source(url: &str) -> Option<&Path> {
         .map(Path::new)
 }
 
-fn validate_gzip_nonempty(path: &Path) -> Result<()> {
+fn validate_gzip_nonempty(path: &Path) -> Result<Metadata> {
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    // Bind validation to the opened file before the first read.
+    let checked = file.metadata()?;
     let mut decoder = BufReader::new(MultiGzDecoder::new(file));
     let mut header = [0_u8; 1];
     decoder.read_exact(&mut header)?;
@@ -1062,7 +1149,7 @@ fn validate_gzip_nonempty(path: &Path) -> Result<()> {
     }
     // Consume all gzip members so decompression checks their trailers before publication.
     std::io::copy(&mut decoder, &mut std::io::sink())?;
-    Ok(())
+    Ok(checked)
 }
 
 fn manifest_url(url: &str) -> String {
@@ -2858,6 +2945,133 @@ mod tests {
         contents.pop();
         std::fs::write(&path, contents).unwrap();
         assert!(validate_gzip_nonempty(&path).is_err());
+    }
+
+    fn assert_stamp_refresh_rejected(
+        reason: &str,
+        change: impl FnOnce(&SwissProtPaths) -> Result<()>,
+    ) -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let paths = resolve_swissprot_paths(Some(dir.path()), "test")?;
+        create_dir_all(&paths.release_dir)?;
+        create_dir_all(&paths.lock_dir)?;
+        write_gzip(&paths.fasta_path, b">placeholder\nX\n");
+        std::fs::write(&paths.manifest_path, b"keep manifest")?;
+        std::fs::write(&paths.stamp_path, b"old stamp")?;
+        let lock = acquire_cache_lock(&paths.lock_path, Duration::ZERO, Duration::ZERO)?;
+        let previous = cache_metadata(&paths.stamp_path)?;
+        let checked = validate_gzip_nonempty(&paths.fasta_path)?;
+        change(&paths)?;
+
+        // Compare all entries after the mutation, including any saved originals.
+        let snapshot = || -> Result<_> {
+            let mut entries = std::collections::BTreeMap::new();
+            for parent in [&paths.release_dir, &paths.lock_dir] {
+                for entry in std::fs::read_dir(parent)? {
+                    let path = entry?.path();
+                    let link = path
+                        .is_symlink()
+                        .then(|| std::fs::read_link(&path))
+                        .transpose()?;
+                    let bytes = std::fs::read(&path)?;
+                    entries.insert(path, (link, bytes));
+                }
+            }
+            Ok(entries)
+        };
+        let expected = snapshot()?;
+        let error = finalize_cached_fasta(&paths, &lock, &checked, previous.as_ref()).unwrap_err();
+        assert!(error.to_string().contains(reason), "{error:#}");
+        assert_eq!(snapshot()?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn stamp_refresh_rejects_changed_cache_entries() -> Result<()> {
+        assert_stamp_refresh_rejected(SWISSPROT_FASTA_NAME, |paths| {
+            let mut file = OpenOptions::new().write(true).open(&paths.fasta_path)?;
+            file.write_all(b"bad")?;
+            file.set_modified(UNIX_EPOCH)?;
+            Ok(())
+        })?;
+        assert_stamp_refresh_rejected(SWISSPROT_FASTA_NAME, |paths| {
+            let original = paths.fasta_path.metadata()?;
+            let replacement = paths.release_dir.join("replacement");
+            let mut bad = File::create(&replacement)?;
+            bad.write_all(b"bad")?;
+            bad.set_len(original.len())?;
+            #[cfg(unix)]
+            bad.set_modified(original.modified()?)?;
+            #[cfg(not(unix))]
+            bad.set_modified(UNIX_EPOCH)?;
+            drop(bad);
+            rename(replacement, &paths.fasta_path)?;
+            #[cfg(unix)]
+            assert_eq!(
+                paths.fasta_path.metadata()?.modified()?,
+                original.modified()?
+            );
+            Ok(())
+        })?;
+        assert_stamp_refresh_rejected("gzip-verified-v1", |paths| {
+            std::fs::remove_file(&paths.stamp_path)?;
+            Ok(())
+        })?;
+        assert_stamp_refresh_rejected("gzip-verified-v1", |paths| {
+            std::fs::write(&paths.stamp_path, b"other writer")?;
+            Ok(())
+        })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stamp_refresh_rejects_linked_files_and_lock() -> Result<()> {
+        for name in [
+            SWISSPROT_FASTA_NAME,
+            "gzip-verified-v1",
+            "swissprot_test.flock",
+        ] {
+            let entry = |paths: &SwissProtPaths| {
+                if name.ends_with(".flock") {
+                    paths.lock_path.with_extension("flock")
+                } else {
+                    paths.release_dir.join(name)
+                }
+            };
+            assert_stamp_refresh_rejected(name, |paths| {
+                let path = entry(paths);
+                let saved = path.with_extension("saved");
+                rename(&path, &saved)?;
+                std::os::unix::fs::symlink(saved, path)?;
+                Ok(())
+            })?;
+            assert_stamp_refresh_rejected(name, |paths| {
+                let path = entry(paths);
+                std::fs::hard_link(&path, path.with_extension("alias"))?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn stamp_refresh_rechecks_held_and_legacy_locks() -> Result<()> {
+        assert_stamp_refresh_rejected("legacy cache lock", |paths| {
+            std::fs::write(&paths.lock_path, b"legacy")?;
+            Ok(())
+        })?;
+        assert_stamp_refresh_rejected("swissprot_test.flock", |paths| {
+            std::fs::remove_file(paths.lock_path.with_extension("flock"))?;
+            Ok(())
+        })?;
+        #[cfg(unix)]
+        assert_stamp_refresh_rejected("cache lock replaced", |paths| {
+            let path = paths.lock_path.with_extension("flock");
+            rename(&path, paths.lock_dir.join("held"))?;
+            std::fs::write(path, b"replacement")?;
+            Ok(())
+        })?;
+        Ok(())
     }
 
     #[test]
