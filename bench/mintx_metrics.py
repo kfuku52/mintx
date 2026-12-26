@@ -113,6 +113,14 @@ def _file_path(value: str) -> Path:
     return Path(_file_path_string(value))
 
 
+def _check_stdout(stream: TextIO | None) -> None:
+    # Python can start with sys.stdout set to None, which print silently ignores.
+    if stream is None:
+        raise SystemExit("stdout: unavailable")
+    if getattr(stream, "closed", False):
+        raise SystemExit("stdout: closed")
+
+
 def _stdout_failure(stream: TextIO, exc: OSError) -> NoReturn:
     # A failed flush can leave buffered bytes for Python to retry at shutdown
     # (exit 120). Close only the interpreter's own failed stdout wrapper.
@@ -124,6 +132,7 @@ def _stdout_failure(stream: TextIO, exc: OSError) -> NoReturn:
 
 def print_report_stdout(text: str) -> None:
     stream = sys.stdout
+    _check_stdout(stream)
     try:
         print(text, file=stream, flush=True)
     except OSError as exc:
@@ -445,9 +454,13 @@ class _LFRecordWriter:
 
 def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
     """Stream minimally quoted TSV with LF record separators."""
+    encoding = None
+    if stream is sys.stdout:
+        _check_stdout(stream)
+        encoding = getattr(stream, "encoding", None)
+
     # Both CLIs supply lists of string-valued rows. Check them before the header
     # without rendering TSV twice or consuming one-shot iterables.
-    encoding = getattr(stream, "encoding", None) if stream is sys.stdout else None
     if encoding and isinstance(rows, list):
         errors = getattr(stream, "errors", None) or "strict"
         values = (value for row in rows for value in row.values())
