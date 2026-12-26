@@ -124,6 +124,7 @@ def output_conflict(
         return f"{output_flag} {out}: {exc}"
     # Even an existing destination can require mkdir before a ".." component.
     may_create = protect_missing and (not out_exists or ".." in out.parts)
+    out_required = None
     for source in inputs:
         try:
             # A missing component before ".." can hide an existing hard link.
@@ -139,9 +140,11 @@ def output_conflict(
         if check_directories:
             # Neither file may occupy a directory needed by the other.
             try:
-                conflict = output_needs_path(out, source) or (
-                    not out_exists and output_needs_path(source, out)
-                )
+                if out_required is None:
+                    out_required = _required_paths(out, resolved)
+                conflict = _matches_required_path(target, out_required)
+                if not conflict and not out_exists:
+                    conflict = _matches_required_path(resolved, _required_paths(source, target))
             except (OSError, RuntimeError) as exc:
                 return f"{output_flag} {out} checking input file {source}: {exc}"
         if conflict:
@@ -178,14 +181,22 @@ def same_output_path(left: Path, right: Path) -> bool:
     return True
 
 
-def output_needs_path(output: Path, other: Path) -> bool:
-    target = output.resolve()
-    candidate = other.resolve()
+def _required_paths(output: Path, target: Path) -> set[Path]:
     required = {target, *target.parents}
     # mkdir still needs "new" in "new/../report", even though resolve drops it.
     if ".." in output.parts:
         required.update(parent.resolve() for parent in output.parents)
+    return required
+
+
+def _matches_required_path(candidate: Path, required: set[Path]) -> bool:
     return any(same_output_path(candidate, path) for path in required)
+
+
+def output_needs_path(output: Path, other: Path) -> bool:
+    target = output.resolve()
+    candidate = other.resolve()
+    return _matches_required_path(candidate, _required_paths(output, target))
 
 
 def check_output_path(flag: str, path: Path) -> None:
