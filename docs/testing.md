@@ -128,6 +128,31 @@ With `count>=10` instead, the command writes `delta.tsv` with status
 key or malformed header stops the command before it creates or changes
 `delta.tsv`.
 
+Write TSV and Markdown cycle reports together.
+
+```bash
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/cycle.XXXXXXXX") &&
+printf 'tool\tseconds\nsample\t10\n' > "$tmp/base.tsv" &&
+printf 'tool\tseconds\nsample\t8\n' > "$tmp/first.tsv" &&
+printf 'tool\tseconds\nsample\t6\n' > "$tmp/second.tsv" &&
+python bench/summarize_cycle_performance.py \
+  --snapshot "0=$tmp/base.tsv" --snapshot "1=$tmp/first.tsv" --snapshot "2=$tmp/second.tsv" \
+  --metric seconds --out "$tmp/report.tsv" --markdown-out "$tmp/report.md"
+```
+
+Stdout lists `report.tsv` then `report.md`, one path per line.
+Current cycle 2 differs by -2 seconds from previous cycle 1 and -4 seconds
+from baseline cycle 0.
+
+The command rejects outputs that alias each other or any snapshot, including
+symlinks and hard links. It renders and opens both reports and checks for
+detectable destination changes before truncating either. Concurrent edits can
+go undetected. In-place writes are not atomic as a pair. Write errors
+trigger no rollback.
+
+On failure, check stderr and both files before retrying. Use distinct fresh
+destinations if prior files matter.
+
 ## CI
 
 For pushes and pull requests to `main` or `master`, CI checks formatting, tests
