@@ -92,7 +92,8 @@ filters. `--no-orf-branches` alone leaves the check active.
 
 The [table](evidence/v3_termination.tsv), [audit](evidence/v3_termination_audit.tsv)
 and [manifest](evidence/v3_termination.json) use new runs. Prior disables
-only crowded recovery. Current is the supplied 0.7.0 build. Both reproduced
+only crowded recovery. Current is the supplied 0.7.0 build (original commit
+`6b43c5c72801c8a51a2bb805db26975c81e08632`). Both reproduced
 archived FASTAs, maps, confidence, non-time reports and RNA PAF hashes.
 We froze the rule and executable before the other seven libraries,
 including rice and Chlamydomonas. These holdouts apply only to this study.
@@ -136,6 +137,12 @@ were outside the eight-species study. We used them to assess the regression
 and develop one guard, so they cannot serve as fresh holdouts for it.
 Hashes for both mates, cDNA, Salmon and eligible IDs matched for all
 5,143,493 pairs.
+
+The comparisons below use the original commit IDs. The history rewrite
+preserved both Git trees (original commit → reachable commit).
+
+* Current baseline `6b43c5c7` → `3fa14007`
+* Termination candidate `df1f5ce2` → `79b557c8`
 
 Values show **`6b43c5c7` → `df1f5ce2` → experimental guard**. We verified
 the manifest's `base` source hash, then `post_freeze.source` after overlaying
@@ -226,9 +233,9 @@ also preserves overhangs that prevent bilateral recovery.
 
 ## Replay
 
-Run at the Git repository root with `HEAD` at the revision containing
-this change, or set `change` to that revision. Export tracked files
-into private scratch outside any worktree. Build pristine and diagnostic
+Run at the Git repository root. Use the baseline tree for the build and
+the candidate tree for `bench` and `docs`. Export tracked files into
+private scratch outside any worktree. Build pristine and diagnostic
 binaries first, then patch only the four Rust files listed below.
 Use the [read-only Phase 1 access](v3_fragment_recovery.md#replication)
 and a populated offline Cargo cache. Keep scratch below 48 GiB with
@@ -240,15 +247,14 @@ Replay performs these checks per library. The tables go to `$work`.
 ```bash
 set -euo pipefail
 umask 077
-base=6b43c5c72801c8a51a2bb805db26975c81e08632
-change=${change:-HEAD}
 tmp=$(mktemp -d)
 tree="$tmp/source"
 work="$tmp/work"
 mkdir "$tree" "$work"
-git archive "$base" Cargo.toml Cargo.lock src crates tests | tar -xf - -C "$tree"
-git archive "$change" bench docs | tar -xf - -C "$tree"
-git diff "$base" "$change" -- crates/mintx-v3/src/{paths,termination,tests}.rs tests/cli_v3.rs > "$tmp/change.patch"
+git archive 2a8b3faa9c0768a6d96e972c213a1ae8ff86f2f0 Cargo.toml Cargo.lock src crates tests | tar -xf - -C "$tree"
+git archive 3ddda872e64dffdc320726966c1a81ab36086a5d bench docs | tar -xf - -C "$tree"
+git diff 2a8b3faa9c0768a6d96e972c213a1ae8ff86f2f0 3ddda872e64dffdc320726966c1a81ab36086a5d -- \
+  crates/mintx-v3/src/{paths,termination,tests}.rs tests/cli_v3.rs > "$tmp/change.patch"
 cd "$tree"
 export TMPDIR="$work" CARGO_TARGET_DIR="$work/tests" CARGO_BUILD_JOBS=4 RUST_TEST_THREADS=4
 driver=bench/v3_termination.py
