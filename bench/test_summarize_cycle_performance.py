@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import patch
 
 if __package__:
     from . import summarize_cycle_performance as cycle
@@ -20,6 +22,150 @@ else:
 
 SCRIPT = Path(__file__).with_name("summarize_cycle_performance.py")
 CLI_TIMEOUT = 5
+
+
+class WritePreparedOutputsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / "report.tsv"
+        self.md = self.root / "report.md"
+        self.out.write_bytes(b"old TSV")
+        self.md.write_bytes(b"old Markdown")
+
+    def write_reports(self) -> None:
+        cycle.mintx_metrics.write_prepared_outputs(
+            ("--out", self.out, b"new TSV"),
+            ("--markdown-out", self.md, b"new Markdown"),
+        )
+
+    def assert_rejects_change(
+        self, during: Path, change: Callable[[], object], affected: Path
+    ) -> None:
+        real_open = Path.open
+
+        def open_output(path, mode):
+            if path == during and mode in ("ab", "xb"):
+                change()
+            return real_open(path, mode)
+
+        with patch.object(Path, "open", open_output), self.assertRaises(SystemExit) as error:
+            self.write_reports()
+        flag = "--out" if affected == self.out else "--markdown-out"
+        message = str(error.exception)
+        self.assertTrue(message.startswith(f"{flag} {affected}"), message)
+        self.assertEqual(len(message.splitlines()), 1)
+
+    def test_checks_first_report_again_after_second_open(self) -> None:
+        original = self.root / "original"
+        os.link(self.out, original)
+
+        # Force a distinct mtime for a same-size edit even on a coarse clock.
+        os.utime(self.out, (1, 1))
+        self.assert_rejects_change(self.md, lambda: self.out.write_bytes(b"edited!"), self.out)
+        self.assertEqual(original.read_bytes(), b"edited!")
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+        replacement = self.root / "replacement"
+        replacement.write_bytes(b"another")
+        self.assert_rejects_change(self.md, lambda: replacement.replace(self.out), self.out)
+        self.assertEqual(original.read_bytes(), b"edited!")
+        self.assertEqual(self.out.read_bytes(), b"another")
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+        self.assert_rejects_change(self.md, self.out.unlink, self.out)
+        self.assertFalse(os.path.lexists(self.out))
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+    def test_rejects_second_redirected_during_its_open(self) -> None:
+        valuable = self.root / "valuable"
+        valuable.write_bytes(b"keep me")
+
+        def redirect():
+            self.md.unlink()
+            if symlink:
+                self.md.symlink_to(target.name)
+            else:
+                os.link(target, self.md)
+
+        for target in (self.out, valuable):
+            for symlink in (False, True):
+                with self.subTest(target=target, symlink=symlink):
+                    self.assert_rejects_change(self.md, redirect, self.md)
+                    self.assertTrue(self.md.samefile(target))
+                    self.assertEqual(self.md.is_symlink(), symlink)
+                    self.assertEqual(self.out.read_bytes(), b"old TSV")
+                    self.assertEqual(valuable.read_bytes(), b"keep me")
+                    self.md.unlink()
+                    self.md.write_bytes(b"old Markdown")
+
+    def test_rejects_nonregular_descriptor_even_when_path_is_regular(self) -> None:
+        real_open = Path.open
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, reader)
+        with os.fdopen(writer, "wb") as pipe:
+            def open_output(path, mode):
+                return pipe if path == self.md else real_open(path, mode)
+
+            with patch.object(Path, "open", open_output), self.assertRaises(SystemExit) as error:
+                self.write_reports()
+        self.assertEqual(str(error.exception), f"--markdown-out {self.md} is not a regular file")
+        self.assertEqual(self.out.read_bytes(), b"old TSV")
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+    def test_snapshots_second_report_before_first_open(self) -> None:
+        self.md.unlink()
+        self.assert_rejects_change(self.out, self.md.touch, self.md)
+        self.assertEqual(self.md.read_bytes(), b"")
+        self.assertEqual(self.out.read_bytes(), b"old TSV")
+
+        replacement = self.root / "replacement"
+        replacement.write_bytes(b"other writer")
+        self.assert_rejects_change(self.out, lambda: replacement.replace(self.md), self.md)
+        self.assertEqual(self.md.read_bytes(), b"other writer")
+        self.assertEqual(self.out.read_bytes(), b"old TSV")
+
+    def test_rechecks_resolved_target_even_for_same_inode(self) -> None:
+        target = self.root / "target"
+        alias = self.root / "alias"
+        self.out.rename(target)
+        os.link(target, alias)
+        self.out.symlink_to(target.name)
+
+        def redirect():
+            self.out.unlink()
+            self.out.symlink_to(alias.name)
+
+        self.assert_rejects_change(self.md, redirect, self.out)
+        self.assertEqual(self.out.readlink(), Path(alias.name))
+        self.assertEqual(target.read_bytes(), b"old TSV")
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+    def test_rechecks_new_files_and_only_cleans_up_its_own_empty_files(self) -> None:
+        self.out.unlink()
+        self.md.unlink()
+        self.assert_rejects_change(self.md, lambda: self.out.write_bytes(b"other writer"), self.out)
+        self.assertEqual(self.out.read_bytes(), b"other writer")
+        self.assertFalse(os.path.lexists(self.md))
+
+        self.out.unlink()
+        replacement = self.root / "replacement"
+        replacement.touch()
+        self.assert_rejects_change(self.md, lambda: replacement.replace(self.out), self.out)
+        self.assertEqual(self.out.read_bytes(), b"")
+        self.assertFalse(os.path.lexists(self.md))
+
+    def test_creates_missing_parent_and_writes_through_dangling_link(self) -> None:
+        existing = self.out
+        self.out = self.root / "new" / ".." / existing.name
+        self.md.unlink()
+        self.md.symlink_to("notes")
+        self.write_reports()
+        self.assertTrue(self.out.samefile(existing))
+        self.assertEqual(existing.read_bytes(), b"new TSV")
+        self.assertEqual(self.md.readlink(), Path("notes"))
+        self.assertEqual((self.root / "notes").read_bytes(), b"new Markdown")
 
 
 class SummarizeCyclePerformanceTest(unittest.TestCase):
