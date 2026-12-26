@@ -189,6 +189,111 @@ class SummarizePublicPanelTest(unittest.TestCase):
                     self.assertIn(f"{summary}: {diagnostic} for tool {tool!r}", result.stderr)
                     self.assertEqual(out.read_bytes(), b"previous panel\n")
 
+    def test_invalid_summary_in_either_mode(self) -> None:
+        cases = [
+            (b"", 1, "missing header"),
+            (b"tool\tseconds_mean\tseconds_mean\ndemo\t1\t2\n", 1, "duplicate header 'seconds_mean'"),
+            (b"tool\ttool\ndemo\tdemo\n", 1, "duplicate header 'tool'"),
+            (b"tool\tnote\tnote\ndemo\ta\tb\n", 1, "duplicate header 'note'"),
+            (b"tool\t\ndemo\t1\n", 1, "blank header"),
+            (b"tool\t  \ndemo\t1\n", 1, "blank header"),
+            (b"seconds_mean\n1\n", 1, "missing required 'tool' column"),
+            (b"tool\tnote\ndemo\tok\n\tbad\n", 3, "blank tool"),
+            (b"tool\ndemo\n   \n", 3, "blank tool"),
+            (b"note\ttool\nok\tdemo\nshort\n", 3, "blank tool"),
+            (b"tool\tnote\ndemo\tok\nother\tbad\textra\n", 3, "extra cells"),
+            (b'tool\tnote\ndemo\t"a\nb"\n\nother\tok\t\n', 5, "extra cells"),
+            (b'tool\tnote\ndemo\t"unterminated\n', 2, "invalid TSV"),
+            (b"tool\tnote\r\ndemo\t\xff\r\n", 2, "invalid UTF-8"),
+        ]
+        for data, line, reason in cases:
+            with self.subTest(data=data):
+                self.assert_invalid_input("summary.tsv", data, line, reason)
+
+    def test_invalid_metadata_in_either_mode(self) -> None:
+        cases = [
+            (b'{\n"metadata": }\n', 2, "invalid JSON"),
+            (b'{\r"metadata": }\r', 2, "invalid JSON"),
+            (b'{"pairs_written": NaN}', None, "invalid JSON"),
+            (b'{"accession": "\\ud800"}', None, "invalid Unicode in accession"),
+            (b"[]", None, "JSON object"),
+            (b'{"metadata": null}', None, "metadata must be an object"),
+            (b'{"metadata": []}', None, "metadata must be an object"),
+            (b'{\n"accession": "\xff"}', 2, "invalid UTF-8"),
+        ]
+        for data, line, reason in cases:
+            with self.subTest(data=data):
+                self.assert_invalid_input("metadata.json", data, line, reason)
+
+    def assert_invalid_input(self, name: str, data: bytes, line: int | None, reason: str) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata, summary = root / "good.json", root / "good.tsv"
+            metadata.write_bytes(b"{}")
+            summary.write_bytes(b"tool\ndemo\n")
+            bad = root / name
+            bad.write_bytes(data)
+            source = f"{bad}:{line}:" if line else f"{bad}:"
+            first = ["--aggregate", "A", metadata, summary]
+            if name == "summary.tsv":
+                summary = bad
+            else:
+                metadata = bad
+            for flag, tool in [("--aggregate", []), ("--single", ["demo"])]:
+                for existing in (True, False):
+                    with self.subTest(flag=flag, existing=existing):
+                        out = root / (flag if existing else "new") / "panel.tsv"
+                        if existing:
+                            out.parent.mkdir()
+                            out.write_bytes(b"previous panel\n")
+                        result = run_panel(out, *first, flag, "B", metadata, summary, *tool)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, "")
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertIn(source, result.stderr)
+                        self.assertIn(reason, result.stderr)
+                        if existing:
+                            self.assertEqual(out.read_bytes(), b"previous panel\n")
+                        else:
+                            self.assertFalse(out.parent.exists())
+
+    def test_bom_and_optional_fields_across_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata = root / "metadata.json"
+            aggregate, single = root / "aggregate.tsv", root / "single.tsv"
+            out = root / "panel.tsv"
+            metadata.write_text(
+                '{"metadata": {"run_accession": "A1", "scientific_name": "Café"}}',
+                encoding="utf-8-sig",
+            )
+            aggregate.write_text(
+                'tool\tcomment\tseconds_mean\toptional\n'
+                'demo\t"one\ttwo\nthree"\t0\n'
+                'demo\t\t\tkeep\n',
+                encoding="utf-8-sig",
+            )
+            single.write_text(
+                "status\ttool\tseconds\textra\nok\t demo \nok\tdemo\t1.5\t  α  \n",
+                encoding="utf-8-sig",
+            )
+            result = run_panel(
+                out,
+                "--aggregate", "A", metadata, aggregate,
+                "--single", "B", metadata, single, "demo",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, f"{out}\n")
+            first, second, once = read_tsv(out)
+            self.assertEqual(first["comment"], "one\ttwo\nthree")
+            self.assertEqual((first["seconds_mean"], first["optional"]), ("0", ""))
+            self.assertEqual((second["seconds_mean"], second["optional"]), ("", "keep"))
+            self.assertEqual((once["accession"], once["scientific_name"]), ("A1", "Café"))
+            self.assertEqual((once["seconds_mean"], once["extra"]), ("1.5", "  α  "))
+            self.assertEqual(
+                list(once)[-6:], ["summary_path", "comment", "extra", "optional", "seconds", "status"]
+            )
+
 
 def assert_output_conflicts(
     test: unittest.TestCase, script: Path, inputs: list[Path], args: list[str | Path]

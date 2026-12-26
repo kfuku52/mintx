@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
+from itertools import zip_longest
 from pathlib import Path
 
 if __package__:
@@ -174,7 +176,14 @@ def main() -> int:
             "Merge public summaries into a panel TSV. Both --aggregate and --single "
             "set dataset, summary_kind and summary_path from the command line, "
             "overriding any values in the input rows."
-        )
+        ),
+        epilog=(
+            "TSV and JSON inputs use UTF-8 with an optional leading BOM. "
+            "Summary headers must be unique and nonblank, including a 'tool' column "
+            "with a nonblank value in every row. Rows may omit trailing optional "
+            "cells but cannot exceed the header width. The JSON root and its "
+            "optional 'metadata' field must be objects."
+        ),
     )
     parser.add_argument("--out", required=True)
     parser.add_argument(
@@ -226,7 +235,7 @@ def main() -> int:
             rows.append(public_row(dataset, metadata, row, Path(summary_path), "aggregate", variant_rules))
     for dataset, metadata_path, summary_path, tool in args.single:
         metadata = read_metadata(Path(metadata_path))
-        matches = [row for row in read_tsv(Path(summary_path)) if row.get("tool") == tool]
+        matches = [row for row in read_tsv(Path(summary_path)) if row["tool"] == tool]
         if not matches:
             raise SystemExit(f"{summary_path}: no row for tool {tool!r}")
         if len(matches) > 1:
@@ -249,7 +258,7 @@ def main() -> int:
 
     out.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = PREFERRED_COLUMNS + sorted({key for row in rows for key in row if key not in PREFERRED_COLUMNS})
-    with out.open("w", newline="") as handle:
+    with out.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
@@ -257,19 +266,80 @@ def main() -> int:
     return 0
 
 
+def read_utf8(path: Path, *, newline: str | None = None) -> io.StringIO:
+    # Decode the whole input so error offsets are relative to the start of the file.
+    try:
+        return io.StringIO(path.read_bytes().decode("utf-8-sig"), newline=newline)
+    except UnicodeDecodeError as exc:
+        prefix = exc.object[:exc.start].replace(b"\r\n", b"\n")
+        line = 1 + prefix.count(b"\n") + prefix.count(b"\r")
+        raise SystemExit(f"{path}:{line}: invalid UTF-8: {exc.reason}") from exc
+    except OSError as exc:
+        raise SystemExit(f"{path}: {exc.strerror}") from exc
+
+
+def reject_json_constant(value: str) -> None:
+    raise ValueError(f"unexpected constant {value}")
+
+
 def read_metadata(path: Path) -> dict[str, str]:
-    data = json.loads(path.read_text())
+    try:
+        data = json.load(read_utf8(path), parse_constant=reject_json_constant)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"{path}:{exc.lineno}: invalid JSON at column {exc.colno}: {exc.msg}") from exc
+    except (ValueError, RecursionError) as exc:
+        raise SystemExit(f"{path}: invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"{path}: expected a JSON object")
     metadata = data.get("metadata", {})
-    return {
+    if not isinstance(metadata, dict):
+        raise SystemExit(f"{path}: metadata must be an object")
+    fields = {
         "accession": str(data.get("accession", metadata.get("run_accession", ""))),
         "scientific_name": str(metadata.get("scientific_name", "")),
         "pairs_written": str(data.get("pairs_written", "")),
     }
+    # JSON escapes can introduce unpaired surrogates even in valid UTF-8 files.
+    for name, value in fields.items():
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise SystemExit(f"{path}: invalid Unicode in {name}: {exc.reason}") from exc
+    return fields
 
 
 def read_tsv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="") as handle:
-        return list(csv.DictReader(handle, delimiter="\t"))
+    reader = csv.reader(read_utf8(path, newline=""), delimiter="\t", strict=True)
+    rows = []
+    try:
+        header = next(reader, None)
+        if not header:
+            raise SystemExit(f"{path}:1: missing header")
+        seen = set()
+        for column, name in enumerate(header, 1):
+            if not name.strip():
+                raise SystemExit(f"{path}:1: blank header in column {column}")
+            if name in seen:
+                raise SystemExit(f"{path}:1: duplicate header {name!r}")
+            seen.add(name)
+        if "tool" not in seen:
+            raise SystemExit(f"{path}:1: missing required 'tool' column")
+
+        for fields in reader:
+            if not fields:
+                continue
+            if len(fields) > len(header):
+                raise SystemExit(
+                    f"{path}:{reader.line_num}: extra cells beyond header "
+                    f"({len(fields)} fields, expected {len(header)})"
+                )
+            row = dict(zip_longest(header, fields, fillvalue=""))
+            if not row["tool"].strip():
+                raise SystemExit(f"{path}:{reader.line_num}: missing or blank tool")
+            rows.append(row)
+    except csv.Error as exc:
+        raise SystemExit(f"{path}:{reader.line_num}: invalid TSV: {exc}") from exc
+    return rows
 
 
 def single_to_mean_row(row: dict[str, str]) -> dict[str, str]:
@@ -402,7 +472,7 @@ def public_row(
     summary_kind: str,
     variant_rules: dict[tuple[str, str], str],
 ) -> dict[str, str]:
-    tool = row.get("tool", "")
+    tool = row["tool"]
     key = (str(summary_path), tool)
     variant = variant_rules.get(key, row.get("tool_variant") or "default")
     label = row.get("tool_label")
