@@ -46,6 +46,30 @@ API. Verify that failed updates leave data unchanged. Compare query results
 with small, independent reference calculations. Use subprocess tests for CLI
 exit codes and standard output or error messages.
 
+Compare existing v3 short-read runs from the repository root. `--variant .`
+reads `mintx.fa` and `mintx.report.tsv` directly from each run directory.
+V3 reports use `total_ms`. Selecting it replaces the default timing keys,
+which include `phase_total_ms` and can cause even identical runs to fail.
+
+```bash
+python bench/compare_mintx_runs.py \
+  --base-pattern 'work/base-{seed}' --new-pattern 'work/new-{seed}' \
+  --seeds 1,2 --variant . --principal-file mintx.fa \
+  --counter-key output_records --counter-key output_bases \
+  --phase-key total_ms --require-all --fail-on-mismatch
+```
+
+For each seed, the command compares the SHA-256 hash of `mintx.fa` and the
+text of both counters. Any difference causes exit 1. With `--require-all`,
+a missing file or a missing or empty counter also causes exit 1, even
+when both runs lack it.
+
+The `phase_total` row sums `total_ms` across seeds for each side. `delta` is
+`new - base` and `ratio` is `new / base` (blank if `base` is zero). Timing
+differences alone do not fail the comparison. A missing, nonnumeric or
+nonfinite `total_ms` in any report causes exit 1 and marks the row
+`missing` even if it shows partial sums.
+
 ## CI
 
 For pushes and pull requests to `main` or `master`, CI checks formatting, tests
