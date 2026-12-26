@@ -8,7 +8,6 @@ import csv
 import io
 import math
 import os
-import re
 import statistics
 from collections.abc import Collection
 from pathlib import Path
@@ -19,7 +18,8 @@ else:
     import mintx_metrics
 
 
-# Keep the original path helpers available to callers of this module.
+# Keep the original helpers available to callers of this module.
+markdown_cell = mintx_metrics.markdown_cell
 same_output_path = mintx_metrics.same_output_path
 output_needs_path = mintx_metrics.output_needs_path
 check_output_path = mintx_metrics.check_output_path
@@ -515,12 +515,6 @@ def _render_markdown(rows: list[dict[str, str]], metrics: list[str]) -> str:
                 )
             )
     return os.linesep.join(lines) + os.linesep
-
-
-def markdown_cell(text: str) -> str:
-    text = re.sub(r"\r\n?|\n", "<br>", text)
-    # Double only the backslashes before a pipe, then escape the pipe itself.
-    return re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", text)
 
 
 def markdown_header_label(rows: list[dict[str, str]], key: str, fallback: str) -> str:

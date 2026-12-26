@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+import re
 import shlex
 import shutil
 import stat
@@ -12,6 +13,12 @@ from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Optional, TextIO
+
+
+def markdown_cell(text: str) -> str:
+    text = re.sub(r"\r\n?|\n", "<br>", text)
+    # Double only the backslashes before a pipe, then escape the pipe itself.
+    return re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", text)
 
 
 def format_threshold(value: float) -> str:
