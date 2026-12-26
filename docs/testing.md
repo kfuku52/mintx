@@ -85,6 +85,23 @@ values in short rows count as missing. Malformed quoting or extra fields
 beyond the header width (two fields for headerless data) stop the command
 before it writes `--out`. The error gives the input path and line number.
 
+By default, both commands write TSV to stdout. They check for encoding
+errors before printing the header. If stdout cannot encode the data,
+prefix the command with `PYTHONIOENCODING=utf-8`.
+
+To save either report, use `--out results.tsv`. This writes the TSV as
+UTF-8 to the named file and prints its path to stdout. Shell redirection
+(`> results.tsv`) can truncate the file before the command checks paths.
+
+Both commands reject `--out` paths that point to inputs, including symlinks
+and hard links. If the run input `work/base-1/mintx.report.tsv` is missing,
+they also reject `--out work/base-1/mintx.report.tsv/delta.tsv` because it
+would create a directory where the input file belongs.
+
+Input validation errors leave `--out` untouched. A mismatch with
+`--fail-on-mismatch` or a failed delta requirement still produces a report
+before the command exits 1.
+
 Compare two local wide TSV files from the repository root. Use a fresh
 temporary directory for the inputs and report.
 
