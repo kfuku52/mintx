@@ -129,6 +129,101 @@ emitted-mask reset through `terminate` with `Instant` at 16.4 ms in
 Tetrahymena and 11.3 ms in Dictyostelium, with identical deterministic
 outputs. A small whole-run cost remains unresolved.
 
+## Four-library follow-up
+
+These [three Arabidopsis libraries and one fly library](evidence/recovery_inputs.tsv)
+were outside the eight-species study. We used them to assess the regression
+and develop one guard, so they cannot serve as fresh holdouts for it.
+Hashes for both mates, cDNA, Salmon and eligible IDs matched for all
+5,143,493 pairs.
+
+Values show **`6b43c5c7` → `df1f5ce2` → experimental guard**. We verified
+the manifest's `base` source hash, then `post_freeze.source` after overlaying
+only the four Rust files below. Each release build ran default `assemble` with
+`--threads 4 --filtered --representatives --representative-map --report`
+and local `--scratch-dir`. Each catalog used minimap2 2.31-r1302 with
+`REFERENCE_ALIGNMENT_OPTIONS`, Salmon TPM ≥1, `one_to_one_recovery.py`
+and `transcript_output.py`. Means weight libraries equally.
+
+|Metric|Full|Representatives|
+|---|---:|---:|
+|SRR5285482 bi90|895 → 895 → 895|810 → 810 → 810|
+|SRR11214545 bi90|1,275 → 1,276 → 1,275|1,142 → 1,143 → 1,142|
+|SRR15294172 bi90|1,143 → 1,141 → 1,143|1,064 → 1,062 → 1,064|
+|SRR27930027 bi90 (fly)|2,677 → 2,672 → 2,678|2,197 → 2,196 → 2,198|
+|Total bi90 matches|5,990 → 5,984 → 5,991|5,213 → 5,211 → 5,214|
+|Mean bi90 F1 (%)|8.7955 → 8.7856 → 8.7974|8.5634 → 8.5599 → 8.5655|
+|Total bi95 matches|2,699 → 2,698 → 2,699|2,299 → 2,299 → 2,299|
+|Partials|59,038 → 59,050 → 59,037|51,402 → 51,408 → 51,402|
+
+We traced all 33 fly cuts before testing the guard. For FBtr0087782,
+depth fell from 136.26 to 5.90, yet eight adjusted inner-edge observations
+and 11 linking fragments supported continuation. Cutting removed 450 nt
+and reduced target coverage from 1,443/1,474 to 994/1,474. We vetoed a
+cut on a drop only when **both** counts reached the outer segment's mean
+depth rounded up. References played no role in the decision.
+
+The guard reversed 27 fly cuts and 42 of 53 overall. Longer queries
+restored seven distinct full-catalog fly bi90 RNA hits and two in
+Arabidopsis. One more apparent recovery (FBtr0307760) came from tied
+alignments. Swapping just the IDs `tx1962` and `tx1963` in the fly
+`df1f5ce2` FASTAs added one match at both thresholds in each catalog.
+The table uses original IDs.
+
+The same support pattern occurred at useful cuts. For FBtr0078730,
+six observations and five fragments exceeded the outer depth of 4.69.
+Keeping the long query here and at AT5G44650.1 undid both new
+representative bi95 hits. Neither overhang had another eligible bi90
+hit. Accounting for the tie, the guard lost one representative bi95
+match overall. With the original IDs it gained seven full and three
+representative bi90 matches, enough to warrant a paired replay.
+
+## Frozen guard on the eight species
+
+**We kept `df1f5ce2`.** The guard reduced partials but lost bi90 matches
+in five species and gained none in the other three. The losses exceeded
+the four-library gains in both catalogs.
+
+We reran `df1f5ce2` and the same guard on the original 5M pairs per
+species with the [measurement controls](#measurement) above. In
+`terminal_shift`, let `d = ceil(outer mass / outer span)`. We vetoed a
+cut only when `d` was at most half the inside depth and both adjusted
+observations and linking fragments were ≥ `d`. Both builds reproduced
+their catalogs, maps, confidence and non-time reports on repeat, including
+reverse-order rechecks for Tetrahymena and Chlamydomonas. For all 16
+`df1f5ce2` catalogs the FASTA, RNA and genome PAFs and marker files
+matched the archive.
+The seven species outside Salpingoeca were holdouts in the original study.
+This replay reuses them for regression testing.
+
+Each cell gives **guard minus `df1f5ce2`**, full / representative counts.
+
+|Species (run)|bi90|bi95|Partials|Chimera flags|
+|---|---:|---:|---:|---:|
+|Rice (SRR12023559)|−6 / −6|−1 / −2|−15 / −10|0 / 0|
+|Chlamydomonas (SRR8306012)|0 / 0|+1 / +1|0 / 0|0 / 0|
+|Salpingoeca (SRR9945457)|−3 / −2|−1 / −1|−3 / −2|0 / 0|
+|Tetrahymena (SRR26924267)|0 / 0|0 / 0|0 / 0|0 / 0|
+|Dictyostelium (SRR31059543)|0 / 0|0 / 0|−1 / 0|0 / 0|
+|Emiliania (SRR10584696)|−2 / −2|0 / 0|0 / 0|0 / 0|
+|Guillardia (SRR6475615)|−4 / −3|−3 / −2|0 / 0|0 / 0|
+|Naegleria (SRR32097004)|−1 / −1|0 / 0|−4 / −1|0 / 0|
+|All eight|−16 / −14|−4 / −4|−23 / −13|0 / 0|
+|Original seven holdouts|−13 / −12|−3 / −3|−20 / −11|0 / 0|
+
+Full bi90 matches fell from 25,135 to 25,119 and representative matches
+from 22,196 to 22,182. Mean bi90 F1 (%) fell from 11.7230 to 11.7155
+and from 13.6805 to 13.6731, respectively. Mean bi95 F1 (%) also fell
+from 6.7070 to 6.7049 and from 7.8685 to 7.8666. Counts of short hits,
+complete markers and duplicated markers stayed the same.
+
+The guard kept all 218 crowded-junction gains and both regained Salpingoeca
+RNAs. It lost 25 of the 57 distinct full-catalog RNA hits added by
+`df1f5ce2`, including 24 [earlier overhangs](evidence/v3_termination_audit.tsv).
+It restored seven of the 16 losses, all in rice, where it also undid 15
+gains. Support matching the lower depth can protect real 3′ UTRs, but it
+also preserves overhangs that prevent bilateral recovery.
+
 ## Replay
 
 Run at the Git repository root with `HEAD` at the revision containing
