@@ -23,8 +23,10 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=CLI_TIMEOUT
         )
         self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout, "")
         self.assertIn(error, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
 
     def assert_writes_reports(self, source: Path, out: Path, md: Path) -> None:
         result = subprocess.run(
@@ -35,6 +37,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             capture_output=True, text=True, check=True, timeout=CLI_TIMEOUT,
         )
         self.assertEqual(result.stdout.splitlines(), [str(out), str(md)])
+        self.assertEqual(result.stderr, "")
         self.assertEqual(read_tsv(out)[0]["current_seconds"], "1")
         self.assertIn("| A | seconds | 1s |  | 1s |  | 0 |", md.read_text())
 
@@ -129,14 +132,91 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             self.assertEqual(result["previous_label"], previous)
             self.assertEqual(result["current_label"], current)
             self.assertEqual(result[f"current_{metric}"], "3072")
-            self.assertEqual(
-                md.read_bytes(),
+            expected = (
                 rb"| tool | metric | base\|0<br>start | prev\\\|1<br>old | now\\\\\|2<br>new | "
                 rb"delta vs prev\\\|1<br>old | delta vs base\|0<br>start |" b"\n"
                 b"|---|---:|---:|---:|---:|---:|---:|\n"
                 rb"| A\path\\\|B<br>C | size\|a\\\\\|b<br>c<br>d_bytes | "
-                b"1 KiB | 2 KiB | 3 KiB | +1 KiB | +2 KiB |\n",
+                b"1 KiB | 2 KiB | 3 KiB | +1 KiB | +2 KiB |\n"
             )
+            self.assertEqual(md.read_bytes(), expected.replace(b"\n", os.linesep.encode()))
+
+    def test_tsv_only_preserves_csv_bytes_and_stdout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "one.tsv").write_bytes(b"tool\tseconds\nA\t1\n")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--snapshot", 'β"\t=one.tsv', "--out", "report.tsv"],
+                cwd=root, check=True, capture_output=True, timeout=CLI_TIMEOUT,
+            )
+            self.assertEqual(result.stdout, f"report.tsv{os.linesep}".encode())
+            self.assertEqual(result.stderr, b"")
+            self.assertEqual(set(root.iterdir()), {root / "one.tsv", root / "report.tsv"})
+            self.assertEqual(
+                (root / "report.tsv").read_bytes(),
+                (
+                    "tool_label\ttool\tcurrent_label\tprevious_label\tbaseline_cycle_label\t"
+                    "current_groups\tprevious_groups\tbaseline_cycle_groups\tsource_paths\t"
+                    "current_seconds\tprevious_seconds\tdelta_vs_previous_seconds\t"
+                    "ratio_vs_previous_seconds\tbaseline_cycle_seconds\t"
+                    "delta_vs_baseline_cycle_seconds\tratio_vs_baseline_cycle_seconds\r\n"
+                    'A\tA\t"β""\t"\t\t"β""\t"\t1\t\t1\tone.tsv\t1\t\t\t\t1\t0\t1\r\n'
+                ).encode("utf-8"),
+            )
+
+    def test_open_failure_preserves_existing_or_missing_other_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "one.tsv"
+            source.write_bytes(b"tool\tseconds\nA\t1\n")
+            broken = root / "broken"
+            broken.symlink_to("missing/../target")
+            readonly = root / "readonly"
+            readonly.write_bytes(b"keep this report")
+            readonly.chmod(0o444)
+            targets = [(broken, errno.ENOENT)]
+            if not os.access(readonly, os.W_OK):
+                targets.append((readonly, errno.EACCES))
+            existing = root / "existing"
+            existing.write_bytes(b"old report")
+            absent = root / "absent"
+
+            for target, reason in targets:
+                for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
+                    for other in (existing, absent):
+                        with self.subTest(target=target, flag=flag, other=other):
+                            self.assert_rejected(
+                                "--snapshot", f"A={source}", flag, str(target), other_flag, str(other),
+                                error=f"{flag} {target}: {os.strerror(reason)}",
+                            )
+                            self.assertEqual(existing.read_bytes(), b"old report")
+                            self.assertFalse(os.path.lexists(absent))
+                            self.assertEqual(readonly.read_bytes(), b"keep this report")
+                            self.assertEqual(broken.readlink(), Path("missing/../target"))
+                            self.assertFalse((root / "target").exists())
+
+    def test_unencodable_snapshot_label_preserves_both_reports(self) -> None:
+        for existing in (False, True):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "one.tsv"
+                source.write_bytes(b"tool\tseconds\nA\t1\n")
+                out = root / "report.tsv"
+                md = root / "report.md"
+                if existing:
+                    out.write_bytes(b"old TSV")
+                    md.write_bytes(b"old Markdown")
+                label = os.fsdecode(b"\xff")
+                self.assert_rejected(
+                    "--snapshot", f"{label}={source}", "--out", str(out), "--markdown-out", str(md),
+                    error=f"--out {out}: 'utf-8' codec can't encode",
+                )
+                if existing:
+                    self.assertEqual(out.read_bytes(), b"old TSV")
+                    self.assertEqual(md.read_bytes(), b"old Markdown")
+                else:
+                    self.assertFalse(os.path.lexists(out))
+                    self.assertFalse(os.path.lexists(md))
 
     def test_rejects_either_output_aliasing_any_snapshot_before_writing(self) -> None:
         for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
