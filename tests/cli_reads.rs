@@ -681,15 +681,20 @@ fn hybrid_limits_leave_long_reads_intact_and_replay_a_pending_fasta_header() {
 }
 
 fn check_preflight_error(args: &[&str], flags: &[&str], message: &str) {
+    check_preflight_error_with_output(args, flags, "out", message);
+}
+
+fn check_preflight_error_with_output(args: &[&str], flags: &[&str], output: &str, message: &str) {
     let tmp = setup();
     let dir = tmp.path();
     fs::create_dir(dir.join("scratch")).unwrap();
-    fs::write(dir.join("tx.fa"), format!(">tx\n{INSERT}\n")).unwrap();
+    let catalog = format!(">tx\n{INSERT}\n");
+    fs::write(dir.join("tx.fa"), &catalog).unwrap();
     fs::write(dir.join("out"), b"keep").unwrap();
     fs::write(dir.join("groups.tsv"), b"keep groups").unwrap();
     let out = mintx(dir, args)
         .args(flags)
-        .args(["--sra-cache", "cache", "-o", "out"])
+        .args(["--sra-cache", "cache", "-o", output])
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
@@ -700,6 +705,7 @@ fn check_preflight_error(args: &[&str], flags: &[&str], message: &str) {
         "{err}"
     );
     assert!(!dir.join("cache").exists(), "{args:?} {flags:?}");
+    assert_eq!(fs::read(dir.join("tx.fa")).unwrap(), catalog.as_bytes());
     assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
     assert_eq!(fs::read(dir.join("groups.tsv")).unwrap(), b"keep groups");
 }
@@ -785,6 +791,73 @@ fn invalid_catalog_inputs_precede_read_resolution() {
                 "groups.tsv",
             ],
             &format!("--representative-map {path}"),
+        );
+    }
+}
+
+#[test]
+fn invalid_quant_primary_outputs_precede_read_resolution() {
+    let quant = &["quant", "-i", "ERR42", "--read-source", "ena"];
+    let long = &["long-quant", "--long", "SRR42"];
+    for args in [quant.as_slice(), long.as_slice()] {
+        let flags = &["--transcripts", "tx.fa"];
+        check_preflight_error_with_output(args, flags, "tx.fa", "aliases transcripts tx.fa");
+        check_preflight_error_with_output(
+            args,
+            flags,
+            "scratch",
+            "output path scratch is a directory",
+        );
+    }
+}
+
+#[test]
+fn invalid_quant_optional_outputs_precede_read_resolution() {
+    let quant = &[
+        "quant",
+        "-i",
+        "ERR42",
+        "--read-source",
+        "ena",
+        "--transcripts",
+        "tx.fa",
+    ];
+    check_preflight_error(
+        quant,
+        &["--bootstraps", "1", "--bootstrap-out", "out"],
+        "bootstrap-out path out aliases output out",
+    );
+    check_preflight_error(
+        quant,
+        &[
+            "--representative-map",
+            "groups.tsv",
+            "--representative-quant",
+            "./groups.tsv",
+        ],
+        "aliases representative-map groups.tsv",
+    );
+}
+
+#[test]
+fn invalid_long_quant_optional_outputs_precede_read_resolution() {
+    let long = &["long-quant", "--long", "SRR42", "--transcripts", "tx.fa"];
+    check_preflight_error(long, &["--supported", "./out"], "aliases output out");
+    check_preflight_error(
+        long,
+        &["--retained", "tx.fa"],
+        "retained path tx.fa aliases transcripts tx.fa",
+    );
+    check_preflight_error(
+        long,
+        &["--coding-rescue", "scratch"],
+        "coding-rescue path scratch is a directory",
+    );
+    for flag in ["--representative-map", "--representative-quant"] {
+        check_preflight_error(
+            long,
+            &["--representatives", "groups.tsv", flag, "groups.tsv"],
+            "aliases representatives groups.tsv",
         );
     }
 }

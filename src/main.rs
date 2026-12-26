@@ -392,20 +392,22 @@ fn main() -> Result<()> {
             max_memory,
         } => {
             validate_catalog_input("--transcripts", &transcripts)?;
-            let reads = download.resolve_with_code(long.clone())?;
-            validate_run_outputs(
-                &long,
-                &reads,
-                &[
-                    ("output", Some(&output)),
-                    ("supported", supported.as_deref()),
-                    ("retained", retained.as_deref()),
-                    ("coding-rescue", coding_rescue.as_deref()),
-                    ("representatives", representatives.as_deref()),
-                    ("representative-map", representative_map.as_deref()),
-                    ("representative-quant", representative_quant.as_deref()),
-                ],
+            let outputs = [
+                ("output", Some(output.as_path())),
+                ("supported", supported.as_deref()),
+                ("retained", retained.as_deref()),
+                ("coding-rescue", coding_rescue.as_deref()),
+                ("representatives", representatives.as_deref()),
+                ("representative-map", representative_map.as_deref()),
+                ("representative-quant", representative_quant.as_deref()),
+            ];
+            mintx_io::paths::validate_paths(
+                &[("transcripts", Some(&transcripts))],
+                &outputs,
+                None,
             )?;
+            let reads = download.resolve_with_code(long.clone())?;
+            validate_run_outputs(&long, &reads, &outputs)?;
             let code = genetic_code.or(reads.genetic_code).unwrap_or_default();
             let stats = mintx_v3::long::quant::quantify(
                 &transcripts,
@@ -514,16 +516,21 @@ fn main() -> Result<()> {
             if let Some(map) = &representative_map {
                 validate_catalog_input("--representative-map", map)?;
             }
-            let short = download.resolve(left.clone(), right, interleaved, trim_quality)?;
-            validate_run_outputs(
-                &left,
-                &short,
+            let outputs = [
+                ("output", Some(output.as_path())),
+                ("bootstrap-out", quant.bootstrap_out.as_deref()),
+                ("representative-quant", representative_quant.as_deref()),
+            ];
+            mintx_io::paths::validate_paths(
                 &[
-                    ("output", Some(&output)),
-                    ("bootstrap-out", quant.bootstrap_out.as_deref()),
-                    ("representative-quant", representative_quant.as_deref()),
+                    ("transcripts", Some(&transcripts)),
+                    ("representative-map", representative_map.as_deref()),
                 ],
+                &outputs,
+                None,
             )?;
+            let short = download.resolve(left.clone(), right, interleaved, trim_quality)?;
+            validate_run_outputs(&left, &short, &outputs)?;
             let stats = mintx_v3::quant::quantify_with_settings(
                 &transcripts,
                 mintx_v3::Library {
