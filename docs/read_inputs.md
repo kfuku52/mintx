@@ -215,6 +215,12 @@ outputs) cannot be inside a selected run directory or name that directory
 or any of its parents. MinTx checks all selected runs, including both hybrid
 libraries, before creating cache directories, taking locks or downloading.
 
+Before looking up a public run, `assemble` also checks every result path
+against local reads (including both mates), the local lineage, Swiss-Prot
+inputs and reserved database paths. This catches hard links to input files
+and results inside lineage, index or lock directories. MinTx checks again
+with the resolved read files.
+
 Keep the files and verification records together. For offline reuse, MinTx
 rechecks each file's size and MD5 against `filereport.json` or the
 `.verified` file. If the record is missing or invalid, or a file fails

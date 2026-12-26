@@ -80,7 +80,7 @@ pub struct Database {
     pub no_auto_download_db: bool,
 }
 
-pub struct Plan<'a> {
+pub struct Paths<'a> {
     lineage: &'a str,
     local: Option<&'a Path>,
     root: PathBuf,
@@ -89,6 +89,10 @@ pub struct Plan<'a> {
     offline: bool,
     output: &'a Path,
     markers: Option<&'a Path>,
+}
+
+pub struct Plan<'a> {
+    paths: Paths<'a>,
     settings: Settings,
 }
 
@@ -100,16 +104,15 @@ pub struct Settings {
 }
 
 impl Database {
-    pub fn plan<'a>(
+    pub fn paths<'a>(
         &self,
         lineage: &'a str,
         output: &'a Path,
         markers: Option<&'a Path>,
-        settings: Settings,
-    ) -> Result<Plan<'a>> {
+    ) -> Result<Paths<'a>> {
         let root = crate::swissprot::resolve_db_root(self.db_dir.as_deref())?;
         let local = db::local_lineage(lineage)?;
-        Ok(Plan {
+        Ok(Paths {
             lineage,
             local,
             index: root.join("completeness"),
@@ -118,17 +121,33 @@ impl Database {
             offline: self.no_auto_download_db,
             output,
             markers,
-            settings,
         })
+    }
+}
+
+impl<'a> Paths<'a> {
+    pub fn inputs(&self) -> [(&str, Option<&Path>); 3] {
+        [
+            ("lineage", self.local),
+            ("index", Some(&self.index)),
+            ("locks", Some(&self.locks)),
+        ]
+    }
+
+    pub fn plan(self, settings: Settings) -> Plan<'a> {
+        Plan {
+            paths: self,
+            settings,
+        }
     }
 }
 
 impl Plan<'_> {
     fn load(&self) -> Result<db::Resource> {
         db::ensure(
-            self.lineage,
-            Some(&self.root),
-            self.offline,
+            self.paths.lineage,
+            Some(&self.paths.root),
+            self.paths.offline,
             Duration::from_secs(600),
             Duration::from_millis(500),
             self.settings.memory,
@@ -141,17 +160,13 @@ const BASES: usize = 4 << 20;
 
 impl Assessment for Plan<'_> {
     fn inputs(&self) -> [(&str, Option<&Path>); 3] {
-        [
-            ("lineage", self.local),
-            ("index", Some(&self.index)),
-            ("locks", Some(&self.locks)),
-        ]
+        self.paths.inputs()
     }
 
     fn outputs(&self) -> [(&str, Option<&Path>); 2] {
         [
-            ("completeness-out", Some(self.output)),
-            ("marker-out", self.markers),
+            ("completeness-out", Some(self.paths.output)),
+            ("marker-out", self.paths.markers),
         ]
     }
 
@@ -232,17 +247,15 @@ fn next(reader: &mut Reader) -> Result<Option<Record>> {
 
 pub fn run(args: Args) -> Result<()> {
     let memory = args.max_memory.unwrap_or_default();
-    let plan = args.database.plan(
-        &args.lineage,
-        &args.output,
-        args.marker_out.as_deref(),
-        Settings {
+    let plan = args
+        .database
+        .paths(&args.lineage, &args.output, args.marker_out.as_deref())?
+        .plan(Settings {
             code: args.genetic_code,
             threads: args.threads.get(),
             memory,
             aware: args.representative_selection == Some(Selection::MarkerAware),
-        },
-    )?;
+        });
     let mut inputs = plan.inputs().to_vec();
     inputs.extend([
         ("input", Some(args.input.as_path())),
@@ -356,7 +369,7 @@ impl Plan<'_> {
         let full = evidence.calls(false);
         let reps = subset.then(|| evidence.calls(true));
         check_memory(self.settings.memory, "summarizing completeness")?;
-        let mut summary = Output::new(self.output)?;
+        let mut summary = Output::new(self.paths.output)?;
         write!(
             summary,
             "set\testimator\tlineage\tcreation_date\tsource_sha256\tgenetic_code\ttranscripts\tn"
@@ -386,7 +399,7 @@ impl Plan<'_> {
             )?;
             counts(&mut summary, calls, &full)?;
         }
-        if let Some(path) = self.markers {
+        if let Some(path) = self.paths.markers {
             let mut out = Output::new(path)?;
             write!(out, "marker_id")?;
             for label in ["full", "representatives"]

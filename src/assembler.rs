@@ -462,42 +462,12 @@ pub struct AssembleArgs {
 }
 
 impl AssembleArgs {
-    // The library sees the read files, but only the CLI knows about run
-    // directories and annotation paths. Check both before either assembly mode.
-    fn plan_outputs(
+    fn annotation(
         &self,
-        outputs: &[(&str, Option<&Path>)],
-        short: Option<&Resolved>,
-        long: Option<&Resolved>,
-        completeness: Option<&crate::completeness::Plan<'_>>,
         genetic_code: GeneticCode,
         threads: usize,
-    ) -> Result<Option<(SwissProtGuideMode, SwissProtAnnotationOptions)>> {
-        let mut inputs = Vec::new();
-        for (label, requested, resolved) in [
-            ("left", self.left.as_deref(), short),
-            ("long", self.long.as_deref(), long),
-        ] {
-            if let (Some(path), Some(run)) = (requested, resolved) {
-                if self.annotation_out.is_some() {
-                    inputs.push((label, Some(run.path.as_path())));
-                    inputs.push(("right", run.right.as_deref()));
-                }
-                if let Some(cache) = crate::run_cache(path, run) {
-                    inputs.push(("run cache", Some(cache)));
-                }
-            }
-        }
-        if inputs.is_empty() && self.annotation_out.is_none() {
-            return Ok(None);
-        }
-        if let Some(plan) = completeness {
-            inputs.extend(plan.inputs());
-        }
-        let Some(out) = &self.annotation_out else {
-            mintx_io::paths::validate_paths(&inputs, outputs, None)?;
-            return Ok(None);
-        };
+    ) -> Option<(SwissProtGuideMode, SwissProtAnnotationOptions)> {
+        let out = self.annotation_out.as_ref()?;
         let mode = match self.annotation_mode {
             AnnotationMode::Native => SwissProtGuideMode::Native,
             AnnotationMode::Diamond => SwissProtGuideMode::Annotate,
@@ -521,8 +491,14 @@ impl AssembleArgs {
             top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             sketch_max_query_fanout: 0,
         };
-        options.validate_paths(mode, &inputs, outputs)?;
-        Ok(Some((mode, options)))
+        Some((mode, options))
+    }
+}
+
+fn local_reads(plan: &ReadPlan) -> Option<&Resolved> {
+    match plan {
+        ReadPlan::Local(reads) => Some(reads),
+        ReadPlan::Public(..) => None,
     }
 }
 
@@ -634,13 +610,15 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             )
         })
         .transpose()?;
-    // Only move local checks ahead of a public lookup. Purely local assemblies
-    // retain their existing output and annotation conflict diagnostics.
-    match (&short, &long) {
-        (Some(ReadPlan::Public(..)), Some(ReadPlan::Local(long))) => {
+    let public =
+        matches!(short, Some(ReadPlan::Public(..))) || matches!(long, Some(ReadPlan::Public(..)));
+    let local_short = short.as_ref().and_then(local_reads);
+    let local_long = long.as_ref().and_then(local_reads);
+    if public {
+        if let Some(long) = local_long {
             check_read_path("--long", &long.path)?;
         }
-        (Some(ReadPlan::Local(short)), Some(ReadPlan::Public(..))) => {
+        if let Some(short) = local_short {
             if let Some(right) = &short.right {
                 check_read_path("-1", &short.path)?;
                 check_read_path("-2", right)?;
@@ -648,55 +626,81 @@ pub fn run(args: AssembleArgs) -> Result<()> {
                 check_read_path("-i", &short.path)?;
             }
         }
-        _ => {}
     }
-    if matches!(short, Some(ReadPlan::Public(..))) || matches!(long, Some(ReadPlan::Public(..))) {
-        if let Some(lineage) = &args.lineage {
-            crate::db::local_lineage(lineage)?;
+    let completeness = args
+        .lineage
+        .as_deref()
+        .zip(args.completeness_out.as_deref())
+        .map(|(lineage, output)| {
+            args.database
+                .paths(lineage, output, args.marker_out.as_deref())
+        })
+        .transpose()?;
+    // Run metadata can override the default, but never an explicit code.
+    let configured_code = args.genetic_code.unwrap_or_default();
+    let mut annotation = args.annotation(configured_code, threads);
+    let validate_outputs = |short: Option<&Resolved>, long: Option<&Resolved>| {
+        let mut inputs = Vec::new();
+        for (label, requested, resolved) in [
+            ("left", args.left.as_deref(), short),
+            ("long", args.long.as_deref(), long),
+        ] {
+            if let (Some(path), Some(run)) = (requested, resolved) {
+                if public || annotating {
+                    inputs.push((label, Some(run.path.as_path())));
+                    inputs.push(("right", run.right.as_deref()));
+                }
+                if let Some(cache) = crate::run_cache(path, run) {
+                    inputs.push(("run cache", Some(cache)));
+                }
+            }
         }
+        // Outputs alone were checked above. For ordinary local reads the
+        // library still handles completeness conflicts in its usual order.
+        if inputs.is_empty() && !annotating && (!public || completeness.is_none()) {
+            return Ok(());
+        }
+        if let Some(paths) = &completeness {
+            inputs.extend(paths.inputs());
+        }
+        if let Some((mode, options)) = &annotation {
+            options.validate_paths(*mode, &inputs, &outputs)
+        } else {
+            mintx_io::paths::validate_paths(&inputs, &outputs, None)
+        }
+    };
+    if public {
+        validate_outputs(local_short, local_long)?;
     }
     let long = long.map(|plan| plan.resolve(download)).transpose()?;
     let short = short.map(|plan| plan.resolve(download)).transpose()?;
     let short_code = short.as_ref().and_then(|r| r.genetic_code);
     let long_code = long.as_ref().and_then(|r| r.genetic_code);
-    let genetic_code = match (args.genetic_code, short_code, long_code) {
-        (Some(code), _, _) => code,
-        _ if !uses_code => GeneticCode::default(),
-        (_, Some(short), Some(long)) if short != long => {
+    let run_code = match (short_code, long_code) {
+        _ if args.genetic_code.is_some() || !uses_code => None,
+        (Some(short), Some(long)) if short != long => {
             bail!(
                 "conflicting genetic codes for short ({}) and long ({}) runs, specify --genetic-code",
                 short.number(),
                 long.number()
             )
         }
-        (_, short, long) => short.or(long).unwrap_or_default(),
+        (short, long) => short.or(long),
     };
-    let plan = args
-        .lineage
-        .as_deref()
-        .zip(args.completeness_out.as_deref())
-        .map(|(lineage, output)| {
-            args.database.plan(
-                lineage,
-                output,
-                args.marker_out.as_deref(),
-                Settings {
-                    code: genetic_code,
-                    threads,
-                    memory,
-                    aware,
-                },
-            )
+    // A transfer can change path aliases and reveal the actual read files.
+    validate_outputs(short.as_ref(), long.as_ref())?;
+    let genetic_code = run_code.unwrap_or(configured_code);
+    let plan = completeness.map(|paths| {
+        paths.plan(Settings {
+            code: genetic_code,
+            threads,
+            memory,
+            aware,
         })
-        .transpose()?;
-    let annotation = args.plan_outputs(
-        &outputs,
-        short.as_ref(),
-        long.as_ref(),
-        plan.as_ref(),
-        genetic_code,
-        threads,
-    )?;
+    });
+    if let (Some(code), Some((_, options))) = (run_code, &mut annotation) {
+        options.genetic_code = code;
+    }
     let annotate = |query: &Path| -> Result<()> {
         if let Some((mode, options)) = annotation {
             swissprot::annotate_output_with_swissprot(query, mode, options)?;

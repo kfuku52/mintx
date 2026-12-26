@@ -690,6 +690,7 @@ fn check_preflight_error_with_output(args: &[&str], flags: &[&str], output: &str
     fs::create_dir(dir.join("scratch")).unwrap();
     let catalog = format!(">tx\n{INSERT}\n");
     fs::write(dir.join("tx.fa"), &catalog).unwrap();
+    fs::hard_link(dir.join("tx.fa"), dir.join("alias")).unwrap();
     fs::write(dir.join("out"), b"keep").unwrap();
     fs::write(dir.join("groups.tsv"), b"keep groups").unwrap();
     let out = mintx(dir, args)
@@ -705,7 +706,9 @@ fn check_preflight_error_with_output(args: &[&str], flags: &[&str], output: &str
         "{err}"
     );
     assert!(!dir.join("cache").exists(), "{args:?} {flags:?}");
+    assert!(!dir.join("db").exists(), "{args:?} {flags:?}");
     assert_eq!(fs::read(dir.join("tx.fa")).unwrap(), catalog.as_bytes());
+    assert_eq!(fs::read(dir.join("alias")).unwrap(), catalog.as_bytes());
     assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
     assert_eq!(fs::read(dir.join("groups.tsv")).unwrap(), b"keep groups");
 }
@@ -732,6 +735,102 @@ fn hybrid_checks_short_paths_before_public_long_reads() {
     for path in ["missing.fq", "ERR43", "scratch"] {
         check_preflight_error(long, &["-1", "1.fq", "-2", path], &format!("-2 {path}"));
     }
+}
+
+#[test]
+fn hybrid_read_aliases_precede_public_read_resolution() {
+    check_preflight_error(
+        &["assemble", "-i", "ERR42", "--read-source", "ena"],
+        &["--long", "tx.fa", "--report", "alias"],
+        "report path alias aliases long tx.fa",
+    );
+    let long = &["assemble", "--long", "SRR12"];
+    check_preflight_error_with_output(long, &["-i", "tx.fa"], "alias", "aliases left tx.fa");
+    check_preflight_error(
+        long,
+        &["-1", "1.fq", "-2", "tx.fa", "--filtered", "alias"],
+        "filtered path alias aliases right tx.fa",
+    );
+}
+
+#[test]
+fn lineage_conflicts_precede_public_read_resolution() {
+    let args = &[
+        "assemble",
+        "-i",
+        "ERR42",
+        "--read-source",
+        "ena",
+        "--db-dir",
+        "db",
+    ];
+    check_preflight_error(
+        args,
+        &[
+            "--lineage",
+            "scratch",
+            "--completeness-out",
+            "scratch/results",
+        ],
+        "overlaps lineage scratch",
+    );
+    check_preflight_error(
+        args,
+        &["--lineage", "toy_odb12", "--completeness-out", "db/locks/x"],
+        "overlaps locks db/locks",
+    );
+    check_preflight_error(
+        &["assemble", "--long", "ERR42", "--db-dir", "db"],
+        &[
+            "--lineage",
+            "toy_odb12",
+            "--completeness-out",
+            "summary",
+            "--report",
+            "db/completeness/x",
+        ],
+        "overlaps index db/completeness",
+    );
+}
+
+#[test]
+fn annotation_conflicts_precede_public_read_resolution() {
+    let args = &[
+        "assemble",
+        "-i",
+        "ERR42",
+        "--read-source",
+        "ena",
+        "--annotation-out",
+        "hits",
+    ];
+    check_preflight_error(
+        args,
+        &["--swissprot-fasta", "tx.fa", "--report", "alias"],
+        "report path alias aliases Swiss-Prot FASTA tx.fa",
+    );
+    check_preflight_error(
+        args,
+        &[
+            "--swissprot-fasta",
+            "tx.fa",
+            "--report",
+            "uniprot_sprot.dmnd",
+        ],
+        "aliases DIAMOND database",
+    );
+    check_preflight_error(
+        args,
+        &[
+            "--annotation-mode",
+            "native",
+            "--db-dir",
+            "db",
+            "--report",
+            "db/swissprot/x",
+        ],
+        "overlaps Swiss-Prot cache db/swissprot",
+    );
 }
 
 #[test]
