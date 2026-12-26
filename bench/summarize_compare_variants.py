@@ -7,7 +7,13 @@ import argparse
 import csv
 import math
 import statistics
+from collections.abc import Iterable
 from pathlib import Path
+
+if __package__:
+    from . import mintx_metrics
+else:
+    import mintx_metrics
 
 
 IDENTITY_COLUMNS = [
@@ -142,9 +148,11 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
-        type=Path,
         required=True,
-        help="panel_summary.tsv or real_read_summary.tsv; may be repeated",
+        help=(
+            "panel_summary.tsv or real_read_summary.tsv. Repeat for multiple files. "
+            "Each physical file counts once, using its first supplied path."
+        ),
     )
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument(
@@ -274,19 +282,36 @@ def main() -> int:
     )
     quality_metric = select_quality_metric(metrics, args.quality_metric)
     summary_rows = summarize_variants(rows, metrics, quality_metric, args)
-    write_tsv(args.out, summary_rows, metrics)
+    conflict = mintx_metrics.output_conflict(args.out, map(Path, args.summary))
+    if conflict:
+        raise SystemExit(conflict)
+    try:
+        mintx_metrics.check_output_path("--out", args.out)
+        write_tsv(args.out, summary_rows, metrics)
+    except (OSError, RuntimeError) as exc:
+        raise SystemExit(f"--out {args.out}: {exc}") from None
     print(args.out)
     return 0
 
 
-def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
+def read_inputs(paths: Iterable[str | Path]) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for path in paths:
-        with path.open(newline="") as handle:
-            for row in csv.DictReader(handle, delimiter="\t"):
-                copied = dict(row)
-                copied["_summary_path"] = str(path)
-                rows.append(copied)
+    seen: set[tuple[int, int]] = set()
+    for source in paths:
+        try:
+            info = Path(source).stat()
+        except OSError as exc:
+            raise SystemExit(f"{source}: {exc.strerror or exc}") from exc
+        identity = (info.st_dev, info.st_ino)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        headers, records = mintx_metrics.read_wide_tsv(source)
+        if "_summary_path" in headers:
+            raise SystemExit(f"{source}: reserved header '_summary_path'")
+        for row in records:
+            row["_summary_path"] = str(source)
+        rows.extend(records)
     return rows
 
 

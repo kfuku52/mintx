@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import csv
+import errno
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,136 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_compare_variants.py")
+
+
+class SummaryFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.panel = self.root / "panel.tsv"
+        self.panel.write_bytes(
+            b"tool\tcompare_variant\tstatus\treport_count\n"
+            b"test\tdefault\tok\t0\n"
+            b"test\tcandidate\tok\t2\n"
+        )
+        self.out = self.root / "results" / "nested" / "summary.tsv"
+
+    def run_cli(self, *args: str | Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, SCRIPT, *args], capture_output=True, text=True, timeout=5
+        )
+
+    def summarize(self, *paths: str | Path) -> dict[str, str]:
+        args = [arg for path in paths for arg in ("--summary", path)]
+        result = self.run_cli(*args, "--out", self.out, "--require-report-sum", "count>=3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{self.out}\n")
+        self.assertEqual(result.stderr, "")
+        return next(row for row in read_tsv(self.out) if row["compare_variant"] == "candidate")
+
+    def assert_cli_error(
+        self, result: subprocess.CompletedProcess[str], path: Path, reason: str
+    ) -> None:
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn(str(path), result.stderr)
+        self.assertIn(reason, result.stderr)
+
+    def test_repeated_files_keep_first_path_and_do_not_inflate_report_sum(self) -> None:
+        link = self.root / "link.tsv"
+        link.symlink_to(self.panel)
+        hard = self.root / "hard.tsv"
+        hard.hardlink_to(self.panel)
+        first = f"{self.root}/./{link.name}"
+        self.summarize(first)
+        expected = self.out.read_bytes()
+        candidate = self.summarize(first, self.panel, hard, first)
+        self.assertEqual(candidate["source_paths"], first)
+        self.assertEqual(candidate["paired_groups"], "1")
+        self.assertEqual(candidate["required_report_sums"], "report_count=2>=3")
+        self.assertEqual(candidate["recommended"], "false")
+        self.assertEqual(self.out.read_bytes(), expected)
+
+    def test_distinct_files_with_identical_bytes_count_separately(self) -> None:
+        other = self.root / "second.tsv"
+        other.write_bytes(self.panel.read_bytes())
+        candidate = self.summarize(self.panel, other)
+        self.assertEqual(candidate["source_paths"], f"{self.panel},{other}")
+        self.assertEqual(candidate["paired_groups"], "2")
+        self.assertEqual(candidate["required_report_sums"], "report_count=4>=3")
+        self.assertEqual(candidate["recommended"], "true")
+
+    def test_bom_preserves_output_bytes_in_nested_destination(self) -> None:
+        self.summarize(self.panel)
+        expected = self.out.read_bytes()
+        self.panel.write_bytes(b"\xef\xbb\xbf" + self.panel.read_bytes())
+        self.summarize(self.panel)
+        self.assertEqual(self.out.read_bytes(), expected)
+
+    def test_output_must_not_alias_any_input(self) -> None:
+        other = self.root / "second.tsv"
+        original = self.panel.read_bytes()
+        other.write_bytes(original)
+        link = self.root / "link.tsv"
+        link.symlink_to(other)
+        hard = self.root / "hard.tsv"
+        hard.hardlink_to(other)
+        for out in (other, link, hard, self.root / "new" / ".." / other.name):
+            with self.subTest(out=out):
+                result = self.run_cli("--summary", self.panel, "--summary", other, "--out", out)
+                self.assert_cli_error(result, out, "--out")
+                self.assertIn("conflicts with input file", result.stderr)
+                self.assertEqual(other.read_bytes(), original)
+                self.assertFalse((self.root / "new").exists())
+
+    def test_nonregular_inputs_and_outputs(self) -> None:
+        fifo = self.root / "pipe"
+        os.mkfifo(fifo)
+        for path in (self.root, fifo):
+            with self.subTest(source=path):
+                result = self.run_cli("--summary", path, "--out", self.out)
+                self.assert_cli_error(result, path, "not a regular file")
+                self.assertFalse(self.out.parent.exists())
+            with self.subTest(out=path):
+                result = self.run_cli("--summary", self.panel, "--out", path)
+                self.assert_cli_error(result, path, "not a regular file")
+                self.assertIn("--out", result.stderr)
+
+    def test_missing_summary_does_not_create_output_directories(self) -> None:
+        missing = self.root / "missing.tsv"
+        result = self.run_cli("--summary", missing, "--out", self.out)
+        self.assert_cli_error(result, missing, os.strerror(errno.ENOENT))
+        self.assertFalse(self.out.parent.exists())
+
+    def test_invalid_output_parent_and_symlink_loop(self) -> None:
+        loop = self.root / "loop"
+        loop.symlink_to(loop)
+        for out in (self.panel / "result.tsv", loop):
+            with self.subTest(out=out):
+                result = self.run_cli("--summary", self.panel, "--out", out)
+                self.assert_cli_error(result, out, "--out")
+
+    def test_malformed_summary_leaves_existing_output_untouched(self) -> None:
+        bad = self.root / "bad.tsv"
+        out = self.root / "existing.tsv"
+        out.write_bytes(b"previous result\n")
+        for data, reason in (
+            (b"", "missing TSV header"),
+            (b"tool\t \n", "blank header"),
+            (b"tool\treport_count\treport_count\ntest\t2\t4\n", "duplicate header"),
+            (b"tool\t_summary_path\n", "_summary_path"),
+            (b"tool\tstatus\ntest\n", "line 2: expected 2 columns, got 1"),
+            (b"tool\tstatus\n\tok\textra\n", "line 2: expected 2 columns, got 3"),
+            (b'tool\tstatus\ntest\t"ok\n', "invalid TSV"),
+            (b"tool\n\xff\n", "invalid UTF-8"),
+        ):
+            with self.subTest(reason=reason):
+                bad.write_bytes(data)
+                result = self.run_cli("--summary", self.panel, "--summary", bad, "--out", out)
+                self.assert_cli_error(result, bad, reason)
+                self.assertEqual(out.read_bytes(), b"previous result\n")
 
 
 class SummarizeCompareVariantsTest(unittest.TestCase):
