@@ -16,6 +16,8 @@ Secrets in paths remain visible. Reusing a cache leaves its existing manifest un
 
 ## DIAMOND indexes
 
+MinTx downloads a missing or corrupt cached gzip FASTA only if `uniprot_sprot.dmnd` is absent or a plain empty file. This check runs even without `--diamond-db` because a later search could reuse an index built from a different FASTA. Any other entry, including a dangling or looping symlink or a link to an empty file, stops the download and leaves the cache files unchanged. Use `--db-dir` to select a fresh directory.
+
 `mintx db ensure swissprot --diamond-db` and DIAMOND annotation reuse `uniprot_sprot.dmnd` beside the FASTA if it is a non-empty regular file or a symbolic link to one. MinTx builds a missing index and rebuilds a plain empty file. It leaves directories, special files and links to missing, empty or non-regular targets in place and reports an error. MinTx publishes the staged `diamond makedb` output only if the file itself is regular and non-empty. Staged symbolic links are rejected.
 
 ## Evidence fields

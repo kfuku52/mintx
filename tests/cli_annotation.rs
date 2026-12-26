@@ -1053,6 +1053,139 @@ fn diamond_cache_missing_fasta_allows_rebuilding_a_plain_empty_index() {
     assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
 }
 
+fn corrupt_cached_fasta(cache: &Path) {
+    fs::write(cache.join("uniprot_sprot.fasta.gz"), "corrupt gzip").unwrap();
+    fs::write(cache.join("manifest.tsv"), "old manifest").unwrap();
+    fs::write(cache.join("gzip-verified-v1"), "old stamp").unwrap();
+}
+
+#[test]
+fn diamond_cache_corrupt_fasta_allows_missing_or_plain_empty_index() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    let repair = || {
+        corrupt_cached_fasta(cache);
+        let log = run(dir, &[ENSURE_MIRROR], true);
+        assert!(
+            log.contains("downloading again") && log.contains("downloaded=true"),
+            "{log}"
+        );
+        assert_eq!(read(cache, "uniprot_sprot.fasta.gz"), PROTEINS);
+        assert!(read(cache, "manifest.tsv").contains("url\tmirror.gz\n"));
+        assert_ne!(read(cache, "gzip-verified-v1"), "old stamp");
+    };
+
+    repair();
+    assert_eq!(
+        index.symlink_metadata().unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
+    fs::write(&index, "").unwrap();
+    repair();
+    assert_eq!(fs::read(&index).unwrap(), b"");
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_corrupt_fasta_rejects_unsafe_indexes_before_download() {
+    use std::os::unix::fs::{symlink, FileTypeExt};
+
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    let partial = cache.join(".uniprot_sprot.fasta.gz.part");
+    let checkpoint = partial.with_extension("part.resume");
+    corrupt_cached_fasta(cache);
+    fs::write(&partial, "prefix").unwrap();
+    fs::write(&checkpoint, "checkpoint").unwrap();
+    executable(&dir.join("transport"), "echo called > called");
+    executable(&dir.join("tool"), "echo called > called");
+
+    let reject = |detail: &str| {
+        for command in [
+            ENSURE_MIRROR,
+            "db ensure swissprot --db-dir db --diamond-db --diamond-bin ./tool",
+        ] {
+            let err = run(dir, &[command], false);
+            assert!(
+                err.contains("invalid cached Swiss-Prot gzip FASTA")
+                    && err.contains("invalid gzip header")
+                    && err.contains("uniprot_sprot.fasta.gz")
+                    && err.contains("uniprot_sprot.dmnd")
+                    && err.contains("--db-dir")
+                    && err.contains(detail)
+                    && !err.contains("downloading again"),
+                "{err}"
+            );
+            assert!(!dir.join("called").exists());
+            assert_eq!(fs::read(&fasta).unwrap(), b"corrupt gzip");
+            assert_eq!(read(cache, "manifest.tsv"), "old manifest");
+            assert_eq!(read(cache, "gzip-verified-v1"), "old stamp");
+            assert_eq!(fs::read(&partial).unwrap(), b"prefix");
+            assert_eq!(fs::read(&checkpoint).unwrap(), b"checkpoint");
+        }
+    };
+
+    for target in ["missing.dmnd", "uniprot_sprot.dmnd"] {
+        symlink(target, &index).unwrap();
+        reject("failed to resolve DIAMOND index link");
+        assert_eq!(fs::read_link(&index).unwrap(), Path::new(target));
+        fs::remove_file(&index).unwrap();
+    }
+    let target = cache.join("shared.dmnd");
+    fs::write(&target, "").unwrap();
+    symlink(&target, &index).unwrap();
+    reject("non-empty regular file");
+    assert_eq!(fs::read(&target).unwrap(), b"");
+    fs::write(&target, "old index").unwrap();
+    reject("DIAMOND index");
+    assert_eq!(fs::read_link(&index).unwrap(), target);
+    fs::remove_file(&index).unwrap();
+    fs::rename(&target, &index).unwrap();
+    reject("DIAMOND index");
+    assert_eq!(fs::read(&index).unwrap(), b"old index");
+    fs::remove_file(&index).unwrap();
+
+    fs::create_dir(&index).unwrap();
+    reject("not a regular file");
+    fs::remove_dir(&index).unwrap();
+    let fifo = Command::new("mkfifo").arg(&index).status().unwrap();
+    assert!(fifo.success());
+    reject("not a regular file");
+    assert!(index.symlink_metadata().unwrap().file_type().is_fifo());
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_skips_repair_preflight_when_disabled_or_fasta_is_valid() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    let cache = index.parent().unwrap();
+    let fasta = cache.join("uniprot_sprot.fasta.gz");
+    std::os::unix::fs::symlink("uniprot_sprot.dmnd", &index).unwrap();
+    corrupt_cached_fasta(cache);
+    let err = run(dir, &[ENSURE_MIRROR, "--no-auto-download-db"], false);
+    assert!(
+        err.contains("invalid cached Swiss-Prot gzip FASTA")
+            && err.contains("invalid gzip header")
+            && !err.contains("dmnd"),
+        "{err}"
+    );
+    assert_eq!(fs::read(&fasta).unwrap(), b"corrupt gzip");
+    assert_eq!(read(cache, "manifest.tsv"), "old manifest");
+    assert_eq!(read(cache, "gzip-verified-v1"), "old stamp");
+
+    gzip(&fasta, PROTEINS.as_bytes());
+    assert!(run(dir, &[ENSURE_MIRROR], true).contains("downloaded=false"));
+    let err = run(dir, &[ENSURE_DIAMOND], false);
+    assert!(
+        err.contains("downloaded=false") && err.contains("failed to resolve DIAMOND index link"),
+        "{err}"
+    );
+}
+
 #[test]
 fn diamond_cache_rejects_directory_before_locking() {
     let (tmp, index) = diamond_cache_fixture();

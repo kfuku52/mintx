@@ -669,38 +669,28 @@ fn ensure_cached_fasta(
     }
     let downloaded = match http::regular_size(&paths.fasta_path)? {
         None => {
-            ensure!(
-                options.auto_download,
-                "Swiss-Prot FASTA is missing at {} and automatic DB download is disabled",
+            let missing = format!(
+                "Swiss-Prot FASTA is missing at {}",
                 paths.fasta_path.display()
             );
-            // Check even without --diamond-db because a later search could reuse the index.
-            let index = diamond_index(&paths.fasta_path);
-            let conflict = || {
-                format!(
-                    "Swiss-Prot FASTA is missing at {}. Use --db-dir with a fresh cache directory \
-                     to avoid pairing a new FASTA with DIAMOND index {}",
-                    paths.fasta_path.display(),
-                    index.display()
-                )
-            };
-            if diamond_index_ready(&index).with_context(conflict)? {
-                bail!(conflict());
-            }
+            ensure!(
+                options.auto_download,
+                "{missing} and automatic DB download is disabled"
+            );
+            check_fasta_install(&paths.fasta_path, &missing)?;
             true
         }
         Some(_) => match validate_gzip_nonempty(&paths.fasta_path) {
             Ok(()) => false,
             Err(error) => {
-                // A replacement FASTA might belong to a different DIAMOND index.
-                if !options.auto_download || diamond_index(&paths.fasta_path).try_exists()? {
-                    return Err(error).with_context(|| {
-                        format!(
-                            "invalid cached Swiss-Prot gzip FASTA {}",
-                            paths.fasta_path.display()
-                        )
-                    });
+                let invalid = format!(
+                    "invalid cached Swiss-Prot gzip FASTA {}",
+                    paths.fasta_path.display()
+                );
+                if !options.auto_download {
+                    return Err(error).context(invalid);
                 }
+                check_fasta_install(&paths.fasta_path, &format!("{invalid}: {error:#}"))?;
                 eprintln!("mintx: invalid cached Swiss-Prot FASTA, downloading again: {error:#}");
                 true
             }
@@ -1112,6 +1102,20 @@ struct DiamondDbBuild {
 
 fn diamond_index(fasta: &Path) -> PathBuf {
     fasta.with_file_name(format!("{SWISSPROT_DB_PREFIX_NAME}.dmnd"))
+}
+
+// Check even without --diamond-db because a later search could reuse the index.
+fn check_fasta_install(fasta: &Path, reason: &str) -> Result<()> {
+    let index = diamond_index(fasta);
+    let conflict = || format!("{reason}. Use --db-dir with a fresh cache directory");
+    if diamond_index_ready(&index).with_context(conflict)? {
+        bail!(
+            "{} to avoid pairing a new FASTA with DIAMOND index {}",
+            conflict(),
+            index.display()
+        );
+    }
+    Ok(())
 }
 
 // Only a missing entry or a plain empty file is safe to replace.
