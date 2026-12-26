@@ -230,6 +230,88 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                         [("eval", passing), ("report", passing)] if passing_only else ranked,
                     )
 
+    def test_index_rows_reports_empty_key_without_source_path(self) -> None:
+        with self.assertRaises(SystemExit) as error:
+            groups.index_rows([{"id": ""}], ["id"])
+        self.assertEqual(error.exception.code, "selected row missing key columns: id")
+
+    def test_matching_empty_pair_components_cannot_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text(
+                "compare_variant\tseed\ttag\tcount\n"
+                "base\t\tb\t4\n"
+                "guarded\t\tb\t5\n"
+            )
+            result = run_summary(
+                summary, out, "--pair-key", "tag", *COUNT_GATE, "--require-passing-group"
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, f"{summary}: baseline row missing key columns: seed\n")
+            self.assertFalse(out.exists())
+
+    def test_passing_only_checks_unmatched_groups_before_writing(self) -> None:
+        header = "compare_variant\tseed\ttag\tgroup\tcount\n"
+        cases = [
+            ("base\t1\t\tz\t0\n", "baseline", "tag"),
+            ("guarded\t\t\tz\t1\n", "candidate", "seed, tag"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "first.tsv", root / "second.tsv", root / "out.tsv"
+            first.write_text(header + "base\t1\tb\ta\t0\nguarded\t1\tb\ta\t1\n")
+            for invalid, side, missing in cases:
+                with self.subTest(side=side):
+                    second.write_text(header + invalid)
+                    out.write_bytes(b"keep")
+                    result = run_summary(
+                        first, out, "--summary", str(second),
+                        "--group-by", "group", "--pair-key", "tag",
+                        *COUNT_GATE, "--passing-only", "--require-passing-group",
+                    )
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(
+                        result.stderr, f"{second}: {side} row missing key columns: {missing}\n"
+                    )
+                    self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_pair_keys_use_exact_values_only_on_selected_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
+            summary.write_text(
+                "compare_variant\tseed\tgroup\tkeep\tside\tcount\n"
+                "base\t\t\tn\tb\t0\n"
+                "base\t\t\ty\tc\t0\n"
+                "guarded\t\t\ty\tb\t1\n"
+                "other\t\t\ty\tc\t1\n"
+                "base\t \t\ty\tb\t0\n"
+                "guarded\t \t\ty\tc\t1\n"
+                "base\t0\t\ty\tb\t0\n"
+                "guarded\t0\t\ty\tc\t2\n"
+                "base\t雪\t\ty\tb\t0\n"
+                "guarded\t雪\t\ty\tc\t3\n"
+                "base\tx\tunmatched\ty\tb\t0\n"
+                "guarded\t x\tunmatched\ty\tc\t4\n",
+                encoding="utf-8",
+            )
+            result = run_summary(
+                summary, out, "--group-by", "group", "--filter", "keep=y",
+                "--base-filter", "side=b", "--candidate-filter", "side=c",
+                *COUNT_GATE, "--require-passing-group",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            paired, unmatched = read_tsv(out)
+            self.assertEqual(paired["group"], "group=")
+            self.assertEqual(paired["paired_rows"], "3")
+            self.assertEqual(paired["candidate_sum"], "6")
+            self.assertEqual(paired["passes_requirement"], "true")
+            self.assertEqual(unmatched["paired_rows"], "0")
+            self.assertEqual(unmatched["missing_baseline_rows"], "1")
+            self.assertEqual(unmatched["missing_candidate_rows"], "1")
+            self.assertEqual(unmatched["passes_requirement"], "false")
+
     def test_duplicate_pair_diagnostic_follows_sorted_group_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.tsv"
