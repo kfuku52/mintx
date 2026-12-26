@@ -13,9 +13,9 @@ from itertools import zip_longest
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, write_report_tsv
+    from .mintx_metrics import _file_path, output_conflict, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, write_report_tsv
+    from mintx_metrics import _file_path, output_conflict, write_report_tsv
 
 
 PREFERRED_COLUMNS = [
@@ -189,7 +189,7 @@ def main() -> int:
             "Exponent overflow is rejected."
         ),
     )
-    parser.add_argument("--out", required=True)
+    parser.add_argument("--out", required=True, type=_file_path)
     parser.add_argument(
         "--aggregate",
         nargs=3,
@@ -219,7 +219,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    out = Path(args.out)
+    out = args.out
     inputs = (
         Path(path)
         for _, metadata, summary, *_ in args.aggregate + args.single

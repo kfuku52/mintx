@@ -13,6 +13,7 @@ from pathlib import Path
 
 if __package__:
     from .mintx_metrics import (
+        _file_path,
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
@@ -22,6 +23,7 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        _file_path,
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
@@ -110,7 +112,7 @@ def main() -> int:
             "columns or the first two columns. Duplicate metric names in a report are rejected."
         ),
     )
-    parser.add_argument("--out", "-o", type=Path, help="write comparison TSV here; stdout when omitted")
+    parser.add_argument("--out", "-o", type=_file_path, help="write comparison TSV here; stdout when omitted")
     parser.add_argument(
         "--principal-file",
         action="append",

@@ -14,6 +14,7 @@ from typing import Union
 
 if __package__:
     from .mintx_metrics import (
+        _file_path,
         expand_pattern,
         format_threshold,
         output_conflict,
@@ -24,6 +25,7 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        _file_path,
         expand_pattern,
         format_threshold,
         output_conflict,
@@ -407,7 +409,7 @@ def main() -> int:
         default=1e-12,
         help="finite nonnegative gate tolerance (default: %(default)s)",
     )
-    parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
+    parser.add_argument("--out", "-o", type=_file_path, help="write TSV here; stdout when omitted")
     args = parser.parse_args(normalize_tolerance_args(sys.argv[1:]))
 
     required_aggregate_eval_sum_delta = parse_delta_requirements(

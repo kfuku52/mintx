@@ -186,7 +186,7 @@ def main() -> int:
             "Each physical file counts once, using its first supplied path."
         ),
     )
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=mintx_metrics._file_path)
     parser.add_argument(
         "--baseline-variant",
         default="default",

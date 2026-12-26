@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 import argparse
 import math
-import os
-from pathlib import Path
 
 if __package__:
     from . import mintx_metrics
@@ -103,13 +101,6 @@ def render_markdown(rows, paths=None):
     return "\n".join(lines)
 
 
-def _file_path(value):
-    # Path would silently turn "report/" or "report/." into "report".
-    if os.path.basename(value) in ("", ".", "..") or "\0" in value:
-        raise argparse.ArgumentTypeError(f"expected a file path, got {value!r}")
-    return Path(value)
-
-
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Render numbered cycle aggregate TSV rows as a Markdown comparison table."
@@ -117,7 +108,7 @@ def parse_args():
     parser.add_argument(
         "aggregates",
         nargs="+",
-        type=_file_path,
+        type=mintx_metrics._file_path,
         help=(
             "aggregate_comparison.tsv files in report order. Validate the entire TSV "
             "but render only the first data row of each file."
@@ -125,7 +116,7 @@ def parse_args():
     )
     parser.add_argument(
         "--out",
-        type=_file_path,
+        type=mintx_metrics._file_path,
         help="optional output path; defaults to stdout",
     )
     parser.add_argument(

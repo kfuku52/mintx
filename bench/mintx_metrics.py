@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import os
 import re
@@ -47,6 +48,13 @@ def expand_pattern(pattern: str, seed: str) -> Path:
             f"invalid pattern {pattern!r}. Use {{seed}} for the seed string and double literal braces."
         ) from exc
     return Path(expanded)
+
+
+def _file_path(value: str) -> Path:
+    # Path would silently turn "report/" or "report/." into "report".
+    if os.path.basename(value) in ("", ".", "..") or "\0" in value:
+        raise argparse.ArgumentTypeError(f"expected a file path, got {value!r}")
+    return Path(value)
 
 
 def output_conflict(
