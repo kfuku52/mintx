@@ -72,17 +72,26 @@ def main() -> int:
         dest="baseline_cycle_label",
         help=argparse.SUPPRESS,
     )
+    selection_help = "Repeat for multiple values. Exact duplicates are ignored, preserving first-seen order."
     parser.add_argument(
         "--tool-label",
         action="append",
         default=[],
-        help="exact tool_label to include; default includes labels present in current",
+        help=(
+            f"Exact tool_label to include. {selection_help} "
+            "Defaults to sorted labels in the current snapshot."
+        ),
     )
     parser.add_argument(
         "--metric",
         action="append",
         default=[],
-        help="metric to compare; default uses a compact recall/resource set when present",
+        help=(
+            f"Metric to compare. {selection_help} "
+            "Metrics such as groups and label are rejected because their columns "
+            "conflict with built-in fields. "
+            "Defaults to a compact set of recall and resource metrics when present."
+        ),
     )
     args = parser.parse_args()
 
@@ -109,6 +118,13 @@ def main() -> int:
     require_labels(snapshots_by_label, [current_label, previous_label, baseline_cycle_label])
 
     metrics = selected_metrics(snapshots, args.metric)
+    for metric in metrics:
+        conflicts = [field for field in metric_fields(metric) if field in BASE_FIELDS]
+        if conflicts:
+            raise SystemExit(
+                f"--metric {metric!r} conflicts with built-in fields: {', '.join(conflicts)}"
+            )
+
     rows = comparison_rows(
         snapshots_by_label,
         current_label,
@@ -184,7 +200,7 @@ def require_labels(snapshots_by_label: dict[str, Snapshot], labels: list[str]) -
 
 def selected_metrics(snapshots: list[Snapshot], requested: list[str]) -> list[str]:
     if requested:
-        return requested
+        return list(dict.fromkeys(requested))
     return [
         metric
         for metric in DEFAULT_METRICS
@@ -205,7 +221,7 @@ def comparison_rows(
     requested_tool_labels: list[str],
 ) -> list[dict[str, str]]:
     current = snapshots_by_label[current_label]
-    tool_labels = requested_tool_labels or sorted(current.by_tool)
+    tool_labels = list(dict.fromkeys(requested_tool_labels)) or sorted(current.by_tool)
     out = []
     for label in tool_labels:
         row: dict[str, str] = {
@@ -368,26 +384,26 @@ def format_ratio(current: float | None, baseline: float | None) -> str:
     return format_number(current / baseline)
 
 
+def metric_fields(metric: str) -> list[str]:
+    return [
+        f"current_{metric}",
+        f"previous_{metric}",
+        f"delta_vs_previous_{metric}",
+        f"ratio_vs_previous_{metric}",
+        f"baseline_cycle_{metric}",
+        f"delta_vs_baseline_cycle_{metric}",
+        f"ratio_vs_baseline_cycle_{metric}",
+    ]
+
+
 def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    metric_fields = []
-    for metric in metrics:
-        metric_fields.extend(
-            [
-                f"current_{metric}",
-                f"previous_{metric}",
-                f"delta_vs_previous_{metric}",
-                f"ratio_vs_previous_{metric}",
-                f"baseline_cycle_{metric}",
-                f"delta_vs_baseline_cycle_{metric}",
-                f"ratio_vs_baseline_cycle_{metric}",
-            ]
-        )
+    fields = [field for metric in metrics for field in metric_fields(metric)]
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(
             handle,
             delimiter="\t",
-            fieldnames=BASE_FIELDS + metric_fields,
+            fieldnames=BASE_FIELDS + fields,
             extrasaction="ignore",
         )
         writer.writeheader()

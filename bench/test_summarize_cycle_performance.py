@@ -91,9 +91,64 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             self.assertFalse(out.exists())
             self.assertFalse(md.exists())
 
-    def test_snapshot_help_mentions_unique_labels(self) -> None:
+    def test_rejects_metrics_that_overwrite_cycle_fields_before_writing(self) -> None:
+        for metric in ("groups", "label"):
+            with self.subTest(metric=metric), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "snapshot.tsv"
+                source.write_text("tool\tseconds\tgroups\tlabel\nA\t1\t42\t99\n")
+                out = root / "report.tsv"
+                md = root / "report.md"
+                out.write_bytes(b"old TSV")
+                md.write_bytes(b"old Markdown")
+
+                self.assert_rejected(
+                    "--snapshot", f"only={source}", "--out", str(out), "--markdown-out", str(md),
+                    "--metric", "seconds", "--metric", metric,
+                    error=f"--metric {metric!r} conflicts with built-in fields: current_{metric}",
+                )
+                self.assertEqual(out.read_bytes(), b"old TSV")
+                self.assertEqual(md.read_bytes(), b"old Markdown")
+
+    def test_repeated_selections_keep_first_seen_order_and_case(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "snapshot.tsv"
+            source.write_text("tool\tseconds\tSeconds\nA\t1\t10\na\t2\t20\n")
+            out = root / "report.tsv"
+            md = root / "report.md"
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT),
+                    "--snapshot", f"only={source}", "--out", str(out), "--markdown-out", str(md),
+                    "--metric", "seconds", "--metric", "Seconds", "--metric", "seconds",
+                    "--tool-label", "a", "--tool-label", "A", "--tool-label", "a",
+                ],
+                check=True,
+            )
+
+            with out.open(newline="") as handle:
+                header, *rows = csv.reader(handle, delimiter="\t")
+            self.assertEqual(len(header), len(set(header)))
+            self.assertLess(header.index("current_seconds"), header.index("current_Seconds"))
+            self.assertEqual([row[0] for row in rows], ["a", "A"])
+            self.assertEqual(
+                md.read_text().splitlines()[2:],
+                [
+                    "| a | seconds | 2s |  | 2s |  | 0 |",
+                    "| a | Seconds | 20 |  | 20 |  | 0 |",
+                    "| A | seconds | 1s |  | 1s |  | 0 |",
+                    "| A | Seconds | 10 |  | 10 |  | 0 |",
+                ],
+            )
+
+    def test_help_describes_snapshot_and_selection_rules(self) -> None:
         help_text = subprocess.check_output([sys.executable, str(SCRIPT), "--help"], text=True)
-        self.assertIn("labels must be unique", " ".join(help_text.lower().split()))
+        help_text = " ".join(help_text.lower().split()).replace("- ", "-")
+        self.assertIn("labels must be unique", help_text)
+        self.assertEqual(help_text.count("first-seen order"), 2)
+        self.assertEqual(help_text.count("exact duplicates are ignored"), 2)
+        self.assertIn("built-in fields", help_text)
 
     def test_distinct_labels_can_share_a_snapshot_and_use_ten_cycle_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
