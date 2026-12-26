@@ -47,6 +47,89 @@ class StagedOutputTests(unittest.TestCase):
         self.assertEqual(self.destination.stat().st_mode, self.target.stat().st_mode)
         self.assertCountEqual(self.root.iterdir(), [self.destination, self.target])
 
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_replacement_intersects_modes_without_changing_old_peer(self) -> None:
+        for old, written, expected in (
+            (0o600, 0o644, 0o600),
+            (0o640, 0o644, 0o640),
+            (0o1750, 0o674, 0o650),
+        ):
+            with self.subTest(old=oct(old), written=oct(written)):
+                destination = self.root / f"result-{old:o}"
+                os.link(self.target, destination)
+                destination.chmod(old)
+                with staged_output(destination) as staged:
+                    staged.write_bytes(b"new")
+                    staged.chmod(written)
+                    inode = staged.stat()
+                self.assertTrue(os.path.samestat(inode, destination.stat()))
+                self.assertEqual(destination.stat().st_mode & 0o7777, expected)
+                self.assertEqual(destination.read_bytes(), b"new")
+                self.assertEqual(self.target.stat().st_mode & 0o7777, old)
+                self.assertEqual(self.target.read_bytes(), b"keep")
+                self.assertFalse(staged.parent.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_new_equal_and_stricter_modes_need_no_chmod(self) -> None:
+        with patch.object(os, "fchmod") as chmod:
+            for old in (None, 0o600, 0o644):
+                with self.subTest(old=old):
+                    if old is not None:
+                        self.destination.chmod(old)
+                    with staged_output(self.destination) as staged:
+                        staged.write_bytes(b"new")
+                        staged.chmod(0o600)
+                    self.assertEqual(self.destination.stat().st_mode & 0o7777, 0o600)
+            chmod.assert_not_called()
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_failed_restriction_closes_descriptor_and_preserves_original(self) -> None:
+        self.destination.write_bytes(b"old")
+        self.destination.chmod(0o600)
+        before = self.destination.stat()
+        with patch.object(os, "fchmod", side_effect=PermissionError("denied")) as chmod:
+            with self.assertRaisesRegex(PermissionError, "denied"):
+                with staged_output(self.destination) as staged:
+                    staged.write_bytes(b"new")
+                    staged.chmod(0o644)
+        with self.assertRaises(OSError):
+            os.fstat(chmod.call_args.args[0])
+        self.assertEqual(self.destination.stat(), before)
+        self.assertEqual(self.destination.read_bytes(), b"old")
+        self.assertFalse(staged.parent.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_restriction_rejects_linked_or_mismatched_stage(self) -> None:
+        self.destination.write_bytes(b"old")
+        self.destination.chmod(0o600)
+        self.target.chmod(0o644)
+        real_open = os.open
+
+        def open_file(path, flags, *args, **kwargs):
+            if path == staged:
+                self.assertTrue(flags & os.O_NOFOLLOW)
+                self.assertTrue(flags & os.O_NONBLOCK)
+                if kind == "different inode":
+                    path = self.target
+            return real_open(path, flags, *args, **kwargs)
+
+        for kind in ("symlink", "hard link", "different inode"):
+            with self.subTest(kind=kind), patch.object(os, "fchmod") as chmod:
+                with self.assertRaises(SystemExit), patch.object(os, "open", open_file):
+                    with staged_output(self.destination) as staged:
+                        if kind == "symlink":
+                            staged.symlink_to(self.target)
+                        elif kind == "hard link":
+                            os.link(self.target, staged)
+                        else:
+                            staged.write_bytes(b"new")
+                            staged.chmod(0o644)
+                chmod.assert_not_called()
+                self.assertEqual(self.target.stat().st_mode & 0o777, 0o644)
+                self.assertEqual(self.target.read_bytes(), b"keep")
+                self.assertEqual(self.destination.read_bytes(), b"old")
+                self.assertFalse(staged.parent.exists())
+
     def test_only_one_writer_can_create_a_missing_destination(self) -> None:
         writers = 8
         ready = Barrier(writers, timeout=10)
