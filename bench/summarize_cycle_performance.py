@@ -66,7 +66,11 @@ def main() -> int:
         help=(
             "cycle snapshot in LABEL=PATH form. Labels must be unique. "
             "PATH may be a leaderboard.tsv, "
-            "panel_summary.tsv, compare summary.tsv, or similar TSV."
+            "panel_summary.tsv, compare summary.tsv, or similar TSV. "
+            "Every snapshot, even if unused, must have a tool or tool_label header. "
+            "Each row uses tool_label if nonempty, otherwise tool. "
+            "Within a snapshot, each label may have at most one distinct nonempty tool name. "
+            "Tool labels and names are case-sensitive and matched exactly."
         ),
     )
     parser.add_argument("--out", type=Path, required=True)
@@ -94,8 +98,9 @@ def main() -> int:
         action="append",
         default=[],
         help=(
-            f"Exact tool_label to include. {selection_help} "
-            "Defaults to sorted labels in the current snapshot."
+            f"Exact effective tool label to include. {selection_help} "
+            "Defaults to sorted nonempty labels in the current snapshot. "
+            "An explicit empty label includes metrics without a group summary."
         ),
     )
     parser.add_argument(
@@ -175,9 +180,16 @@ def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
     return label, Path(raw_path)
 
 
+def _diagnostic_path(path: str | Path) -> str:
+    name = str(path)
+    return name if name.isprintable() else repr(name)
+
+
 def read_snapshot(spec: str | tuple[str, Path]) -> Snapshot:
     label, path = parse_snapshot_spec(spec) if isinstance(spec, str) else spec
-    _, rows = mintx_metrics.read_wide_tsv(path)
+    headers, rows = mintx_metrics.read_wide_tsv(path)
+    if "tool" not in headers and "tool_label" not in headers:
+        raise SystemExit(f"{_diagnostic_path(path)}: missing tool or tool_label header")
     return Snapshot(label, path, rows)
 
 
@@ -200,9 +212,15 @@ def _summarize_groups(
         # An explicitly requested empty label has metrics but no summary.
         if not label:
             continue
+        tools = sorted({row["tool"] for row in tool_rows if row.get("tool")})
+        if len(tools) > 1:
+            names = ", ".join(map(repr, tools))
+            raise SystemExit(
+                f"{_diagnostic_path(source_path)}: tool_label {label!r} has conflicting tools: {names}"
+            )
         summary: dict[str, object] = {
             "tool_label": label,
-            "tool": first_nonempty(tool_rows, "tool"),
+            "tool": tools[0] if tools else "",
             "groups": len(tool_rows),
             "source_paths": sorted(
                 {
