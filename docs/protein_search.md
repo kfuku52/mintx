@@ -20,6 +20,8 @@ Secrets in paths remain visible. Reusing a cache leaves its existing manifest un
 
 ## Evidence fields
 
+MinTx checks that each staged DIAMOND output, including intermediate `blastp` hits, is a regular file before opening it. Empty files are valid for searches with no hits. MinTx rejects staged symlinks and named pipes. After DIAMOND finishes, MinTx rechecks all evidence and summary destinations before publishing any of them.
+
 Both alignment methods report up to five subjects per transcript at E ≤ `1e-5`. The [MinTx wrapper](../src/swissprot.rs) requests `--max-target-seqs 5` from DIAMOND. Native search keeps the best alignment per subject ID and ranks subjects by decreasing bit score, breaking ties by ID.
 
 Use plain TSV for `--annotation-out` or `--evidence-out`. There is no header and queries without hits have no rows. Each row has 14 fields in this order.

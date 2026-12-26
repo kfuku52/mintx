@@ -9,7 +9,8 @@ use anyhow::{ensure, Context, Result};
 use mintx_v3::genetic_code::GeneticCode;
 
 use super::{
-    diamond_line_context, for_each_fasta_record, parse_diamond_scores, translated_frame, FRAMES,
+    diamond_line_context, for_each_fasta_record, open_staged_evidence, parse_diamond_scores,
+    translated_frame, FRAMES,
 };
 
 pub(super) fn search(
@@ -55,8 +56,7 @@ pub(super) fn search(
     let mut output = tempfile::NamedTempFile::new_in(parent)?;
     if has_frames {
         blastp(&proteins, &hits)?;
-        let file =
-            File::open(&hits).with_context(|| format!("failed to open {}", hits.display()))?;
+        let file = open_staged_evidence(&hits)?;
         let mut writer = BufWriter::new(output.as_file_mut());
         restore(&hits, BufReader::new(file), &mut writer)?;
         writer.flush()?;

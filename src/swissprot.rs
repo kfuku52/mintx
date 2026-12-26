@@ -853,28 +853,27 @@ pub fn annotate_output_with_swissprot(
                 .unwrap_or_else(|| sidecar_path(path, "swissprot.tsv")),
         });
     }
-    let candidates = &annotations[1..];
+    let destinations: Vec<_> = annotations
+        .iter()
+        .map(|input| input.evidence_path.clone())
+        .collect();
     let summary_path = options.candidate_summary_out.take().or_else(|| {
-        (!candidates.is_empty()).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
+        (annotations.len() > 1).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
     });
     let mut outputs = vec![
-        (
-            "Swiss-Prot evidence",
-            Some(annotations[0].evidence_path.as_path()),
-        ),
+        ("Swiss-Prot evidence", Some(destinations[0].as_path())),
         ("candidate summary", summary_path.as_deref()),
     ];
-    outputs.extend(candidates.iter().map(|candidate| {
-        (
-            "candidate evidence",
-            Some(candidate.evidence_path.as_path()),
-        )
-    }));
+    outputs.extend(
+        destinations[1..]
+            .iter()
+            .map(|path| ("candidate evidence", Some(path.as_path()))),
+    );
     options.validate_paths(mode, &inputs, &outputs)?;
-    let resource = ensure_swissprot(options.ensure)?;
+    let resource = ensure_swissprot(options.ensure.clone())?;
     // A search can leave a partial TSV or exit successfully without producing
     // a file. Start with absent paths and publish only after parsing the hits.
-    let mut destinations = Vec::new();
+    let mut staging_dirs = Vec::new();
     for input in &mut annotations {
         let parent = input
             .evidence_path
@@ -883,11 +882,8 @@ pub fn annotate_output_with_swissprot(
             .unwrap_or(Path::new("."));
         create_dir_all(parent)?;
         let staging = tempfile::tempdir_in(parent)?;
-        let path = std::mem::replace(
-            &mut input.evidence_path,
-            staging.path().join("evidence.tsv"),
-        );
-        destinations.push((staging, path));
+        input.evidence_path = staging.path().join("evidence.tsv");
+        staging_dirs.push(staging);
     }
     if mode == SwissProtGuideMode::Native {
         native::search(
@@ -921,6 +917,9 @@ pub fn annotate_output_with_swissprot(
                 options.genetic_code,
             )?;
         }
+        // DIAMOND may have changed any destination. Check the whole set before
+        // publishing even the candidate summary.
+        options.validate_paths(mode, &inputs, &outputs)?;
     }
 
     // Validate the primary evidence even when no candidate summary was requested.
@@ -932,7 +931,7 @@ pub fn annotate_output_with_swissprot(
     let candidates = &annotations[1..];
     let candidate_summary = summary_path
         .map(|path| {
-            let final_paths = destinations[1..].iter().map(|(_, path)| path.as_path());
+            let final_paths = destinations[1..].iter().map(PathBuf::as_path);
             write_candidate_summary(
                 &path,
                 candidates.iter().zip(final_paths),
@@ -940,7 +939,7 @@ pub fn annotate_output_with_swissprot(
             )
         })
         .transpose()?;
-    for (input, (_staging, path)) in annotations.iter().zip(destinations).rev() {
+    for (input, path) in annotations.iter().zip(destinations).rev() {
         rename(&input.evidence_path, &path)
             .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
     }
@@ -2394,9 +2393,18 @@ fn diamond_line_context(path: &Path, line_idx: usize) -> String {
     )
 }
 
+fn open_staged_evidence(path: &Path) -> Result<File> {
+    let context = || format!("failed to open {}", path.display());
+    ensure!(
+        symlink_metadata(path).with_context(context)?.is_file(),
+        "staged evidence {} is not a regular file",
+        path.display()
+    );
+    File::open(path).with_context(context)
+}
+
 fn read_diamond_hits(path: &Path) -> Result<HashMap<String, Vec<DiamondHit>>> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let reader = BufReader::new(file);
+    let reader = BufReader::new(open_staged_evidence(path)?);
     let mut hits: HashMap<String, Vec<DiamondHit>> = HashMap::new();
     for (line_idx, line) in reader.lines().enumerate() {
         let line = line.with_context(|| format!("failed to read {}", path.display()))?;

@@ -15,15 +15,19 @@ const NATIVE: &str = "--annotation-out results/hits.tsv --annotation-mode native
                       --no-auto-download-db --genetic-code 6";
 const LOCAL: &str = "--swissprot-fasta proteins.fa.gz";
 
-fn run(dir: &Path, args: &[&str], ok: bool) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+fn cli(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mintx"));
+    command
         .current_dir(dir)
         .env("PATH", "")
         .env("MINTX_DB_DIR", dir.join("default-db"))
         .env("MINTX_CURL", dir.join("transport"))
-        .args(args.iter().flat_map(|s| s.split_ascii_whitespace()))
-        .output()
-        .unwrap();
+        .args(args.iter().flat_map(|s| s.split_ascii_whitespace()));
+    command
+}
+
+fn run(dir: &Path, args: &[&str], ok: bool) -> String {
+    let out = cli(dir, args).output().unwrap();
     let err = String::from_utf8(out.stderr).unwrap();
     assert_eq!(out.status.success(), ok, "{args:?}\n{err}");
     err
@@ -1136,15 +1140,18 @@ fn diamond_cache_publishes_only_nonempty_regular_makedb_output() {
 
 #[cfg(unix)]
 fn diamond_rows_fixture() -> tempfile::TempDir {
+    diamond_fixture(r#"/bin/cat "$query.tsv" > "$out""#)
+}
+
+#[cfg(unix)]
+fn diamond_fixture(write_output: &str) -> tempfile::TempDir {
     let tmp = fixture();
     let dir = tmp.path();
     fs::write(dir.join("uniprot_sprot.dmnd"), "index").unwrap();
     for query in ["primary.fa", "alt.fa"] {
         fs::write(dir.join(query), format!(">q\n{CODING}\n")).unwrap();
     }
-    executable(
-        &dir.join("tool"),
-        r#"
+    let script = r#"
         mode=$1
         while [ "$#" -gt 0 ]; do
             case "$1" in
@@ -1158,15 +1165,118 @@ fn diamond_rows_fixture() -> tempfile::TempDir {
             exit 1
         fi
         if [ "$mode" = blastp ]; then query=blastp; fi
-        /bin/cat "$query.tsv" > "$out"
-    "#,
-    );
+    "#;
+    executable(&dir.join("tool"), &format!("{script}\n{write_output}"));
     tmp
 }
 
 #[cfg(unix)]
 const DIAMOND_QUERY: &str = "swissprot annotate --query primary.fa --diamond-bin ./tool \
                              --no-auto-download-db --evidence-out hits";
+
+#[cfg(unix)]
+const DIAMOND_CANDIDATES: [&str; 3] = [
+    DIAMOND_QUERY,
+    LOCAL,
+    "--genetic-code 6 --candidate-fasta alt=alt.fa --candidate-summary summary.tsv",
+];
+
+#[cfg(unix)]
+fn assert_diamond_rejected(dir: &Path, message: &str, changed_by_tool: Option<&str>) {
+    use std::time::{Duration, Instant};
+
+    let outputs = ["hits", "alt.fa.swissprot.tsv", "summary.tsv"];
+    for name in outputs {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    // A regression that opens the FIFO would otherwise wait forever for a writer.
+    let mut child = cli(dir, &DIAMOND_CANDIDATES)
+        .env("TMPDIR", dir)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("swissprot annotate hung waiting for evidence");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success() && err.contains(message), "{err}");
+    for name in outputs {
+        if Some(name) != changed_by_tool {
+            assert!(dir.join(name).symlink_metadata().unwrap().is_file());
+            assert_eq!(read(dir, name), name);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_rejects_nonregular_or_missing_staged_evidence() {
+    for query in ["primary.fa", "alt.fa", "blastp"] {
+        for (action, message) in [
+            (r#"/bin/ln -s "$PWD/empty" "$out""#, "not a regular file"),
+            (r#"/usr/bin/mkfifo "$out""#, "not a regular file"),
+            (":", "failed to open"),
+        ] {
+            let tmp = diamond_fixture(&format!(
+                r#"if [ "$query" = {query} ]; then {action}; else : > "$out"; fi"#
+            ));
+            let dir = tmp.path();
+            fs::write(dir.join("empty"), "").unwrap();
+            if query == "blastp" {
+                fs::write(dir.join("blastp.tsv"), "").unwrap();
+            }
+            assert_diamond_rejected(dir, message, None);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_rechecks_destinations_before_publishing_any_output() {
+    use std::os::unix::fs::FileTypeExt;
+
+    for changed in ["hits", "alt.fa.swissprot.tsv", "summary.tsv"] {
+        let tmp = diamond_fixture(&format!(
+            r#": > "$out"
+            if [ "$query" = alt.fa ]; then
+                /bin/mv {changed} saved
+                /usr/bin/mkfifo {changed}
+            fi"#
+        ));
+        let dir = tmp.path();
+        assert_diamond_rejected(dir, "not a regular file", Some(changed));
+        let entry = dir.join(changed).symlink_metadata().unwrap();
+        assert!(entry.file_type().is_fifo());
+        assert_eq!(read(dir, "saved"), changed);
+    }
+
+    let tmp = diamond_fixture(r#": > "$out"; /bin/ln -sf primary.fa summary.tsv"#);
+    assert_diamond_rejected(tmp.path(), "aliases query FASTA", Some("summary.tsv"));
+    assert!(tmp.path().join("summary.tsv").is_symlink());
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_accepts_empty_evidence_and_replaces_only_the_destination_link() {
+    let tmp = diamond_fixture(r#": > "$out""#);
+    let dir = tmp.path();
+    fs::write(dir.join("target"), "previous").unwrap();
+    std::os::unix::fs::symlink("target", dir.join("hits")).unwrap();
+    run(dir, &DIAMOND_CANDIDATES, true);
+    for name in ["hits", "alt.fa.swissprot.tsv"] {
+        let meta = dir.join(name).symlink_metadata().unwrap();
+        assert!(meta.is_file() && meta.len() == 0);
+    }
+    assert_eq!(read(dir, "target"), "previous");
+    assert!(read(dir, "summary.tsv").ends_with("\tno_hit\n"));
+}
 
 #[cfg(unix)]
 #[test]
