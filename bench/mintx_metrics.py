@@ -114,6 +114,7 @@ def print_output_path(path: Path) -> None:
 
 
 ReportDestination = tuple[Path, Optional[tuple[int, ...]]]
+OutputSnapshots = dict[tuple[str, Path], ReportDestination]
 
 
 def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
@@ -152,43 +153,73 @@ def preflight_report(
     """
     if out is None:
         return None, None
-    # On Python 3.11, resolve() raises RuntimeError for symlink loops.
-    try:
-        resolved = out.resolve()
-        info = _stat_if_present(resolved)
-    except (OSError, RuntimeError) as exc:
-        return None, f"{output_flag} {out}: {exc}"
-    out_exists = info is not None
-    destination = (resolved, _report_file_state(info) if info is not None else None)
-    # Even an existing destination can require mkdir before a ".." component.
-    may_create = protect_missing and (not out_exists or ".." in out.parts)
-    out_required = None
+    key = output_flag, out
+    destinations, conflict = _preflight_reports([key], inputs, protect_missing=protect_missing)
+    return destinations.get(key), conflict
+
+
+def _preflight_reports(
+    outputs: list[tuple[str, Path]], inputs: Iterable[Path], *, protect_missing: bool = False
+) -> tuple[OutputSnapshots, str | None]:
+    """Snapshot all outputs first, then check inputs once in output priority order."""
+    destinations = {}
+    active = []
+    pending = None
+    for flag, out in outputs:
+        try:
+            resolved = out.resolve()
+            info = _stat_if_present(resolved)
+        except (OSError, RuntimeError) as exc:
+            # A conflict with an earlier output still takes precedence.
+            pending = f"{flag} {out}: {exc}"
+            break
+        destinations[flag, out] = (resolved, _report_file_state(info) if info is not None else None)
+        active.append((flag, out, resolved, info))
+    if not active:
+        return {}, pending
+
+    required = {}
     for source in inputs:
         try:
             # A missing component before ".." can hide an existing hard link.
             target = source.resolve()
-            conflict = resolved == target
-            if not conflict and info is not None:
-                source_info = _stat_if_present(target)
-                conflict = source_info is not None and os.path.samestat(info, source_info)
-            # The original spelling still matters for required directories.
-            check_directories = may_create and not conflict and not source.exists()
         except (OSError, RuntimeError) as exc:
-            return None, f"{source}: {exc}"
+            return {}, f"{source}: {exc}"
 
-        if check_directories:
-            # Neither file may occupy a directory needed by the other.
+        source_info = None
+        source_checked = False
+        for index, (flag, out, resolved, info) in enumerate(active):
+            context: Path | str = source
+            conflict = resolved == target
             try:
-                if out_required is None:
-                    out_required = _required_paths(out, resolved)
-                conflict = _matches_required_path(target, out_required)
-                if not conflict and not out_exists:
-                    conflict = _matches_required_path(resolved, _required_paths(source, target))
+                if not conflict and info is not None:
+                    if not source_checked:
+                        source_info = _stat_if_present(target)
+                        source_checked = True
+                    conflict = source_info is not None and os.path.samestat(info, source_info)
+                # Even an existing output can require mkdir before a ".." component.
+                may_create = protect_missing and (info is None or ".." in out.parts)
+                if may_create and not conflict and not source.exists():
+                    # Neither file may occupy a directory needed by the other.
+                    context = f"{flag} {out} checking input file {source}"
+                    if out not in required:
+                        required[out] = _required_paths(out, resolved)
+                    conflict = _matches_required_path(target, required[out])
+                    if not conflict and info is None:
+                        conflict = _matches_required_path(resolved, _required_paths(source, target))
+                if not conflict:
+                    continue
+                pending = f"{flag} {out} conflicts with input file {source}"
             except (OSError, RuntimeError) as exc:
-                return None, f"{output_flag} {out} checking input file {source}: {exc}"
-        if conflict:
-            return None, f"{output_flag} {out} conflicts with input file {source}"
-    return destination, None
+                pending = f"{context}: {exc}"
+
+            # Only conflicts with earlier outputs can take precedence now.
+            if index == 0:
+                return {}, pending
+            active = active[:index]
+            break
+
+    return ({} if pending else destinations), pending
 
 
 def same_output_path(left: Path, right: Path) -> bool:
@@ -264,9 +295,6 @@ def check_output_path(flag: str, path: Path) -> None:
         break
 
 
-OutputSnapshots = dict[tuple[str, Path], ReportDestination]
-
-
 def preflight_outputs(
     first: tuple[str, Path],
     second: tuple[str, Path | None],
@@ -279,11 +307,20 @@ def preflight_outputs(
     if other is not None:
         outputs.append((second_flag, other))
 
+    destinations, conflict = _preflight_reports(outputs, inputs)
+    if conflict:
+        raise SystemExit(conflict)
+
     try:
+        # A changed path can itself look like an alias of the other report.
+        # Check it before comparing outputs, but defer file-type validation.
         for flag, path in outputs:
-            conflict = output_conflict(path, inputs, output_flag=flag)
+            current, conflict = preflight_report(path, (), output_flag=flag)
             if conflict:
                 raise SystemExit(conflict)
+            if current != destinations[flag, path]:
+                raise SystemExit(f"{flag} {path}: destination changed while checking inputs")
+
         if other is not None and (
             output_conflict(other, [out])
             or output_needs_path(other, out)
@@ -291,9 +328,8 @@ def preflight_outputs(
         ):
             raise SystemExit(f"{second_flag} {other} conflicts with {first_flag} {out}")
 
-        destinations = {}
         for flag, path in outputs:
-            destinations[flag, path] = _report_destination(path, flag)
+            check_output_path(flag, path)
         return destinations
     except (OSError, RuntimeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else str(exc)
