@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import math
 import sys
 from collections.abc import Iterable, Iterator
@@ -12,9 +11,23 @@ from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv, read_wide_tsv, write_report_tsv
+    from .mintx_metrics import (
+        expand_pattern,
+        output_conflict,
+        read_metric_tsv,
+        read_wide_tsv,
+        write_lf_tsv,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv, read_wide_tsv, write_report_tsv
+    from mintx_metrics import (
+        expand_pattern,
+        output_conflict,
+        read_metric_tsv,
+        read_wide_tsv,
+        write_lf_tsv,
+        write_report_tsv,
+    )
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -1958,9 +1971,7 @@ def make_row(
 
 def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
     if path is None:
-        writer = csv.DictWriter(sys.stdout, delimiter="\t", fieldnames=FIELDNAMES, lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+        write_lf_tsv(sys.stdout, FIELDNAMES, rows)
         return
     write_report_tsv(path, FIELDNAMES, rows)
     print(path)

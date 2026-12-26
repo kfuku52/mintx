@@ -10,6 +10,7 @@ import tempfile
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
+from typing import TextIO
 
 
 def expand_pattern(pattern: str, seed: str) -> Path:
@@ -178,6 +179,23 @@ def write_prepared_outputs(*prepared: tuple[str, Path, bytes]) -> None:
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"{flag} {path}: {reason}") from None
+
+
+class _LFRecordWriter:
+    def __init__(self, stream: TextIO) -> None:
+        self.stream = stream
+
+    def write(self, record: str) -> int:
+        # csv writes one complete record at a time. Preserve embedded CRLF.
+        return self.stream.write(record.removesuffix("\r\n") + "\n")
+
+
+def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
+    """Stream minimally quoted TSV with LF record separators."""
+    # Older csv writers only quote bare CR if it occurs in the line terminator.
+    writer = csv.DictWriter(_LFRecordWriter(stream), fieldnames, delimiter="\t", lineterminator="\r\n")
+    writer.writeheader()
+    writer.writerows(rows)
 
 
 def write_report_tsv(path: Path, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
