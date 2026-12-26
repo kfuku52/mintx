@@ -60,9 +60,16 @@ python bench/compare_mintx_runs.py \
 ```
 
 For each seed, the command compares the SHA-256 hash of `mintx.fa` and the
-text of both counters. Any difference causes exit 1. With `--require-all`,
-a missing file or a missing or empty counter also causes exit 1, even
-when both runs lack it.
+text of both counters. It checks each distinct `--principal-file` and
+`--counter-key` once per seed in first-seen order. Differences and items
+missing on just one side count as mismatches. Items missing on both sides
+are ignored unless `--require-all` is set. Empty counters count as missing.
+With `--fail-on-mismatch`, any mismatch causes exit 1.
+
+Empty files and symlinks to readable regular files are valid. Directories,
+FIFOs, broken symlinks, non-directory parents and file access errors stop
+the comparison even without `--fail-on-mismatch`. The command reports the
+offending path and leaves `--out` untouched.
 
 The `phase_total` row sums `total_ms` across seeds for each side. `delta` is
 `new - base` and `ratio` is `new / base` (blank if `base` is zero). Timing

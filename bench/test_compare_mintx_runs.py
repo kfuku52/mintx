@@ -4,12 +4,20 @@
 from __future__ import annotations
 
 import csv
+import errno
+import hashlib
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+if __package__:
+    from . import compare_mintx_runs as compare
+else:
+    import compare_mintx_runs as compare
 
 
 SCRIPT = Path(__file__).with_name("compare_mintx_runs.py")
@@ -30,6 +38,7 @@ class CompareMinTxRunsTest(unittest.TestCase):
             cwd=root,
             capture_output=True,
             text=True,
+            timeout=10,
         )
 
     def run_cli(self, root: Path, *args: str, expected_exit: int = 0) -> list[dict[str, str]]:
@@ -403,6 +412,82 @@ class CompareMinTxRunsTest(unittest.TestCase):
             self.assertEqual(by_type["counter_mismatch"]["base"], "7")
             self.assertEqual(by_type["counter_mismatch"]["new"], "9")
 
+    def test_invalid_principal_files_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                run = root / f"{side}-1"
+                run.mkdir()
+                (run / "mintx.report.tsv").write_text("count\t1\nphase\t5\n")
+                (run / "directory").mkdir()
+                os.mkfifo(run / "fifo")
+                (run / "broken").symlink_to("missing")
+                (run / "cycle").symlink_to("cycle")
+                (run / "file").touch()
+            (root / "new-1" / "link").symlink_to("fifo")
+            out = root / "comparison.tsv"
+            args = ("--seed", "1", "--variant", ".", "--counter-key", "count", "--phase-key", "phase")
+            for side, name, reason in (
+                ("base", "directory", "not a regular file"),
+                ("base", "fifo", "not a regular file"),
+                ("base", "broken", "broken symlink"),
+                ("base", "broken/data", "broken symlink"),
+                ("base", "cycle", "link"),
+                ("base", "file/data", os.strerror(errno.ENOTDIR)),
+                ("new", "link", "not a regular file"),
+            ):
+                path = root / f"{side}-1" / name
+                for options in ((), ("--fail-on-mismatch", "--out", str(out))):
+                    with self.subTest(name=name, options=options):
+                        out.write_bytes(b"previous comparison\n")
+                        result = self.invoke_cli(root, *args, "--principal-file", name, *options)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                        self.assertIn(str(path), result.stderr)
+                        self.assertIn(reason, result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertEqual(out.read_bytes(), b"previous comparison\n")
+
+    def test_principal_io_errors_report_the_selected_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data"
+            path.touch()
+            reader = mock.mock_open()
+            reader.return_value.read.side_effect = OSError("read failed")
+            for operation, failure in (
+                ("stat", mock.patch.object(Path, "stat", side_effect=PermissionError("stat failed"))),
+                ("open", mock.patch.object(Path, "open", side_effect=FileNotFoundError("open failed"))),
+                ("read", mock.patch.object(Path, "open", reader)),
+            ):
+                with self.subTest(operation=operation), failure:
+                    with self.assertRaises(SystemExit) as error:
+                        compare.principal_sha256(path)
+                    self.assertEqual(str(error.exception), f"{path}: {operation} failed")
+
+    def test_empty_file_and_regular_symlink_are_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                write_report(root / f"{side}-1", "count\t1\nphase\t5\n")
+            base = root / "base-1" / "bucket" / "data"
+            new = root / "new-1" / "bucket" / "data"
+            base.touch()
+            target = new.with_name("target")
+            target.touch()
+            new.symlink_to(target.name)
+            args = (
+                "--seed", "1", "--principal-file", "data", "--counter-key", "count",
+                "--phase-key", "phase", "--require-all", "--fail-on-mismatch",
+            )
+            seed, total = self.run_cli(root, *args)
+            self.assertEqual((seed["status"], total["status"]), ("ok", "ok"))
+            target.write_bytes(b"changed")
+            mismatch, _, _ = self.run_cli(root, *args, expected_exit=1)
+            self.assertEqual((mismatch["status"], mismatch["new_path"]), ("different", str(new)))
+            self.assertEqual(mismatch["base_sha256"], hashlib.sha256(b"").hexdigest())
+            self.assertEqual(mismatch["new_sha256"], hashlib.sha256(b"changed").hexdigest())
+
     def test_ignores_principal_files_missing_from_both_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -514,6 +599,33 @@ class CompareMinTxRunsTest(unittest.TestCase):
                     ("file_mismatch", "missing", "present", "missing"),
                     ("counter_mismatch", "missing", "", "0"),
                 ],
+            )
+
+    def test_repeated_files_and_counters_count_once_per_seed_in_first_seen_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seed in ("2", "1"):
+                for side, count in (("base", "1"), ("new", "2")):
+                    run = root / f"{side}-{seed}"
+                    write_report(run, f"count\t{count}\nphase\t5\n")
+                    (run / "bucket" / "data").write_text(side)
+            rows = self.run_cli(
+                root, "--seeds", "2,1", "--require-all", "--fail-on-mismatch",
+                "--principal-file", "data", "--principal-file", "absent/item", "--principal-file", "data",
+                "--counter-key", "count", "--counter-key", "absent", "--counter-key", "count",
+                "--phase-key", "phase", expected_exit=1,
+            )
+            per_seed = [
+                ("file_mismatch", "data", "different"),
+                ("file_mismatch", "absent/item", "missing"),
+                ("counter_mismatch", "count", "different"),
+                ("counter_mismatch", "absent", "missing"),
+                ("seed", "summary", "mismatch"),
+            ]
+            expected = [(seed, *item) for seed in ("2", "1") for item in per_seed]
+            expected.append(("", "phase_total", "phase", "ok"))
+            self.assertEqual(
+                [(row["seed"], row["row_type"], row["item"], row["status"]) for row in rows], expected,
             )
 
     def test_duplicate_seeds_and_phase_keys_count_once_in_first_seen_order(self) -> None:

@@ -7,6 +7,7 @@ import argparse
 import csv
 import hashlib
 import math
+import stat
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -101,13 +102,20 @@ def main() -> int:
         "--principal-file",
         action="append",
         default=[],
-        help="principal output file to SHA-compare; defaults to common MinTx outputs",
+        help=(
+            "file to compare by SHA-256 (defaults to common MinTx outputs). "
+            "Paths must be absent or resolve to readable regular files. "
+            "Repeated paths count once in first-seen order."
+        ),
     )
     parser.add_argument(
         "--counter-key",
         action="append",
         default=[],
-        help="report metric whose per-seed value must match; defaults to common output counters",
+        help=(
+            "report metric to match per seed (defaults to common output counters). "
+            "Repeated keys count once in first-seen order."
+        ),
     )
     parser.add_argument(
         "--phase-key",
@@ -141,7 +149,7 @@ def main() -> int:
     principal_files = args.principal_file or DEFAULT_PRINCIPAL_FILES
     conflict = output_conflict(args.out, selected_input_paths(args, seeds, principal_files))
     if conflict:
-        parser.error(conflict)
+        parser.exit(2, f"{parser.prog}: error: {conflict}\n")
 
     counter_keys = args.counter_key or DEFAULT_COUNTER_KEYS
     phase_keys = args.phase_key or DEFAULT_PHASE_KEYS
@@ -176,6 +184,7 @@ def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
 
 
 def selected_input_paths(args: argparse.Namespace, seeds: list[str], principal_files: list[str]) -> Iterator[Path]:
+    principal_files = list(dict.fromkeys(principal_files))
     for seed in dict.fromkeys(seeds):
         for pattern in (args.base_pattern, args.new_pattern):
             root = run_output_dir(expand_pattern(pattern, seed), args.variant)
@@ -206,6 +215,8 @@ def compare_runs(
 ) -> tuple[list[dict[str, str]], bool]:
     rows: list[dict[str, str]] = []
     seeds = list(dict.fromkeys(seeds))
+    principal_files = list(dict.fromkeys(principal_files))
+    counter_keys = list(dict.fromkeys(counter_keys))
     phase_totals = {key: {"base": 0.0, "new": 0.0, "base_seen": 0, "new_seen": 0} for key in phase_keys}
     has_mismatch = False
 
@@ -220,8 +231,8 @@ def compare_runs(
         for filename in principal_files:
             base_path = base_root / filename
             new_path = new_root / filename
-            base_hash = sha256_file(base_path) if base_path.is_file() else ""
-            new_hash = sha256_file(new_path) if new_path.is_file() else ""
+            base_hash = principal_sha256(base_path)
+            new_hash = principal_sha256(new_path)
             mismatch = mismatch_status(base_hash, new_hash, require_all=require_all)
             if mismatch:
                 seed_files_equal = False
@@ -310,6 +321,35 @@ def run_output_dir(root: Path, variant: str) -> Path:
     if variant in {"", "."}:
         return root
     return root / variant
+
+
+def principal_mode(path: Path) -> int | None:
+    # A dangling link can cause ENOENT anywhere in the path. Find the
+    # nearest existing entry and follow it before treating a file as absent.
+    for entry in (path, *path.parents):
+        try:
+            mode = entry.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(mode):
+            try:
+                mode = entry.stat().st_mode
+            except FileNotFoundError:
+                raise SystemExit(f"{path}: broken symlink") from None
+        return mode if entry == path else None
+    return None
+
+
+def principal_sha256(path: Path) -> str:
+    try:
+        mode = principal_mode(path)
+        if mode is None:
+            return ""
+        if not stat.S_ISREG(mode):
+            raise SystemExit(f"{path}: not a regular file")
+        return sha256_file(path)
+    except OSError as exc:
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from None
 
 
 def sha256_file(path: Path) -> str:
