@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import math
+import os
 import re
 import statistics
 from collections.abc import Collection
@@ -136,9 +138,7 @@ def main() -> int:
         metrics,
         args.tool_label,
     )
-    write_tsv(args.out, rows, metrics)
-    if args.markdown_out:
-        write_markdown(args.markdown_out, rows, metrics)
+    _write_reports(rows, metrics, out=args.out, markdown_out=args.markdown_out)
     print(args.out)
     if args.markdown_out:
         print(args.markdown_out)
@@ -402,22 +402,51 @@ def metric_fields(metric: str) -> list[str]:
     ]
 
 
+def _write_reports(
+    rows: list[dict[str, str]],
+    metrics: list[str],
+    *,
+    out: Path | None = None,
+    markdown_out: Path | None = None,
+) -> None:
+    prepared = []
+    for flag, path, render in (
+        ("--out", out, _render_tsv),
+        ("--markdown-out", markdown_out, _render_markdown),
+    ):
+        if path is None:
+            continue
+        try:
+            data = render(rows, metrics).encode("utf-8")
+        except (UnicodeError, csv.Error) as exc:
+            raise SystemExit(f"{flag} {path}: {exc}") from None
+        prepared.append((flag, path, data))
+    mintx_metrics.write_prepared_outputs(*prepared)
+
+
 def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fields = [field for metric in metrics for field in metric_fields(metric)]
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(
-            handle,
-            delimiter="\t",
-            fieldnames=BASE_FIELDS + fields,
-            extrasaction="ignore",
-        )
-        writer.writeheader()
-        writer.writerows(rows)
+    _write_reports(rows, metrics, out=path)
 
 
 def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_reports(rows, metrics, markdown_out=path)
+
+
+def _render_tsv(rows: list[dict[str, str]], metrics: list[str]) -> str:
+    fields = [field for metric in metrics for field in metric_fields(metric)]
+    handle = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        handle,
+        delimiter="\t",
+        fieldnames=BASE_FIELDS + fields,
+        extrasaction="ignore",
+    )
+    writer.writeheader()
+    writer.writerows(rows)
+    return handle.getvalue()
+
+
+def _render_markdown(rows: list[dict[str, str]], metrics: list[str]) -> str:
     current_label = markdown_header_label(rows, "current_label", "current")
     previous_label = markdown_header_label(rows, "previous_label", "previous")
     baseline_cycle_label = markdown_header_label(
@@ -448,7 +477,7 @@ def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -
                     ),
                 )
             )
-    path.write_text("\n".join(lines) + "\n")
+    return os.linesep.join(lines) + os.linesep
 
 
 def markdown_cell(text: str) -> str:
