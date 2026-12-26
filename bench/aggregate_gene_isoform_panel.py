@@ -5,9 +5,18 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
+import math
+import os
 from collections import defaultdict
+from contextlib import ExitStack
 from pathlib import Path
 from statistics import mean
+
+if __package__:
+    from .mintx_metrics import check_output_path, preflight_outputs, read_wide_tsv
+else:
+    from mintx_metrics import check_output_path, preflight_outputs, read_wide_tsv
 
 
 SIM_METRICS = {
@@ -79,16 +88,23 @@ OUTPUT_COLUMNS = [
 
 
 def read_metric_tsv(path: Path) -> dict[str, float | str]:
+    headers, rows = read_wide_tsv(path)
+    for name in ("metric", "value"):
+        if name not in headers:
+            raise SystemExit(f"{path}: missing column {name!r}")
+
     values: dict[str, float | str] = {}
-    with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        for row in reader:
-            metric = row["metric"]
-            value = row["value"]
-            try:
-                values[metric] = float(value)
-            except ValueError:
-                values[metric] = value
+    for row in rows:
+        metric = row["metric"]
+        if not metric.strip():
+            raise SystemExit(f"{path}: blank metric name")
+        if metric in values:
+            raise SystemExit(f"{path}: duplicate metric {metric!r}")
+        value = row["value"]
+        try:
+            values[metric] = float(value)
+        except ValueError:
+            values[metric] = value
     return values
 
 
@@ -97,23 +113,39 @@ def format_value(value: float | int | str) -> str:
         return value
     if isinstance(value, int):
         return str(value)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite result {value}")
     if abs(value - round(value)) < 1e-12:
         return str(int(round(value)))
     return f"{value:.6f}"
 
 
-def collect_run(run_dir: Path) -> dict[str, float | str]:
-    sim = read_metric_tsv(run_dir / "mintx_readext.eval.tsv")
-    gene = read_metric_tsv(run_dir / "mintx_readext.gene_isoform_eval.tsv")
-    report = read_metric_tsv(run_dir / "mintx_readext.post_regroup.report.tsv")
+def _run_inputs(run_dir: Path) -> tuple[Path, Path, Path]:
+    return (
+        run_dir / "mintx_readext.eval.tsv",
+        run_dir / "mintx_readext.gene_isoform_eval.tsv",
+        run_dir / "mintx_readext.post_regroup.report.tsv",
+    )
 
+
+def collect_run(run_dir: Path) -> dict[str, float | str]:
+    sim, gene, report = _run_inputs(run_dir)
     row: dict[str, float | str] = {}
-    for key in SIM_METRICS:
-        row[key] = sim[key]
-    for key in GENE_METRICS:
-        row[key] = gene[key]
-    for key in REPORT_METRICS:
-        row[key] = report.get(key, 0.0)
+    for path, metrics, default in (
+        (sim, SIM_METRICS, None),
+        (gene, GENE_METRICS, None),
+        (report, REPORT_METRICS, 0.0),
+    ):
+        values = read_metric_tsv(path)
+        for key in sorted(metrics):
+            value = values.get(key, default)
+            if value is None:
+                raise SystemExit(f"{path}: missing required metric {key!r}")
+            if isinstance(value, str):
+                raise SystemExit(f"{path}: {key}: invalid number {value!r}")
+            if not math.isfinite(value):
+                raise SystemExit(f"{path}: {key}: non-finite number {value}")
+            row[key] = value
     return row
 
 
@@ -128,7 +160,10 @@ def summarize(panel: str, rows: list[dict[str, float | str]]) -> dict[str, float
         return mean(metric_values[metric])
 
     def total(metric: str) -> int:
-        return int(round(sum(metric_values[metric])))
+        value = sum(metric_values[metric])
+        if not math.isfinite(value):
+            raise SystemExit(f"{panel}: {metric}: non-finite sum")
+        return int(round(value))
 
     return {
         "panel": panel,
@@ -156,12 +191,57 @@ def summarize(panel: str, rows: list[dict[str, float | str]]) -> dict[str, float
     }
 
 
+def _tsv_bytes(rows: list[dict[str, float | int | str]], columns: list[str]) -> bytes:
+    handle = io.StringIO(newline="")
+    writer = csv.DictWriter(handle, fieldnames=columns, delimiter="\t")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow({column: format_value(row[column]) for column in columns})
+    return handle.getvalue().encode("utf-8")
+
+
+def _remove_empty_output(path: Path, fd: int) -> None:
+    try:
+        created = os.fstat(fd)
+        entry = path.lstat()
+        if entry.st_size == 0 and os.path.samestat(created, entry):
+            path.unlink()
+    except OSError:
+        # Preserve the open error if the entry disappeared or cleanup failed.
+        pass
+
+
+def _write_tables(*tables: tuple[str, Path, list[dict[str, float | int | str]], list[str]]) -> None:
+    try:
+        prepared = []
+        for flag, path, rows, columns in tables:
+            prepared.append((flag, path, _tsv_bytes(rows, columns)))
+
+        for flag, path, _ in prepared:
+            path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Keep descriptors open during cleanup so their inodes cannot be reused.
+        with ExitStack() as files, ExitStack() as cleanup:
+            opened = []
+            for flag, path, data in prepared:
+                check_output_path(flag, path)
+                mode = "ab" if path.exists() or path.is_symlink() else "xb"
+                handle = files.enter_context(path.open(mode))
+                if mode == "xb":
+                    cleanup.callback(_remove_empty_output, path, handle.fileno())
+                opened.append((flag, path, handle, data))
+            cleanup.pop_all()
+            for flag, path, handle, data in opened:
+                handle.truncate(0)
+                handle.write(data)
+                handle.flush()
+    except (OSError, RuntimeError, ValueError, csv.Error) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        raise SystemExit(f"{flag} {path}: {reason}") from None
+
+
 def write_tsv(path: Path, rows: list[dict[str, float | int | str]], columns: list[str]) -> None:
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns, delimiter="\t")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({column: format_value(row[column]) for column in columns})
+    _write_tables(("--out", path, rows, columns))
 
 
 def main() -> None:
@@ -173,23 +253,33 @@ def main() -> None:
     parser.add_argument("--aggregate-out", required=True, type=Path)
     args = parser.parse_args()
 
+    runs = [
+        (panel, seed, args.base_dir / panel / f"seed{seed}")
+        for panel in args.panels
+        for seed in args.seeds
+    ]
+    preflight_outputs(
+        ("--runs-out", args.runs_out),
+        ("--aggregate-out", args.aggregate_out),
+        [path for _, _, run_dir in runs for path in _run_inputs(run_dir)],
+    )
+
     run_rows: list[dict[str, float | str]] = []
     panel_rows: dict[str, list[dict[str, float | str]]] = defaultdict(list)
-    for panel in args.panels:
-        for seed in args.seeds:
-            run_dir = args.base_dir / panel / f"seed{seed}"
-            row = collect_run(run_dir)
-            row["panel"] = panel
-            row["seed"] = seed
-            run_rows.append(row)
-            panel_rows[panel].append(row)
+    for panel, seed, run_dir in runs:
+        row = collect_run(run_dir)
+        row["panel"] = panel
+        row["seed"] = seed
+        run_rows.append(row)
+        panel_rows[panel].append(row)
 
     run_columns = ["panel", "seed"] + sorted(SIM_METRICS | GENE_METRICS | REPORT_METRICS)
-    write_tsv(args.runs_out, run_rows, run_columns)
-
     aggregate_rows = [summarize(panel, panel_rows[panel]) for panel in args.panels]
     aggregate_rows.append(summarize("combined", run_rows))
-    write_tsv(args.aggregate_out, aggregate_rows, OUTPUT_COLUMNS)
+    _write_tables(
+        ("--runs-out", args.runs_out, run_rows, run_columns),
+        ("--aggregate-out", args.aggregate_out, aggregate_rows, OUTPUT_COLUMNS),
+    )
 
 
 if __name__ == "__main__":
