@@ -466,6 +466,38 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             self.assertEqual(rows["mintx"]["mean_quality_rank"], "2")
             self.assertEqual(rows["rnabloom"]["mean_quality_rank"], "1.5")
 
+    def test_explicit_status_overrides_aggregates_before_ranking_groups(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "leaderboard.tsv"
+            counts = {"failed_runs": "0", "missing_runs": "0"}
+            write_tsv(
+                summary,
+                [
+                    dict(tool="mixed", status="ok", score="10", seconds="1"),
+                    dict(tool="mixed", status="failed", statuses="ok", score="10", seconds="1"),
+                    dict(tool="absent", status="missing", score="9", seconds="2", **counts),
+                    dict(tool="winner", status="available", statuses="failed", score="8", seconds="3"),
+                    dict(tool="aggregate", status="", statuses="ok:3", score="7", seconds="4", **counts),
+                    dict(tool="other", status="ok", score="6", seconds="5"),
+                ],
+            )
+            self.run_cli("--summary", summary, "--out", out, "--quality-metric", "score")
+            rows = read_tsv(out)
+            self.assertEqual(
+                [
+                    (r["tool"], r["failed_groups"], r["mean_quality_rank"], r["mean_seconds_rank"])
+                    for r in rows
+                ],
+                [
+                    ("winner", "0", "1", "1"),
+                    ("aggregate", "0", "2", "2"),
+                    ("other", "0", "3", "3"),
+                    ("absent", "1", "", ""),
+                    ("mixed", "1", "", ""),
+                ],
+            )
+            self.assertEqual((rows[0]["quality_win_groups"], rows[0]["speed_win_groups"]), ("1", "1"))
+
     def test_label_column_separates_compare_variants(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

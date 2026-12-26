@@ -205,6 +205,8 @@ def main() -> int:
             "tabs or newlines. Blank lines after the header are ignored. "
             "Every other row must have one cell per column, even if filtered out. "
             "Empty cells are allowed. Rows with an empty tool are skipped. "
+            "A nonempty status must be exactly 'ok' or 'available' for success. "
+            "Aggregate fields determine success only when status is absent or empty. "
             "All inputs are checked before writing the report"
         ),
     )
@@ -491,8 +493,8 @@ def add_flags_and_rank(out: dict[str, str], metrics: MetricPairs) -> PairRank:
 
 def row_status(row: dict[str, str]) -> str:
     status = row.get("status")
-    if status in {"ok", "available"}:
-        return "ok"
+    if status:
+        return "ok" if status in {"ok", "available"} else "failed"
     if row.get("statuses") == "ok":
         return "ok"
     if row.get("failed_runs") == "0" and row.get("missing_runs") == "0":

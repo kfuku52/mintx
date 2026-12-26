@@ -428,6 +428,27 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             self.assertTrue(row["baseline_remap_index_command"].startswith("/env/base/bowtie2-build"))
             self.assertAlmostEqual(float(row["speedup_vs_baseline"]), 1.00817, places=5)
 
+    def test_explicit_status_overrides_aggregates_for_baselines_and_candidates(self) -> None:
+        runs = {"ok_runs": "3", "runs": "3"}
+        counts = {"failed_runs": "0", "missing_runs": "0"}
+        report = run_summary(
+            [
+                dict(dataset="A", tool="rnaspades", status="failed", seconds="10", **runs),
+                dict(dataset="A", tool="unpaired", status="ok", seconds="5"),
+                dict(dataset="B", tool="rnaspades", status="", statuses="ok:3", seconds="20", **counts),
+                dict(dataset="B", tool="missing", status="missing", seconds="1", **runs),
+                dict(dataset="B", tool="failed", status="failed", statuses="ok", seconds="2"),
+                dict(dataset="B", tool="uppercase", status="OK", seconds="3", **counts),
+                dict(dataset="B", tool="valid", status="available", statuses="failed", seconds="5"),
+                dict(dataset="B", tool="aggregate", status="", seconds="10", **runs),
+            ],
+            "--include-baseline",
+        )
+        self.assertEqual(
+            [(r["dataset"], r["tool"], r["speedup_vs_baseline"]) for r in report],
+            [("B", "aggregate", "2"), ("B", "valid", "4"), ("B", "rnaspades", "1")],
+        )
+
     def test_component_point_can_win_resources_without_density(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
