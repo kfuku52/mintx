@@ -7,7 +7,7 @@ import argparse
 import csv
 import math
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -101,10 +101,35 @@ class SummaryFilterGroup:
     replay_orders: list[str]
 
 
+def parse_tolerance(value: str) -> float:
+    tolerance = parse_float(value)
+    if tolerance is None or tolerance < 0:
+        raise argparse.ArgumentTypeError("must be a finite nonnegative number")
+    return tolerance
+
+
+def normalize_tolerance_args(argv: list[str]) -> list[str]:
+    # argparse treats -inf and -1e-3 as options unless attached with '='.
+    result: list[str] = []
+    for arg in argv:
+        if result and result[-1] == "--tolerance" and arg.startswith("-") and not arg.startswith("--"):
+            result[-1] = f"--tolerance={arg}"
+        else:
+            result.append(arg)
+    return result
+
+
+def unique_selections(values: Iterable[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,
         epilog=(
+            "Seeds count once across --seed and --seeds. Metrics count once per "
+            "source (--eval-metric, --report-metric, --summary-metric). Both keep "
+            "first-seen order. "
             "Two-column run eval and report TSVs may be headerless or use metric/value "
             "or key/value headers in either order. Wider TSVs use named columns or the "
             "first two columns. Duplicate metric names within a file are rejected."
@@ -112,8 +137,16 @@ def main() -> int:
     )
     parser.add_argument("--base-pattern", help="baseline root pattern; may contain {seed}")
     parser.add_argument("--new-pattern", help="candidate root pattern; may contain {seed}")
-    parser.add_argument("--seeds", default="", help="comma-separated seed list")
-    parser.add_argument("--seed", action="append", default=[], help="seed to compare; may be repeated")
+    parser.add_argument(
+        "--seeds",
+        action="extend",
+        type=lambda value: value.split(","),
+        default=[],
+        help="comma-separated seed list, repeatable",
+    )
+    parser.add_argument(
+        "--seed", dest="seeds", metavar="SEED", action="append", help="seed to compare, repeatable"
+    )
     parser.add_argument("--variant", default="memory", help="run subdirectory; use '.' for root")
     parser.add_argument("--eval-name", default="mintx.eval.tsv", help="run evaluation TSV (default: %(default)s)")
     parser.add_argument("--report-name", default="mintx.report.tsv", help="run report TSV (default: %(default)s)")
@@ -271,9 +304,14 @@ def main() -> int:
             "raw wide-summary column deltas satisfies KEY<=VALUE or KEY>=VALUE"
         ),
     )
-    parser.add_argument("--tolerance", type=float, default=1e-12)
+    parser.add_argument(
+        "--tolerance",
+        type=parse_tolerance,
+        default=1e-12,
+        help="finite nonnegative gate tolerance (default: %(default)s)",
+    )
     parser.add_argument("--out", "-o", type=Path, help="write TSV here; stdout when omitted")
-    args = parser.parse_args()
+    args = parser.parse_args(normalize_tolerance_args(sys.argv[1:]))
 
     required_aggregate_eval_sum_delta = parse_delta_requirements(
         args.require_aggregate_eval_sum_delta,
@@ -284,16 +322,16 @@ def main() -> int:
         "--require-aggregate-summary-sum-delta",
     )
     eval_metrics = with_required_eval_metrics(
-        args.eval_metric or DEFAULT_EVAL_METRICS,
+        unique_selections(args.eval_metric) or DEFAULT_EVAL_METRICS,
         required_aggregate_eval_sum_delta,
         args.require_eval_nonnegative,
         args.require_eval_nonincreasing,
     )
     summary_metrics = with_required_metric_list(
-        args.summary_metric,
+        unique_selections(args.summary_metric),
         required_aggregate_summary_sum_delta,
     )
-    report_metrics = args.report_metric or DEFAULT_REPORT_METRICS
+    report_metrics = unique_selections(args.report_metric) or DEFAULT_REPORT_METRICS
     required_new_report = parse_key_values(args.require_new_report)
     required_new_report_sum = parse_minimum_sum_requirements(args.require_new_report_sum)
     report_metrics = with_required_report_metrics(report_metrics, required_new_report_sum)
@@ -322,7 +360,7 @@ def main() -> int:
     else:
         if not args.base_pattern or not args.new_pattern:
             raise SystemExit("--base-pattern and --new-pattern are required outside summary mode")
-        seeds = parse_seed_args(args.seeds, args.seed)
+        seeds = parse_seed_args(repeated=args.seeds)
         if not seeds:
             raise SystemExit("at least one seed is required via --seeds or --seed")
         conflict = output_conflict(args.out, run_input_paths(args, seeds))
@@ -341,21 +379,13 @@ def main() -> int:
     return 1 if failed else 0
 
 
-def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
-    seeds: list[str] = []
-    for token in csv_seeds.split(","):
-        seed = token.strip()
-        if seed:
-            seeds.append(seed)
-    for seed in repeated:
-        clean = seed.strip()
-        if clean:
-            seeds.append(clean)
-    return seeds
+def parse_seed_args(csv_seeds: str = "", repeated: Iterable[str] = ()) -> list[str]:
+    stripped = (seed.strip() for seed in [*csv_seeds.split(","), *repeated])
+    return unique_selections(seed for seed in stripped if seed)
 
 
 def run_input_paths(args: argparse.Namespace, seeds: list[str]) -> Iterator[Path]:
-    for seed in dict.fromkeys(seeds):
+    for seed in seeds:
         for pattern in (args.base_pattern, args.new_pattern):
             root = run_output_dir(expand_pattern(pattern, seed), args.variant)
             yield root / args.eval_name

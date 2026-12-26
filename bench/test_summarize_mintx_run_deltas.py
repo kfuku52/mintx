@@ -207,6 +207,147 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(out.read_text(), "previous summary\n")
 
+    def test_duplicate_run_selections_cannot_inflate_report_sum(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                (root / side).mkdir()
+                (root / side / "mintx.report.tsv").write_text("count\t1\n")
+            for extra in (("--seeds", "1,1"), ("--seed", " 1 "), ("--report-metric", "count")):
+                with self.subTest(extra=extra):
+                    result = self.invoke_run_cli(
+                        root, "--report-metric", "count", *extra, "--require-new-report-sum", "count>=2",
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+                    metric, mean, total, gate = [row for row in rows if row["source"] == "report"]
+                    self.assertEqual(metric["seed"], "1")
+                    self.assertEqual((mean["new"], total["new"], gate["new"]), ("1", "1", "1"))
+                    self.assertEqual(gate["status"], "failed")
+                    self.assertEqual(gate["note"], "min_new_sum=2;base_seen=1;new_seen=1;expected=1")
+
+    def test_run_selections_keep_first_seen_order_and_distinct_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seed in ("1", "2", "3"):
+                for side, value in (("base", "0"), ("new", seed)):
+                    run = root / f"{side}-{seed}"
+                    run.mkdir()
+                    (run / "mintx.eval.tsv").write_text(f"score\t{value}\ncount\t1\n")
+                    (run / "mintx.report.tsv").write_text("count\t1\n")
+            result = self.invoke_cli(
+                root, "--base-pattern", "base-{seed}", "--new-pattern", "new-{seed}", "--variant", ".",
+                "--seed", "3", "--seeds", " 1,3,,1 ", "--seed", " 3 ", "--seeds", "2,3",
+                "--eval-metric", "score", "--eval-metric", "count", "--eval-metric", "score",
+                "--report-metric", "count", "--report-metric", "count",
+                "--require-new-report-sum", "count>=3",
+                "--require-aggregate-eval-sum-delta", "score>=6",
+                "--require-aggregate-eval-sum-delta", "score<=6",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            metrics = [("eval", "score"), ("eval", "count"), ("report", "count")]
+            self.assertEqual(
+                [(r["seed"], r["source"], r["metric"]) for r in rows if r["row_type"] == "seed_metric"],
+                [(seed, source, metric) for seed in ("3", "1", "2") for source, metric in metrics],
+            )
+            gates = [r for r in rows if r["row_type"].endswith("_requirement")]
+            self.assertEqual([r["new"] for r in gates], ["3", "6", "6"])
+            counts = ";base_seen=3;new_seen=3;expected=3"
+            self.assertEqual(
+                [r["note"] for r in gates],
+                ["min_new_sum=3" + counts, "require_delta>=6" + counts, "require_delta<=6" + counts],
+            )
+
+    def test_summary_selections_count_each_pair_once_per_source_and_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, value in (("base", "0"), ("new", "1")):
+                values = {"eval_score": value, "report_count": value, "score": value, "aux": value}
+                write_summary_tsv(root / f"{side}.tsv", [dict(values, id=key) for key in ("a", "b")])
+            write_summary_tsv(
+                root / "groups.tsv",
+                [
+                    {"group": "all", "recommended": "true", "required_report_sum": "count>=2"},
+                    {"group": "id=a", "recommended": "true", "required_report_sum": "count>=1"},
+                ],
+            )
+            metrics = [
+                ("eval", "score"), ("report", "count"), ("report", "aux"),
+                ("summary", "score"), ("summary", "aux"),
+            ]
+            for minimum, status, code in ((2, "ok", 0), (3, "failed", 1)):
+                with self.subTest(minimum=minimum):
+                    result = self.invoke_cli(
+                        root, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                        "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+                        "--eval-metric", "score", "--eval-metric", "score",
+                        "--report-metric", "count", "--report-metric", "aux", "--report-metric", "count",
+                        "--summary-metric", "score", "--summary-metric", "aux", "--summary-metric", "score",
+                        "--require-new-report-sum", f"count>={minimum}",
+                        "--require-aggregate-eval-sum-delta", "score>=2",
+                        "--require-aggregate-summary-sum-delta", "score<=2",
+                    )
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+                    pairs = [r for r in rows if r["row_type"] == "summary_metric"]
+                    self.assertEqual(
+                        [(r["seed"], r["source"], r["metric"]) for r in pairs],
+                        [(key, source, metric) for key in ("id=a", "id=b") for source, metric in metrics],
+                    )
+                    totals = [r for r in rows if r["row_type"] == "aggregate_sum"]
+                    self.assertCountEqual([(r["source"], r["metric"]) for r in totals], metrics)
+                    for row in totals:
+                        self.assertEqual((row["base"], row["new"], row["delta"]), ("0", "2", "2"))
+                        self.assertEqual(row["note"], "base_seen=2;new_seen=2;expected=2")
+                    (gate,) = [r for r in rows if r["row_type"] == "new_report_sum_requirement"]
+                    self.assertEqual((gate["new"], gate["status"]), ("2", status))
+                    groups = [
+                        r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"
+                    ]
+                    self.assertCountEqual(
+                        [(r["seed"], r["new"], r["status"]) for r in groups],
+                        [("all", "2", "ok"), ("id=a", "1", "ok")],
+                    )
+
+    def test_invalid_tolerance_fails_before_reading_inputs_or_writing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "delta.tsv"
+            out.write_text("previous output\n")
+            for extra in (
+                ("--tolerance", "nan"), ("--tolerance", "inf"), ("--tolerance", "-inf"),
+                ("--tolerance=1e999",), ("--tolerance=-0.01",), ("--tolerance", "-1e-12"),
+            ):
+                with self.subTest(extra=extra):
+                    result = self.invoke_cli(
+                        root, "--base-summary", "missing.tsv", "--new-summary", "also-missing.tsv",
+                        *extra, "--out", str(out),
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("argument --tolerance", result.stderr)
+                    self.assertIn("finite", result.stderr)
+                    self.assertIn("nonnegative", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(out.read_text(), "previous output\n")
+
+    def test_eval_gate_respects_default_zero_and_finite_tolerance(self) -> None:
+        for score, extra, code in (
+            ("0.2", (), 1),
+            ("0.2", ("--tolerance", "nan"), 2),
+            ("0.2", ("--tolerance", "inf"), 2),
+            ("0.2", ("--tolerance", "0.8"), 0),
+            ("0.8999999999995", (), 0),
+            ("0.8999999999995", ("--tolerance", "0"), 1),
+        ):
+            with self.subTest(score=score, extra=extra), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_run(root / "base", recall="0.9", uncontained="0", preset="none")
+                write_run(root / "new", recall=score, uncontained="0", preset="none")
+                result = self.invoke_run_cli(root, "--require-eval-nonnegative", "full_transcript_recall", *extra)
+                self.assertEqual(result.returncode, code, result.stderr)
+
     def test_default_metrics_include_partial_interval_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
