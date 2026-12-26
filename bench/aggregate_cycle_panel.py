@@ -11,9 +11,9 @@ import statistics
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, preflight_outputs, read_wide_tsv, write_prepared_outputs
+    from .mintx_metrics import _file_path, _file_path_string, preflight_outputs, read_wide_tsv, write_prepared_outputs
 else:
-    from mintx_metrics import _file_path, preflight_outputs, read_wide_tsv, write_prepared_outputs
+    from mintx_metrics import _file_path, _file_path_string, preflight_outputs, read_wide_tsv, write_prepared_outputs
 
 
 DATASET_NAMES = (
@@ -88,7 +88,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--scenario", default="degraded")
     parser.add_argument("--seed", default="seed1")
-    parser.add_argument("--summary-name", default="summary.tsv")
+    parser.add_argument("--summary-name", type=_file_path_string, default="summary.tsv")
     parser.add_argument(
         "--per-dataset-out",
         type=_file_path,
