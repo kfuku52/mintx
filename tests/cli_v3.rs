@@ -2327,3 +2327,102 @@ fn quant_scratch_validation_precedes_publication() {
         .unwrap()
         .contains("tx\t"));
 }
+
+#[test]
+fn paired_flanks_phase_ten_paths_through_a_crowded_repeat() {
+    fn dna(mut state: u64, n: usize) -> String {
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(state >> 62) as usize] as char
+            })
+            .collect()
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    // Each transcript has a distinct combination of two long arms around
+    // the same 50 bases. No arm dominates by depth. Vary fragment starts.
+    let repeat = &dna(21, 240)[190..];
+    let mut truth = Vec::new();
+    let mut left = String::new();
+    let mut right = String::new();
+    for i in 0..10 {
+        let seq = format!("{}{}{}", dna(i + 127, 105), repeat, dna(i + 821, 130));
+        let rev = reverse(&seq);
+        for j in 0..6 {
+            let start = j % 3;
+            left.push_str(&format!(">r{i}_{j}/1\n{}\n", &seq[start..180]));
+            right.push_str(&format!(">r{i}_{j}/2\n{}\n", &rev[start..180]));
+        }
+        truth.push(seq.min(rev));
+    }
+    truth.sort();
+    fs::write(dir.join("reads.fa"), left).unwrap();
+    fs::write(dir.join("mates.fa"), right).unwrap();
+    let read = |name| fs::read_to_string(dir.join(name)).unwrap();
+    let run = |threads, storage| {
+        let output = assemble(
+            dir,
+            &[
+                "-2",
+                "mates.fa",
+                "-k",
+                "25",
+                "--threads",
+                threads,
+                "--fragment-storage",
+                storage,
+                "--gfa",
+                "graph",
+                "--component-confidence",
+                "conf",
+                "--representatives",
+                "rep",
+                "--representative-map",
+                "map",
+                "--quant-out",
+                "quant",
+                "--representative-quant",
+                "totals",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        ["out.fa", "graph", "conf", "rep", "map", "quant", "totals"].map(read)
+    };
+    let catalogs = run("1", "memory");
+    assert_eq!(catalogs, run("4", "disk"));
+    let [full, graph, conf, rep, map, quant, totals] = catalogs;
+    let mut observed = full
+        .split('>')
+        .skip(1)
+        .map(|record| {
+            let seq = record.lines().skip(1).collect::<String>();
+            reverse(&seq).min(seq)
+        })
+        .collect::<Vec<_>>();
+    observed.sort();
+    assert_eq!(observed, truth);
+    assert_eq!(full, rep);
+    assert_eq!(graph.matches("\nP\t").count(), 10);
+    let report = read("report.tsv");
+    for field in [
+        "output_records\t10",
+        "output_bases\t2850",
+        "representative_records\t10",
+    ] {
+        assert!(report.lines().any(|x| x == field), "{field}");
+    }
+    for table in [&conf, &map, &quant, &totals] {
+        assert_eq!(table.lines().count(), 11);
+    }
+    for i in 1..=10 {
+        assert!(map.contains(&format!("\ntx{i}\ttx{i}\t285\t")));
+        assert!(graph.contains(&format!("\nP\ttx{i}\t")));
+    }
+    assert_eq!(quant.matches("\t6.000000\t6\t0\n").count(), 10);
+    assert_eq!(totals.matches("\t1\t6.000000\t").count(), 10);
+}

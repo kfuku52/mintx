@@ -3,6 +3,8 @@
 //! single traversal of a two-segment loop with support on both flanks.
 mod bridges;
 mod coding;
+#[path = "fragment_recovery.rs"]
+mod fragment_recovery;
 mod links;
 mod phase;
 mod prefix;
@@ -449,8 +451,14 @@ impl Extender<'_> {
             .then_some([spacer, repeated, right])
     }
 
-    fn extend(&mut self, mut at: Handle) {
-        for _ in 0..MAX_EXTENSION {
+    fn extend(&mut self, at: Handle) {
+        self.extend_walk(at, false);
+    }
+
+    fn extend_walk(&mut self, mut at: Handle, recover: bool) {
+        let mut remaining = MAX_EXTENSION;
+        while remaining > 0 {
+            remaining -= 1;
             if let Some([spacer, repeated, right]) = self.tandem(at) {
                 self.path.extend_from_slice(&[spacer, repeated, right]);
                 self.on_path[spacer.index()] = true;
@@ -459,6 +467,13 @@ impl Extender<'_> {
                 continue;
             }
             let Some(next) = self.continuation(at) else {
+                if recover {
+                    if let Some(added) = self.recover_junction(at, remaining + 1) {
+                        remaining -= added - 1;
+                        at = *self.path.last().unwrap();
+                        continue;
+                    }
+                }
                 break;
             };
             if self.on_path[next.index()] {
@@ -660,15 +675,19 @@ impl Extender<'_> {
     /// Start with an oriented segment or a phased group of segments.
     /// Mark the whole seed before extending to prevent a repeat on either side.
     fn walk(&mut self, seed: &[Handle]) -> usize {
+        self.walk_from(seed, false)
+    }
+
+    fn walk_from(&mut self, seed: &[Handle], recover: bool) -> usize {
         self.path.clear();
         for &id in seed.iter().rev() {
             self.path.push(id.rev());
             self.on_path[id.index()] = true;
         }
-        self.extend(seed[0].rev());
+        self.extend_walk(seed[0].rev(), recover);
         self.reverse_path();
         let end = self.path.len() - 1;
-        self.extend(self.path[end]);
+        self.extend_walk(self.path[end], recover);
         for id in &self.path {
             self.on_path[id.index()] = false;
         }
@@ -752,8 +771,8 @@ impl Extender<'_> {
 
     /// Keep the part of a walk containing its seed. Leave the opposite
     /// side uncovered so a later walk can recover it independently.
-    fn seed_walk(&mut self, id: Handle) -> Option<usize> {
-        let pos = self.walk(&[id]);
+    fn seed_walk(&mut self, id: Handle, recover: bool) -> Option<usize> {
+        let pos = self.walk_from(&[id], recover);
         let mut start = 0;
         let mut end = self.path.len();
         for i in 1..end - 1 {
@@ -834,6 +853,7 @@ impl Extender<'_> {
     ) -> anyhow::Result<Assembly> {
         let min_len = config.min_len;
         let eukaryote = config.organism == crate::Organism::Eukaryote;
+        let recover = eukaryote && paired_read_len.is_some() && options.long.is_none();
         let prune = config.prune_shallow_fragments && eukaryote;
         // Single reads provide no estimate of insert length. On opt-in use
         // the same absolute cap as for pairs, retaining the graph-size cap
@@ -865,7 +885,7 @@ impl Extender<'_> {
             if self.shallow_seed(id) {
                 continue;
             }
-            let Some(seed_pos) = self.seed_walk(id) else {
+            let Some(seed_pos) = self.seed_walk(id, recover) else {
                 continue;
             };
             for x in &self.path {

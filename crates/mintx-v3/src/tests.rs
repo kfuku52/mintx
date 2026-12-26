@@ -2345,3 +2345,71 @@ fn automatic_high_depth_requires_strong_continuation_at_one_end_of_a_short_walk(
         );
     }
 }
+
+#[test]
+fn crowded_pairs_need_reciprocal_support_and_local_depth() {
+    // A common syncmer separates ten equally abundant entrance/exit pairs.
+    let repeat = &bases(21, 240)[215..];
+    let arms: Vec<_> = (0..10)
+        .map(|i| [bases(i + 127, 130), repeat.to_vec(), bases(i + 821, 130)].concat())
+        .collect();
+    let build = |cross: usize, extra: usize, copies: usize, reverse: bool| {
+        let mut builder = Builder::new(25);
+        let mut load = |s: &[u8], count| {
+            for i in 0..count {
+                let read = &s[i % 2..s.len() - i % 2];
+                if reverse {
+                    add(&mut builder, 1, &[&rc(read)]);
+                } else {
+                    add(&mut builder, 1, &[read]);
+                }
+            }
+        };
+        for (i, seq) in arms.iter().enumerate() {
+            load(seq, if i == 0 { copies } else { 6 });
+        }
+        // One candidate still has a unique forward vote, but it shares
+        // its exit with a second entrance on the reverse traversal.
+        load(&[&arms[1][..130], &arms[0][130..]].concat(), cross);
+        load(&arms[0][..155], extra);
+        builder
+    };
+    let truth = expected(&arms.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let main = arms[0].clone().min(rc(&arms[0]));
+    for reverse in [false, true] {
+        let paired = |cross, extra, copies| {
+            sequences(&assemble_with_pairs(build(cross, extra, copies, reverse), Some(150)).0)
+        };
+        assert_eq!(paired(0, 0, 6), truth);
+        assert!(!paired(3, 0, 6).contains(&main));
+        assert!(!paired(0, 26, 6).contains(&main));
+        assert!(!paired(0, 0, 2).contains(&main));
+    }
+    let control = || build(0, 0, 6, false);
+    let unchanged = sequences(&assemble(control()).0);
+    assert!(!unchanged.contains(&main));
+    let config = Config {
+        organism: Organism::Prokaryote,
+        ..test_config()
+    };
+    assert_eq!(
+        sequences(&assemble_with_model(control(), Some(150), &config).0),
+        unchanged
+    );
+    let library = long::LongReads {
+        path: "unused".into(),
+        platform: long::Platform::Auto,
+        evidence: None,
+        map_only: true,
+        resolved: None,
+        combined: None,
+    };
+    let settings = AssemblyOptions {
+        long: Some(&library),
+        ..AssemblyOptions::default()
+    };
+    assert_eq!(
+        sequences(&assemble_with_settings(control(), Some(150), &test_config(), &settings).0),
+        unchanged
+    );
+}
