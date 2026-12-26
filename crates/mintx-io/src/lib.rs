@@ -281,7 +281,7 @@ fn fastq_record(buf: &[u8], record: &mut Record) -> Option<usize> {
 }
 
 fn first_token(header: &str) -> &str {
-    header.split_whitespace().next().unwrap_or(header)
+    header.split_whitespace().next().unwrap_or("")
 }
 
 fn normalize_base(base: u8) -> u8 {
@@ -370,6 +370,25 @@ mod tests {
         let mut reader = Reader::from_bufread(Box::new(BufReader::new(input)));
         assert_eq!(reader.next_record().unwrap().unwrap().seq, b"ACGT");
         assert!(reader.next_record().unwrap().is_none());
+    }
+
+    #[test]
+    fn fastx_ids_use_the_first_token_or_stay_blank() {
+        for (header, expected) in [
+            ("", ""),
+            (" \t ", ""),
+            ("\u{2003}", ""),
+            (" \tα description", "α"),
+        ] {
+            for input in [
+                format!(">{header}\nAC\n"),
+                format!("@{header}\nAC\n+\nII\n"),
+                format!("@{header}\nA\nC\n+\nII\n"),
+            ] {
+                let mut reader = Reader::from_bufread(Box::new(Cursor::new(input)));
+                assert_eq!(reader.next_record().unwrap().unwrap().id, expected);
+            }
+        }
     }
 
     #[test]

@@ -692,6 +692,41 @@ fn integrated_fit_replays_with_all_options_and_does_not_change_the_graph() {
 }
 
 #[test]
+fn blank_transcript_ids_preserve_previous_quantification() {
+    let seq = dna(36, 50, 1000);
+    for (command, reads) in [("quant", "-1"), ("long-quant", "--long")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        let args = [
+            command,
+            "--transcripts",
+            "cat.fa",
+            reads,
+            "reads.fa",
+            "-o",
+            "fit.tsv",
+        ];
+        fs::write(d.join("reads.fa"), format!(">read\n{seq}\n")).unwrap();
+        fs::write(d.join("cat.fa"), format!("> \ttx description\n{seq}\n")).unwrap();
+        check(d, &args);
+        let previous = table(d, "fit.tsv");
+        assert!(previous.lines().nth(1).unwrap().starts_with("tx\t"));
+
+        for header in ["", " \t ", "\u{2003}"] {
+            fs::write(d.join("cat.fa"), format!(">{header}\n{seq}\n")).unwrap();
+            let result = run(d, &args);
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                !result.status.success()
+                    && stderr.contains("expected nonempty transcript FASTA records"),
+                "{command} {header:?}: {stderr}"
+            );
+            assert_eq!(table(d, "fit.tsv"), previous);
+        }
+    }
+}
+
+#[test]
 fn invalid_options_and_aliases_fail_before_publication() {
     let tmp = tempfile::tempdir().unwrap();
     let d = tmp.path();

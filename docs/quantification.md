@@ -21,7 +21,7 @@ local or downloaded SRA libraries. Use the same catalog FASTA, library
 and quality format to reproduce the first table. Keep the entire catalog fixed
 when comparing samples. Each invocation quantifies one library. Both commands
 accept single reads or inward-facing pairs and use either strand. `-t` defaults to 4.
-Input FASTA identifiers are the first whitespace-delimited tokens and must be unique.
+Each transcript FASTA header must contain a nonempty, unique ID as its first whitespace-delimited token.
 Single-end FASTQ goes through the same [inline barcode check](v3.md#single-end-inline-barcodes)
 in assembly, integrated quantification and standalone quantification.
 If assembly used [`--trim-quality`](v3.md#optional-quality-trimming), repeat the
