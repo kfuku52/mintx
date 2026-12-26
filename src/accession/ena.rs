@@ -1,11 +1,11 @@
 //! ENA's three semicolon-separated columns describe the same files in the
 //! same order. Keep each tuple together when putting the mates in read order.
-use std::{fs, io::Write, path::Path, time::Duration};
+use std::{fs, path::Path, time::Duration};
 
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 
-use super::{checksum, regular_size, taxonomy, Archive, Resolved};
+use super::{checksum, install, regular_size, taxonomy, Archive, Resolved};
 
 const MAX_REPORT: u64 = 64 << 10;
 const FASTQ: &str = "ftp.sra.ebi.ac.uk/vol1/fastq/";
@@ -107,7 +107,7 @@ impl Report {
     }
 }
 
-pub(super) fn fetch(dir: &Path, run: &str) -> Result<Resolved> {
+pub(super) fn fetch(dir: &Path, run: &str, lock: &fs::File) -> Result<Resolved> {
     let marker = dir.join("filereport.json");
     if let Some(len) = regular_size(&marker)? {
         let cached = if len <= MAX_REPORT {
@@ -128,13 +128,7 @@ pub(super) fn fetch(dir: &Path, run: &str) -> Result<Resolved> {
     let bytes = crate::http::get(&url, MAX_REPORT, Duration::from_secs(60))
         .context("ENA FASTQ lookup failed")?;
     let report = Report::parse(&bytes, run)?;
-    for (name, file) in &report.files {
-        file.install(dir, name)?;
-    }
-    // Publish the report only after every file has passed size and MD5 checks.
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(&bytes)?;
-    tmp.persist(marker)?;
+    install(dir, lock, &report.files, &marker, &bytes)?;
     Ok(report.resolve(dir, run, true))
 }
 
