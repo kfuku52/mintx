@@ -12,6 +12,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import summarize_compare_variant_delta_groups as groups
+    from .mintx_metrics import write_report_tsv
+else:
+    import summarize_compare_variant_delta_groups as groups
+    from mintx_metrics import write_report_tsv
+
 
 SCRIPT = Path(__file__).with_name("summarize_compare_variant_delta_groups.py")
 COUNT_HEADER = "compare_variant\tseed\tcount\n"
@@ -61,6 +68,37 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                     self.assertIn(diagnostic, result.stderr)
                     self.assertEqual(out.read_bytes(), b"keep")
 
+    def test_late_render_error_preserves_output(self) -> None:
+        for bad_row in ({"group": "abc\udcff"}, {"extra": "unexpected"}):
+            for name in ("missing", "missing/out", "existing", "symlink", "hardlink"):
+                with self.subTest(row=bad_row, out=name), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    target, out = root / "existing", root / name
+                    target.write_bytes(b"keep")
+                    (root / "symlink").symlink_to(target)
+                    (root / "hardlink").hardlink_to(target)
+
+                    with self.assertRaises(SystemExit) as error:
+                        groups.write_tsv(out, [{"group": "valid"}, bad_row])
+
+                    self.assertIn(f"--out {out}: ", str(error.exception))
+                    self.assertFalse((root / "missing").exists())
+                    self.assertEqual(target.read_bytes(), b"keep")
+                    self.assertTrue((root / "symlink").is_symlink())
+                    self.assertTrue((root / "hardlink").samefile(target))
+
+    def test_report_bytes_preserve_field_newlines_and_record_separators(self) -> None:
+        rows = [{"group": "a\rb", "source_paths": 'é\t"c"\r\nd'}]
+        header = "\t".join(groups.FIELDNAMES).encode()
+        tabs = b"\t" * (len(groups.FIELDNAMES) - 1)
+        record = b'"a\rb"' + tabs + '"é\t""c""\r\nd"'.encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report.tsv"
+            groups.write_tsv(out, rows)
+            self.assertEqual(out.read_bytes(), header + b"\n" + record + b"\n")
+            write_report_tsv(out, groups.FIELDNAMES, rows)
+            self.assertEqual(out.read_bytes(), header + b"\r\n" + record + b"\r\n")
+
     def test_fifo_paths_fail_without_blocking(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "out.tsv"
@@ -76,6 +114,23 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(result.stderr, f"{label}: not a regular file\n")
                     self.assertEqual(out.read_bytes(), b"keep")
+
+    def test_missing_component_cannot_hide_dangling_output_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            summary.write_text(COUNT_TSV)
+            link = root / "p" / "out"
+            link.parent.mkdir()
+            link.symlink_to("../absent")
+            out = root / "new" / ".." / "p" / "out"
+
+            result = run_summary(summary, out, *COUNT_GATE)
+
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stderr, f"--out {out}: not a regular file\n")
+            self.assertTrue(link.is_symlink())
+            self.assertFalse((root / "absent").exists())
 
     def test_bom_and_regular_file_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
