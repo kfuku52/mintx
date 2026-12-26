@@ -259,8 +259,14 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             report = Path("base/mintx.report.tsv")
-            self.assert_output_conflict(root, report, report, *RUN_ARGS)
-            self.assertFalse((root / "base").exists())
+            evaluation = Path("base/mintx.eval.tsv")
+            for source, out in (
+                (report, report), (report, report / "copy"),
+                (evaluation, evaluation / ".." / "copy"), (evaluation, Path("base")),
+            ):
+                with self.subTest(out=out):
+                    self.assert_output_conflict(root, source, out, *RUN_ARGS)
+                    self.assertFalse((root / "base").exists())
 
     def test_out_rejects_dangling_link_to_missing_summary_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3942,6 +3948,41 @@ class SingleReportOutputTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stderr, b"")
         self.assertEqual(result.stdout, f"{path}\n".encode())
+
+    def test_missing_run_inputs_through_a_symlinked_parent(self) -> None:
+        (self.root / "link").symlink_to("base", target_is_directory=True)
+        existing = self.root / "base" / "copy"
+        existing.write_bytes(b"keep")
+        # Determine name equivalence on the test volume outside the run directories.
+        (self.root / "Data").touch()
+        (self.root / "café").touch()
+        cases = (
+            ("Data", "Data/../../copy", True),
+            ("Data/raw", "Data", True),
+            ("Data", "data", (self.root / "data").exists()),
+            ("café", "cafe\u0301", (self.root / "cafe\u0301").exists()),
+            ("Data", "Data2", False),
+            ("Data/raw", "Data/report", False),
+        )
+        for name, option in (("compare", "--principal-file"), ("runs", "--eval-name")):
+            for i, (source, dest, conflict) in enumerate(cases):
+                with self.subTest(name=name, dest=dest):
+                    folder = f"{name}-{i}"
+                    out = f"link/{folder}/{dest}"
+                    result = self.invoke(name, option, f"{folder}/{source}", "--out", out)
+                    if conflict:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, b"")
+                        self.assertIn(f"--out {out}".encode(), result.stderr)
+                        self.assertIn(f"input file base/{folder}/{source}".encode(), result.stderr)
+                        self.assertNotIn(b"Traceback", result.stderr)
+                        self.assertFalse((self.root / "base" / folder).exists())
+                    else:
+                        self.assertEqual(result.returncode, 1, result.stderr)  # Failed gate still writes.
+                        self.assertEqual(result.stderr, b"")
+                        self.assertEqual(result.stdout, f"{out}\n".encode(), result.stderr)
+                        self.assertTrue((self.root / out).is_file())
+        self.assertEqual(existing.read_bytes(), b"keep")
 
     def test_failed_gates_write_nested_files_and_follow_output_links(self) -> None:
         for name in self.commands:

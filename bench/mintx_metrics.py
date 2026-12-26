@@ -96,7 +96,11 @@ def _file_path(value: str) -> Path:
 
 
 def output_conflict(
-    out: Path | None, inputs: Iterable[Path], *, output_flag: str = "--out"
+    out: Path | None,
+    inputs: Iterable[Path],
+    *,
+    output_flag: str = "--out",
+    protect_missing: bool = False,
 ) -> str | None:
     if out is None:
         return None
@@ -106,15 +110,30 @@ def output_conflict(
         out_exists = resolved.exists()
     except (OSError, RuntimeError) as exc:
         return f"{output_flag} {out}: {exc}"
+    # Even an existing destination can require mkdir before a ".." component.
+    may_create = protect_missing and (not out_exists or ".." in out.parts)
     for source in inputs:
         # Resolve even missing inputs, then check existing files for hard links.
         try:
-            if resolved == source.resolve() or (
-                out_exists and source.exists() and resolved.samefile(source)
-            ):
-                return f"{output_flag} {out} conflicts with input file {source}"
+            conflict = resolved == source.resolve()
+            missing = False
+            if not conflict and (out_exists or may_create):
+                missing = not source.exists()
+                if out_exists and not missing:
+                    conflict = resolved.samefile(source)
         except (OSError, RuntimeError) as exc:
             return f"{source}: {exc}"
+
+        if may_create and missing:
+            # Neither file may occupy a directory needed by the other.
+            try:
+                conflict = output_needs_path(out, source) or (
+                    not out_exists and output_needs_path(source, out)
+                )
+            except (OSError, RuntimeError) as exc:
+                return f"{output_flag} {out} checking input file {source}: {exc}"
+        if conflict:
+            return f"{output_flag} {out} conflicts with input file {source}"
     return None
 
 

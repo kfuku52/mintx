@@ -117,11 +117,21 @@ class CompareMinTxRunsTest(unittest.TestCase):
     def test_out_does_not_create_a_missing_selected_input(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            source = root / "new-31" / "bucket" / "mintx.paths.fa"
-            result = self.invoke_cli(root, "--seed", "31", "-o", str(source))
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(f"--out {source}", result.stderr)
-            self.assertFalse((root / "new-31").exists())
+            run = root / "new-31"
+            principal = run / "bucket" / "mintx.paths.fa"
+            report = run / "bucket" / "mintx.report.tsv"
+            for source, out in (
+                (principal, principal), (principal, principal / "copy"),
+                (report, report / ".." / "copy"), (report, run),
+            ):
+                with self.subTest(out=out):
+                    result = self.invoke_cli(root, "--seed", "31", "-o", str(out))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(f"--out {out}", result.stderr)
+                    self.assertIn(f"input file {source}", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse(run.exists())
 
     def test_out_rejects_links_to_custom_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -166,7 +166,9 @@ def main() -> int:
         raise SystemExit("at least one seed is required via --seeds or --seed")
 
     principal_files = args.principal_file or DEFAULT_PRINCIPAL_FILES
-    conflict = output_conflict(args.out, selected_input_paths(args, seeds, principal_files))
+    conflict = output_conflict(
+        args.out, selected_input_paths(args, seeds, principal_files), protect_missing=True
+    )
     if conflict:
         parser.exit(2, f"{parser.prog}: error: {conflict}\n")
 
