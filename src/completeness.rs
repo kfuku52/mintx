@@ -261,14 +261,20 @@ pub fn run(args: Args) -> Result<()> {
         ),
     ]);
     validate_paths(&inputs, &outputs, None)?;
-    let mut replay = args
-        .representative_map
-        .as_ref()
-        .map(|_| replay::Catalog::default());
-    ensure!(
-        replay.is_none() || args.input.is_file(),
-        "map replay requires a regular FASTA file"
-    );
+    crate::validate_catalog_input("--input", &args.input)?;
+    if let Some(path) = &args.representatives {
+        crate::validate_catalog_input("--representatives", path)?;
+    }
+    let mut replay = if let Some(path) = &args.representative_map {
+        ensure!(
+            args.input.is_file(),
+            "map replay requires a regular FASTA file"
+        );
+        crate::validate_catalog_input("--representative-map", path)?;
+        Some(replay::Catalog::default())
+    } else {
+        None
+    };
     check_memory(memory, "completeness startup")?;
     let mut reader = Reader::from_path(&args.input)?;
     let mut first = Some(next(&mut reader)?.context("empty input FASTA")?);

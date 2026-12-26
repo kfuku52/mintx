@@ -23,6 +23,7 @@ mintx completeness -i transcripts.fa --lineage ./embryophyta_odb12.2.2026-05-13.
   --db-dir db --no-auto-download-db -t 4 -o summary.tsv.gz
 ```
 
+* After checking for path conflicts, `mintx completeness` checks `-i` and any `--representatives` or `--representative-map` path before opening any input or loading the lineage. It follows symlinks and reports missing paths or directories without waiting for a FIFO writer or creating the cache. [Map replay](#marker-aware-selection-and-replay) requires a regular file for `-i` because it reads the FASTA twice.
 * Use nucleotide FASTA, plain or gzip. The first whitespace-delimited token is the ID. Each file must be nonempty and have unique IDs and nonempty sequences. IUPAC ambiguity codes are allowed. Bases are uppercased and U is read as T.
 * Omit `--representatives` for a single catalog. Otherwise every representative must have the same ID and normalized sequence as a full transcript. Order and header descriptions can differ. MinTx compares SHA-256 sequence digests, scans the full input once and reclassifies the labeled subset. A separate run on that FASTA should give the same marker calls.
 * Choose one [NCBI genetic code](v3.md#genetic-codes) for the input. The default is table 1. All six reading frames are considered. Ambiguous codons break exact seeds.

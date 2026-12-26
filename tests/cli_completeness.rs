@@ -275,6 +275,93 @@ fn reject_invalid_fragment_cutoffs_before_installing_index() {
 }
 
 #[test]
+fn preflight_checks_fasta_paths_after_output_conflicts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("folder")).unwrap();
+    fs::write(dir.join("empty.fa"), "").unwrap();
+    for (input, subset, message) in [
+        ("missing.fa", "summary", "aliases representatives summary"),
+        (
+            "missing.fa",
+            "empty.fa",
+            "failed to inspect --input missing.fa",
+        ),
+        ("folder", "empty.fa", "--input folder is a directory"),
+        (
+            "empty.fa",
+            "folder",
+            "--representatives folder is a directory",
+        ),
+    ] {
+        let args = [
+            "completeness",
+            "-i",
+            input,
+            "--representatives",
+            subset,
+            "--lineage",
+            "toy_odb12",
+            "-o",
+            "summary",
+        ];
+        let err = run(dir, &args, false);
+        assert!(err.contains(message), "{err}");
+        assert!(!dir.join("db").exists());
+        assert!(!dir.join("summary").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_reports_missing_subset_without_opening_input_fifo() {
+    use std::time::{Duration, Instant};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert!(Command::new("mkfifo")
+        .arg(dir.join("pipe"))
+        .status()
+        .unwrap()
+        .success());
+    let mut child = command(dir)
+        .args([
+            "completeness",
+            "-i",
+            "pipe",
+            "--representatives",
+            "missing.fa",
+            "--lineage",
+            "toy_odb12",
+            "--no-auto-download-db",
+            "-o",
+            "summary",
+        ])
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // No writer. Bound the wait in case the CLI opens the FIFO too early.
+    let start = Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed() > Duration::from_secs(10) {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("completeness blocked waiting for a FIFO writer");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let output = child.wait_with_output().unwrap();
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success());
+    assert!(
+        err.contains("failed to inspect --representatives missing.fa"),
+        "{err}"
+    );
+    assert!(!dir.join("db").exists());
+    assert!(!dir.join("summary").exists());
+}
+
+#[test]
 fn reject_bad_inputs_before_publishing() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
@@ -1162,6 +1249,73 @@ fn replay_protects_last_copies_and_requires_new_credible_complete_support() {
             "SSMM"
         );
     }
+}
+
+#[test]
+fn preflight_checks_replay_map_before_creating_cache() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    gzip(&dir.join("full.fa.gz"), ">a\nACTG\n");
+    fs::create_dir(dir.join("folder")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("missing.tsv", dir.join("dangling.tsv")).unwrap();
+    for (map, message) in [
+        (
+            "missing.tsv",
+            "failed to inspect --representative-map missing.tsv",
+        ),
+        ("folder", "--representative-map folder is a directory"),
+        #[cfg(unix)]
+        (
+            "dangling.tsv",
+            "failed to inspect --representative-map dangling.tsv",
+        ),
+    ] {
+        let mut args = REPLAY.to_vec();
+        args[4] = "toy_odb12";
+        args[6] = map;
+        let err = run(dir, &args, false);
+        assert!(err.contains(message), "{err}");
+        assert!(!err.contains("--no-auto-download-db"), "{err}");
+        assert!(!dir.join("db").exists());
+        assert!(!dir.join("replay.gz").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_follows_symlinks_and_requires_regular_fasta_only_for_replay() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    lineage(dir, false);
+    gzip(&dir.join("input.gz"), ">a\nACTG\n");
+    let header = mintx_v3::representatives::MAP_HEADER;
+    gzip(&dir.join("map.gz"), &format!("{header}\na\ta\t4\t0\n"));
+    symlink("input.gz", dir.join("full.fa.gz")).unwrap();
+    symlink("map.gz", dir.join("groups.gz")).unwrap();
+    let mut replay = REPLAY.to_vec();
+    replay[2] = "/dev/null";
+    let err = run(dir, &replay, false);
+    assert!(
+        err.contains("map replay requires a regular FASTA file"),
+        "{err}"
+    );
+    let args = [
+        "completeness",
+        "-i",
+        "/dev/null",
+        "--lineage",
+        "source",
+        "-o",
+        "summary",
+    ];
+    let err = run(dir, &args, false);
+    assert!(err.contains("empty input FASTA"), "{err}");
+    assert!(!dir.join("db").exists());
+    run(dir, REPLAY, true);
+    assert_eq!(read(dir, "reranked.fa.gz"), ">a\nACTG\n");
 }
 
 #[test]
