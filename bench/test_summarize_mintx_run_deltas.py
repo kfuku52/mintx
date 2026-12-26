@@ -223,6 +223,23 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
         self.assertIn(f"input file {source}", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_empty_patterns_preserve_output(self) -> None:
+        for option in ("--base-pattern", "--new-pattern"):
+            self.assert_selection_error((*SUMMARY_ARGS, f"{option}="), option, "empty")
+            self.assert_selection_error((*RUN_ARGS, option, ""), option, "empty")
+            self.assert_selection_error((*RUN_ARGS, option, "{seed:.0}"), "pattern", "{seed:.0}", "empty")
+
+    def test_patterns_preserve_dot_and_whitespace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / " ").mkdir()
+            (root / "mintx.eval.tsv").write_text("count\t1\n")
+            (root / " " / "mintx.eval.tsv").write_text("count\t3\n")
+            result = self.invoke_run_cli(root, "--base-pattern", ".", "--new-pattern", " ", "--eval-metric", "count")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            metric = next(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            self.assertEqual((metric["base"], metric["new"]), ("1", "3"))
+
     def test_invalid_patterns_preserve_output(self) -> None:
         for option, pattern in (
             ("--new-pattern", "broken-{seed"),

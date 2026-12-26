@@ -14,6 +14,7 @@ from pathlib import Path
 if __package__:
     from .mintx_metrics import (
         ReportDestination,
+        _RunPattern,
         _file_path,
         _file_path_string,
         _metric_key,
@@ -30,6 +31,7 @@ if __package__:
 else:
     from mintx_metrics import (
         ReportDestination,
+        _RunPattern,
         _file_path,
         _file_path_string,
         _metric_key,
@@ -98,8 +100,12 @@ FIELDNAMES = [
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-pattern", required=True, help="baseline run path pattern; may contain {seed}")
-    parser.add_argument("--new-pattern", required=True, help="candidate run path pattern; may contain {seed}")
+    parser.add_argument(
+        "--base-pattern", action=_RunPattern, required=True, help="baseline run path pattern; may contain {seed}"
+    )
+    parser.add_argument(
+        "--new-pattern", action=_RunPattern, required=True, help="candidate run path pattern; may contain {seed}"
+    )
     parser.add_argument(
         "--seeds",
         action="append",

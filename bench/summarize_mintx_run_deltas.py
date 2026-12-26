@@ -16,6 +16,7 @@ from typing import Union
 if __package__:
     from .mintx_metrics import (
         ReportDestination,
+        _RunPattern,
         _file_path,
         _file_path_string,
         _metric_key,
@@ -32,6 +33,7 @@ if __package__:
 else:
     from mintx_metrics import (
         ReportDestination,
+        _RunPattern,
         _file_path,
         _file_path_string,
         _metric_key,
@@ -229,8 +231,8 @@ def main() -> int:
         "Use --base-pattern and --new-pattern with at least one seed. "
         "--seed and --seeds are only valid in this mode.",
     )
-    runs.add_argument("--base-pattern", help="baseline root pattern with optional {seed}")
-    runs.add_argument("--new-pattern", help="candidate root pattern with optional {seed}")
+    runs.add_argument("--base-pattern", action=_RunPattern, help="baseline root pattern with optional {seed}")
+    runs.add_argument("--new-pattern", action=_RunPattern, help="candidate root pattern with optional {seed}")
     runs.add_argument(
         "--seeds",
         action="extend",

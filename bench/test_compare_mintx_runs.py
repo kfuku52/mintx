@@ -60,6 +60,35 @@ class CompareMinTxRunsTest(unittest.TestCase):
         self.assertIn(str(source), result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_empty_patterns_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "comparison.tsv"
+            for args in (
+                ("--base-pattern", ""), ("--new-pattern=",),
+                ("--base-pattern=", "--base-pattern", "base"),
+                ("--new-pattern", "{seed:.0}"),
+            ):
+                with self.subTest(args=args):
+                    out.write_bytes(b"keep")
+                    result = self.invoke_cli(root, "--seed", "31", *args, "--out", str(out))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(out.read_bytes(), b"keep")
+                    self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                    self.assertIn("pattern", result.stderr)
+                    self.assertIn("empty", result.stderr)
+
+    def test_patterns_preserve_dot_and_whitespace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root, "ms\t4\n")
+            write_report(root / " ", "ms\t6\n")
+            _, total = self.run_cli(
+                root, "--seed", "31", "--phase-key", "ms", "--base-pattern", ".", "--new-pattern", " ",
+            )
+            self.assertEqual((total["base"], total["new"]), ("4", "6"))
+
     def test_invalid_patterns_preserve_output(self) -> None:
         for option, pattern in (
             ("--base-pattern", "broken-{seed"),
