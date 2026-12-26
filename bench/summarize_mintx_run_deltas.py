@@ -245,14 +245,14 @@ def main() -> int:
     summaries.add_argument(
         "--base-summary",
         action="append",
-        type=Path,
+        type=_file_path,
         default=[],
         help="baseline wide compare/panel summary TSV; may be repeated",
     )
     summaries.add_argument(
         "--new-summary",
         action="append",
-        type=Path,
+        type=_file_path,
         default=[],
         help="candidate wide compare/panel summary TSV; may be repeated",
     )
@@ -296,7 +296,7 @@ def main() -> int:
     summaries.add_argument(
         "--summary-filter-groups",
         action="append",
-        type=Path,
+        type=_file_path,
         default=[],
         metavar="TSV",
         help=(

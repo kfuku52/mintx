@@ -177,7 +177,10 @@ def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
     label, raw_path = spec.split("=", 1)
     if not label or not raw_path:
         raise SystemExit(f"snapshot must be LABEL=PATH: {spec}")
-    return label, Path(raw_path)
+    try:
+        return label, mintx_metrics._file_path(raw_path)
+    except argparse.ArgumentTypeError as exc:
+        raise SystemExit(f"--snapshot: {exc}") from exc
 
 
 def _diagnostic_path(path: str | Path) -> str:

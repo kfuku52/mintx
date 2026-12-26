@@ -75,7 +75,7 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
-        type=Path,
+        type=_file_path,
         required=True,
         help="wide compare/panel summary TSV containing baseline and candidate rows",
     )

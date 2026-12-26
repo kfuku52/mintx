@@ -145,7 +145,7 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
-        type=Path,
+        type=_file_path,
         required=True,
         help=(
             "summary.tsv, summary.aggregate.tsv, panel_summary.tsv, or real_read_summary.tsv. "

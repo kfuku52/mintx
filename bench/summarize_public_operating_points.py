@@ -196,7 +196,7 @@ def main() -> int:
     parser.add_argument(
         "--summary",
         action="append",
-        type=Path,
+        type=_file_path,
         required=True,
         help=(
             "public panel TSV, summary.tsv, or summary.aggregate.tsv (repeatable). "
