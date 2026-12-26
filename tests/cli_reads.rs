@@ -2220,6 +2220,138 @@ mod sra {
     }
 
     #[test]
+    fn ena_publication_rejects_late_payload_and_report_links_and_fifos() {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+        let first = "DRR016127_1.fastq.gz";
+        let second = "DRR016127_2.fastq.gz";
+        let marker = "filereport.json";
+        for (request, name, other) in [
+            (first, first, marker),
+            (first, marker, first),
+            (first, second, first),
+            (second, first, second),
+        ] {
+            for create in ["/usr/bin/mkfifo", "/bin/ln -s missing", "/bin/ln 1.fq"] {
+                let tmp = setup();
+                let dir = tmp.path();
+                serve_fastq(dir, true);
+                let cache = "mintx/sra/ena/DRR016127";
+                let script = format!(
+                    r#"
+                    case "$*" in
+                      */{request})
+                        printf old > {cache}/{other}
+                        {create} entry
+                        /bin/mv entry {cache}/{name} ;;
+                    esac
+                    {ENA_CURL}"#
+                );
+                tool(dir, "curl", &script);
+                let run = || assemble(dir, "DRR016127", &["--read-source", "ena"]);
+                let out = run();
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    !out.status.success() && err.contains("cache file") && err.contains(name),
+                    "{err}"
+                );
+                let path = dir.join(cache).join(name);
+                let meta = path.symlink_metadata().unwrap();
+                match create {
+                    "/usr/bin/mkfifo" => assert!(meta.file_type().is_fifo()),
+                    "/bin/ln -s missing" => {
+                        assert_eq!(fs::read_link(&path).unwrap(), Path::new("missing"))
+                    }
+                    _ => assert_eq!(meta.ino(), dir.join("1.fq").metadata().unwrap().ino()),
+                }
+                assert_eq!(fs::read(dir.join(cache).join(other)).unwrap(), b"old");
+
+                // The completed partial should install without requesting it again.
+                fs::remove_file(path).unwrap();
+                ok(run());
+                same(dir, request, &format!("{cache}/{request}"));
+                let requests = fs::read_to_string(dir.join("requests")).unwrap();
+                assert_eq!(requests.matches(request).count(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn sra_publication_rechecks_lock_archive_and_marker() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        let archive = "SRR123456.sra";
+        let marker = "SRR123456.sra.verified";
+        for (root, change, expected) in [
+            (
+                "moved",
+                "/bin/mv .lock held; : > .lock",
+                "cache lock replaced",
+            ),
+            ("removed", "/bin/rm .lock", "failed to recheck cache lock"),
+            ("linked", "/bin/ln .lock held", "linked cache lock"),
+            ("archive", "/bin/ln -s missing SRR123456.sra", archive),
+            (
+                "marker",
+                "/bin/ln -s missing SRR123456.sra.verified",
+                marker,
+            ),
+        ] {
+            let script = format!(
+                r#"
+                case "$*" in
+                  *"--continue-at "*) (cd {root}/SRR123456; {change}) ;;
+                esac
+                {RUN_CURL}"#
+            );
+            tool(dir, "curl", &script);
+            let out = assemble(
+                dir,
+                "SRR123456",
+                &["--sra-cache", root, "--read-source", "sra"],
+            );
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains(expected), "{err}");
+            let cache = dir.join(root).join("SRR123456");
+            for (kind, name) in [("archive", archive), ("marker", marker)] {
+                let path = cache.join(name);
+                assert_eq!(path.is_symlink(), root == kind);
+                assert!(!path.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn ena_publication_rechecks_lock_and_report_on_marker_only_repair() {
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, false);
+        let run = || assemble(dir, "DRR016127", &["--read-source", "ena"]);
+        ok(run());
+        let cache = dir.join("mintx/sra/ena/DRR016127");
+        let marker = cache.join("filereport.json");
+        fs::write(&marker, "old").unwrap();
+        let reject = |change: &str, expected: &str| {
+            let script = format!("(cd mintx/sra/ena/DRR016127; {change})\n{ENA_CURL}");
+            tool(dir, "curl", &script);
+            let out = run();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains(expected), "{err}");
+            assert_eq!(fs::read(&marker).unwrap(), b"old");
+        };
+        reject(
+            "/bin/mv .lock held; printf keep > .lock",
+            "cache lock replaced",
+        );
+        assert_eq!(fs::read(cache.join(".lock")).unwrap(), b"keep");
+        reject(
+            "/bin/mv filereport.json saved; /bin/ln -s saved filereport.json",
+            "not a regular cache file",
+        );
+        assert!(marker.is_symlink());
+    }
+
+    #[test]
     fn valid_local_inputs_reach_mocked_read_resolution() {
         let tmp = setup();
         let dir = tmp.path();

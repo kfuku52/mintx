@@ -219,11 +219,11 @@ impl Download {
         }
         let dir = &cache.dir;
         private_dir(dir)?;
-        let _lock = lock_run(dir, run)?;
+        let lock = lock_run(dir, run)?;
         if cache.ena.is_some() {
-            ena::fetch(dir, run)
+            ena::fetch(dir, run, &lock)
         } else {
-            self.fetch(dir, run)
+            self.fetch(dir, run, &lock)
         }
         .with_context(|| format!("could not obtain {run} in {}", dir.display()))
     }
@@ -236,7 +236,7 @@ impl Download {
         }
     }
 
-    fn fetch(&self, dir: &Path, run: &str) -> Result<Resolved> {
+    fn fetch(&self, dir: &Path, run: &str, lock: &File) -> Result<Resolved> {
         let name = format!("{run}.{}", self.extension());
         let path = dir.join(&name);
         let marker = dir.join(format!("{name}.verified"));
@@ -256,11 +256,8 @@ impl Download {
             eprintln!("mintx: cached {name} failed verification, downloading again");
         }
         let archive = locate(run, self.sra_lite)?;
-        // A crash after the payload rename but before writing the marker is recoverable.
-        archive.install(dir, &name)?;
-        let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-        writeln!(tmp, "{} {}", archive.size, archive.md5)?;
-        tmp.persist(marker)?;
+        let record = format!("{} {}\n", archive.size, archive.md5);
+        install(dir, lock, &[(name, archive)], &marker, record.as_bytes())?;
         Ok(Resolved {
             path,
             right: None,
@@ -305,11 +302,39 @@ fn lock_run(dir: &Path, run: &str) -> Result<File> {
     let lock = OpenOptions::new()
         .append(true)
         .create(true)
-        .open(lock_path)?;
+        .open(&lock_path)?;
     lock.try_lock()
         .with_context(|| format!("cannot lock cache for {run}, check for a concurrent download"))?;
-
+    verify_run_lock(&lock, &lock_path)?;
     Ok(lock)
+}
+
+// The lock belongs to the open file, even if its directory entry changes.
+fn verify_run_lock(lock: &File, path: &Path) -> Result<()> {
+    let held = lock.metadata()?;
+    let current = path
+        .symlink_metadata()
+        .with_context(|| format!("failed to recheck cache lock {}", path.display()))?;
+    ensure!(
+        held.is_file() && current.is_file(),
+        "not a regular cache lock: {}",
+        path.display()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            held.dev() == current.dev() && held.ino() == current.ino(),
+            "cache lock replaced: {}",
+            path.display()
+        );
+        ensure!(
+            held.nlink() == 1 && current.nlink() == 1,
+            "linked cache lock: {}",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 fn locate(run: &str, lite: bool) -> Result<Archive> {
@@ -394,22 +419,54 @@ impl Archive {
     fn matches(&self, path: &Path) -> Result<bool> {
         Ok(regular_size(path)? == Some(self.size) && digest(path)? == self.md5)
     }
+}
 
-    fn install(&self, dir: &Path, name: &str) -> Result<()> {
-        let path = dir.join(name);
-        if !self.matches(&path)? {
-            let partial = dir.join(format!(".{name}.{}-{}.part", self.size, self.md5));
-            http::Download {
-                name,
-                size: Some(self.size),
-                md5: Some(&self.md5),
-                urls: &self.urls,
+fn install(
+    dir: &Path,
+    lock: &File,
+    files: &[(String, Archive)],
+    marker: &Path,
+    record: &[u8],
+) -> Result<()> {
+    // A transfer can outlast any earlier checks, including those of the other mate.
+    let recheck = |installed: usize| -> Result<()> {
+        verify_run_lock(lock, &dir.join(".lock"))?;
+        regular_size(marker)?;
+        for (i, (name, file)) in files.iter().enumerate() {
+            let path = dir.join(name);
+            let size = regular_size(&path)?;
+            if i < installed {
+                ensure!(
+                    size == Some(file.size),
+                    "cached file changed: {}",
+                    path.display()
+                );
             }
-            .fetch(&partial)?;
-            fs::rename(partial, path)?;
         }
         Ok(())
+    };
+
+    for (i, (name, file)) in files.iter().enumerate() {
+        let path = dir.join(name);
+        if !file.matches(&path)? {
+            let partial = dir.join(format!(".{name}.{}-{}.part", file.size, file.md5));
+            http::Download {
+                name,
+                size: Some(file.size),
+                md5: Some(&file.md5),
+                urls: &file.urls,
+            }
+            .fetch(&partial)?;
+            recheck(i)?;
+            fs::rename(partial, path)?;
+        }
     }
+    // Publish the record last, even when all payloads were already in place.
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(record)?;
+    recheck(files.len())?;
+    tmp.persist(marker)?;
+    Ok(())
 }
 
 #[cfg(test)]

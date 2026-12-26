@@ -210,6 +210,13 @@ and transfer. A concurrent request for that lock fails with a diagnostic.
   HTTPS locations. It stores the verified archive as `DIR/RUN/RUN.sra` or
   `DIR/RUN/RUN.sralite`. A matching `.verified` file holds the size and MD5.
 
+Leave `.lock` and the run files in place while MinTx is running. Before
+installing each file and again before saving the verification record, MinTx
+rechecks the lock, read files and record. It rejects symlinks and special
+files. On Unix it also rejects hard links and a replaced lock. If a check
+fails, wait for all users of the cache to finish, inspect the reported path
+and correct it before retrying.
+
 For `assemble`, `quant` and `long-quant`, result paths (including optional
 outputs) cannot be inside a selected run directory or name that directory
 or any of its parents. MinTx checks all selected runs, including both hybrid
