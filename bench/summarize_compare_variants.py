@@ -35,6 +35,16 @@ IDENTITY_COLUMNS = [
     "replicate",
 ]
 
+# Internal keys in the input rows and collapsed groups.
+RESERVED_METRICS = {
+    "tool",
+    "compare_variant",
+    "status",
+    "_identity_key",
+    "_source_paths",
+    "_summary_path",
+}
+
 PREFERRED_QUALITY_METRICS = [
     "eval_full_interval_or_truth_contained_recall",
     "eval_path_full_recall",
@@ -183,8 +193,8 @@ def main() -> int:
         default="auto",
         help="primary metric for --max-quality-loss; 'auto' uses the first available recall/remap metric",
     )
-    parser.add_argument("--precision-metric", default="eval_kmer_precision")
-    parser.add_argument("--uncontained-metric", default="eval_uncontained_contigs")
+    parser.add_argument("--precision-metric")
+    parser.add_argument("--uncontained-metric")
     parser.add_argument(
         "--selection-metric",
         default="",
@@ -228,7 +238,10 @@ def main() -> int:
         "--metric",
         action="append",
         default=[],
-        help="additional numeric metric column to summarize; may be repeated",
+        help=(
+            "additional numeric column to summarize (repeatable). Group metadata is reserved. "
+            "Generated fields must be unique (e.g. seconds and ratio_seconds conflict)."
+        ),
     )
     parser.add_argument(
         "--require-report-sum",
@@ -253,7 +266,7 @@ def main() -> int:
     parser.add_argument(
         "--include-all-numeric",
         action="store_true",
-        help="summarize every numeric column, not only preferred metrics plus --metric",
+        help="select all numeric columns except tool, compare_variant, status and internal keys",
     )
     parser.add_argument(
         "--allow-incomplete-variants",
@@ -284,21 +297,26 @@ def main() -> int:
     )
     if args.min_selection_delta is not None and not args.selection_metric:
         raise SystemExit("--min-selection-delta requires --selection-metric")
-    metrics = select_metrics(
-        rows,
-        [
-            *args.metric,
-            *[metric for metric, _ in args.required_report_sums],
-            *[
-                metric
-                for requirements in args.variant_required_report_sums.values()
-                for metric, _ in requirements
-            ],
-            *([args.selection_metric] if args.selection_metric else []),
+    extra_metrics = [
+        *args.metric,
+        *[metric for metric, _ in args.required_report_sums],
+        *[
+            metric
+            for requirements in args.variant_required_report_sums.values()
+            for metric, _ in requirements
         ],
-        args.include_all_numeric,
-    )
+        *([args.selection_metric] if args.selection_metric else []),
+    ]
+    metrics = select_metrics(rows, extra_metrics, args.include_all_numeric)
     quality_metric = select_quality_metric(metrics, args.quality_metric)
+    # Explicit gates can read summary fields even when auto-selection found no values.
+    gates = [quality_metric, args.precision_metric, args.uncontained_metric]
+    validate_metric_names([*metrics, *extra_metrics, *(name for name in gates if name)])
+    # Only validate default metrics when they were selected.
+    if args.precision_metric is None:
+        args.precision_metric = "eval_kmer_precision"
+    if args.uncontained_metric is None:
+        args.uncontained_metric = "eval_uncontained_contigs"
     summary_rows = summarize_variants(rows, metrics, quality_metric, args)
     conflict = mintx_metrics.output_conflict(args.out, map(Path, args.summary))
     if conflict:
@@ -338,8 +356,13 @@ def select_metrics(
     extra_metrics: list[str],
     include_all_numeric: bool,
 ) -> list[str]:
-    available = {key for row in rows for key, value in row.items() if parse_float(value) is not None}
     if include_all_numeric:
+        available = {
+            key
+            for row in rows
+            for key, value in row.items()
+            if key not in RESERVED_METRICS and parse_float(value) is not None
+        }
         preferred = [metric for metric in PREFERRED_METRICS if metric_available(rows, metric)]
         remainder = sorted(available - set(preferred))
         return preferred + remainder
@@ -353,6 +376,20 @@ def select_metrics(
         if metric in extra_metrics or metric_available(rows, metric):
             selected.append(metric)
     return selected
+
+
+def validate_metric_names(metrics: list[str]) -> None:
+    owners = {field: "the fixed summary columns" for field in BASE_FIELDS}
+    for metric in dict.fromkeys(metrics):
+        if metric in RESERVED_METRICS:
+            raise SystemExit(f"reserved metric name {metric!r}: choose a non-metadata column")
+        for field in metric_fields([metric]):
+            if field in owners:
+                raise SystemExit(
+                    f"metric {metric!r} conflicts with {owners[field]} on output field {field!r}. "
+                    "Rename the input column or omit a conflicting metric."
+                )
+            owners[field] = f"metric {metric!r}"
 
 
 def select_quality_metric(metrics: list[str], requested: str) -> str:
@@ -715,7 +752,7 @@ def threshold_reasons(
     ):
         if cap <= 0.0:
             continue
-        ratio = parse_float(row.get(f"mean_ratio_{metric}"))
+        ratio = mean_ratio(row, metric)
         if not is_baseline and (ratio is None or ratio_counts.get(metric) != included):
             reasons.append(f"missing_or_nonfinite_{reason}")
         elif ratio is not None and ratio > cap:
@@ -790,11 +827,18 @@ def selection_metric_improvement(delta: float, args: argparse.Namespace) -> floa
     return delta if args.selection_metric_direction == "max" else -delta
 
 
+def mean_ratio(row: dict[str, str], metric: str) -> float | None:
+    # Without the base metric, mean_ratio_X belongs to a standalone ratio_X column.
+    if f"mean_{metric}" not in row:
+        return None
+    return parse_float(row.get(f"mean_ratio_{metric}"))
+
+
 def rank_key(row: dict[str, str], args: argparse.Namespace) -> tuple[int, str, int, float, float, str]:
     passes_rank = 0 if row["passes_thresholds"] == "true" else 1
     baseline_rank = 0 if row["compare_variant"] == row["baseline_variant"] else 1
     selection_delta = selection_metric_sort_value(row, args)
-    seconds_ratio = parse_float(row.get("mean_ratio_seconds"))
+    seconds_ratio = mean_ratio(row, "seconds")
     return (
         passes_rank,
         row["tool"],

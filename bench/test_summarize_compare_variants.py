@@ -51,6 +51,23 @@ class SummaryFilesTest(unittest.TestCase):
         self.assertIn(str(path), result.stderr)
         self.assertIn(reason, result.stderr)
 
+    def assert_metric_error(
+        self, options: list[str], *details: str, existing: bool = False
+    ) -> None:
+        if existing:
+            self.out.parent.mkdir(parents=True, exist_ok=True)
+            self.out.write_bytes(b"previous result\n")
+        result = self.run_cli("--summary", self.panel, "--out", self.out, *options)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertNotIn("Traceback", result.stderr)
+        for detail in details:
+            self.assertIn(detail, result.stderr)
+        if existing:
+            self.assertEqual(self.out.read_bytes(), b"previous result\n")
+        else:
+            self.assertFalse(self.out.parent.exists())
+
     def test_repeated_files_keep_first_path_and_do_not_inflate_report_sum(self) -> None:
         link = self.root / "link.tsv"
         link.symlink_to(self.panel)
@@ -116,6 +133,139 @@ class SummaryFilesTest(unittest.TestCase):
         result = self.run_cli("--summary", missing, "--out", self.out)
         self.assert_cli_error(result, missing, os.strerror(errno.ENOENT))
         self.assertFalse(self.out.parent.exists())
+
+    def test_conflicting_metric_fields_leave_output_untouched(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\tseconds\tratio_seconds\tdelta_seconds\n"
+            "test\tdefault\tok\t1\t1\t0\n"
+            "test\tslow\tok\t4\t1\t0\n"
+        )
+        for metric, options in (
+            ("ratio_seconds", ["--metric", "ratio_seconds"]),
+            ("delta_seconds", ["--metric", "delta_seconds"]),
+            ("ratio_seconds", ["--selection-metric", "ratio_seconds"]),
+            ("ratio_seconds", ["--quality-metric", "ratio_seconds"]),
+            ("delta_seconds", ["--precision-metric", "delta_seconds"]),
+            ("delta_seconds", ["--uncontained-metric", "delta_seconds"]),
+            ("ratio_seconds", ["--require-report-sum", "ratio_seconds>=1"]),
+            ("delta_seconds", ["--variant-require-report-sum", "slow:delta_seconds>=0"]),
+        ):
+            with self.subTest(options=options):
+                self.assert_metric_error(
+                    ["--max-seconds-ratio", "2", *options],
+                    "'seconds'",
+                    repr(metric),
+                    f"mean_{metric}",
+                    existing=True,
+                )
+
+    def test_numeric_auto_selection_rejects_ratio_collision_before_creating_output(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\tseconds\tratio_seconds\n"
+            "test\tdefault\tok\t1\t1\n"
+            "test\tslow\tok\t4\t1\n"
+        )
+        self.assert_metric_error(
+            ["--include-all-numeric", "--max-seconds-ratio", "2"],
+            "'seconds'",
+            "'ratio_seconds'",
+            "mean_ratio_seconds",
+        )
+
+    def test_empty_selection_metric_cannot_read_an_unrelated_delta(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\teval_score\tdelta_eval_score\n"
+            "test\tdefault\tok\t\t1\n"
+            "test\tcandidate\tok\t\t2\n"
+        )
+        self.assert_metric_error(
+            ["--include-all-numeric", "--selection-metric", "score"],
+            "'eval_score'",
+            "'delta_eval_score'",
+            "mean_delta_eval_score",
+        )
+
+    def test_reserved_metric_names_are_cli_errors(self) -> None:
+        for name in (
+            "tool", "compare_variant", "status", "_identity_key", "_source_paths", "_summary_path"
+        ):
+            with self.subTest(name=name):
+                self.assert_metric_error(["--metric", name], "reserved", repr(name))
+        for options in (
+            ["--include-all-numeric", "--metric", "status"],
+            ["--selection-metric", "status"],
+            ["--include-all-numeric", "--require-report-sum", "status>=0"],
+            ["--variant-require-report-sum", "candidate:status>=0"],
+            ["--quality-metric", "status"],
+            ["--precision-metric", "status"],
+            ["--uncontained-metric", "status"],
+        ):
+            with self.subTest(options=options):
+                self.assert_metric_error(options, "reserved", "'status'")
+
+    def test_numeric_auto_selection_preserves_pairing_and_identity_metrics(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\tseed\tdegradation_strength\treplicate\t"
+            "_identity_key\t_source_paths\tseconds\tscore\n"
+            "007\t1\tok\t3\t0.4\t1\t10\t20\t1\t5\n"
+            "007\t2\tok\t3\t0.4\t1\t11\t21\t4\t7\n"
+        )
+        result = self.run_cli(
+            "--summary", self.panel, "--out", self.out, "--include-all-numeric",
+            "--baseline-variant", "1", "--max-seconds-ratio", "2",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        baseline, slow = read_tsv(self.out)
+        self.assertEqual((baseline["tool"], baseline["compare_variant"]), ("007", "1"))
+        self.assertEqual((slow["tool"], slow["compare_variant"]), ("007", "2"))
+        self.assertEqual(slow["paired_groups"], "1")
+        self.assertEqual(slow["mean_seed"], "3")
+        self.assertEqual(slow["mean_degradation_strength"], "0.4")
+        self.assertEqual(slow["mean_replicate"], "1")
+        self.assertEqual(slow["mean_ratio_seconds"], "4")
+        self.assertEqual(slow["mean_delta_score"], "2")
+        self.assertEqual(slow["selection_reason"], "seconds_ratio")
+        self.assertEqual(slow["recommended"], "false")
+        for name in ("tool", "compare_variant", "status", "_identity_key", "_source_paths"):
+            self.assertNotIn(f"mean_{name}", slow)
+
+    def test_repeated_and_nonconflicting_metric_names(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\tseconds\tratio_seconds\tscore\t"
+            "ratio_score\tdelta_other\n"
+            "test\tdefault\tok\t1\t1\t2\t3\t4\n"
+            "test\tslow\tok\t4\t1\t5\t6\t7\n"
+        )
+        result = self.run_cli(
+            "--summary", self.panel, "--out", self.out, "--max-seconds-ratio", "2",
+            "--metric", "seconds", "--metric", "score", "--metric", "score",
+            "--selection-metric", "score", "--metric", "ratio_score", "--metric", "delta_other",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with self.out.open(newline="") as handle:
+            fields = next(csv.reader(handle, delimiter="\t"))
+        self.assertEqual(len(fields), len(set(fields)))
+        _, slow = read_tsv(self.out)
+        self.assertEqual(slow["mean_ratio_seconds"], "4")
+        self.assertEqual(slow["mean_delta_score"], "3")
+        self.assertEqual(slow["mean_ratio_score"], "6")
+        self.assertEqual(slow["mean_delta_other"], "7")
+        self.assertEqual(slow["recommended"], "false")
+
+    def test_standalone_ratio_seconds_is_not_timing_evidence(self) -> None:
+        self.panel.write_text(
+            "tool\tcompare_variant\tstatus\tratio_seconds\n"
+            "test\tdefault\tok\t1\n"
+            "test\ta\tok\t4\n"
+            "test\tb\tok\t1\n"
+        )
+        result = self.run_cli("--summary", self.panel, "--out", self.out, "--include-all-numeric")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, first, second = read_tsv(self.out)
+        self.assertEqual(first["compare_variant"], "a")
+        self.assertEqual(first["mean_ratio_seconds"], "4")
+        self.assertEqual(first["recommended"], "true")
+        self.assertEqual(second["recommended"], "false")
 
     def test_nonfinite_thresholds_are_cli_errors(self) -> None:
         for option, value in (
