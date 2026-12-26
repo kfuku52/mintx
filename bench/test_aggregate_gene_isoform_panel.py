@@ -1,5 +1,6 @@
 """Offline CLI tests for the two gene/isoform panel tables."""
 
+import errno
 import os
 import subprocess
 import sys
@@ -320,34 +321,48 @@ class AggregateGeneIsoformPanelTests(unittest.TestCase):
         self.assert_rejected("--aggregate-out", broken, runs=self.root / "new.tsv", aggregate=broken)
 
     def test_second_open_failure_preserves_other_writers_files(self):
-        real_open = Path.open
+        real_open = os.open
         replacement = self.root / "replacement.tsv"
         replacement.touch()
         target = self.root / "target.tsv"
 
-        def open_output(path, mode):
-            if path == runs and mode == "ab":
+        def open_output(name, flags, mode=0o777):
+            path = Path(name)
+            opened.append(path)
+            if path == target:
                 # Another writer creates the symlink target just before open.
-                target.touch(exist_ok=False)
+                target.open("xb").close()
             if path == self.aggregate:
                 if change == "replace":
                     replacement.replace(runs)
                 elif change == "write":
                     runs.write_bytes(b"other writer")
                 raise PermissionError("second open blocked")
-            return real_open(path, mode)
+            return real_open(name, flags, mode)
 
         for change in ("replace", "write", "symlink"):
             with self.subTest(change=change):
                 runs = self.root / f"{change}.tsv"
+                opened = []
                 if change == "symlink":
                     runs.symlink_to(target)
-                with patch.object(Path, "open", open_output):
-                    with self.assertRaisesRegex(SystemExit, "--aggregate-out .*second open blocked"):
+                with patch.object(os, "open", open_output):
+                    with self.assertRaises(SystemExit) as error:
                         gene_panel._write_tables(
                             ("--runs-out", runs, [], ["value"]),
                             ("--aggregate-out", self.aggregate, [], ["value"]),
                         )
+                if change == "symlink":
+                    self.assertEqual(opened, [target])
+                    self.assertEqual(
+                        str(error.exception), f"--runs-out {runs}: {os.strerror(errno.EEXIST)}"
+                    )
+                    self.assertEqual(runs.readlink(), target)
+                else:
+                    self.assertEqual(opened, [runs, self.aggregate])
+                    self.assertEqual(
+                        str(error.exception), f"--aggregate-out {self.aggregate}: second open blocked"
+                    )
                 self.assertTrue(runs.is_file())
                 self.assertEqual(runs.read_bytes(), b"other writer" if change == "write" else b"")
                 self.assertEqual(self.aggregate.read_bytes(), b"old aggregate\n")

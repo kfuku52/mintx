@@ -43,14 +43,14 @@ class WritePreparedOutputsTest(unittest.TestCase):
     def assert_rejects_change(
         self, during: Path, change: Callable[[], object], affected: Path
     ) -> None:
-        real_open = Path.open
+        real_open = os.open
 
-        def open_output(path, mode):
-            if path == during and mode in ("ab", "xb"):
+        def open_output(name, flags, mode=0o777):
+            if Path(name) == during:
                 change()
-            return real_open(path, mode)
+            return real_open(name, flags, mode)
 
-        with patch.object(Path, "open", open_output), self.assertRaises(SystemExit) as error:
+        with patch.object(os, "open", open_output), self.assertRaises(SystemExit) as error:
             self.write_reports()
         flag = "--out" if affected == self.out else "--markdown-out"
         message = str(error.exception)
@@ -127,6 +127,46 @@ class WritePreparedOutputsTest(unittest.TestCase):
                         self.assertTrue(affected.samefile(target))
                         self.assertEqual(affected.is_symlink(), change != "hardlink")
 
+    def test_does_not_recreate_existing_output_deleted_at_open(self) -> None:
+        self.assert_rejects_change(self.md, self.md.unlink, self.md)
+        self.assertFalse(os.path.lexists(self.md))
+        self.assertEqual(self.out.read_bytes(), b"old TSV")
+
+    def test_rejects_empty_target_created_by_another_writer_at_open(self) -> None:
+        target = self.root / "target"
+        self.out.unlink()
+        self.out.symlink_to(target.name)
+        self.assert_rejects_change(target, lambda: target.open("xb").close(), self.out)
+        self.assertEqual(self.out.readlink(), Path(target.name))
+        self.assertEqual(target.read_bytes(), b"")
+        self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
+    def test_second_open_failure_cleans_up_only_untouched_target_of_link_chain(self) -> None:
+        link = self.root / "links" / "next"
+        link.parent.mkdir()
+        self.out.unlink()
+        self.out.symlink_to("links/next")
+        link.symlink_to("../target")
+        target = self.root / "target"
+
+        def fail_second_open():
+            self.assertEqual(target.read_bytes(), b"")
+            if touched:
+                os.utime(target, (1, 1))
+            raise PermissionError("second open blocked")
+
+        for touched in (False, True):
+            with self.subTest(touched=touched):
+                self.assert_rejects_change(self.md, fail_second_open, self.md)
+                self.assertEqual(self.out.readlink(), Path("links/next"))
+                self.assertEqual(link.readlink(), Path("../target"))
+                if touched:
+                    self.assertEqual(target.read_bytes(), b"")
+                    self.assertEqual(target.stat().st_mtime, 1)
+                else:
+                    self.assertFalse(os.path.lexists(target))
+                self.assertEqual(self.md.read_bytes(), b"old Markdown")
+
     def test_checks_first_report_again_after_second_open(self) -> None:
         original = self.root / "original"
         os.link(self.out, original)
@@ -171,14 +211,16 @@ class WritePreparedOutputsTest(unittest.TestCase):
                     self.md.write_bytes(b"old Markdown")
 
     def test_rejects_nonregular_descriptor_even_when_path_is_regular(self) -> None:
-        real_open = Path.open
+        real_open = os.open
         reader, writer = os.pipe()
         self.addCleanup(os.close, reader)
         with os.fdopen(writer, "wb") as pipe:
-            def open_output(path, mode):
-                return pipe if path == self.md else real_open(path, mode)
+            def open_output(name, flags, mode=0o777):
+                if Path(name) == self.md:
+                    return os.dup(pipe.fileno())
+                return real_open(name, flags, mode)
 
-            with patch.object(Path, "open", open_output), self.assertRaises(SystemExit) as error:
+            with patch.object(os, "open", open_output), self.assertRaises(SystemExit) as error:
                 self.write_reports()
         self.assertEqual(str(error.exception), f"--markdown-out {self.md} is not a regular file")
         self.assertEqual(self.out.read_bytes(), b"old TSV")

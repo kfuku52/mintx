@@ -336,11 +336,10 @@ def preflight_outputs(
         raise SystemExit(f"{flag} {path}: {reason}") from None
 
 
-def _remove_empty_output(path: Path, fd: int) -> None:
+def _remove_empty_output(path: Path, created: tuple[int, ...]) -> None:
     try:
-        created = os.fstat(fd)
         entry = path.lstat()
-        if entry.st_size == 0 and os.path.samestat(created, entry):
+        if entry.st_size == 0 and _report_file_state(entry) == created:
             path.unlink()
     except OSError:
         # Preserve the open error if the entry disappeared or cleanup failed.
@@ -350,7 +349,11 @@ def _remove_empty_output(path: Path, fd: int) -> None:
 def write_prepared_outputs(
     *prepared: tuple[str, Path, bytes], preflight: OutputSnapshots | None = None
 ) -> None:
-    """Open and recheck all outputs before truncating any. Writes are not atomic."""
+    """Open and recheck all outputs before truncating any.
+
+    This is best effort. Changes preserving the resolved path and file metadata
+    can go undetected. Neither cleanup nor writes are atomic with their checks.
+    """
     try:
         destinations = []
         for flag, path, _ in prepared:
@@ -364,13 +367,12 @@ def write_prepared_outputs(
         # Keep descriptors open during cleanup so their inodes cannot be reused.
         with ExitStack() as files, ExitStack() as cleanup:
             opened = []
-            for (flag, path, data), (target, original) in zip(prepared, destinations):
-                if _report_destination(path, flag) != (target, original):
-                    raise SystemExit(f"{flag} {path}: destination changed while opening reports")
-                mode = "ab" if original is not None or path.is_symlink() else "xb"
-                handle = files.enter_context(path.open(mode))
-                if mode == "xb":
-                    cleanup.callback(_remove_empty_output, path, handle.fileno())
+            for (flag, path, data), destination in zip(prepared, destinations):
+                changed = f"{flag} {path}: destination changed while opening reports"
+                if _report_destination(path, flag) != destination:
+                    raise SystemExit(changed)
+                fd = _open_report(path, destination, changed, files, cleanup)
+                handle = files.enter_context(os.fdopen(fd, "wb", closefd=False))
                 opened.append((flag, path, handle, data))
 
             # A new hard link can also change the first file's ctime.
@@ -453,14 +455,11 @@ def _matches_report_destination(
     return _report_file_state(opened) == original
 
 
-def _publish_report(
-    path: Path, report: TextIO, target: Path, original: tuple[int, ...] | None
-) -> None:
-    changed = f"--out {path}: destination changed while rendering report"
-    if _report_destination(path) != (target, original):
-        raise SystemExit(changed)
-
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _open_report(
+    path: Path, destination: ReportDestination, changed: str, files: ExitStack, cleanup: ExitStack
+) -> int:
+    """Keep the descriptor open until after any cleanup of a new file."""
+    target, original = destination
     name = os.fspath(path)
     flags = os.O_WRONLY | getattr(os, "O_NONBLOCK", 0)
     if original is None:
@@ -478,9 +477,23 @@ def _publish_report(
 
     # Open existing files without O_CREAT or O_TRUNC, including write-only files.
     fd = os.open(name, flags, 0o666)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle, ExitStack() as cleanup:
-        if original is None:
-            cleanup.callback(_remove_empty_output, Path(name), fd)
+    files.callback(os.close, fd)
+    if original is None:
+        cleanup.callback(_remove_empty_output, Path(name), _report_file_state(os.fstat(fd)))
+    return fd
+
+
+def _publish_report(
+    path: Path, report: TextIO, target: Path, original: tuple[int, ...] | None
+) -> None:
+    changed = f"--out {path}: destination changed while rendering report"
+    if _report_destination(path) != (target, original):
+        raise SystemExit(changed)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as files, ExitStack() as cleanup:
+        fd = _open_report(path, (target, original), changed, files, cleanup)
+        handle = files.enter_context(os.fdopen(fd, "w", encoding="utf-8", newline="", closefd=False))
         if not _matches_report_destination(path, fd, target, original):
             raise SystemExit(changed)
         if original is not None:
