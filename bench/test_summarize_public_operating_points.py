@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import csv
+import errno
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,9 +13,9 @@ import unittest
 from pathlib import Path
 
 if __package__:
-    from .test_summarize_public_panel import assert_output_conflicts
+    from .test_summarize_public_panel import assert_output_conflicts, assert_report_paths
 else:
-    from test_summarize_public_panel import assert_output_conflicts
+    from test_summarize_public_panel import assert_output_conflicts, assert_report_paths
 
 
 SCRIPT = Path(__file__).with_name("summarize_public_operating_points.py")
@@ -183,6 +185,42 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
                 self, SCRIPT, [first, second], ["--summary", first, "--summary", second]
             )
 
+    def test_input_errors_preserve_existing_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "report.tsv"
+            out.write_bytes(b"previous report\n")
+            fifo, link = root / "fifo", root / "link"
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            invalid, oversized = root / "invalid.tsv", root / "large.tsv"
+            invalid.write_bytes(b"tool\ndemo\n\xff\n")
+            oversized.write_bytes(b"tool\ndemo\n" + b"x" * (csv.field_size_limit() + 1))
+            for path, reason in [
+                (fifo, "regular file"),
+                (link, "regular file"),
+                (root, "regular file"),
+                (root / "missing.tsv", os.strerror(errno.ENOENT)),
+                (invalid, "invalid UTF-8"),
+                (oversized, "invalid TSV"),
+            ]:
+                with self.subTest(path=path):
+                    result = run_cli(out, "--summary", path)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, "")
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertIn(f"{path}:", result.stderr)
+                    self.assertIn(reason, result.stderr)
+                    self.assertEqual(out.read_bytes(), b"previous report\n")
+
+    def test_report_paths_with_linked_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary = root / "summary.tsv"
+            (root / "data.tsv").write_bytes(b"tool\tstatus\nrnaspades\tok\ndemo\tok\n")
+            summary.symlink_to(root / "data.tsv")
+            assert_report_paths(self, root, lambda out: run_cli(out, "--summary", summary))
+
     def test_pairs_candidates_against_dataset_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -239,6 +277,7 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
                     "--require-all-core-win",
                 ],
                 check=True,
+                timeout=5,
             )
 
             rows = read_tsv(out)
@@ -337,6 +376,7 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             subprocess.run(
                 [sys.executable, str(SCRIPT), "--summary", str(summary), "--out", str(out)],
                 check=True,
+                timeout=5,
             )
 
             row = read_tsv(out)[0]
@@ -392,6 +432,7 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
                 check=False,
                 capture_output=True,
                 text=True,
+                timeout=5,
             )
 
             self.assertEqual(result.returncode, 1)
@@ -530,6 +571,7 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
                     "1",
                 ],
                 check=True,
+                timeout=5,
             )
 
             rows = read_tsv(out)
@@ -617,6 +659,7 @@ def run_cli(out: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
         [sys.executable, SCRIPT, "--out", out, *args],
         capture_output=True,
         text=True,
+        timeout=5,
     )
 
 

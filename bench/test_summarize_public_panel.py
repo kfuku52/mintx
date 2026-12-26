@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -62,6 +64,7 @@ class SummarizePublicPanelTest(unittest.TestCase):
                     str(summary),
                 ],
                 check=True,
+                timeout=5,
             )
 
             header = out.read_text().splitlines()[0].split("\t")
@@ -168,6 +171,50 @@ class SummarizePublicPanelTest(unittest.TestCase):
                     self, SCRIPT, [meta1, tsv1, meta2, tsv2],
                     [flag, "A", meta1, tsv1, *tool, flag, "B", meta2, tsv2, *tool],
                 )
+
+    def test_nonregular_summary_and_metadata_preserve_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata, summary, out = root / "meta.json", root / "summary.tsv", root / "panel.tsv"
+            metadata.write_bytes(b"{}")
+            summary.write_bytes(b"tool\ndemo\n")
+            out.write_bytes(b"previous panel\n")
+            fifo, link = root / "fifo", root / "link"
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            for path in (fifo, link, root):
+                for inputs in ((metadata, path), (path, summary)):
+                    with self.subTest(inputs=inputs):
+                        result = run_panel(out, "--aggregate", "A", *inputs)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout, "")
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertIn(f"{path}: not a regular file", result.stderr)
+                        self.assertEqual(out.read_bytes(), b"previous panel\n")
+
+    def test_unencodable_dataset_preserves_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata, summary, out = root / "meta.json", root / "summary.tsv", root / "panel.tsv"
+            metadata.write_bytes(b"{}")
+            summary.write_bytes(b"tool\ndemo\n")
+            out.write_bytes(b"previous panel\n")
+            result = run_panel(out, "--aggregate", b"bad\xff", metadata, summary)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertIn(f"--out {out}", result.stderr)
+            self.assertEqual(out.read_bytes(), b"previous panel\n")
+
+    def test_report_paths_with_linked_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata, summary = root / "meta.json", root / "summary.tsv"
+            (root / "data.json").write_bytes(b"{}")
+            (root / "data.tsv").write_bytes(b"tool\ndemo\n")
+            metadata.symlink_to(root / "data.json")
+            summary.symlink_to(root / "data.tsv")
+            assert_report_paths(self, root, lambda out: run_panel(out, "--aggregate", "A", metadata, summary))
 
     def test_single_requires_one_match_before_writing_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -295,6 +342,43 @@ class SummarizePublicPanelTest(unittest.TestCase):
             )
 
 
+def assert_report_paths(
+    test: unittest.TestCase, root: Path, run: Callable[[Path], subprocess.CompletedProcess[str]]
+) -> None:
+    fifo, link, missing = root / "fifo", root / "link", root / "new"
+    os.mkfifo(fifo)
+    link.symlink_to(fifo)
+    target = root / "existing.tsv"
+    target.write_bytes(b"previous report\n")
+    for out, reason in [
+        (root, "regular file"),
+        (fifo, "regular file"),
+        (link, "regular file"),
+        (missing / ".." / "fifo", "regular file"),
+        (target / "out.tsv", "not a directory"),
+    ]:
+        with test.subTest(out=out):
+            result = run(out)
+            test.assertEqual(result.returncode, 1)
+            test.assertEqual(result.stdout, "")
+            test.assertNotIn("Traceback", result.stderr)
+            test.assertIn(f"--out {out}", result.stderr)
+            test.assertIn(reason, result.stderr)
+            test.assertFalse(missing.exists())
+            test.assertEqual(target.read_bytes(), b"previous report\n")
+
+    out, alias = root / "report.tsv", root / "alias.tsv"
+    out.symlink_to(target)
+    alias.hardlink_to(target)
+    result = run(out)
+    test.assertEqual(result.returncode, 0, result.stderr)
+    test.assertEqual(result.stdout, f"{out}\n")
+    test.assertTrue(out.is_symlink())
+    test.assertTrue(out.samefile(alias))
+    test.assertEqual(alias.read_bytes().count(b"\r\n"), 2)
+    test.assertEqual(read_tsv(alias)[0]["tool"], "demo")
+
+
 def assert_output_conflicts(
     test: unittest.TestCase, script: Path, inputs: list[Path], args: list[str | Path]
 ) -> None:
@@ -317,6 +401,7 @@ def assert_output_conflicts(
                 cwd=root,
                 capture_output=True,
                 text=True,
+                timeout=5,
             )
             test.assertNotEqual(result.returncode, 0)
             test.assertEqual(result.stderr.strip(), f"--out {out} conflicts with input file {source}")
@@ -324,11 +409,12 @@ def assert_output_conflicts(
             test.assertFalse(missing.exists())
 
 
-def run_panel(out: Path, *args: str | Path) -> subprocess.CompletedProcess[str]:
+def run_panel(out: Path, *args: str | bytes | Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--out", out, *args],
         capture_output=True,
         text=True,
+        timeout=5,
     )
 
 

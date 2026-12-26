@@ -11,9 +11,9 @@ import statistics
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict
+    from .mintx_metrics import output_conflict, write_report_tsv
 else:
-    from mintx_metrics import output_conflict
+    from mintx_metrics import output_conflict, write_report_tsv
 
 
 IDENTITY_COLUMNS = [
@@ -203,10 +203,7 @@ def main() -> int:
     group_columns = args.group_column or default_group_columns(rows)
     grouped_rows = collapse_tool_groups(rows, group_columns, args.label_column, metric_specs)
     leaderboard = summarize_leaderboard(grouped_rows, metric_specs, quality_metric)
-    try:
-        write_tsv(args.out, leaderboard, metric_specs)
-    except (OSError, UnicodeError, csv.Error) as exc:
-        raise SystemExit(f"cannot write --out {args.out}: {exc}") from exc
+    write_tsv(args.out, leaderboard, metric_specs)
     print(args.out)
     return 0
 
@@ -217,11 +214,12 @@ def read_inputs(paths: list[Path]) -> list[dict[str, str]]:
     for path in paths:
         try:
             info = path.stat()
-            if stat.S_ISREG(info.st_mode):
-                identity = (info.st_dev, info.st_ino)
-                if identity in seen:
-                    continue
-                seen.add(identity)
+            if not stat.S_ISREG(info.st_mode):
+                raise SystemExit(f"cannot read --summary {path}: not a regular file")
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                continue
+            seen.add(identity)
             with path.open(newline="") as handle:
                 for row in csv.DictReader(handle, delimiter="\t"):
                     row["_summary_path"] = str(path)
@@ -597,14 +595,9 @@ def leaderboard_rank_key(row: dict[str, str]) -> tuple[float, float, float, str]
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]], metric_specs: list[tuple[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and not path.is_file():
-        raise SystemExit(f"--out {path} must be a regular file")
     fieldnames = BASE_FIELDS + [field for metric, _ in metric_specs for field in metric_fields(metric)]
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=fieldnames, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+    report_rows = ({name: row.get(name, "") for name in fieldnames} for row in rows)
+    write_report_tsv(path, fieldnames, report_rows)
 
 
 if __name__ == "__main__":

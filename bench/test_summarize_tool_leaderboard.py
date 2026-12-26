@@ -17,7 +17,7 @@ SCRIPT = Path(__file__).with_name("summarize_tool_leaderboard.py")
 
 class SummarizeToolLeaderboardTest(unittest.TestCase):
     def run_cli(
-        self, *args: str | Path, expect_error: bool = False, module: bool = False
+        self, *args: str | bytes | Path, expect_error: bool = False, module: bool = False
     ) -> subprocess.CompletedProcess[str]:
         target = ["-m", "bench.summarize_tool_leaderboard"] if module else [str(SCRIPT)]
         result = subprocess.run(
@@ -67,12 +67,14 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             link.symlink_to(fifo)
             loop.symlink_to(loop)
 
-            for out in (root, fifo, link, loop, summary / "out.tsv"):
+            hidden = root / "new" / ".." / "fifo"
+            for out in (root, fifo, link, hidden, loop, summary / "out.tsv"):
                 with self.subTest(out=out):
                     result = self.run_cli("--summary", summary, "--out", out, expect_error=True)
                     self.assertIn(f"--out {out}", result.stderr)
-                    if out in (root, fifo, link):
+                    if out in (root, fifo, link, hidden):
                         self.assertIn("regular file", result.stderr)
+                    self.assertFalse((root / "new").exists())
                     self.assertEqual(summary.read_bytes(), original)
 
     def test_unreadable_summary_preserves_existing_output(self) -> None:
@@ -82,11 +84,31 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
             out.write_bytes(b"previous results\n")
             invalid = root / "invalid.tsv"
             invalid.write_bytes(b"tool\n\xff\n")
-            for path in (root / "missing.tsv", root, invalid):
+            oversized = root / "large.tsv"
+            oversized.write_bytes(b"tool\ndemo\n" + b"x" * (csv.field_size_limit() + 1))
+            fifo, link = root / "fifo", root / "link"
+            os.mkfifo(fifo)
+            link.symlink_to(fifo)
+            for path in (root / "missing.tsv", root, invalid, oversized, fifo, link):
                 with self.subTest(path=path):
                     result = self.run_cli("--summary", path, "--out", out, expect_error=True)
                     self.assertIn(f"--summary {path}", result.stderr)
+                    if path in (root, fifo, link):
+                        self.assertIn("regular file", result.stderr)
                     self.assertEqual(out.read_bytes(), b"previous results\n")
+
+    def test_unencodable_metric_preserves_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out = root / "summary.tsv", root / "leaderboard.tsv"
+            summary.write_bytes(b"tool\ndemo\n")
+            out.write_bytes(b"previous results\n")
+            result = self.run_cli(
+                "--summary", summary, "--metric", b"bad\xff", "--out", out, expect_error=True
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"--out {out}", result.stderr)
+            self.assertEqual(out.read_bytes(), b"previous results\n")
 
     def test_rejects_group_keys_and_fixed_column_collisions_for_both_metric_options(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
