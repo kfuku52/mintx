@@ -10,6 +10,11 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+if __package__:
+    from .mintx_metrics import read_metric_tsv
+else:
+    from mintx_metrics import read_metric_tsv
+
 
 DeltaRequirement = tuple[str, str, float]
 
@@ -96,14 +101,21 @@ class SummaryFilterGroup:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "Two-column run eval and report TSVs may be headerless or use metric/value "
+            "or key/value headers in either order. Wider TSVs use named columns or the "
+            "first two columns. Duplicate metric names within a file are rejected."
+        ),
+    )
     parser.add_argument("--base-pattern", help="baseline root pattern; may contain {seed}")
     parser.add_argument("--new-pattern", help="candidate root pattern; may contain {seed}")
     parser.add_argument("--seeds", default="", help="comma-separated seed list")
     parser.add_argument("--seed", action="append", default=[], help="seed to compare; may be repeated")
     parser.add_argument("--variant", default="memory", help="run subdirectory; use '.' for root")
-    parser.add_argument("--eval-name", default="mintx.eval.tsv")
-    parser.add_argument("--report-name", default="mintx.report.tsv")
+    parser.add_argument("--eval-name", default="mintx.eval.tsv", help="run evaluation TSV (default: %(default)s)")
+    parser.add_argument("--report-name", default="mintx.report.tsv", help="run report TSV (default: %(default)s)")
     parser.add_argument(
         "--base-summary",
         action="append",
@@ -1250,24 +1262,6 @@ def run_output_dir(root: Path, variant: str) -> Path:
     if variant in {"", "."}:
         return root
     return root / variant
-
-
-def read_metric_tsv(path: Path) -> dict[str, str]:
-    if not path.is_file():
-        return {}
-    with path.open(newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
-        if not reader.fieldnames:
-            return {}
-        key_field = reader.fieldnames[0]
-        value_field = reader.fieldnames[1] if len(reader.fieldnames) > 1 else ""
-        result: dict[str, str] = {}
-        for row in reader:
-            key = row.get("metric") or row.get(key_field) or ""
-            value = row.get("value") or (row.get(value_field) if value_field else "") or ""
-            if key:
-                result[key] = value
-        return result
 
 
 def metric_text(values: dict[str, str], metric: str) -> str:

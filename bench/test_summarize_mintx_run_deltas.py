@@ -15,6 +15,89 @@ SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 
 
 class SummarizeMintxRunDeltasTest(unittest.TestCase):
+    def invoke_run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--base-pattern", "base",
+                "--new-pattern", "new",
+                "--variant", ".",
+                "--seed", "1",
+                *args,
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_first_report_metric_controls_exact_requirement(self) -> None:
+        for report, actual, status, gate, exit_code in (
+            ("engine\tlong-consensus\ncount\t2\n", "long-consensus", "different", "ok", 0),
+            ("engine\tv3", "v3", "same", "failed", 1),
+            ("value\tkey\n\tengine\n", "", "missing", "failed", 1),
+            ("", "", "missing", "failed", 1),
+            (None, "", "missing", "failed", 1),
+        ):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "base").mkdir()
+                (root / "new").mkdir()
+                (root / "base" / "mintx.report.tsv").write_text("engine\tv3")
+                if report is not None:
+                    (root / "new" / "mintx.report.tsv").write_text(report)
+                result = self.invoke_run_cli(
+                    root, "--report-metric", "engine", "--require-new-report", "engine=long-consensus",
+                )
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+                metric, requirement = [row for row in rows if row["metric"] == "engine"]
+                self.assertEqual((metric["base"], metric["new"], metric["status"]), ("v3", actual, status))
+                self.assertEqual(requirement["row_type"], "new_report_requirement")
+                self.assertEqual((requirement["new"], requirement["status"]), (actual, gate))
+
+    def test_headerless_numeric_metrics_and_legacy_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side, evaluation, report in (
+                ("base", "unit\tvalue\tmetric\nratio\t0.5\trecall\n", "label\tamount\tunit\ncount\t1\titems\n"),
+                ("new", "\nrecall\t0.75", "count\t3"),
+            ):
+                run = root / side
+                run.mkdir()
+                (run / "mintx.eval.tsv").write_text(evaluation)
+                (run / "mintx.report.tsv").write_text(report)
+
+            result = self.invoke_run_cli(
+                root, "--eval-metric", "recall", "--report-metric", "count",
+                "--require-eval-nonnegative", "recall", "--require-new-report-sum", "count>=3",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = csv.DictReader(result.stdout.splitlines(), delimiter="\t")
+            by_key = {(row["row_type"], row["metric"]): row for row in rows}
+            self.assertEqual(by_key[("seed_metric", "recall")]["delta"], "0.25")
+            self.assertEqual(by_key[("aggregate_sum", "count")]["delta"], "2")
+            self.assertEqual(by_key[("new_report_sum_requirement", "count")]["status"], "ok")
+
+    def test_duplicate_run_metrics_rejected_before_writing_output(self) -> None:
+        for name, content, line, metric in (
+            ("new/mintx.report.tsv", "engine\tv3\nengine\tlong-consensus\n", 2, "engine"),
+            ("base/mintx.eval.tsv", "value\tmetric\n\trecall\n\n0.5\trecall\n", 4, "recall"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / name
+                path.parent.mkdir()
+                path.write_text(content)
+                out = root / "summary.tsv"
+                out.write_text("previous summary\n")
+                result = self.invoke_run_cli(root, "--out", str(out))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(f"{name}:{line}: duplicate metric {metric!r}", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(out.read_text(), "previous summary\n")
+
     def test_default_metrics_include_partial_interval_recovery(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
