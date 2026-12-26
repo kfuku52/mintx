@@ -707,6 +707,8 @@ fn ensure_cached_fasta(
         },
     };
     if downloaded {
+        http::regular_size(&paths.manifest_path)?;
+        http::regular_size(stamp_path)?;
         let local = local_source(&options.url);
         if local.is_none() {
             http::Download {

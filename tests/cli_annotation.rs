@@ -649,6 +649,84 @@ const ENSURE_DIAMOND: &str = "db ensure swissprot --db-dir db --no-auto-download
                               --diamond-db --diamond-bin ./tool";
 const ENSURE_MIRROR: &str = "db ensure swissprot --db-dir db --swissprot-url mirror.gz";
 
+#[test]
+fn swissprot_cache_rejects_unsafe_metadata_before_download() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    gzip(&dir.join("mirror.gz"), PROTEINS.as_bytes());
+
+    for name in ["manifest.tsv", "gzip-verified-v1"] {
+        let path = cache.join(name);
+        let reject = |command| {
+            let err = run(dir, &[command], false);
+            assert!(err.contains("cache file") && err.contains(name), "{err}");
+            // Only the original entry remains, with no FASTA or sibling metadata.
+            assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        };
+
+        fs::create_dir(&path).unwrap();
+        let err = run(dir, &[ENSURE_MIRROR, "--no-auto-download-db"], false);
+        assert!(err.contains("automatic DB download is disabled"), "{err}");
+        reject("db ensure swissprot --db-dir db --swissprot-url missing.gz");
+        reject(ENSURE_MIRROR);
+        fs::remove_dir(&path).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{symlink, FileTypeExt, MetadataExt};
+
+            let target = dir.join("target");
+            fs::write(&target, "keep").unwrap();
+            symlink(&target, &path).unwrap();
+            executable(&dir.join("transport"), "echo called > called");
+            reject("db ensure swissprot --db-dir db");
+            assert!(!dir.join("called").exists());
+            reject(ENSURE_MIRROR);
+            assert_eq!(fs::read_link(&path).unwrap(), target);
+            fs::remove_file(&path).unwrap();
+
+            fs::hard_link(&target, &path).unwrap();
+            reject(ENSURE_MIRROR);
+            assert_eq!(path.symlink_metadata().unwrap().nlink(), 2);
+            assert_eq!(fs::read(&target).unwrap(), b"keep");
+            fs::remove_file(&path).unwrap();
+
+            let fifo = Command::new("mkfifo").arg(&path).status().unwrap();
+            assert!(fifo.success());
+            reject(ENSURE_MIRROR);
+            assert!(path.symlink_metadata().unwrap().file_type().is_fifo());
+            fs::remove_file(&path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn swissprot_cache_replaces_plain_metadata_and_ignores_unused_manifest() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("db/swissprot/current");
+    fs::create_dir_all(&cache).unwrap();
+    let manifest = cache.join("manifest.tsv");
+    let stamp = cache.join("gzip-verified-v1");
+    fs::write(&manifest, "old manifest").unwrap();
+    fs::write(&stamp, "old stamp").unwrap();
+    gzip(&dir.join("mirror.gz"), PROTEINS.as_bytes());
+    assert!(run(dir, &[ENSURE_MIRROR], true).contains("downloaded=true"));
+    assert_eq!(read(&cache, "uniprot_sprot.fasta.gz"), PROTEINS);
+    assert!(read(&cache, "manifest.tsv").contains("url\tmirror.gz\n"));
+    assert_ne!(fs::read(&stamp).unwrap(), b"old stamp");
+
+    fs::remove_file(dir.join("mirror.gz")).unwrap();
+    fs::remove_file(&manifest).unwrap();
+    fs::create_dir(&manifest).unwrap();
+    assert!(run(dir, &[ENSURE_MIRROR], true).contains("downloaded=false"));
+    fs::remove_file(&stamp).unwrap();
+    assert!(run(dir, &[ENSURE_MIRROR], true).contains("downloaded=false"));
+    assert!(manifest.is_dir() && stamp.is_file());
+}
+
 fn diamond_cache_fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
