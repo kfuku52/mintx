@@ -13,6 +13,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from . import summarize_mintx_run_deltas as deltas
+else:
+    import summarize_mintx_run_deltas as deltas
+
 
 SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 RUN_ARGS = ("--base-pattern", "base", "--new-pattern", "new", "--variant", ".", "--seed", "1")
@@ -825,6 +830,82 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual([r["seed"] for r in pairs], ["id=a", "id=b"])
             gates = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
             self.assertCountEqual([(r["seed"], r["new"]) for r in gates], [("tag=", "1"), ("kind=x=y", "2")])
+
+    def test_indexed_group_matches_agree_with_scan_in_replay_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "groups.tsv"
+            labels = ["tag=blue", "kind=x,tag=", "all", "tag=", "kind=x,tag=blue"]
+            write_summary_tsv(path, [
+                {"group": label, "recommended": "true", "next_replay_order": str(i)}
+                for i, label in enumerate(labels)
+            ])
+            groups = deltas.read_summary_filter_groups([path])
+            # Direct callers can supply different column orders and duplicate groups.
+            groups[1].filters = {"tag": "", "kind": "x"}
+            groups.append(groups[3])
+            indexed = deltas._prepare_group_filters(groups)
+            rows = [
+                {}, {"kind": "x"}, {"tag": ""}, {"kind": "x", "tag": ""},
+                {"kind": "x", "tag": "blue"}, {"kind": "y", "tag": "blue"},
+            ]
+            for base in rows:
+                for new in rows:
+                    with self.subTest(base=base, new=new):
+                        pair = {"base_row": base, "new_row": new}
+                        self.assertEqual(
+                            deltas.matching_summary_filter_groups(pair, indexed),
+                            deltas.matching_summary_filter_groups(pair, groups),
+                        )
+
+    def test_indexed_group_filter_distinguishes_missing_and_empty_before_pairing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.tsv").write_bytes(b"id\na\n")
+            (root / "new.tsv").write_bytes(b"id\ttag\na\t\n")
+            (root / "groups.tsv").write_bytes(b"group\trecommended\ntag=\ttrue\ntag=x\ttrue\n")
+            result = self.invoke_cli(
+                root, *SUMMARY_ARGS, "--summary-key", "id", "--summary-filter-groups", "groups.tsv",
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "summary key mismatch: baseline_only=none; candidate_only=(a)\n")
+
+    def test_independent_group_filtering_and_shared_group_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "groups.tsv").write_bytes(
+                b"group\trecommended\trequired_report_sum\n"
+                b"batch=a\ttrue\tcount>=1\nbatch=b\ttrue\tcount>=1\n"
+            )
+            args = ["--summary-filter-groups", "groups.tsv", "--eval-metric", "score", "--report-metric", "count"]
+            labels = []
+            for i, (batch, count) in enumerate([("b", "10"), ("a", "20"), ("a", "")], 1):
+                for side, group, value in (("base", "a", str(i)), ("new", batch, count)):
+                    path = f"{side}{i}.tsv"
+                    (root / path).write_text(
+                        f"id\tbatch\treport_count\n{i}\t{group}\t{value}\n\toutside\t99\n"
+                    )
+                    args.extend([f"--{side}-summary", path])
+                labels.extend(["--summary-label", f"id={i}"])
+
+            outputs = []
+            for output, pairing in (("keyed.tsv", ["--summary-key", "id"]), ("ordered.tsv", labels)):
+                result = self.invoke_cli(root, *args, *pairing, "--out", output)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stderr, "")
+                outputs.append((root / output).read_bytes())
+            self.assertEqual(outputs[0], outputs[1])
+            rows = read_tsv(root / "keyed.tsv")
+            # The first pair changes batches. It counts globally but in neither group.
+            (total,) = [r for r in rows if r["row_type"] == "aggregate_sum" and r["metric"] == "count"]
+            self.assertEqual((total["base"], total["new"]), ("6", "30"))
+            gates = [r for r in rows if r["row_type"] == "summary_filter_group_report_sum_requirement"]
+            self.assertEqual(
+                [(r["seed"], r["status"], r["base"], r["new"]) for r in gates],
+                [("batch=a", "partial", "5", "20"), ("batch=b", "missing", "0", "0")],
+            )
+            self.assertIn("base_seen=2;new_seen=1;expected=2", gates[0]["note"])
+            self.assertIn("base_seen=0;new_seen=0;expected=0", gates[1]["note"])
 
     def test_invalid_summary_paths_do_not_create_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
