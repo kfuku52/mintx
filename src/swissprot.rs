@@ -654,7 +654,7 @@ fn ensure_cached_fasta(
         create_dir_all(&paths.lock_dir)?;
         acquire_cache_lock(&paths.lock_path, options.lock_timeout, options.lock_poll)
     };
-    let _lock = match acquire() {
+    let lock = match acquire() {
         Ok(lock) => lock,
         Err(error) if cache_is_read_only(&error) && paths.fasta_path.is_file() => {
             // Shared read-only mirrors cannot record the validation stamp.
@@ -667,7 +667,8 @@ fn ensure_cached_fasta(
     if let Some(bytes) = verified_bytes()? {
         return Ok((bytes, false, waited));
     }
-    let downloaded = match http::regular_size(&paths.fasta_path)? {
+    let cached = http::regular_size(&paths.fasta_path)?;
+    let install_reason = match cached {
         None => {
             let missing = format!(
                 "Swiss-Prot FASTA is missing at {}",
@@ -677,11 +678,10 @@ fn ensure_cached_fasta(
                 options.auto_download,
                 "{missing} and automatic DB download is disabled"
             );
-            check_fasta_install(&paths.fasta_path, &missing)?;
-            true
+            Some(missing)
         }
         Some(_) => match validate_gzip_nonempty(&paths.fasta_path) {
-            Ok(()) => false,
+            Ok(()) => None,
             Err(error) => {
                 let invalid = format!(
                     "invalid cached Swiss-Prot gzip FASTA {}",
@@ -690,33 +690,40 @@ fn ensure_cached_fasta(
                 if !options.auto_download {
                     return Err(error).context(invalid);
                 }
-                check_fasta_install(&paths.fasta_path, &format!("{invalid}: {error:#}"))?;
-                eprintln!("mintx: invalid cached Swiss-Prot FASTA, downloading again: {error:#}");
-                true
+                Some(format!("{invalid}: {error:#}"))
             }
         },
     };
-    if downloaded {
-        http::regular_size(&paths.manifest_path)?;
-        http::regular_size(stamp_path)?;
-    }
-    // Revalidating a cached FASTA writes only the stamp. Check all pending
-    // metadata writes before publishing any part of a local installation.
+    let downloaded = install_reason.is_some();
     let local = local_source(&options.url);
-    if let Some(mirror) = local {
-        mintx_io::paths::validate_paths(
-            &[("Swiss-Prot mirror", Some(mirror))],
-            &[
-                (
-                    "Swiss-Prot manifest",
-                    downloaded.then_some(paths.manifest_path.as_path()),
-                ),
-                ("Swiss-Prot verification", Some(stamp_path)),
-            ],
-            None,
-        )?;
-    }
-    if downloaded {
+    let check_writes = || -> Result<()> {
+        if let Some(reason) = &install_reason {
+            check_fasta_install(&paths.fasta_path, reason)?;
+            http::regular_size(&paths.fasta_path)?;
+            http::regular_size(&paths.manifest_path)?;
+            http::regular_size(stamp_path)?;
+        }
+        // Revalidating a cached FASTA writes only the stamp.
+        if let Some(mirror) = local {
+            mintx_io::paths::validate_paths(
+                &[("Swiss-Prot mirror", Some(mirror))],
+                &[
+                    (
+                        "Swiss-Prot manifest",
+                        downloaded.then_some(paths.manifest_path.as_path()),
+                    ),
+                    ("Swiss-Prot verification", Some(stamp_path)),
+                ],
+                None,
+            )?;
+        }
+        Ok(())
+    };
+    check_writes()?;
+    if let Some(reason) = &install_reason {
+        if cached.is_some() {
+            eprintln!("mintx: {reason}, downloading again");
+        }
         if local.is_none() {
             http::Download {
                 name: &options.release,
@@ -751,6 +758,10 @@ fn ensure_cached_fasta(
             &paths.fasta_path,
             staged.metadata()?.len(),
         )?;
+        // A copy, download or gzip validation can take a long time. Recheck
+        // the whole installation before publishing even the manifest.
+        verify_cache_lock(&lock, &paths.lock_path)?;
+        check_writes()?;
         rename(staging.path().join("manifest.tsv"), &paths.manifest_path)?;
         rename(&staged, &paths.fasta_path)?;
     }
@@ -2718,9 +2729,7 @@ fn acquire_cache_lock_with(
     loop {
         match file.try_lock() {
             Ok(()) => {
-                reject_symlink(old_path)?;
-                ensure!(!old_path.try_exists()?, "legacy cache lock exists at {}; finish older MinTx jobs before migrating the cache", old_path.display());
-                verify_cache_lock(&file, &path)?;
+                verify_cache_lock(&file, old_path)?;
                 return Ok(file);
             }
             Err(std::fs::TryLockError::WouldBlock) => {
@@ -2738,12 +2747,19 @@ fn acquire_cache_lock_with(
     }
 }
 
-// The kernel locks the open file. Its directory entry can change while we wait.
-fn verify_cache_lock(file: &File, path: &Path) -> Result<()> {
+// The kernel locks the open file. Its directory entry can change even while locked.
+fn verify_cache_lock(file: &File, old_path: &Path) -> Result<()> {
+    reject_symlink(old_path)?;
+    ensure!(
+        !old_path.try_exists()?,
+        "legacy cache lock exists at {}; finish older MinTx jobs before migrating the cache",
+        old_path.display()
+    );
+    let path = old_path.with_extension("flock");
     let locked = file
         .metadata()
         .with_context(|| format!("failed to inspect acquired cache lock {}", path.display()))?;
-    let current = symlink_metadata(path)
+    let current = symlink_metadata(&path)
         .with_context(|| format!("failed to recheck cache lock {}", path.display()))?;
     ensure!(
         !current.is_symlink(),
@@ -2760,7 +2776,7 @@ fn verify_cache_lock(file: &File, path: &Path) -> Result<()> {
         use std::os::unix::fs::MetadataExt;
         ensure!(
             locked.dev() == current.dev() && locked.ino() == current.ino(),
-            "cache lock replaced while waiting: {}",
+            "cache lock replaced: {}",
             path.display()
         );
         ensure!(

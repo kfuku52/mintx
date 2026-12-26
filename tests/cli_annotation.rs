@@ -1093,6 +1093,116 @@ fn corrupt_cached_fasta(cache: &Path) {
     fs::write(cache.join("gzip-verified-v1"), "old stamp").unwrap();
 }
 
+#[cfg(unix)]
+fn transfer_with_change(dir: &Path, change: &str, ok: bool) -> String {
+    executable(
+        &dir.join("transport"),
+        &format!("(cd db/swissprot/current; {change})\n/bin/cat mirror.gz"),
+    );
+    run(dir, &["db ensure swissprot --db-dir db"], ok)
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_rechecks_index_after_transfer_for_install_and_repair() {
+    for repair in [false, true] {
+        let (tmp, index) = diamond_cache_fixture();
+        let cache = index.parent().unwrap();
+        let fasta = cache.join("uniprot_sprot.fasta.gz");
+        corrupt_cached_fasta(cache);
+        if !repair {
+            fs::remove_file(&fasta).unwrap();
+        }
+        let reject = |change| {
+            let err = transfer_with_change(tmp.path(), change, false);
+            assert!(
+                err.contains("uniprot_sprot.dmnd") && err.contains("--db-dir"),
+                "{err}"
+            );
+            if repair {
+                assert_eq!(fs::read(&fasta).unwrap(), b"corrupt gzip");
+            } else {
+                assert!(!fasta.exists());
+            }
+            assert_eq!(read(cache, "manifest.tsv"), "old manifest");
+            assert_eq!(read(cache, "gzip-verified-v1"), "old stamp");
+        };
+        reject("printf keep > uniprot_sprot.dmnd");
+        assert_eq!(fs::read(&index).unwrap(), b"keep");
+        fs::remove_file(&index).unwrap();
+        reject("/bin/ln -s missing uniprot_sprot.dmnd");
+        assert_eq!(fs::read_link(&index).unwrap(), Path::new("missing"));
+        fs::remove_file(&index).unwrap();
+
+        let log = transfer_with_change(tmp.path(), ": > uniprot_sprot.dmnd", true);
+        assert!(log.contains("downloaded=true"), "{log}");
+        assert_eq!(read(cache, "uniprot_sprot.fasta.gz"), PROTEINS);
+        assert_eq!(fs::read(&index).unwrap(), b"");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_rechecks_all_destinations_before_publishing_manifest() {
+    use std::os::unix::fs::MetadataExt;
+
+    let originals = [
+        ("uniprot_sprot.fasta.gz", "corrupt gzip"),
+        ("manifest.tsv", "old manifest"),
+        ("gzip-verified-v1", "old stamp"),
+    ];
+    for (name, _) in originals {
+        let (tmp, index) = diamond_cache_fixture();
+        let cache = index.parent().unwrap();
+        let path = cache.join(name);
+        let reject = |action: &str| {
+            corrupt_cached_fasta(cache);
+            fs::remove_file(&path).unwrap();
+            let err = transfer_with_change(tmp.path(), &format!("{action} {name}"), false);
+            assert!(err.contains("cache file") && err.contains(name), "{err}");
+            for (other, old) in originals {
+                if other != name {
+                    assert_eq!(fs::read(cache.join(other)).unwrap(), old.as_bytes());
+                }
+            }
+            assert_eq!(read(tmp.path(), "mirror.gz"), PROTEINS);
+        };
+        reject("/bin/ln -s ../../../mirror.gz");
+        assert_eq!(
+            fs::read_link(&path).unwrap(),
+            Path::new("../../../mirror.gz")
+        );
+        fs::remove_file(&path).unwrap();
+        reject("/bin/ln ../../../mirror.gz");
+        assert_eq!(path.symlink_metadata().unwrap().nlink(), 2);
+        fs::remove_file(&path).unwrap();
+        reject("/bin/mkdir");
+        assert!(path.is_dir());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_rechecks_held_lock_after_transfer() {
+    let (tmp, index) = diamond_cache_fixture();
+    let cache = index.parent().unwrap();
+    corrupt_cached_fasta(cache);
+    let change = "cd ../../locks; /bin/mv swissprot_current.flock held; \
+                  printf keep > swissprot_current.flock";
+    let err = transfer_with_change(tmp.path(), change, false);
+    assert!(
+        err.contains("replaced") && err.contains("swissprot_current.flock"),
+        "{err}"
+    );
+    assert_eq!(read(tmp.path(), "db/locks/swissprot_current.flock"), "keep");
+    assert_eq!(
+        fs::read(cache.join("uniprot_sprot.fasta.gz")).unwrap(),
+        b"corrupt gzip"
+    );
+    assert_eq!(read(cache, "manifest.tsv"), "old manifest");
+    assert_eq!(read(cache, "gzip-verified-v1"), "old stamp");
+}
+
 #[test]
 fn diamond_cache_corrupt_fasta_allows_missing_or_plain_empty_index() {
     let (tmp, index) = diamond_cache_fixture();
