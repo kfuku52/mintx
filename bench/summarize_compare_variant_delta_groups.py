@@ -79,7 +79,11 @@ def main() -> int:
         action="append",
         type=_file_path,
         required=True,
-        help="wide compare/panel summary TSV containing baseline and candidate rows",
+        help=(
+            "wide compare/panel summary TSV containing baseline and candidate rows "
+            "(repeatable). Each file is read once, even through symlinks or hard links. "
+            "The first supplied path is used in source_paths."
+        ),
     )
     parser.add_argument("--baseline-variant", required=True)
     parser.add_argument("--candidate-variant", required=True)
@@ -231,7 +235,16 @@ def main() -> int:
 def read_inputs(paths: list[Path]) -> tuple[list[dict[str, str]], dict[Path, list[str]]]:
     rows: list[dict[str, str]] = []
     headers_by_path: dict[Path, list[str]] = {}
+    seen: set[tuple[int, int]] = set()
     for path in paths:
+        try:
+            info = path.stat()
+        except OSError as exc:
+            raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
+        identity = info.st_dev, info.st_ino
+        if identity in seen:
+            continue
+        seen.add(identity)
         headers, source_rows = read_wide_tsv(path)
         if "_source_path" in headers:
             raise SystemExit(f"{path}: reserved header '_source_path'")
