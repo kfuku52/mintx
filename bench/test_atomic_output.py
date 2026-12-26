@@ -3,7 +3,9 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 from bench.atomic_output import staged_output
@@ -28,8 +30,13 @@ class StagedOutputTests(unittest.TestCase):
     def test_regular_and_empty_files_are_installed_on_success(self) -> None:
         with staged_output(self.destination) as staged:
             self.assertFalse(staged.exists())
+            self.assertEqual(staged.parent.stat().st_mode & 0o077, 0)
             staged.write_bytes(b"new")
+            written = staged.stat()
             self.assertFalse(self.destination.exists())
+        self.assertTrue(os.path.samestat(written, self.destination.stat()))
+        self.assertEqual(self.destination.stat().st_mode, self.target.stat().st_mode)
+        self.assertEqual(self.destination.stat().st_nlink, 1)
         with staged_output(self.destination) as staged:
             staged.write_bytes(b"")
             self.assertEqual(self.destination.read_bytes(), b"new")
@@ -38,6 +45,161 @@ class StagedOutputTests(unittest.TestCase):
         self.assertEqual(self.destination.read_bytes(), b"")
         self.assertEqual(self.destination.stat().st_mode, self.target.stat().st_mode)
         self.assertCountEqual(self.root.iterdir(), [self.destination, self.target])
+
+    def test_only_one_writer_can_create_a_missing_destination(self) -> None:
+        writers = 8
+        ready = Barrier(writers, timeout=10)
+
+        def write(value: bytes) -> bytes | None:
+            try:
+                with staged_output(self.destination) as staged:
+                    staged.write_bytes(value)
+                    ready.wait()
+            except SystemExit as error:
+                self.assertIn(str(self.destination), str(error))
+                return None
+            return value
+
+        with ThreadPoolExecutor(max_workers=writers) as pool:
+            results = list(pool.map(write, (bytes([i]) for i in range(writers))))
+        winners = [value for value in results if value is not None]
+        self.assertEqual(winners, [self.destination.read_bytes()])
+        self.assertEqual(self.destination.stat().st_nlink, 1)
+        self.assertCountEqual(self.root.iterdir(), [self.destination, self.target])
+
+        with staged_output(self.destination) as staged:
+            staged.write_bytes(b"next")
+        self.assertEqual(self.destination.read_bytes(), b"next")
+        self.assertCountEqual(self.root.iterdir(), [self.destination, self.target])
+
+    def test_late_creation_at_install_is_preserved(self) -> None:
+        link = os.link
+
+        def create_first(source, destination, **kwargs):
+            self.destination.write_bytes(b"late")
+            return link(source, destination, **kwargs)
+
+        with patch.object(os, "link", side_effect=create_first):
+            with self.assertRaises(SystemExit) as error:
+                with staged_output(self.destination) as staged:
+                    staged.write_bytes(b"new")
+        self.assertIn(str(self.destination), str(error.exception))
+        self.assertEqual(self.destination.read_bytes(), b"late")
+        self.assertCountEqual(self.root.iterdir(), [self.destination, self.target])
+
+    def test_link_error_does_not_fall_back_to_replacement(self) -> None:
+        with patch.object(os, "link", side_effect=OSError("link failed")):
+            with self.assertRaisesRegex(OSError, "link failed"):
+                with staged_output(self.destination) as staged:
+                    staged.write_bytes(b"new")
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_changed_regular_destination_is_preserved(self) -> None:
+        def edit(path: Path) -> None:
+            before = path.stat()
+            path.write_bytes(b"edit")
+            # Same size and whole-second mtime as the original.
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1))
+
+        alias = self.root / "alias"
+        timestamp = 1_600_000_000_000_000_000
+        os.utime(self.target, ns=(timestamp, timestamp))
+        changes = {
+            "edit": (edit, b"edit"),
+            "replacement": (self.target.replace, b"keep"),
+            "permissions": (lambda path: path.chmod(0o600), b"orig"),
+            "hard link": (lambda path: os.link(path, alias), b"orig"),
+        }
+        for name, (change, contents) in changes.items():
+            with self.subTest(name=name):
+                destination = self.root / name
+                destination.write_bytes(b"orig")
+                destination.chmod(0o644)
+                os.utime(destination, ns=(timestamp, timestamp))
+                with self.assertRaises(SystemExit) as error:
+                    with staged_output(destination) as staged:
+                        staged.write_bytes(b"new")
+                        change(destination)
+                        current = destination.stat()
+                self.assertIn(str(destination), str(error.exception))
+                self.assertFalse(staged.parent.exists())
+                self.assertEqual(destination.stat(), current)
+                self.assertEqual(destination.read_bytes(), contents)
+        self.assertTrue(alias.samefile(self.root / "hard link"))
+
+    def test_deleted_destination_is_not_recreated(self) -> None:
+        self.destination.write_bytes(b"old")
+        with self.assertRaises(SystemExit) as error:
+            with staged_output(self.destination) as staged:
+                staged.write_bytes(b"new")
+                self.destination.unlink()
+        self.assertIn(str(self.destination), str(error.exception))
+        self.assertEqual(list(self.root.iterdir()), [self.target])
+
+    def test_relative_symlink_dotdot_path_survives_cwd_change(self) -> None:
+        parent = self.root / "parent"
+        child = parent / "child"
+        child.mkdir(parents=True)
+        (self.root / "alias").symlink_to(child)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        with staged_output(Path("alias/../result")) as staged:
+            os.chdir(child)
+            self.assertTrue(staged.parent.parent.samefile(parent))
+            staged.write_bytes(b"new")
+        self.assertEqual((parent / "result").read_bytes(), b"new")
+        self.assertCountEqual(parent.iterdir(), [child, parent / "result"])
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(list(child.iterdir()), [])
+
+    def test_writer_failure_after_cwd_change_cleans_original_stage(self) -> None:
+        other = self.root / "other"
+        other.mkdir()
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        with self.assertRaisesRegex(OSError, "interrupted"):
+            with staged_output(Path("result")) as staged:
+                staged.write_bytes(b"partial")
+                os.chdir(other)
+                raise OSError("interrupted")
+        self.assertCountEqual(self.root.iterdir(), [other, self.target])
+        self.assertEqual(list(other.iterdir()), [])
+
+    def test_redirected_parent_rejected_and_only_original_stage_cleaned(self) -> None:
+        original = self.root / "original"
+        other = self.root / "other"
+        original.mkdir()
+        other.mkdir()
+        alias = self.root / "alias"
+        alias.symlink_to(original)
+        destination = alias / "result"
+        destination.write_bytes(b"old")
+        # Even the same file in both directories must not mask redirection.
+        os.link(destination, other / "result")
+        with self.assertRaises(SystemExit) as error:
+            with staged_output(destination) as staged:
+                decoy = other / staged.parent.name / staged.name
+                decoy.parent.mkdir()
+                decoy.write_bytes(b"keep")
+                alias.unlink()
+                alias.symlink_to(other)
+                staged.write_bytes(b"new")
+        self.assertIn(str(destination), str(error.exception))
+        self.assertEqual(decoy.read_bytes(), b"keep")
+        self.assertEqual((original / "result").read_bytes(), b"old")
+        self.assertTrue(destination.samefile(original / "result"))
+        self.assertEqual(list(original.iterdir()), [original / "result"])
+
+    def test_removed_parent_symlink_discards_stage(self) -> None:
+        alias = self.root / "alias"
+        alias.symlink_to(self.root)
+        destination = alias / "result"
+        with self.assertRaises(SystemExit) as error:
+            with staged_output(destination) as staged:
+                staged.write_bytes(b"new")
+                alias.unlink()
+        self.assertIn(str(destination), str(error.exception))
+        self.assertEqual(list(self.root.iterdir()), [self.target])
 
     def test_invalid_destination_rejected_before_yield(self) -> None:
         for name, create in self.invalid_entries.items():
