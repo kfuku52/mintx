@@ -222,6 +222,17 @@ impl Config {
         }
     }
 
+    /// Check short-read assembly lengths before resolving inputs.
+    /// A k-mer length of zero requests automatic selection.
+    pub fn validate_lengths(k: usize, min_len: usize) -> Result<()> {
+        ensure!(
+            k == 0 || (k % 2 == 1 && (15..=31).contains(&k)),
+            "v3 k must be 0 (automatic) or odd between 15 and 31"
+        );
+        ensure!(min_len > 0, "minimum transcript length must be positive");
+        Ok(())
+    }
+
     fn validate(
         &self,
         options: &AssemblyOptions,
@@ -256,14 +267,7 @@ impl Config {
                 || options.orf_branches,
             "--orf-starts requires --representatives, --extend-orfs or --orf-branches"
         );
-        ensure!(
-            self.k == 0 || (self.k % 2 == 1 && (15..=31).contains(&self.k)),
-            "v3 k must be 0 (automatic) or odd between 15 and 31"
-        );
-        ensure!(
-            self.min_len > 0,
-            "minimum transcript length must be positive"
-        );
+        Self::validate_lengths(self.k, self.min_len)?;
         ensure!(
             self.fragment_storage != FragmentStorage::Memory || self.scratch_dir.is_none(),
             "--scratch-dir is incompatible with --fragment-storage memory"

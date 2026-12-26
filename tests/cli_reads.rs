@@ -649,6 +649,70 @@ fn hybrid_limits_leave_long_reads_intact_and_replay_a_pending_fasta_header() {
     assert!(gunzip(dir, "long.gz").contains("tx1"));
 }
 
+fn check_numeric_error(args: &[&str], flags: &[&str], message: &str) {
+    let tmp = setup();
+    let dir = tmp.path();
+    fs::write(dir.join("out"), b"keep").unwrap();
+    let out = mintx(dir, args)
+        .args(flags)
+        .args(["--sra-cache", "cache", "-o", "out"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{args:?} {flags:?}: {out:?}");
+    assert!(err.contains(message), "{args:?} {flags:?}: {err}");
+    assert!(!dir.join("cache").exists(), "{args:?} {flags:?}");
+    assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
+}
+
+#[test]
+fn invalid_short_assembly_options_precede_read_resolution() {
+    let args = &["assemble", "-i", "ERR42", "--read-source", "ena"];
+    check_numeric_error(args, &["-t", "0"], "v3 thread count must be positive");
+    check_numeric_error(
+        args,
+        &["-l", "0"],
+        "minimum transcript length must be positive",
+    );
+    let k_error = "v3 k must be 0 (automatic) or odd between 15 and 31";
+    for k in ["13", "24", "33"] {
+        check_numeric_error(args, &["--k", k], k_error);
+    }
+    check_numeric_error(args, &["--long", "SRR43", "--k", "24"], k_error);
+}
+
+#[test]
+fn invalid_long_assembly_options_precede_read_resolution() {
+    let args = &["assemble", "--long", "ERR42"];
+    let message = "minimum length and thread count must be positive";
+    check_numeric_error(args, &["--threads", "0"], message);
+    check_numeric_error(args, &["--min-len", "0"], message);
+}
+
+#[test]
+fn invalid_quant_threads_precede_read_resolution() {
+    let flags = &["--transcripts", "dummy.fa", "-t", "0"];
+    let message = "thread count must be positive";
+    check_numeric_error(
+        &["quant", "-i", "ERR42", "--read-source", "ena"],
+        flags,
+        message,
+    );
+    check_numeric_error(&["long-quant", "--long", "ERR42"], flags, message);
+}
+
+#[test]
+fn explicit_zero_k_matches_automatic_selection() {
+    let tmp = setup();
+    let dir = tmp.path();
+    reference(dir);
+    ok(mintx(dir, &["assemble", "-1", "1.fq", "-2", "2.fq"])
+        .args(["--k", "0", "-o", "auto.fa"])
+        .output()
+        .unwrap());
+    same(dir, "ref.fa", "auto.fa");
+}
+
 #[test]
 fn read_limits_require_positive_counts_and_applicable_phases() {
     let tmp = setup();

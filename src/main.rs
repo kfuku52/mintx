@@ -349,6 +349,9 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Completeness(args) => completeness::run(args),
         Command::Assemble(args) => assembler::run(*args),
+        Command::Quant { threads: 0, .. } | Command::LongQuant { threads: 0, .. } => {
+            anyhow::bail!("thread count must be positive")
+        }
         Command::LongQuant {
             download,
             transcripts,

@@ -587,6 +587,15 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     );
     let memory = args.max_memory.unwrap_or_default();
     let threads = args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS);
+    if args.left.is_some() {
+        ensure!(threads > 0, "v3 thread count must be positive");
+        Config::validate_lengths(args.k, args.min_len)?;
+    } else {
+        ensure!(
+            args.min_len > 0 && threads > 0,
+            "minimum length and thread count must be positive"
+        );
+    }
     let long = args
         .long
         .clone()
