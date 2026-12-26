@@ -8,6 +8,7 @@ import csv
 import hashlib
 import math
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -125,6 +126,14 @@ def main() -> int:
         raise SystemExit("at least one seed is required via --seeds or --seed")
 
     principal_files = args.principal_file or DEFAULT_PRINCIPAL_FILES
+    if args.out is not None:
+        out = args.out.resolve()
+        out_exists = out.exists()
+        for source in selected_input_paths(args, seeds, principal_files):
+            # Resolve even missing inputs, then check existing files for hard links.
+            if out == source.resolve() or (out_exists and source.exists() and out.samefile(source)):
+                parser.error(f"--out {args.out} conflicts with input file {source}")
+
     counter_keys = args.counter_key or DEFAULT_COUNTER_KEYS
     phase_keys = args.phase_key or DEFAULT_PHASE_KEYS
     rows, has_mismatch = compare_runs(
@@ -155,6 +164,15 @@ def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
         if clean:
             seeds.append(clean)
     return seeds
+
+
+def selected_input_paths(args: argparse.Namespace, seeds: list[str], principal_files: list[str]) -> Iterator[Path]:
+    for seed in dict.fromkeys(seeds):
+        for pattern in (args.base_pattern, args.new_pattern):
+            root = run_output_dir(expand_pattern(pattern, seed), args.variant)
+            yield root / args.report_name
+            for filename in principal_files:
+                yield root / filename
 
 
 def mismatch_status(base: str, new: str, *, require_all: bool) -> str | None:

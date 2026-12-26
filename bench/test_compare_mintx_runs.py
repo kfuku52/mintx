@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,8 +16,8 @@ SCRIPT = Path(__file__).with_name("compare_mintx_runs.py")
 
 
 class CompareMinTxRunsTest(unittest.TestCase):
-    def run_cli(self, root: Path, *args: str, expected_exit: int = 0) -> list[dict[str, str]]:
-        result = subprocess.run(
+    def invoke_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
             [
                 sys.executable,
                 str(SCRIPT),
@@ -26,11 +27,89 @@ class CompareMinTxRunsTest(unittest.TestCase):
                 str(root / "new-{seed}"),
                 *args,
             ],
+            cwd=root,
             capture_output=True,
             text=True,
         )
+
+    def run_cli(self, root: Path, *args: str, expected_exit: int = 0) -> list[dict[str, str]]:
+        result = self.invoke_cli(root, *args)
         self.assertEqual(result.returncode, expected_exit, result.stderr)
         return list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+
+    def assert_output_conflict(self, root: Path, source: Path, out: Path, *args: str) -> None:
+        original = source.read_bytes()
+        result = self.invoke_cli(root, *args, "--out", str(out))
+        self.assertEqual(source.read_bytes(), original)
+        self.assertTrue((root / out).samefile(source))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"--out {out}", result.stderr)
+        self.assertIn(str(source), result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_out_rejects_reports_and_principal_files_on_either_side(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for seed in ("31", "37"):
+                for side in ("base", "new"):
+                    write_run(root / f"{side}-{seed}" / "bucket", "same\n", "10", "3", "7", "11")
+
+            args = ("--seeds", "31", "--seed", "37")
+            for side in ("base", "new"):
+                for name in ("mintx.report.tsv", "mintx.fa"):
+                    with self.subTest(side=side, name=name):
+                        source = root / f"{side}-37" / "bucket" / name
+                        out = source if side == "base" else Path("new-37") / ".." / source.relative_to(root)
+                        self.assert_output_conflict(root, source, out, *args)
+
+    def test_out_does_not_create_a_missing_selected_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "new-31" / "bucket" / "mintx.paths.fa"
+            result = self.invoke_cli(root, "--seed", "31", "-o", str(source))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"--out {source}", result.stderr)
+            self.assertFalse((root / "new-31").exists())
+
+    def test_out_rejects_links_to_custom_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "base-31"
+            write_run(run, "same\n", "10", "3", "7", "11")
+            report = (run / "mintx.report.tsv").rename(run / "metrics.tsv")
+            fasta = (run / "mintx.fa").rename(run / "selected.fa")
+            args = (
+                "--seed", "31",
+                "--variant", ".",
+                "--report-name", report.name,
+                "--principal-file", fasta.name,
+            )
+            with self.subTest(link="symlink"):
+                alias = root / "report-link.tsv"
+                alias.symlink_to(report)
+                self.assert_output_conflict(root, report, alias, *args)
+            with self.subTest(link="hardlink"):
+                alias = root / "fasta-link.tsv"
+                os.link(fasta, alias)
+                self.assert_output_conflict(root, fasta, alias, *args)
+
+    def test_out_replaces_unrelated_neighbor_and_preserves_inputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for side in ("base", "new"):
+                write_run(root / f"{side}-31" / "bucket", "same\n", "10", "3", "7", "11")
+            inputs = {path: path.read_bytes() for path in root.glob("*/bucket/*")}
+            out = root / "new-31" / "bucket" / "comparison.tsv"
+            out.write_text("previous comparison\n")
+            args = ("--seed", "31", "--phase-key", "phase_total_ms")
+            expected = self.run_cli(root, *args)
+            result = self.invoke_cli(root, *args, "--out", str(out))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, f"{out}\n")
+            self.assertEqual(read_tsv(out), expected)
+            for path, original in inputs.items():
+                self.assertEqual(path.read_bytes(), original)
 
     def test_summarizes_matching_outputs_and_phase_totals(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
