@@ -13,6 +13,7 @@ import sys
 import tempfile
 from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
+from itertools import chain
 from pathlib import Path
 from typing import Optional, TextIO
 
@@ -324,6 +325,19 @@ class _LFRecordWriter:
 
 def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
     """Stream minimally quoted TSV with LF record separators."""
+    # Both CLIs supply lists of string-valued rows. Check them before the header
+    # without rendering TSV twice or consuming one-shot iterables.
+    encoding = getattr(stream, "encoding", None) if stream is sys.stdout else None
+    if encoding and isinstance(rows, list):
+        errors = getattr(stream, "errors", None) or "strict"
+        values = (value for row in rows for value in row.values())
+        try:
+            for value in chain(fieldnames, values):
+                if isinstance(value, str) and (encoding != "utf-8" or not value.isascii()):
+                    value.encode(encoding, errors)
+        except UnicodeEncodeError:
+            raise SystemExit(f"stdout: cannot encode TSV data as {encoding}") from None
+
     # Older csv writers only quote bare CR if it occurs in the line terminator.
     writer = csv.DictWriter(_LFRecordWriter(stream), fieldnames, delimiter="\t", lineterminator="\r\n")
     writer.writeheader()

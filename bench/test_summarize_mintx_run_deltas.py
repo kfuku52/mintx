@@ -3845,6 +3845,37 @@ class LfTsvOutputTest(unittest.TestCase):
             records.append(record.getvalue()[:-2] + "\n")
         self.assertEqual(data, "".join(records).encode("utf-8"))
 
+    def test_stdout_encoding_checked_before_header(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_count_inputs(root)
+            for side in ("base", "new"):
+                (root / f"{side}.tsv").write_text("id\tcount\n1\t1\n東京\t2\n", encoding="utf-8")
+
+            runs = (*RUN_ARGS, "--seed", "東京")
+            metrics = ("--eval-metric", "count", "--report-metric", "count")
+            commands = {
+                "compare": (SCRIPT.with_name("compare_mintx_runs.py"), *runs, "--phase-key", "count"),
+                "runs": (SCRIPT, *runs, *metrics),
+                "summaries": (SCRIPT, *SUMMARY_ARGS, "--summary-key", "id", *metrics),
+            }
+            for mode, command in commands.items():
+                for encoding in ("ascii:strict", "latin-1:strict", "cp1252:strict", "ascii:backslashreplace"):
+                    with self.subTest(mode=mode, encoding=encoding):
+                        result = subprocess.run(
+                            [sys.executable, *command], cwd=root, capture_output=True,
+                            env={**os.environ, "PYTHONIOENCODING": encoding}, timeout=5,
+                        )
+                        if encoding == "ascii:backslashreplace":
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, b"")
+                            self.assertIn("東京".encode("ascii", "backslashreplace"), result.stdout)
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertEqual(result.stdout, b"")
+                            self.assertIn(b"stdout", result.stderr)
+                            self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+
     def test_lf_reports_round_trip_seeds_and_group_labels(self) -> None:
         labels = ["plain", "a\rb", "a\nb", "a\r\nb", "a\tb", 'a"b']
         with tempfile.TemporaryDirectory() as tmp:
