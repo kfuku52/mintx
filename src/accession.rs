@@ -421,11 +421,11 @@ impl Archive {
     }
 
     fn verified_metadata(&self, path: &Path) -> Result<Option<fs::Metadata>> {
-        if regular_size(path)? != Some(self.size) {
+        let Some(meta) = http::regular_metadata(path)?.filter(|meta| meta.len() == self.size)
+        else {
             return Ok(None);
-        }
+        };
         // A replacement during hashing must not become the installer's baseline.
-        let meta = path.symlink_metadata()?;
         Ok((digest(path)? == self.md5).then_some(meta))
     }
 }
@@ -446,6 +446,20 @@ fn same_payload(before: &fs::Metadata, now: &fs::Metadata) -> bool {
     before.len() == now.len() && before.modified().ok() == now.modified().ok()
 }
 
+fn check_unchanged(
+    path: &Path,
+    expected: Option<&fs::Metadata>,
+    current: Option<&fs::Metadata>,
+) -> Result<()> {
+    let unchanged = match (expected, current) {
+        (None, None) => true,
+        (Some(before), Some(now)) => same_payload(before, now),
+        _ => false,
+    };
+    ensure!(unchanged, "cached file changed: {}", path.display());
+    Ok(())
+}
+
 fn install(
     dir: &Path,
     lock: &File,
@@ -453,49 +467,54 @@ fn install(
     marker: &Path,
     record: &[u8],
 ) -> Result<()> {
-    // A transfer can outlast any earlier checks, including those of the other mate.
-    let recheck = |installed: &[fs::Metadata]| -> Result<()> {
+    // Include missing and stale destinations before even the first digest.
+    let paths: Vec<_> = files
+        .iter()
+        .map(|(name, _)| dir.join(name))
+        .chain(std::iter::once(marker.to_owned()))
+        .collect();
+    let snapshot = || {
+        paths
+            .iter()
+            .map(|path| http::regular_metadata(path))
+            .collect::<Result<Vec<_>>>()
+    };
+    let mut expected = snapshot()?;
+    let recheck = |expected: &[Option<fs::Metadata>]| -> Result<()> {
         verify_run_lock(lock, &dir.join(".lock"))?;
-        regular_size(marker)?;
-        for (i, (name, file)) in files.iter().enumerate() {
-            let path = dir.join(name);
-            let size = regular_size(&path)?;
-            if let Some(before) = installed.get(i) {
-                ensure!(
-                    size == Some(file.size) && same_payload(before, &path.symlink_metadata()?),
-                    "cached file changed: {}",
-                    path.display()
-                );
-            }
+        let current = snapshot()?;
+        for (i, path) in paths.iter().enumerate() {
+            check_unchanged(path, expected[i].as_ref(), current[i].as_ref())?;
         }
         Ok(())
     };
 
-    let mut installed = Vec::with_capacity(files.len());
-    for (name, file) in files {
-        let path = dir.join(name);
-        let meta = if let Some(meta) = file.verified_metadata(&path)? {
-            meta
-        } else {
-            let partial = dir.join(format!(".{name}.{}-{}.part", file.size, file.md5));
-            http::Download {
-                name,
-                size: Some(file.size),
-                md5: Some(&file.md5),
-                urls: &file.urls,
-            }
-            .fetch(&partial)?;
-            recheck(&installed)?;
-            fs::rename(partial, &path)?;
-            // Renaming the verified partial can itself change its ctime.
-            path.symlink_metadata()?
-        };
-        installed.push(meta);
+    for (i, (name, file)) in files.iter().enumerate() {
+        let path = &paths[i];
+        if let Some(meta) = file.verified_metadata(path)? {
+            check_unchanged(path, expected[i].as_ref(), Some(&meta))?;
+            continue;
+        }
+        let partial = dir.join(format!(".{name}.{}-{}.part", file.size, file.md5));
+        http::Download {
+            name,
+            size: Some(file.size),
+            md5: Some(&file.md5),
+            urls: &file.urls,
+        }
+        .fetch(&partial)?;
+        recheck(&expected)?;
+        fs::rename(partial, path)?;
+        // Renaming the verified partial can itself change its ctime.
+        let installed = http::regular_metadata(path)?
+            .filter(|meta| meta.len() == file.size)
+            .with_context(|| format!("cached file changed: {}", path.display()))?;
+        expected[i] = Some(installed);
     }
     // Publish the record last, even when all payloads were already in place.
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(record)?;
-    recheck(&installed)?;
+    recheck(&expected)?;
     tmp.persist(marker)?;
     Ok(())
 }
