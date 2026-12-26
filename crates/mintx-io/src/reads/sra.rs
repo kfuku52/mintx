@@ -115,9 +115,8 @@ fn fill_record(
 
 // VDB U32 cells are in native byte order and may be unaligned.
 fn decode_u32(bytes: &[u8]) -> impl ExactSizeIterator<Item = u32> + '_ {
-    bytes
-        .chunks_exact(4)
-        .map(|s| u32::from_ne_bytes(s.try_into().unwrap()))
+    let (words, _) = bytes.as_chunks::<4>();
+    words.iter().copied().map(u32::from_ne_bytes)
 }
 
 fn biological_reads(

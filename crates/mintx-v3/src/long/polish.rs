@@ -56,12 +56,13 @@ impl Pile {
                         self.sites[i].alt[a] += 1;
                     }
                 }
-                Change::Insert(i, seq) if self.sites[i].depth < MAX_VOTERS as u8 => {
-                    if seq.iter().all(|b| b"ACGT".contains(b)) {
-                        let mut bases = [0; MAX_RUN];
-                        bases[..seq.len()].copy_from_slice(&seq);
-                        self.inserted.push((i, bases));
-                    }
+                Change::Insert(i, seq)
+                    if self.sites[i].depth < MAX_VOTERS as u8
+                        && seq.iter().all(|b| b"ACGT".contains(b)) =>
+                {
+                    let mut bases = [0; MAX_RUN];
+                    bases[..seq.len()].copy_from_slice(&seq);
+                    self.inserted.push((i, bases));
                 }
                 _ => {}
             }

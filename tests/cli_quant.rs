@@ -424,7 +424,7 @@ fn bootstrap_em_resolves_slow_draws_without_changing_the_point_fit() {
     // and more in all others. tx0 dominates tx1. For u unique fragments,
     // maximizing u log(y) + (101-u) log((101-y)/301 + y/304) puts
     // min(101, 304 u / 3) fragments on tx2, hence all 101 in every draw.
-    for (i, x) in numbers(&draws, 2).chunks_exact(3).enumerate() {
+    for (i, x) in numbers(&draws, 2).as_chunks::<3>().0.iter().enumerate() {
         assert!((x.iter().sum::<f64>() - 101.).abs() < 2e-6);
         assert!(
             x[0] >= 0. && x[1] >= 0. && (x[2] - 101.).abs() < 1e-4,

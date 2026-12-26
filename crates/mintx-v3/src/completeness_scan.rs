@@ -46,7 +46,7 @@ impl Scratch {
                 self.protein.clear();
                 let mut origin = offset;
                 let region = &dna[offset..];
-                for triplet in region.chunks_exact(3) {
+                for triplet in region.as_chunks::<3>().0 {
                     let aa = translate(triplet);
                     if aa == 21 {
                         self.search.orf(index, &self.protein, origin, candidates);
@@ -344,13 +344,13 @@ mod tests {
                 continue;
             };
             let scratch = Scratch::new(code);
-            for i in 0..64 {
+            for (i, &actual) in scratch.translation.iter().enumerate() {
                 let codon = [i / 16, i / 4 % 4, i % 4].map(|j| b"TCAG"[j]);
                 let expected = match code.translate(&codon).unwrap() {
                     b'*' => 21,
                     residue => amino(residue),
                 };
-                assert_eq!(scratch.translation[i], expected);
+                assert_eq!(actual, expected);
             }
         }
     }

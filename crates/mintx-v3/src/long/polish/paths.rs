@@ -110,12 +110,12 @@ impl Spectrum {
     fn successor(&self, key: usize, first_step: bool) -> Option<usize> {
         let first = (key << 2) & (KEYS - 1);
         let (mut winner, mut best, mut second) = (first, 0, 0);
-        for next in first..first + 4 {
-            let count = self.table[next].count;
+        for (offset, entry) in self.table[first..first + 4].iter().enumerate() {
+            let count = entry.count;
             if count > best {
                 second = best;
                 best = count;
-                winner = next;
+                winner = first + offset;
             } else {
                 second = second.max(count);
             }

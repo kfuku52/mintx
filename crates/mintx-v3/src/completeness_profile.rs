@@ -266,7 +266,7 @@ fn parse_hmm(id: &str, text: &str) -> Result<Vec<[i8; 20]>> {
             Some("ALPH") => amino = fields.next() == Some("amino"),
             Some("HMM") => {
                 ensure!(
-                    fields.map(str::as_bytes).eq(ALPHABET.chunks_exact(1)),
+                    fields.map(str::as_bytes).eq(ALPHABET.as_chunks::<1>().0),
                     "invalid amino acid order"
                 );
                 break;

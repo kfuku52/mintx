@@ -600,7 +600,9 @@ fn genetic_code_and_frameshift_alignment() {
     fs::write(src.join("hmms/0at99.hmm"), hmm("0", &recoded)).unwrap();
     let seq = dna(&recoded)
         .as_bytes()
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| {
             if c == b"TGG" {
                 "TGA"

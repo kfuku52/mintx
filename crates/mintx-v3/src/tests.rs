@@ -761,7 +761,7 @@ fn repeated_read_offsets_do_not_outvote_a_stronger_diverse_alternative() {
 
 fn coding_sequence(seed: u64, len: usize) -> Vec<u8> {
     let mut seq = bases(seed, len);
-    for codon in seq.chunks_exact_mut(3) {
+    for codon in seq.as_chunks_mut::<3>().0 {
         if matches!(&*codon, b"TAA" | b"TAG" | b"TGA" | b"ATG") {
             codon[0] = b'C';
         }

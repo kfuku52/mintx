@@ -274,7 +274,7 @@ impl Index {
                 seeds.try_reserve_exact(additional)?;
                 reserved += additional;
             }
-            for chunk in bytes.chunks_exact(8) {
+            for chunk in bytes.as_chunks::<8>().0 {
                 let key = u32::from_le_bytes(chunk[..4].try_into().unwrap());
                 let marker = u16::from_le_bytes(chunk[4..6].try_into().unwrap());
                 let position = u16::from_le_bytes(chunk[6..].try_into().unwrap());
