@@ -185,7 +185,11 @@ mintx swissprot annotate --query reps.fa --mode annotate \
   --diamond-threads 4 --genetic-code 1 --evidence-out diamond.tsv
 ```
 
-For `swissprot annotate`, `--threads` is an alias for `--diamond-threads` in both searches. The default is one thread and `0` selects available parallelism. `--genetic-code ID` defaults to 1 and applies to the query and all additional `--candidate-fasta LABEL=PATH` inputs. Use `--candidate-summary PATH` to name their summary.
+For `swissprot annotate`, `--threads` is an alias for `--diamond-threads` in both searches. The default is one thread and `0` selects available parallelism. `--genetic-code ID` defaults to 1 and applies to the query and all additional `--candidate-fasta LABEL=PATH` inputs.
+
+Repeat `--candidate-fasta LABEL=PATH` to annotate optional FASTAs. If a candidate is missing, zero bytes long or not a regular file, MinTx reports its label, path and reason on standard error and continues with the query and remaining candidates. Skipped candidates produce no evidence files or summary rows.
+
+By default, MinTx appends `.swissprot.tsv` to each annotated FASTA path and writes `QUERY.swissprot.candidates.tsv` beside the query when at least one candidate is annotated. Use `--evidence-out PATH` for the query evidence and `--candidate-summary PATH` for the summary. Before downloading the database or writing results, MinTx rejects any output path, including a default sidecar, that aliases or overlaps a requested candidate path, even one it skips.
 
 MinTx passes nonstandard tables to [DIAMOND blastx](https://github.com/bbuchfink/diamond/wiki/3.-Command-line-options) with `--query-gencode`. If DIAMOND reports an invalid code (observed for 15 and 27–33 with DIAMOND 2.2.8), MinTx issues a warning, translates all six frames into a temporary protein FASTA and runs DIAMOND blastp. Other DIAMOND errors stop the run.
 

@@ -758,49 +758,52 @@ pub fn annotate_output_with_swissprot(
         !mintx_io::is_gzip(&evidence_path),
         "Swiss-Prot evidence requires a plain TSV file path (no .gz)"
     );
-    let mut queries = Vec::new();
-    for candidate in options.candidate_queries.drain(..) {
-        if existing_nonempty_file_size(&candidate.fasta_path)?.is_some() {
-            let evidence = candidate
-                .evidence_path
-                .unwrap_or_else(|| sidecar_path(&candidate.fasta_path, "swissprot.tsv"));
-            queries.push((candidate.label, candidate.fasta_path, evidence));
-        }
-    }
-    let summary_path = options.candidate_summary_out.take().or_else(|| {
-        (!queries.is_empty()).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
-    });
     let mut inputs = vec![("query FASTA", Some(query_fasta))];
-    inputs.extend(
-        queries
-            .iter()
-            .map(|(_, fasta, _)| ("candidate FASTA", Some(fasta.as_path()))),
-    );
-    let mut outputs = vec![
-        ("Swiss-Prot evidence", Some(evidence_path.as_path())),
-        ("candidate summary", summary_path.as_deref()),
-    ];
-    outputs.extend(
-        queries
-            .iter()
-            .map(|(_, _, evidence)| ("candidate evidence", Some(evidence.as_path()))),
-    );
-    options.validate_paths(mode, &inputs, &outputs)?;
-    let resource = ensure_swissprot(options.ensure)?;
     let mut annotations = vec![AnnotationInput {
         label: "primary_output".to_string(),
         query_fasta: query_fasta.to_path_buf(),
         evidence_path,
     }];
-    annotations.extend(
-        queries
-            .into_iter()
-            .map(|(label, query_fasta, evidence_path)| AnnotationInput {
-                label,
-                query_fasta,
-                evidence_path,
-            }),
-    );
+    for candidate in &options.candidate_queries {
+        // Even a skipped FASTA is an input that no output may replace.
+        let path = candidate.fasta_path.as_path();
+        inputs.push(("candidate FASTA", Some(path)));
+        if let Some(reason) = candidate_skip_reason(path)? {
+            eprintln!(
+                "warning: skipping --candidate-fasta {}={} ({reason})",
+                candidate.label,
+                path.display()
+            );
+            continue;
+        }
+        annotations.push(AnnotationInput {
+            label: candidate.label.clone(),
+            query_fasta: path.to_path_buf(),
+            evidence_path: candidate
+                .evidence_path
+                .clone()
+                .unwrap_or_else(|| sidecar_path(path, "swissprot.tsv")),
+        });
+    }
+    let candidates = &annotations[1..];
+    let summary_path = options.candidate_summary_out.take().or_else(|| {
+        (!candidates.is_empty()).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
+    });
+    let mut outputs = vec![
+        (
+            "Swiss-Prot evidence",
+            Some(annotations[0].evidence_path.as_path()),
+        ),
+        ("candidate summary", summary_path.as_deref()),
+    ];
+    outputs.extend(candidates.iter().map(|candidate| {
+        (
+            "candidate evidence",
+            Some(candidate.evidence_path.as_path()),
+        )
+    }));
+    options.validate_paths(mode, &inputs, &outputs)?;
+    let resource = ensure_swissprot(options.ensure)?;
     // A search can leave a partial TSV or exit successfully without producing
     // a file. Start with absent paths and publish only after parsing the hits.
     let mut destinations = Vec::new();
@@ -953,11 +956,12 @@ fn sanitize_path_component(value: &str) -> String {
     }
 }
 
-fn existing_nonempty_file_size(path: &Path) -> Result<Option<u64>> {
+fn candidate_skip_reason(path: &Path) -> Result<Option<&'static str>> {
     match path.metadata() {
-        Ok(metadata) if metadata.is_file() && metadata.len() > 0 => Ok(Some(metadata.len())),
+        Ok(metadata) if !metadata.is_file() => Ok(Some("not a regular file")),
+        Ok(metadata) if metadata.len() == 0 => Ok(Some("empty file")),
         Ok(_) => Ok(None),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Some("missing file")),
         Err(error) => Err(error).with_context(|| format!("failed to stat {}", path.display())),
     }
 }

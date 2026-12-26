@@ -121,6 +121,94 @@ fn native_matches_standalone_on_final_representatives_without_changing_assembly(
 }
 
 #[test]
+fn skipped_candidates_are_protected_before_cache_or_output_writes() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("empty.fa"), b"").unwrap();
+    fs::hard_link(dir.join("empty.fa"), dir.join("alias")).unwrap();
+    fs::write(dir.join("valid.fa"), format!(">alt\n{CODING}\n")).unwrap();
+    let valid = "--candidate-fasta good=valid.fa";
+    for (candidate, flags) in [
+        ("missing.fa", "--evidence-out ./missing.fa"),
+        ("empty.fa", "--candidate-summary empty.fa"),
+        ("empty.fa", "--evidence-out alias"),
+        ("missing.fa", "--candidate-summary missing.fa"),
+        ("reads.fa.swissprot.tsv", ""),
+        ("reads.fa.swissprot.candidates.tsv", valid),
+        ("valid.fa.swissprot.tsv", valid),
+    ] {
+        let err = run(
+            dir,
+            &[
+                "swissprot annotate --mode native --query reads.fa",
+                "--swissprot-url proteins.fa.gz",
+                &format!("--candidate-fasta skipped={candidate}"),
+                flags,
+            ],
+            false,
+        );
+        assert!(err.contains("aliases candidate FASTA"), "{err}");
+        assert!(!dir.join("default-db").exists());
+        assert_eq!(fs::read(dir.join("empty.fa")).unwrap(), b"");
+        assert_eq!(fs::read(dir.join("alias")).unwrap(), b"");
+        for path in [
+            "missing.fa",
+            "reads.fa.swissprot.tsv",
+            "reads.fa.swissprot.candidates.tsv",
+            "valid.fa.swissprot.tsv",
+        ] {
+            assert!(!dir.join(path).exists(), "{path}");
+        }
+    }
+}
+
+#[test]
+fn skipped_candidates_warn_without_changing_valid_annotations() {
+    let annotate = |extra: &str| {
+        let tmp = fixture();
+        let dir = tmp.path();
+        fs::write(dir.join("empty.fa"), b"").unwrap();
+        fs::write(dir.join("Alt.fa"), format!(">alt\n{CODING}\n")).unwrap();
+        let err = run(
+            dir,
+            &[
+                "swissprot annotate --mode native --query reads.fa --genetic-code 6",
+                "--candidate-fasta Kept=Alt.fa --no-auto-download-db",
+                LOCAL,
+                extra,
+            ],
+            true,
+        );
+        assert!(err.contains("candidates=1"), "{err}");
+        assert!(!dir.join("typo.fa").exists());
+        assert_eq!(fs::read(dir.join("empty.fa")).unwrap(), b"");
+        for path in ["typo.fa.swissprot.tsv", "empty.fa.swissprot.tsv"] {
+            assert!(!dir.join(path).exists(), "{path}");
+        }
+        let outputs = [
+            "reads.fa.swissprot.tsv",
+            "Alt.fa.swissprot.tsv",
+            "reads.fa.swissprot.candidates.tsv",
+        ]
+        .map(|path| read(dir, path));
+        (err, outputs)
+    };
+    let (_, expected) = annotate("");
+    let (err, actual) = annotate("--candidate-fasta lost=typo.fa --candidate-fasta blank=empty.fa");
+    for spec in ["lost=typo.fa", "blank=empty.fa"] {
+        assert!(
+            err.lines()
+                .any(|line| line.contains("skipping") && line.contains(spec)),
+            "{err}"
+        );
+    }
+    assert_eq!(actual, expected);
+    assert!(actual[1].starts_with("alt\tsp|P12345|TEST\t"));
+    assert_eq!(actual[2].lines().count(), 2);
+    assert!(actual[2].contains("\nKept\talt\t"));
+}
+
+#[test]
 fn local_mirrors_populate_a_shared_offline_cache_for_all_assembly_inputs() {
     let tmp = fixture();
     let dir = tmp.path();
