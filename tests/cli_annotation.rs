@@ -120,6 +120,121 @@ fn native_matches_standalone_on_final_representatives_without_changing_assembly(
     assert!(!dir.join("default-db").exists());
 }
 
+const OFFLINE_ANNOTATE: &str = "swissprot annotate --db-dir db --no-auto-download-db";
+
+#[test]
+fn standalone_query_is_checked_before_cache_or_output_writes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("query")).unwrap();
+    fs::write(dir.join("output.tsv"), "previous").unwrap();
+    let annotate = |mode: &str, query: &str, ok| {
+        let outputs = "--evidence-out output.tsv --candidate-summary new/summary.tsv";
+        let err = run(
+            dir,
+            &[OFFLINE_ANNOTATE, "--mode", mode, "--query", query, outputs],
+            ok,
+        );
+        assert!(!dir.join("db").exists());
+        assert!(!dir.join("new").exists());
+        assert_eq!(read(dir, "output.tsv"), "previous");
+        err
+    };
+    for mode in ["native", "sketch", "annotate"] {
+        let err = annotate(mode, "query", false);
+        assert!(
+            err.contains("query FASTA query is not a regular file"),
+            "{err}"
+        );
+    }
+    let err = annotate("native", "missing.fa", false);
+    assert!(
+        err.contains("Swiss-Prot annotate mode requires an existing query FASTA at missing.fa"),
+        "{err}"
+    );
+    annotate("off", "query", true);
+    assert!(dir.join("query").is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_query_rejects_pipes_and_reports_inspection_errors() {
+    use std::os::unix::fs::{symlink, FileTypeExt};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let pipe = dir.join("pipe");
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    symlink("pipe", dir.join("link")).unwrap();
+    symlink("loop", dir.join("loop")).unwrap();
+    // Keep a writer present in case a regression opens the FIFO during preflight.
+    let _guard = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pipe)
+        .unwrap();
+    let native = "--mode native --evidence-out out/hits --query";
+    for (query, message) in [
+        ("pipe", "query FASTA pipe is not a regular file"),
+        ("link", "query FASTA link is not a regular file"),
+        ("loop", "failed to inspect Swiss-Prot query FASTA loop"),
+    ] {
+        let err = run(dir, &[OFFLINE_ANNOTATE, native, query], false);
+        assert!(err.contains(message), "{err}");
+        assert!(!dir.join("db").exists());
+        assert!(!dir.join("out").exists());
+    }
+    assert!(pipe.symlink_metadata().unwrap().file_type().is_fifo());
+    assert_eq!(fs::read_link(dir.join("link")).unwrap(), Path::new("pipe"));
+}
+
+#[cfg(unix)]
+#[test]
+fn standalone_query_rejection_precedes_diamond_and_staging() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("query")).unwrap();
+    executable(&dir.join("tool"), "echo invoked > called");
+    let err = run(
+        dir,
+        &[
+            OFFLINE_ANNOTATE,
+            LOCAL,
+            "--query query --diamond-bin ./tool --evidence-out out/hits",
+        ],
+        false,
+    );
+    assert!(
+        err.contains("query FASTA query is not a regular file"),
+        "{err}"
+    );
+    for path in ["called", "locks", "db", "out"] {
+        assert!(!dir.join(path).exists(), "{path}");
+    }
+}
+
+#[test]
+fn standalone_query_accepts_empty_files_and_links_to_regular_files() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("empty.fa"), "").unwrap();
+    let native = "--mode native --genetic-code 6 --query";
+    run(dir, &[OFFLINE_ANNOTATE, LOCAL, native, "empty.fa"], true);
+    assert_eq!(read(dir, "empty.fa.swissprot.tsv"), "");
+    #[cfg(unix)]
+    {
+        fs::write(dir.join("coding.fa"), format!(">tx\n{CODING}\n")).unwrap();
+        std::os::unix::fs::symlink("coding.fa", dir.join("link.fa")).unwrap();
+        run(dir, &[OFFLINE_ANNOTATE, LOCAL, native, "link.fa"], true);
+        assert!(read(dir, "link.fa.swissprot.tsv").starts_with("tx\tsp|P12345|TEST\t"));
+    }
+    assert!(!dir.join("db").exists());
+}
+
 #[test]
 fn skipped_candidates_are_protected_before_cache_or_output_writes() {
     let tmp = fixture();

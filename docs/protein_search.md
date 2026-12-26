@@ -6,6 +6,8 @@
 - **Native search** (`--annotation-mode native` or standalone `--mode native`) needs no external program. It builds a protein index in memory on each invocation. It took longer in the [paired timing](#paired-timing) and missed the [agreement target](#agreement-on-assembled-transcripts) when the query species was absent from Swiss-Prot.
 - **Sketch** (standalone `--mode sketch`) is a legacy approximation based on shared peptide 5-mers. Its synthetic fields are unsuitable for alignment statistics.
 
+In `mintx swissprot annotate`, `--query` must point to a regular file because MinTx reopens it to validate the evidence. Empty files and symlinks to regular files are accepted. MinTx rejects directories and named pipes (FIFOs) before accessing the cache, downloading data, staging output or running DIAMOND. `--mode off` skips the check and does no work.
+
 ## Swiss-Prot cache manifests
 
 MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.tsv` files, the `url` field keeps the HTTPS scheme, host, port and path. It omits the username and password, query and fragment. Local paths and `file://` names keep literal `?` and `#` characters. MinTx replaces tabs and line breaks in manifest values with spaces.

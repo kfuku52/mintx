@@ -170,7 +170,7 @@ enum SwissProtCommand {
 
 #[derive(Args, Debug, Clone)]
 struct SwissProtAnnotateArgs {
-    /// Primary query FASTA used to build the primary Swiss-Prot evidence sidecar.
+    /// Primary query FASTA. Active modes require a regular file or a symlink to one.
     #[arg(long)]
     query: PathBuf,
 
@@ -795,11 +795,25 @@ pub fn annotate_output_with_swissprot(
     if mode == SwissProtGuideMode::Off {
         return Ok(None);
     }
-    if !query_fasta.exists() {
-        bail!(
+    // Evidence validation reopens the query, so reject streams without opening them.
+    match query_fasta.metadata() {
+        Ok(metadata) => ensure!(
+            metadata.is_file(),
+            "Swiss-Prot query FASTA {} is not a regular file",
+            query_fasta.display()
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => bail!(
             "Swiss-Prot annotate mode requires an existing query FASTA at {}",
             query_fasta.display()
-        );
+        ),
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!(
+                    "failed to inspect Swiss-Prot query FASTA {}",
+                    query_fasta.display()
+                )
+            })
+        }
     }
 
     let lock_timeout = options.ensure.lock_timeout;
