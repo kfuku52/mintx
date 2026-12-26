@@ -1379,22 +1379,86 @@ fn diamond_cache_preserves_special_files_and_reuses_only_valid_links() {
 }
 
 #[cfg(unix)]
+fn makedb_stub(dir: &Path, body: &str) {
+    let args = r#"test "$1" = makedb
+        while [ "$1" != --db ]; do shift; done"#;
+    executable(&dir.join("tool"), &format!("{args}\n{body}"));
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_rechecks_held_lock_before_publishing() {
+    use std::os::unix::fs::MetadataExt;
+
+    for (change, message) in [
+        ("/bin/mv $lock held; : > $lock", "cache lock replaced"),
+        ("/bin/rm $lock", "failed to recheck cache lock"),
+        (
+            "/bin/mv $lock held; /bin/ln -s held $lock",
+            "symlink lock path",
+        ),
+        ("/bin/ln $lock alias", "linked cache lock"),
+    ] {
+        for empty in [false, true] {
+            let (tmp, index) = diamond_cache_fixture();
+            let original = empty.then(|| fs::File::create(&index).unwrap());
+            makedb_stub(
+                tmp.path(),
+                &format!(
+                    r#"printf staged > "$2.dmnd"
+                    cd db/locks
+                    lock=swissprot_current_diamond.flock
+                    {change}"#
+                ),
+            );
+            let err = run(tmp.path(), &[ENSURE_DIAMOND], false);
+            assert!(
+                err.contains(message) && err.contains("swissprot_current_diamond.flock"),
+                "{err}"
+            );
+            if let Some(file) = original {
+                let entry = index.symlink_metadata().unwrap();
+                assert!(entry.is_file());
+                assert_eq!(entry.ino(), file.metadata().unwrap().ino());
+                assert_eq!(entry.len(), 0);
+            } else {
+                assert_eq!(
+                    index.symlink_metadata().unwrap_err().kind(),
+                    std::io::ErrorKind::NotFound
+                );
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_cache_reuses_late_index_after_lock_change() {
+    let (tmp, index) = diamond_cache_fixture();
+    let dir = tmp.path();
+    makedb_stub(
+        dir,
+        r#"printf staged > "$2.dmnd"
+        /bin/ln db/locks/swissprot_current_diamond.flock alias
+        printf other > db/swissprot/current/uniprot_sprot.dmnd"#,
+    );
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
+    fs::remove_file(dir.join("tool")).unwrap();
+    assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
+    assert_eq!(fs::read(&index).unwrap(), b"other");
+}
+
+#[cfg(unix)]
 #[test]
 fn diamond_cache_publishes_only_nonempty_regular_makedb_output() {
     let (tmp, index) = diamond_cache_fixture();
     let dir = tmp.path();
     fs::write(&index, "").unwrap();
-    let tool = dir.join("tool");
-    let makedb = |body: &str| {
-        let args = r#"test "$1" = makedb
-            while [ "$1" != --db ]; do shift; done"#;
-        executable(&tool, &format!("{args}\n{body}"));
-    };
     for body in [
         r#"printf index > "$2.data"; /bin/ln -s "${2##*/}.data" "$2.dmnd""#,
         r#": > "$2.dmnd""#,
     ] {
-        makedb(body);
+        makedb_stub(dir, body);
         let err = run(dir, &[ENSURE_DIAMOND], false);
         assert!(
             err.contains("makedb") && err.contains("regular file"),
@@ -1408,9 +1472,9 @@ fn diamond_cache_publishes_only_nonempty_regular_makedb_output() {
         PROTEINS
     );
 
-    makedb(r#"printf index > "$2.dmnd""#);
+    makedb_stub(dir, r#"printf index > "$2.dmnd""#);
     assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=true"));
-    fs::remove_file(tool).unwrap();
+    fs::remove_file(dir.join("tool")).unwrap();
     assert!(run(dir, &[ENSURE_DIAMOND], true).contains("created=false"));
     assert_eq!(fs::read(&index).unwrap(), b"index");
 }

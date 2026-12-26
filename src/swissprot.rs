@@ -1189,7 +1189,7 @@ fn ensure_diamond_db(
     create_dir_all(&lock_dir)
         .with_context(|| format!("failed to create {}", lock_dir.display()))?;
     let lock_path = diamond_lock(&resource.db_root, &resource.release);
-    let _lock = acquire_cache_lock(&lock_path, lock_timeout, lock_poll)?;
+    let lock = acquire_cache_lock(&lock_path, lock_timeout, lock_poll)?;
     if diamond_index_ready(&db.db_path)? {
         return Ok(db);
     }
@@ -1219,8 +1219,9 @@ fn ensure_diamond_db(
         "diamond makedb did not produce a non-empty regular file at {}",
         built.display()
     );
-    // The destination may have changed while the external tool was running.
+    // The destination or lock path may have changed while makedb was running.
     if !diamond_index_ready(&db.db_path)? {
+        verify_cache_lock(&lock, &lock_path)?;
         rename(built, &db.db_path)?;
         db.created = true;
     }

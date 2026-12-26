@@ -26,6 +26,8 @@ After staging a download or local copy, MinTx rechecks the index, cache lock and
 
 `mintx db ensure swissprot --diamond-db` and DIAMOND annotation reuse `uniprot_sprot.dmnd` beside the FASTA if it is a non-empty regular file or a symbolic link to one. MinTx builds a missing index and rebuilds a plain empty file. It leaves directories, special files and links to missing, empty or non-regular targets in place and reports an error. MinTx publishes the staged `diamond makedb` output only if the file itself is regular and non-empty. Staged symbolic links are rejected.
 
+If a valid index appears during `diamond makedb`, MinTx reuses it. On Unix, MinTx rechecks the DIAMOND lock just before publishing a new index. If the lock file disappears, is replaced by another file or a symlink, or gains a hard link, MinTx reports an error and leaves the index absent or empty.
+
 ## Evidence fields
 
 MinTx checks that each staged DIAMOND output, including intermediate `blastp` hits, is a regular file before opening it. Empty files are valid for searches with no hits. MinTx rejects staged symlinks and named pipes. After DIAMOND finishes, MinTx rechecks all evidence and summary destinations before publishing any of them.
