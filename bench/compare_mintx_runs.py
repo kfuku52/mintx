@@ -18,6 +18,7 @@ if __package__:
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
+        print_output_path,
         read_metric_tsv as read_report,
         write_lf_tsv,
         write_report_tsv,
@@ -29,6 +30,7 @@ else:
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
+        print_output_path,
         read_metric_tsv as read_report,
         write_lf_tsv,
         write_report_tsv,
@@ -430,7 +432,7 @@ def write_tsv(path: Path | None, rows: list[dict[str, str]]) -> None:
         write_lf_tsv(sys.stdout, FIELDNAMES, rows)
         return
     write_report_tsv(path, FIELDNAMES, rows)
-    print(path)
+    print_output_path(path)
 
 
 if __name__ == "__main__":

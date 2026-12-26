@@ -12,6 +12,7 @@ if __package__:
         _file_path,
         format_threshold,
         output_conflict,
+        print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
         summary_filter_hint,
@@ -22,6 +23,7 @@ else:
         _file_path,
         format_threshold,
         output_conflict,
+        print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
         summary_filter_hint,
@@ -222,7 +224,7 @@ def main() -> int:
         passing_only=args.passing_only,
     )
     write_tsv(args.out, out_rows)
-    print(args.out)
+    print_output_path(args.out)
     return 1 if args.require_passing_group and not has_passing_group else 0
 
 
