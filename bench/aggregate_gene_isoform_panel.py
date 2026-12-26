@@ -7,16 +7,14 @@ import argparse
 import csv
 import io
 import math
-import os
 from collections import defaultdict
-from contextlib import ExitStack
 from pathlib import Path
 from statistics import mean
 
 if __package__:
-    from .mintx_metrics import check_output_path, preflight_outputs, read_wide_tsv
+    from .mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
 else:
-    from mintx_metrics import check_output_path, preflight_outputs, read_wide_tsv
+    from mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
 
 
 SIM_METRICS = {
@@ -228,44 +226,15 @@ def _tsv_bytes(rows: list[dict[str, float | int | str]], columns: list[str]) -> 
     return handle.getvalue().encode("utf-8")
 
 
-def _remove_empty_output(path: Path, fd: int) -> None:
-    try:
-        created = os.fstat(fd)
-        entry = path.lstat()
-        if entry.st_size == 0 and os.path.samestat(created, entry):
-            path.unlink()
-    except OSError:
-        # Preserve the open error if the entry disappeared or cleanup failed.
-        pass
-
-
 def _write_tables(*tables: tuple[str, Path, list[dict[str, float | int | str]], list[str]]) -> None:
     try:
         prepared = []
         for flag, path, rows, columns in tables:
             prepared.append((flag, path, _tsv_bytes(rows, columns)))
-
-        for flag, path, _ in prepared:
-            path.parent.mkdir(parents=True, exist_ok=True)
-
-        # Keep descriptors open during cleanup so their inodes cannot be reused.
-        with ExitStack() as files, ExitStack() as cleanup:
-            opened = []
-            for flag, path, data in prepared:
-                check_output_path(flag, path)
-                mode = "ab" if path.exists() or path.is_symlink() else "xb"
-                handle = files.enter_context(path.open(mode))
-                if mode == "xb":
-                    cleanup.callback(_remove_empty_output, path, handle.fileno())
-                opened.append((flag, path, handle, data))
-            cleanup.pop_all()
-            for flag, path, handle, data in opened:
-                handle.truncate(0)
-                handle.write(data)
-                handle.flush()
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"{flag} {path}: {reason}") from None
+    write_prepared_outputs(*prepared)
 
 
 def write_tsv(path: Path, rows: list[dict[str, float | int | str]], columns: list[str]) -> None:

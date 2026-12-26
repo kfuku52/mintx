@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import math
 import statistics
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import preflight_outputs, read_wide_tsv
+    from .mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
 else:
-    from mintx_metrics import preflight_outputs, read_wide_tsv
+    from mintx_metrics import preflight_outputs, read_wide_tsv, write_prepared_outputs
 
 
 DATASET_NAMES = (
@@ -160,12 +161,21 @@ def aggregate_row(
     return out
 
 
-def write_tsv(path: Path, fieldnames: list[str], rows: list[dict[str, object]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as handle:
+def _prepare_tsv(
+    flag: str, path: Path, fieldnames: list[str], rows: list[dict[str, object]]
+) -> tuple[str, Path, bytes]:
+    try:
+        handle = io.StringIO(newline="")
         writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
         writer.writeheader()
         writer.writerows(rows)
+        return flag, path, handle.getvalue().encode("utf-8")
+    except (ValueError, csv.Error) as exc:
+        raise SystemExit(f"{flag} {path}: {exc}") from None
+
+
+def write_tsv(path: Path, fieldnames: list[str], rows: list[dict[str, object]]) -> None:
+    write_prepared_outputs(_prepare_tsv("--out", path, fieldnames, rows))
 
 
 def main() -> int:
@@ -203,8 +213,10 @@ def main() -> int:
     aggregate_columns = ["cycle", "measured_cycle", "panel", "tool", "preset"] + [
         f"mean_{column}" for column in PER_DATASET_COLUMNS[1:]
     ]
-    write_tsv(per_dataset_out, list(PER_DATASET_COLUMNS), rows)
-    write_tsv(aggregate_out, aggregate_columns, [aggregate])
+    write_prepared_outputs(
+        _prepare_tsv("--per-dataset-out", per_dataset_out, list(PER_DATASET_COLUMNS), rows),
+        _prepare_tsv("--aggregate-out", aggregate_out, aggregate_columns, [aggregate]),
+    )
     return 0
 
 

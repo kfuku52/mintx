@@ -6,6 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .aggregate_cycle_panel import PER_DATASET_COLUMNS, write_tsv
+else:
+    from aggregate_cycle_panel import PER_DATASET_COLUMNS, write_tsv
+
 
 SCRIPT = Path(__file__).with_name("aggregate_cycle_panel.py")
 
@@ -164,6 +169,65 @@ class AggregateCyclePanelTest(unittest.TestCase):
                 with self.subTest(flag=flag, target=target):
                     self._assert_rejected(flag, target, error=f"{flag} {target}")
                     self.assertEqual(blocker.read_bytes(), b"keep")
+
+    def test_second_open_failure_preserves_existing_and_absent_first_report(self):
+        runs = self.root / "runs"
+        agg = self.root / "agg"
+        # resolve() drops the missing component, but open() still needs it.
+        agg.symlink_to("missing/../target")
+        for old in (None, b"", b"old runs"):
+            with self.subTest(old=old):
+                if old is not None:
+                    runs.write_bytes(old)
+                result = self._run("--per-dataset-out", runs, "--aggregate-out", agg)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                if old is None:
+                    self.assertFalse(os.path.lexists(runs))
+                else:
+                    self.assertEqual(runs.read_bytes(), old)
+                self.assertEqual(agg.readlink(), Path("missing/../target"))
+                self.assertFalse((self.root / "target").exists())
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(f"--aggregate-out {agg}:", result.stderr)
+
+    def test_unencodable_panel_preserves_both_reports(self):
+        self._assert_rejected("--panel", b"\xff", error=f"--aggregate-out {self.aggregate}:")
+
+    def test_linked_reports_keep_exact_utf8_tsv_bytes(self):
+        self.first.write_bytes(b"seconds\n1.00\n")
+        self.second.write_bytes(b"seconds\n7\n")
+        runs = self.root / "runs"
+        agg = self.root / "agg"
+        runs.write_bytes(b"x" * 1024)
+        agg.write_bytes(b"y" * 1024)
+        self.per_dataset.symlink_to(runs)
+        self.aggregate.hardlink_to(agg)
+        result = self._run(
+            "--panel", 'é\t"dummy"', "--tool", "T", "--preset", "P", datasets=("ds-b", "ds-a"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.per_dataset.readlink(), runs)
+        self.assertTrue(self.aggregate.samefile(agg))
+
+        blank_fields = "\t" * (len(PER_DATASET_COLUMNS) - 2)
+        header = "\t".join(PER_DATASET_COLUMNS)
+        expected_runs = (
+            f"{header}\r\n"
+            f"ds-b\t7{blank_fields}\r\n"
+            f"ds-a\t1.00{blank_fields}\r\n"
+        )
+        means = "\t".join(f"mean_{column}" for column in PER_DATASET_COLUMNS[1:])
+        expected_agg = (
+            f"cycle\tmeasured_cycle\tpanel\ttool\tpreset\t{means}\r\n"
+            f'Cycle504\t504\t"é\t""dummy"""\tT\tP\t4.0{blank_fields}\r\n'
+        )
+        self.assertEqual(runs.read_bytes(), expected_runs.encode("utf-8"))
+        self.assertEqual(agg.read_bytes(), expected_agg.encode("utf-8"))
+
+    def test_write_tsv_keeps_column_order_and_missing_fields(self):
+        path = self.root / "nested" / "table.tsv"
+        write_tsv(path, ["b", "a"], [{"a": 1, "b": "é\nx"}, {"b": "2.00"}])
+        self.assertEqual(path.read_bytes(), 'b\ta\r\n"é\nx"\t1\r\n2.00\t\r\n'.encode("utf-8"))
 
     def test_validates_the_entire_summary_before_writing(self):
         for data, error in (
