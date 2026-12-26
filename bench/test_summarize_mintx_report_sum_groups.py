@@ -14,6 +14,7 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_mintx_report_sum_groups.py")
+DELTAS_SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
 
 
 class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
@@ -65,6 +66,97 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                 self.assertEqual(group["numeric_rows"], numeric)
                 self.assertEqual(group["nonzero_rows"], nonzero)
                 self.assertEqual(group["sum"], total)
+
+    def test_report_header_wins_even_for_zero_blank_or_invalid_cells(self) -> None:
+        for args in (("--metric", "count", "--min-sum", "2"), ("--require-sum", "count>=2")):
+            for value, numeric in (("0", "1"), ("", "0"), ("bad", "0")):
+                with self.subTest(args=args, value=value):
+                    [item] = self.summarize(
+                        [{"report_count": value, "count": "3"}],
+                        *args, "--require-passing-group", expected_exit=1,
+                    )
+                    self.assertEqual(item["metric"], "count")
+                    self.assertEqual(item["metric_column"], "report_count")
+                    self.assertEqual(item["numeric_rows"], numeric)
+                    self.assertEqual(item["sum"], "0")
+                    self.assertEqual(item["passes_min_sum"], "false")
+
+    def test_explicit_report_column_and_bare_fallback(self) -> None:
+        rows = self.summarize(
+            [{"count": "2", "report_score": "3", "report_report_score": "0"}],
+            "--metric", "count", "--min-sum", "2",
+            "--require-sum", "report_score>=3", "--require-passing-group",
+        )
+        self.assertCountEqual(
+            [(item["metric"], item["metric_column"], item["sum"]) for item in rows],
+            [("count", "count", "2"), ("report_score", "report_score", "3")],
+        )
+
+    def test_only_the_report_prefix_qualifies_a_metric(self) -> None:
+        for metric in ("eval_score", "summary_score"):
+            column = f"report_{metric}"
+            for args in (
+                ("--metric", metric, "--min-sum", "3"),
+                ("--require-sum", f"{metric}>=3"),
+            ):
+                with self.subTest(args=args):
+                    [item] = self.summarize([{column: "3"}], *args, "--require-passing-group")
+                    self.assertEqual((item["metric"], item["metric_column"]), (metric, column))
+                    self.assertEqual(item["sum"], "3")
+
+    def test_report_sum_matches_wide_summary_replay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out, replay = root / "summary.tsv", root / "groups.tsv", root / "replay.tsv"
+            summary.write_text("seed\tcount\treport_count\n1\t0\t3\n")
+            result = run_count_gate(out, summary)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            [group] = read_tsv(out)
+            self.assertEqual(group["metric"], "count")
+            self.assertEqual(group["metric_column"], "report_count")
+            self.assertEqual(group["sum"], "3")
+            self.assertEqual(group["passes_min_sum"], "true")
+
+            result = subprocess.run(
+                [
+                    sys.executable, str(DELTAS_SCRIPT),
+                    "--base-summary", str(summary), "--new-summary", str(summary),
+                    "--summary-key", "seed", "--summary-filter-groups", str(out),
+                    "--require-new-report-sum", f"{group['metric']}>={group['min_sum']}",
+                    "--out", str(replay),
+                ],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            [gate] = [
+                item for item in read_tsv(replay)
+                if item["row_type"] == "new_report_sum_requirement"
+            ]
+            self.assertEqual(
+                (gate["metric"], gate["status"], gate["new"]), ("count", "ok", group["sum"])
+            )
+
+    def test_summary_files_must_resolve_the_same_report_column(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second, out = root / "first.tsv", root / "second.tsv", root / "groups.tsv"
+            first.write_text("count\treport_count\n9\t1\n")
+            second.write_text("report_count\n1\n")
+            result = run_count_gate(out, first, second)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            [item] = read_tsv(out)
+            self.assertEqual((item["metric_column"], item["sum"]), ("report_count", "2"))
+
+            second.write_text("count\n")
+            for paths in ((first, second), (second, first)):
+                with self.subTest(paths=paths):
+                    out.write_bytes(b"keep")
+                    result = run_count_gate(out, *paths)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, "")
+                    for detail in (str(first), str(second), "report_count"):
+                        self.assertIn(detail, result.stderr)
+                    self.assertEqual(out.read_bytes(), b"keep")
 
     def test_min_sum_round_trips_without_changing_gate_status(self) -> None:
         for score, minimum, expected_exit in (

@@ -556,6 +556,152 @@ class SummarizeCompareVariantDeltaGroupsTest(unittest.TestCase):
             rows = read_tsv(out)
             self.assertIn("false", {row["passes_requirement"] for row in rows})
 
+    def test_eval_and_report_gates_replay_their_own_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            summary, out, replay = root / "summary.tsv", root / "groups.tsv", root / "replay.tsv"
+            summary.write_text(
+                "seed\tcompare_variant\tscore\teval_score\treport_score\tsummary_score\n"
+                "1\tbase\t4\t5\t0\t0\n"
+                "1\tguarded\t0\t8\t4\t1\n"
+            )
+            gate = "score>=2.0000000000000004"
+            result = run_summary(
+                summary, out,
+                "--require-eval-sum-delta", gate,
+                "--require-report-sum", gate,
+                "--require-summary-sum-delta", "score<=-4",
+                "--require-passing-group",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            by_source = {item["source"]: item for item in read_tsv(out)}
+            self.assertEqual(
+                {source: item["metric_column"] for source, item in by_source.items()},
+                {"eval": "eval_score", "report": "report_score", "summary": "score"},
+            )
+            self.assertEqual({item["metric"] for item in by_source.values()}, {"score"})
+            self.assertEqual(by_source["eval"]["required_eval_sum_delta"], gate)
+            self.assertEqual(by_source["report"]["required_report_sum"], gate)
+            self.assertEqual(by_source["eval"]["delta_sum"], "3")
+            self.assertEqual(by_source["report"]["candidate_sum"], "4")
+            self.assertEqual(by_source["summary"]["delta_sum"], "-4")
+
+            result = subprocess.run(
+                [
+                    sys.executable, str(DELTAS_SCRIPT),
+                    "--base-summary", str(summary), "--new-summary", str(summary),
+                    "--base-summary-filter", "compare_variant=base",
+                    "--new-summary-filter", "compare_variant=guarded",
+                    "--summary-key", "seed", "--summary-filter-groups", str(out),
+                    "--out", str(replay),
+                ],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            requirements = {item["row_type"]: item for item in read_tsv(replay)}
+            for kind, field, value in (
+                ("eval_sum_delta", "delta", "3"),
+                ("report_sum", "new", "4"),
+            ):
+                item = requirements[f"summary_filter_group_{kind}_requirement"]
+                self.assertEqual(
+                    (item["metric"], item["status"], item[field]), ("score", "ok", value)
+                )
+
+    def test_eval_and_report_do_not_fall_back_on_zero_blank_or_invalid_cells(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "groups.tsv"
+            for value, numeric in (("0", "1"), ("", "0"), ("bad", "0")):
+                with self.subTest(value=value):
+                    summary.write_text(
+                        "seed\tcompare_variant\treport_score\teval_score\tscore\n"
+                        "1\tbase\t0\t0\t0\n"
+                        f"1\tguarded\t{value}\t{value}\t3\n"
+                    )
+                    result = run_summary(
+                        summary, out,
+                        "--require-eval-sum-delta", "score>=2",
+                        "--require-report-sum", "score>=2",
+                        "--require-passing-group",
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    rows = read_tsv(out)
+                    self.assertCountEqual(
+                        [item["metric_column"] for item in rows], ["eval_score", "report_score"]
+                    )
+                    for item in rows:
+                        self.assertEqual(item["numeric_rows"], numeric)
+                        self.assertEqual(item["candidate_sum"], "0")
+                        self.assertEqual(item["passes_requirement"], "false")
+
+    def test_bare_fallback_and_explicit_source_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "groups.tsv"
+            summary.write_text(
+                "seed\tcompare_variant\tcount\teval_score\teval_eval_score\t"
+                "report_score\treport_report_score\n"
+                "1\tbase\t0\t0\t0\t0\t0\n"
+                "1\tguarded\t1\t2\t0\t3\t0\n"
+            )
+            result = run_summary(
+                summary, out, *COUNT_GATE,
+                "--require-eval-sum-delta", "count>=1",
+                "--require-eval-sum-delta", "eval_score>=2",
+                "--require-report-sum", "report_score>=3",
+                "--require-passing-group",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rows = read_tsv(out)
+            self.assertCountEqual(
+                [item["metric"] for item in rows], ["count", "count", "eval_score", "report_score"]
+            )
+            for item in rows:
+                self.assertEqual(item["metric_column"], item["metric"])
+
+    def test_only_the_requested_source_prefix_qualifies_a_metric(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, out = Path(tmp) / "summary.tsv", Path(tmp) / "groups.tsv"
+            for option, metric, column in (
+                ("--require-report-sum", "eval_score", "report_eval_score"),
+                ("--require-report-sum", "summary_score", "report_summary_score"),
+                ("--require-eval-sum-delta", "report_score", "eval_report_score"),
+                ("--require-eval-sum-delta", "summary_score", "eval_summary_score"),
+            ):
+                with self.subTest(option=option, metric=metric):
+                    summary.write_text(
+                        f"seed\tcompare_variant\t{column}\n1\tbase\t0\n1\tguarded\t3\n"
+                    )
+                    result = run_summary(
+                        summary, out, option, f"{metric}>=3", "--require-passing-group"
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    [item] = read_tsv(out)
+                    self.assertEqual((item["metric"], item["metric_column"]), (metric, column))
+                    self.assertEqual(item["passes_requirement"], "true")
+
+    def test_inconsistent_eval_and_report_columns_preserve_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bare, both, out = root / "bare.tsv", root / "both.tsv", root / "groups.tsv"
+            bare.write_text(COUNT_TSV)
+            both.write_text("compare_variant\tseed\tcount\teval_count\treport_count\n")
+            for option, prefix in (
+                ("--require-eval-sum-delta", "eval"),
+                ("--require-report-sum", "report"),
+            ):
+                for first, second in ((bare, both), (both, bare)):
+                    with self.subTest(option=option, first=first):
+                        out.write_bytes(b"keep")
+                        result = run_summary(
+                            first, out, "--summary", str(second), option, "count>=1"
+                        )
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout, "")
+                        for detail in (str(bare), str(both), f"{prefix}_count"):
+                            self.assertIn(detail, result.stderr)
+                        self.assertEqual(out.read_bytes(), b"keep")
+
     def test_summary_delta_prefix_fallback_round_trips_through_run_deltas(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "summary.tsv"

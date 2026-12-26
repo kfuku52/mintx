@@ -13,6 +13,7 @@ if __package__:
         format_threshold,
         output_conflict,
         read_wide_tsv,
+        resolve_source_metric_column,
         summary_filter_hint,
         write_report_tsv,
     )
@@ -22,6 +23,7 @@ else:
         format_threshold,
         output_conflict,
         read_wide_tsv,
+        resolve_source_metric_column,
         summary_filter_hint,
         write_report_tsv,
     )
@@ -59,7 +61,17 @@ FIELDNAMES = [
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "A key is literal only if it starts with the requested source's prefix "
+            "(eval_ for eval, report_ for report). For any other KEY, prefer eval_KEY "
+            "or report_KEY respectively, even if the cell is blank or invalid. "
+            "Use KEY only if the preferred header is absent. "
+            "If a metric resolves to different columns across --summary files, "
+            "the command fails before writing --out."
+        ),
+    )
     parser.add_argument(
         "--summary",
         action="append",
@@ -291,6 +303,10 @@ def resolve_metric_column(
     source: str,
     headers_by_path: dict[Path, list[str]],
 ) -> str:
+    if source in ("eval", "report"):
+        return resolve_source_metric_column(metric, source, headers_by_path)
+
+    # Raw summary gates replay the exact column, so prefer a common bare name.
     header_sets = [set(headers) for headers in headers_by_path.values()]
     candidates = [metric]
     prefix = f"{source}_"
