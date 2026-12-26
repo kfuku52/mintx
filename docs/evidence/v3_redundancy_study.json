@@ -1,0 +1,1089 @@
+{
+  "snapshot": "8caa3acb645383693e9000ba5ee1f82608b8a643",
+  "source_sha256": {
+    "base": "bee01994ae69c4c38812755e21c210615943ef9616911968d3d6713a71ca5fb3",
+    "candidate": "be9da16404ba76cb5d41e92be336cb49c2eb3ebf7a102ce83ec73ac8c20d4ec7"
+  },
+  "module_sha256": "5ef513898e3704be1f5cd4b5ae75864f11473174ea76138e4c98608c2547959d",
+  "hook_sha256": "e657e3a6d56d835c6ef3a0d073107eddc26bdc149cc74bcae3dd47f69539106b",
+  "cargo_lock_sha256": "6cb87517ad6307fa9ed2de0e59a502b3fb232f50d77f8847a911e41735875270",
+  "binary_sha256": {
+    "base": "f2e3b2e437f62b85788d5a87b52ca5401e38d29adf1ac1e966f460aa308d7b2c",
+    "candidate": "292251e6dd35901960f026efccd657a7a84f92cfae238afddd82ca5d26445d59"
+  },
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "platform": "macOS-27.3.1-arm64-arm-64bit-Mach-O",
+  "python": "3.14.7",
+  "options": [
+    "assemble",
+    "--threads",
+    "2",
+    "--organism",
+    "eukaryote"
+  ],
+  "outputs": {
+    "-o": "full.fa",
+    "--representatives": "rep.fa",
+    "--representative-map": "map.tsv",
+    "--component-confidence": "confidence.tsv",
+    "--filtered": "filtered.fa",
+    "--report": "report.tsv"
+  },
+  "input_manifest_sha256": "15d67789c37c9bbca0e788ff31665cae95b884b940d9d5593856b69e4c6f8a51",
+  "driver_sha256": "136abfc2beb655b866ebf9d28764e1b5dd69344e63c7a44ed30bcf60a969be7a",
+  "evaluator_sha256": {
+    "phase1_worker": "99cb0e5bc5be756f14776657fb9e9d944375b38d58a96655efacaaa7b04139a7",
+    "one_to_one_recovery": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+    "transcript_output": "b66545fa2bbf652ce47a740afb8454d97f88917a207a0ac28a1cd4df941ef458",
+    "evaluate_real_rnaseq_assemblies": "0d07d6d0a9df255a45b2a85333e0c60796c47b24763112bd4d04fb868b6d8800",
+    "phase1_representatives": "b80f1138c1a8b04f8437811a997cd27a2c9259055b66392059a200e38af7090f",
+    "phase1_plan": "4388962886397d8c9cd510b31dd3b9ce082adf6493ae1b17242af897f79e1f48"
+  },
+  "public_replay": {
+    "snapshot": "02bded409c88d8f3ef0ac430b7b2621d8487b31f",
+    "driver_sha256": "5f50b43fcb7e5dd94910b19e1258e0041c440de8426c0bd497726018b3a6831d",
+    "evaluator_sha256": {
+      "phase1_worker": "99cb0e5bc5be756f14776657fb9e9d944375b38d58a96655efacaaa7b04139a7",
+      "one_to_one_recovery": "bbaf75e2fd83929314d388cae6a329ab74a3dca48684dd341296226e5e3e4d25",
+      "transcript_output": "b66545fa2bbf652ce47a740afb8454d97f88917a207a0ac28a1cd4df941ef458",
+      "evaluate_real_rnaseq_assemblies": "178ea410fc6c5ae3644b09df2594bed6c91b7adadca1450883490e7640ed8597",
+      "phase1_representatives": "0e7c85f4f822d9250ad682f4b76b8d638d491adba66ae94032ecd872d2c955e2",
+      "phase1_plan": "0fea4ce7a45b148aabb6830c0f70ead5014230405aa3917fb021eb45ca263512"
+    }
+  },
+  "runs": {
+    "SRR5285482": {
+      "pairs": 1335786,
+      "eligible": 20555,
+      "eligible_sha256": "442e11b8e3ed602dc82420099b402d8d9d134114bb27484764126966d5d11a4a",
+      "input_sha256": {
+        "r1": "5e0b228c11e4fe7eeb1e304aaa44edc40d9a1123c230554611332cf14403c0e7",
+        "r2": "436c5e8712ca3b2f878041501255f73a38bfd6f9722c23da0312e91715c38aa8",
+        "reference": "dd9d4675c1181f459d6bd7e594d365e6257f7c8bac7a8c74955d88154c35c9cd",
+        "genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "salmon": "4d8229773d4685676e9e2c495086e95e17d2bdb2f6cad60a501c6d7a9db128e0"
+      },
+      "outputs": {
+        "base": {
+          "full.fa": "3bb5e07a8a1bfb15a11587322425f0e42353edc9345ac9fde9c2633d8e27295e",
+          "rep.fa": "866f9e5d8424f512ccfaa6541f5bb23d5a86a90c01404b49ba71d740ee1a15d1",
+          "map.tsv": "b7e53073fd9df9c0de2c10570d9bdb169205367388d2c1f9179948cc46050c08",
+          "confidence.tsv": "010040cfd72a29652805b8b3ea5cb07f1c87bb8e30d9c0e4968912790342be87",
+          "filtered.fa": "e15997b54297dd5d101d47565457faee1cb839b911b0803e82f6511420fe3d0e",
+          "non_time_report": "01e57aeda9e7dbaca5da39db47694aae6bc6526622ec6260acf163a5c0cb9d6f"
+        },
+        "candidate": {
+          "full.fa": "a303fae1c4e56933ef262dd69a06dc8ada8a5f67a9fd390676795e70e71068fe",
+          "rep.fa": "d5453552e4b21d5567c516fb3168faec9bfa96b82aecc479373b5ca86774b313",
+          "map.tsv": "5ea45693fba5c3e8556db4de7b0bef79eeca89d1853ce979c4c9465988f09f44",
+          "confidence.tsv": "305567afb2b3dd72b14c4859eb8e646d479efdfebf171e306e1761e89890078c",
+          "filtered.fa": "ac7e37245569e88c6537bed658a2cae2edd8da20435593178c90bf74d9217592",
+          "non_time_report": "363168d2e14ba6644ac8c028d4b30d20f5fb6bb48681abb68214a352b7a233a3"
+        }
+      },
+      "order": [
+        [
+          "base",
+          "candidate"
+        ],
+        [
+          "candidate",
+          "base"
+        ],
+        [
+          "base",
+          "candidate"
+        ]
+      ],
+      "times": [
+        {
+          "base": {
+            "wall_s": 16.2953,
+            "cpu_s": 12.43762,
+            "rss_bytes": 516014080,
+            "build_ms": 13950,
+            "simplify_ms": 416,
+            "compact_ms": 562,
+            "inference_ms": 1190,
+            "total_ms": 16215
+          },
+          "candidate": {
+            "wall_s": 15.67632,
+            "cpu_s": 12.77857,
+            "rss_bytes": 518258688,
+            "build_ms": 12680,
+            "simplify_ms": 585,
+            "compact_ms": 589,
+            "inference_ms": 1619,
+            "total_ms": 15630
+          }
+        },
+        {
+          "candidate": {
+            "wall_s": 19.06467,
+            "cpu_s": 12.78383,
+            "rss_bytes": 519323648,
+            "build_ms": 15234,
+            "simplify_ms": 1011,
+            "compact_ms": 820,
+            "inference_ms": 1807,
+            "total_ms": 19004
+          },
+          "base": {
+            "wall_s": 13.10651,
+            "cpu_s": 12.41097,
+            "rss_bytes": 516915200,
+            "build_ms": 11090,
+            "simplify_ms": 539,
+            "compact_ms": 402,
+            "inference_ms": 946,
+            "total_ms": 13041
+          }
+        },
+        {
+          "base": {
+            "wall_s": 14.44821,
+            "cpu_s": 12.08541,
+            "rss_bytes": 517586944,
+            "build_ms": 12406,
+            "simplify_ms": 514,
+            "compact_ms": 383,
+            "inference_ms": 991,
+            "total_ms": 14374
+          },
+          "candidate": {
+            "wall_s": 13.1358,
+            "cpu_s": 12.63068,
+            "rss_bytes": 515342336,
+            "build_ms": 10786,
+            "simplify_ms": 536,
+            "compact_ms": 388,
+            "inference_ms": 1296,
+            "total_ms": 13079
+          }
+        }
+      ],
+      "reports": {
+        "base": {
+          "k": "25",
+          "fragment_storage": "memory",
+          "output_records": "15036",
+          "output_bases": "10469391",
+          "representative_records": "11654",
+          "filtered_contained_records": "55",
+          "filtered_weak_variant_records": "14",
+          "filtered_incomplete_records": "8347"
+        },
+        "candidate": {
+          "k": "25",
+          "fragment_storage": "memory",
+          "output_records": "15032",
+          "output_bases": "10464779",
+          "representative_records": "11654",
+          "filtered_contained_records": "55",
+          "filtered_weak_variant_records": "18",
+          "filtered_incomplete_records": "8347"
+        }
+      },
+      "timing_summary": {
+        "means": {
+          "base": {
+            "wall_s": 13.77736,
+            "cpu_s": 12.248190000000001,
+            "inference_ms": 968.5,
+            "build_ms": 11748
+          },
+          "candidate": {
+            "wall_s": 16.100234999999998,
+            "cpu_s": 12.707255,
+            "inference_ms": 1551.5,
+            "build_ms": 13010
+          }
+        },
+        "peak_bytes": {
+          "base": 517586944,
+          "candidate": 519323648
+        },
+        "wall_change_pct": 16.860087854276863,
+        "wall_pair_changes_pct": [
+          45.45954643913597,
+          -9.083547373688505
+        ]
+      },
+      "keep_short_fragments": {
+        "base": {
+          "full.fa": "e57b2255c5a858e97d56e5cb9fe2d2522e2574cfab89ceeaa2c3d0829c5abb9c",
+          "rep.fa": "3f63a6608e428e572e05799a665e5467e9485ddceb18d0f243fd4e2e4cd00c41",
+          "map.tsv": "6d620c600d880b806def5de7c46adaa3f273baa42757ed3b35eba2738b9e20e6",
+          "confidence.tsv": "f93f3408ffe5869b46e482909db2bf38b75e8a8ca9d2fe0ae8819b1af6c0c7d9",
+          "filtered.fa": "b59f55a0a9a9c33e8e604bdba4df5637544e4b5e74a4dd2a1a8aa3c2cf36c69f",
+          "non_time_report": "6180f1b70668eacb622ee658ecc59fd0fe18be7b1d81cf3381402468596096fe"
+        },
+        "candidate": {
+          "full.fa": "e57b2255c5a858e97d56e5cb9fe2d2522e2574cfab89ceeaa2c3d0829c5abb9c",
+          "rep.fa": "3f63a6608e428e572e05799a665e5467e9485ddceb18d0f243fd4e2e4cd00c41",
+          "map.tsv": "6d620c600d880b806def5de7c46adaa3f273baa42757ed3b35eba2738b9e20e6",
+          "confidence.tsv": "f93f3408ffe5869b46e482909db2bf38b75e8a8ca9d2fe0ae8819b1af6c0c7d9",
+          "filtered.fa": "b59f55a0a9a9c33e8e604bdba4df5637544e4b5e74a4dd2a1a8aa3c2cf36c69f",
+          "non_time_report": "6180f1b70668eacb622ee658ecc59fd0fe18be7b1d81cf3381402468596096fe"
+        }
+      },
+      "self_paf_sha256": "273395d914f4755d47f87c308de490cc6e5e40959f01755a6abc309fe7e6a471",
+      "changes": {
+        "full": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 4,
+          "added": 0,
+          "removed_bases": 4612,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0,
+          "new_weak": 4,
+          "removed_new_weak": 4
+        },
+        "rep": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 1,
+          "added": 1,
+          "removed_bases": 1256,
+          "added_bases": 1301,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      }
+    },
+    "SRR11214545": {
+      "pairs": 1237322,
+      "eligible": 22619,
+      "eligible_sha256": "23e831aa012132d73fe7595da2d6399fdde6d9eea0184b9eb290a787a97e71a1",
+      "input_sha256": {
+        "r1": "d881357a9e2db4b942d7d2754de1ff83f02d9373a8099926cfac5552c7ed719f",
+        "r2": "a33800b6d8897f310b520266ac7dad03783476579a345559db8c288f3bcca36f",
+        "reference": "dd9d4675c1181f459d6bd7e594d365e6257f7c8bac7a8c74955d88154c35c9cd",
+        "genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "salmon": "e4a7c06da05300f47f5a65b8084fb07068002cfe1350bc5a01c7143081954bb3"
+      },
+      "outputs": {
+        "candidate": {
+          "full.fa": "68db23b6b843d7efd3d4acf46e311dbe843edd47f83ae2ec6dc38a5a0b36920a",
+          "rep.fa": "739bb1764fb028740dfffb04b814d27e543bf420316869eb0935a553f9c7b779",
+          "map.tsv": "e301599c443a50212e55aaf818b29e015321d85630e85ef1607ff124e686664e",
+          "confidence.tsv": "10ef732e54a46c5fdcd3f415485bc593463c56b39c70738b874b69d8081447bd",
+          "filtered.fa": "ccc3977b37fc180bd5cec6d50ea460fd230f91bf45ec81a8955397f9e4f888fe",
+          "non_time_report": "f82cf73062b0bdf880d25b4037d629d50570ea0c17c6342a6b145f99154c5fad"
+        },
+        "base": {
+          "full.fa": "68db23b6b843d7efd3d4acf46e311dbe843edd47f83ae2ec6dc38a5a0b36920a",
+          "rep.fa": "739bb1764fb028740dfffb04b814d27e543bf420316869eb0935a553f9c7b779",
+          "map.tsv": "e301599c443a50212e55aaf818b29e015321d85630e85ef1607ff124e686664e",
+          "confidence.tsv": "10ef732e54a46c5fdcd3f415485bc593463c56b39c70738b874b69d8081447bd",
+          "filtered.fa": "ccc3977b37fc180bd5cec6d50ea460fd230f91bf45ec81a8955397f9e4f888fe",
+          "non_time_report": "f82cf73062b0bdf880d25b4037d629d50570ea0c17c6342a6b145f99154c5fad"
+        }
+      },
+      "order": [
+        [
+          "candidate",
+          "base"
+        ],
+        [
+          "base",
+          "candidate"
+        ],
+        [
+          "candidate",
+          "base"
+        ]
+      ],
+      "times": [
+        {
+          "candidate": {
+            "wall_s": 14.99601,
+            "cpu_s": 13.76482,
+            "rss_bytes": 595050496,
+            "build_ms": 13662,
+            "simplify_ms": 206,
+            "compact_ms": 379,
+            "inference_ms": 554,
+            "total_ms": 14912
+          },
+          "base": {
+            "wall_s": 12.07333,
+            "cpu_s": 14.81987,
+            "rss_bytes": 590004224,
+            "build_ms": 10600,
+            "simplify_ms": 200,
+            "compact_ms": 344,
+            "inference_ms": 694,
+            "total_ms": 11987
+          }
+        },
+        {
+          "base": {
+            "wall_s": 11.38974,
+            "cpu_s": 14.26116,
+            "rss_bytes": 598196224,
+            "build_ms": 10057,
+            "simplify_ms": 223,
+            "compact_ms": 361,
+            "inference_ms": 566,
+            "total_ms": 11320
+          },
+          "candidate": {
+            "wall_s": 9.61638,
+            "cpu_s": 12.56944,
+            "rss_bytes": 594739200,
+            "build_ms": 8390,
+            "simplify_ms": 156,
+            "compact_ms": 335,
+            "inference_ms": 510,
+            "total_ms": 9514
+          }
+        },
+        {
+          "candidate": {
+            "wall_s": 10.22125,
+            "cpu_s": 13.02759,
+            "rss_bytes": 595312640,
+            "build_ms": 8784,
+            "simplify_ms": 196,
+            "compact_ms": 364,
+            "inference_ms": 661,
+            "total_ms": 10130
+          },
+          "base": {
+            "wall_s": 15.01979,
+            "cpu_s": 13.06629,
+            "rss_bytes": 594444288,
+            "build_ms": 13025,
+            "simplify_ms": 197,
+            "compact_ms": 661,
+            "inference_ms": 860,
+            "total_ms": 14938
+          }
+        }
+      ],
+      "reports": {
+        "candidate": {
+          "k": "25",
+          "fragment_storage": "memory",
+          "output_records": "24809",
+          "output_bases": "19472262",
+          "representative_records": "21336",
+          "filtered_contained_records": "82",
+          "filtered_weak_variant_records": "63",
+          "filtered_incomplete_records": "6657"
+        },
+        "base": {
+          "k": "25",
+          "fragment_storage": "memory",
+          "output_records": "24809",
+          "output_bases": "19472262",
+          "representative_records": "21336",
+          "filtered_contained_records": "82",
+          "filtered_weak_variant_records": "63",
+          "filtered_incomplete_records": "6657"
+        }
+      },
+      "timing_summary": {
+        "means": {
+          "base": {
+            "wall_s": 13.204765,
+            "cpu_s": 13.663725,
+            "inference_ms": 713,
+            "build_ms": 11541
+          },
+          "candidate": {
+            "wall_s": 9.918814999999999,
+            "cpu_s": 12.798515,
+            "inference_ms": 585.5,
+            "build_ms": 8587
+          }
+        },
+        "peak_bytes": {
+          "base": 598196224,
+          "candidate": 595312640
+        },
+        "wall_change_pct": -24.88457765056782,
+        "wall_pair_changes_pct": [
+          -15.56980229575039,
+          -31.94811645169474
+        ]
+      },
+      "self_paf_sha256": "273395d914f4755d47f87c308de490cc6e5e40959f01755a6abc309fe7e6a471",
+      "changes": {
+        "full": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 0,
+          "added": 0,
+          "removed_bases": 0,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0,
+          "new_weak": 0,
+          "removed_new_weak": 0
+        },
+        "rep": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 0,
+          "added": 0,
+          "removed_bases": 0,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      }
+    },
+    "SRR15294172": {
+      "pairs": 1570385,
+      "eligible": 21853,
+      "eligible_sha256": "f0c457d853ad52f8b0d3ac0cf9bc288ec02fdd554591e36b0a5f69d679c847ee",
+      "input_sha256": {
+        "r1": "cb4b6265a658a643f4b1b128879369f53731460a0dd40e97330bfe5552a030e1",
+        "r2": "92c3db0362d1f78311e542007d8b674b3ab4c167f2f42aec74d920f3c14ec94b",
+        "reference": "dd9d4675c1181f459d6bd7e594d365e6257f7c8bac7a8c74955d88154c35c9cd",
+        "genome": "80a13166003333ba4982b57abdb3d2b62037bc831f4da29ea378c1b776fff8e2",
+        "salmon": "743222acf595108158552733698a6e09859c6b709dab076ec9750ca256f96b04"
+      },
+      "outputs": {
+        "base": {
+          "full.fa": "28a01c8921b9e0af357eb7529b6e04b95333166f11690fdaeffedfd3bdca9804",
+          "rep.fa": "76475e526e2b447333ea3502ec9fc0cfa652d2c4c6878c69d3ddec40e9b9125c",
+          "map.tsv": "29a21cabb2ffa6b26b0ad91bdaf0e6437e9da1846fe8e2164ed152920b2e66ca",
+          "confidence.tsv": "1fd64a0a00c20a89e904f91c47f219a0238b896d7766343d7ea379af0f0ce89f",
+          "filtered.fa": "8ceaacb3c34623dc95168aa327582f6bbde9793aafe621cec43ed434b6a79673",
+          "non_time_report": "0d43b1f8dec54ff0bcaa7bbc113be5b955672f5206cf27358e6bdbda919f3c6b"
+        },
+        "candidate": {
+          "full.fa": "28a01c8921b9e0af357eb7529b6e04b95333166f11690fdaeffedfd3bdca9804",
+          "rep.fa": "76475e526e2b447333ea3502ec9fc0cfa652d2c4c6878c69d3ddec40e9b9125c",
+          "map.tsv": "29a21cabb2ffa6b26b0ad91bdaf0e6437e9da1846fe8e2164ed152920b2e66ca",
+          "confidence.tsv": "1fd64a0a00c20a89e904f91c47f219a0238b896d7766343d7ea379af0f0ce89f",
+          "filtered.fa": "8ceaacb3c34623dc95168aa327582f6bbde9793aafe621cec43ed434b6a79673",
+          "non_time_report": "0d43b1f8dec54ff0bcaa7bbc113be5b955672f5206cf27358e6bdbda919f3c6b"
+        }
+      },
+      "order": [
+        [
+          "base",
+          "candidate"
+        ],
+        [
+          "candidate",
+          "base"
+        ],
+        [
+          "base",
+          "candidate"
+        ]
+      ],
+      "times": [
+        {
+          "base": {
+            "wall_s": 16.66387,
+            "cpu_s": 12.59655,
+            "rss_bytes": 584810496,
+            "build_ms": 15406,
+            "simplify_ms": 187,
+            "compact_ms": 401,
+            "inference_ms": 502,
+            "total_ms": 16597
+          },
+          "candidate": {
+            "wall_s": 10.43346,
+            "cpu_s": 12.30269,
+            "rss_bytes": 585023488,
+            "build_ms": 9277,
+            "simplify_ms": 156,
+            "compact_ms": 333,
+            "inference_ms": 513,
+            "total_ms": 10364
+          }
+        },
+        {
+          "candidate": {
+            "wall_s": 9.24843,
+            "cpu_s": 11.62406,
+            "rss_bytes": 582418432,
+            "build_ms": 8132,
+            "simplify_ms": 152,
+            "compact_ms": 324,
+            "inference_ms": 502,
+            "total_ms": 9194
+          },
+          "base": {
+            "wall_s": 10.17456,
+            "cpu_s": 11.62436,
+            "rss_bytes": 583057408,
+            "build_ms": 7964,
+            "simplify_ms": 256,
+            "compact_ms": 554,
+            "inference_ms": 1216,
+            "total_ms": 10109
+          }
+        },
+        {
+          "base": {
+            "wall_s": 16.11918,
+            "cpu_s": 12.84375,
+            "rss_bytes": 582336512,
+            "build_ms": 14624,
+            "simplify_ms": 238,
+            "compact_ms": 399,
+            "inference_ms": 637,
+            "total_ms": 16044
+          },
+          "candidate": {
+            "wall_s": 10.69916,
+            "cpu_s": 12.03465,
+            "rss_bytes": 581632000,
+            "build_ms": 9591,
+            "simplify_ms": 154,
+            "compact_ms": 322,
+            "inference_ms": 461,
+            "total_ms": 10615
+          }
+        }
+      ],
+      "reports": {
+        "base": {
+          "k": "23",
+          "fragment_storage": "memory",
+          "output_records": "21134",
+          "output_bases": "15435319",
+          "representative_records": "19148",
+          "filtered_contained_records": "82",
+          "filtered_weak_variant_records": "19",
+          "filtered_incomplete_records": "8032"
+        },
+        "candidate": {
+          "k": "23",
+          "fragment_storage": "memory",
+          "output_records": "21134",
+          "output_bases": "15435319",
+          "representative_records": "19148",
+          "filtered_contained_records": "82",
+          "filtered_weak_variant_records": "19",
+          "filtered_incomplete_records": "8032"
+        }
+      },
+      "timing_summary": {
+        "means": {
+          "base": {
+            "wall_s": 13.14687,
+            "cpu_s": 12.234055,
+            "inference_ms": 926.5,
+            "build_ms": 11294
+          },
+          "candidate": {
+            "wall_s": 9.973794999999999,
+            "cpu_s": 11.829355,
+            "inference_ms": 481.5,
+            "build_ms": 8861.5
+          }
+        },
+        "peak_bytes": {
+          "base": 583057408,
+          "candidate": 582418432
+        },
+        "wall_change_pct": -24.135592730436983,
+        "wall_pair_changes_pct": [
+          -9.10240835967353,
+          -33.62466328932365
+        ]
+      },
+      "self_paf_sha256": "273395d914f4755d47f87c308de490cc6e5e40959f01755a6abc309fe7e6a471",
+      "changes": {
+        "full": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 0,
+          "added": 0,
+          "removed_bases": 0,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0,
+          "new_weak": 0,
+          "removed_new_weak": 0
+        },
+        "rep": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 0,
+          "added": 0,
+          "removed_bases": 0,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      }
+    },
+    "SRR27930027": {
+      "pairs": 1000000,
+      "eligible": 11309,
+      "eligible_sha256": "4ababdf8eed0b0294fe88acabbf4799398fb4b613f9523853a7de7f296b5cf03",
+      "input_sha256": {
+        "r1": "9be7bcb1293a20c76f421921e672fe2cf50457726b1e69145c508b9233587518",
+        "r2": "bbdf5780a428c059f3c1f53ea5c7d29b9069164c1f5c3c2d40efae57f88fe511",
+        "salmon": "f13da1588f9d06d5eab8c1ef54838506739a4203f8fc81c216c990e1785efe01",
+        "reference": "aedcdf0c6a36358cd73e8602d0b9125e4b04ba83a2ab237af68a3b1a6d2a2c82",
+        "genome": "ce9277317eca7467e8143c422ec46335f929eb1363136ba3fe5f56a88ef93879"
+      },
+      "outputs": {
+        "candidate": {
+          "full.fa": "41719e0bf444e044f091529d67f46a4e4d891a6aed56df4101e229e0d1196bee",
+          "rep.fa": "17aa537e98391c96a299305250764fa29fa7159e8faab4e8eab05867653955e3",
+          "map.tsv": "df8278963443fbb7f25286016b71b0b180b947d927049900182ebd9358c770a0",
+          "confidence.tsv": "7ac37dbe495c6998c6ddca0b028035f7eac3a49adeb76ca24cc2d72d96394556",
+          "filtered.fa": "8c7f48e23b5f6ae7b06f16a07db4442c73d27a2d0a864634b7a79ec2f31a2837",
+          "non_time_report": "be871c87cfce10d3bb2a6ee68c9501b078face6945c0b261ef78dacc37ced6a7"
+        },
+        "base": {
+          "full.fa": "0670f31f98c1b1d3d96aad5f745efbc075226479814da53fed77b54b924038f1",
+          "rep.fa": "ed023020137c03e911a276d47b0171745199b6a92d0498bdf8fdabe161d3ffe5",
+          "map.tsv": "feb369a2b313f6396c53fe32b2d0152c96ec2c20594680864cfe8a1633a86f80",
+          "confidence.tsv": "579e3c2d4450b3dae513ed8de190bda86e1d8eeb2ef92bd920da885b9c78e641",
+          "filtered.fa": "ebde0196d13827f51529a364a9bbb816a058ee4354d337ed352f4f338006b225",
+          "non_time_report": "bc896f23a77dffc89d43416261043be9ad01a7db0cb35116f120aa78aba26358"
+        }
+      },
+      "order": [
+        [
+          "candidate",
+          "base"
+        ],
+        [
+          "base",
+          "candidate"
+        ],
+        [
+          "candidate",
+          "base"
+        ]
+      ],
+      "times": [
+        {
+          "candidate": {
+            "wall_s": 16.73527,
+            "cpu_s": 15.22738,
+            "rss_bytes": 486391808,
+            "build_ms": 15175,
+            "simplify_ms": 177,
+            "compact_ms": 220,
+            "inference_ms": 919,
+            "total_ms": 16629
+          },
+          "base": {
+            "wall_s": 20.05987,
+            "cpu_s": 15.56496,
+            "rss_bytes": 485310464,
+            "build_ms": 18208,
+            "simplify_ms": 110,
+            "compact_ms": 371,
+            "inference_ms": 1077,
+            "total_ms": 19997
+          }
+        },
+        {
+          "base": {
+            "wall_s": 22.57307,
+            "cpu_s": 15.80794,
+            "rss_bytes": 482164736,
+            "build_ms": 20932,
+            "simplify_ms": 172,
+            "compact_ms": 408,
+            "inference_ms": 825,
+            "total_ms": 22517
+          },
+          "candidate": {
+            "wall_s": 16.85703,
+            "cpu_s": 14.74406,
+            "rss_bytes": 477396992,
+            "build_ms": 15370,
+            "simplify_ms": 162,
+            "compact_ms": 269,
+            "inference_ms": 516,
+            "total_ms": 16748
+          }
+        },
+        {
+          "candidate": {
+            "wall_s": 23.98589,
+            "cpu_s": 16.23211,
+            "rss_bytes": 484327424,
+            "build_ms": 22038,
+            "simplify_ms": 233,
+            "compact_ms": 375,
+            "inference_ms": 998,
+            "total_ms": 23913
+          },
+          "base": {
+            "wall_s": 16.10341,
+            "cpu_s": 15.80254,
+            "rss_bytes": 483835904,
+            "build_ms": 15115,
+            "simplify_ms": 89,
+            "compact_ms": 202,
+            "inference_ms": 504,
+            "total_ms": 16041
+          }
+        }
+      ],
+      "reports": {
+        "candidate": {
+          "k": "31",
+          "fragment_storage": "memory",
+          "output_records": "16202",
+          "output_bases": "23075369",
+          "representative_records": "12017",
+          "filtered_contained_records": "15",
+          "filtered_weak_variant_records": "353",
+          "filtered_incomplete_records": "2567"
+        },
+        "base": {
+          "k": "31",
+          "fragment_storage": "memory",
+          "output_records": "16204",
+          "output_bases": "23080008",
+          "representative_records": "12017",
+          "filtered_contained_records": "15",
+          "filtered_weak_variant_records": "351",
+          "filtered_incomplete_records": "2567"
+        }
+      },
+      "timing_summary": {
+        "means": {
+          "base": {
+            "wall_s": 19.33824,
+            "cpu_s": 15.805240000000001,
+            "inference_ms": 664.5,
+            "build_ms": 18023.5
+          },
+          "candidate": {
+            "wall_s": 20.421460000000003,
+            "cpu_s": 15.488084999999998,
+            "inference_ms": 757,
+            "build_ms": 18704
+          }
+        },
+        "peak_bytes": {
+          "base": 483835904,
+          "candidate": 484327424
+        },
+        "wall_change_pct": 5.601440462006901,
+        "wall_pair_changes_pct": [
+          -25.322386365700368,
+          48.94913561785983
+        ]
+      },
+      "self_paf_sha256": "83ec0e06bf8a98540227fb77823728eaeb910b3d9a9dd8079a7e78dab06b29bd",
+      "changes": {
+        "full": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 2,
+          "added": 0,
+          "removed_bases": 4639,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0,
+          "new_weak": 2,
+          "removed_new_weak": 2
+        },
+        "rep": {
+          "bi90": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "bi95": {
+            "lost": [],
+            "gained": [],
+            "lost_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            },
+            "gained_by_group": {
+              "short": [],
+              "low": [],
+              "isoform": [],
+              "related": []
+            }
+          },
+          "gene_decreases": {},
+          "gene_increases": {},
+          "removed": 0,
+          "added": 0,
+          "removed_bases": 0,
+          "added_bases": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      }
+    }
+  },
+  "minimap2_sha256": "9e353c8cf544cf0b89b0b3a01c5a14e30149b3d7ee56c46a4d9e4827fcf4f02d",
+  "minimap2": "2.31-r1302",
+  "reference_options": [
+    "-x",
+    "asm5",
+    "-c",
+    "--secondary=yes",
+    "-N",
+    "20"
+  ],
+  "genome_options": [
+    "-x",
+    "splice:hq",
+    "-u",
+    "b",
+    "-C5",
+    "-c",
+    "--secondary=yes",
+    "-N",
+    "20"
+  ],
+  "tsv_sha256": "8ed6c749ecac2f6a24884f36f7c0a4b215ab3d3f0eba3838c260704b462dd1f0"
+}
