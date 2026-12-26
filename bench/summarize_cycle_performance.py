@@ -52,7 +52,13 @@ BASE_FIELDS = [
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog=(
+            "If a delta, ratio, percentage, or percentage-point change overflows, "
+            "only that cell is left blank."
+        ),
+    )
     parser.add_argument(
         "--snapshot",
         action="append",
@@ -385,7 +391,7 @@ def first_nonempty(rows: list[dict[str, str]], key: str) -> str:
 
 
 def format_number(value: float | None) -> str:
-    return f"{value:.12g}" if value is not None else ""
+    return f"{value:.12g}" if value is not None and math.isfinite(value) else ""
 
 
 def format_delta(current: float | None, baseline: float | None) -> str:
@@ -513,7 +519,8 @@ def markdown_value(metric: str, raw: str) -> str:
     if metric == "seconds":
         return f"{value:.3g}s"
     if is_fraction_metric(metric):
-        return f"{100 * value:.1f}%"
+        percent = 100 * value
+        return f"{percent:.1f}%" if math.isfinite(percent) else ""
     if float(value).is_integer():
         return str(int(value))
     return f"{value:.4g}"
@@ -528,7 +535,8 @@ def markdown_delta(metric: str, raw: str) -> str:
     if metric == "seconds":
         return signed(f"{abs(value):.3g}s", value)
     if is_fraction_metric(metric):
-        return signed(f"{abs(100 * value):.1f} pp", value)
+        points = 100 * value
+        return signed(f"{abs(points):.1f} pp", value) if math.isfinite(points) else ""
     if float(value).is_integer():
         return signed(str(int(abs(value))), value)
     return signed(f"{abs(value):.4g}", value)

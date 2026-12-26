@@ -522,6 +522,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
         self.assertEqual(help_text.count("first-seen order"), 2)
         self.assertEqual(help_text.count("exact duplicates are ignored"), 2)
         self.assertIn("built-in fields", help_text)
+        self.assertIn("overflows, only that cell is left blank", help_text)
 
     def test_distinct_labels_can_share_a_snapshot_and_use_ten_cycle_label(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -617,6 +618,49 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             )
             self.assertIn("42.0%", markdown)
             self.assertIn("-0.01s", markdown)
+
+    def test_overflow_leaves_only_the_affected_cells_blank(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            header = "tool\tscore\tseconds\tcustom_recall\tcoverage\n"
+            (root / "old.tsv").write_text(
+                header + "A\t-1e308\t1e-320\t0.5\t-1e306\nB\t1e308\t1e-320\t0.5\t1e306\n"
+            )
+            (root / "new.tsv").write_text(
+                header + "A\t1e308\t3\t1e308\t1e306\nB\t-1e308\t-3\t-1e308\t-1e306\n"
+            )
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT),
+                    "--snapshot", "old=old.tsv", "--snapshot", "new=new.tsv",
+                    "--metric", "score", "--metric", "seconds", "--metric", "custom_recall",
+                    "--metric", "coverage", "--out", "report.tsv", "--markdown-out", "report.md",
+                ],
+                cwd=root, check=True, timeout=CLI_TIMEOUT,
+            )
+
+            positive, negative = read_tsv(root / "report.tsv")
+            markdown = (root / "report.md").read_text().splitlines()
+            percent = f"{1e308:.1f}%"
+            for result, sign, opposite in [(positive, "", "-"), (negative, "-", "")]:
+                tool = result["tool_label"]
+                self.assertEqual(result["current_score"], f"{sign}1e+308")
+                self.assertEqual(result["current_custom_recall"], f"{sign}1e+308")
+                for reference in ("previous", "baseline_cycle"):
+                    self.assertEqual(result[f"{reference}_score"], f"{opposite}1e+308")
+                    self.assertEqual(result[f"delta_vs_{reference}_score"], "")
+                    self.assertEqual(result[f"ratio_vs_{reference}_score"], "-1")
+                    self.assertEqual(result[f"ratio_vs_{reference}_seconds"], "")
+                    self.assertEqual(result[f"delta_vs_{reference}_seconds"], f"{sign}3")
+                    self.assertEqual(result[f"delta_vs_{reference}_custom_recall"], f"{sign}1e+308")
+                    self.assertEqual(result[f"ratio_vs_{reference}_custom_recall"], "")
+                    self.assertEqual(result[f"delta_vs_{reference}_coverage"], f"{sign}2e+306")
+                self.assertIn(f"| {tool} | custom_recall | 50.0% | 50.0% |  |  |  |", markdown)
+                previous = f"{opposite}{percent}"
+                self.assertIn(
+                    f"| {tool} | coverage | {previous} | {previous} | {sign}{percent} |  |  |",
+                    markdown,
+                )
 
     def test_reads_leaderboard_mean_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
