@@ -116,7 +116,9 @@ When present, `OrthoDB_version` must be `12`, `12.0` or `12.1` for an `_odb12` l
 
 The source digest covers the compressed bytes for archives and the sorted relevant files with names and lengths for directories. MinTx checks the index format, SHA-256 checksum and structural bounds on load. A damaged regular index file can be rebuilt from a local source or downloaded again when permitted.
 
-A kernel lock serializes builders. Before atomically installing the temporary index, MinTx rechecks the lock and the `.idx` path. It rejects a missing or replaced lock, a symlink, FIFO or other nonregular destination, or a file that appeared at a previously empty path. To replace a damaged regular file, MinTx requires the file size to match the size recorded under the lock. On Unix, the device and inode numbers must also match. If any check fails, MinTx reports an error, removes the temporary index and leaves the destination untouched.
+A kernel lock serializes builders. Before atomically installing the temporary index, MinTx rechecks the lock and the `.idx` path. It rejects a missing or replaced lock, a symlink, FIFO or other nonregular destination, or a file that appeared at a previously empty path. If any check fails, MinTx reports an error, removes the temporary index and leaves the destination untouched.
+
+During repair, MinTx also checks that the damaged file still exists and that its size and modification time (when available) match those recorded under the lock. On Unix, the device, inode and status change time (ctime) must also match. These checks are best effort. They can miss edits that leave the metadata unchanged or occur after the final check.
 
 Starting with MinTx 0.5.1, reads and writes stream the same v2 cache format through a 64 KiB buffer. MinTx computes the checksum as the bytes pass through the buffer, so it no longer holds a second copy of the whole index in encoded form.
 

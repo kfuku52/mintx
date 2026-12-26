@@ -795,7 +795,10 @@ fn toy_publication(dir: &Path, repair: bool, change: &str) -> (PathBuf, std::pro
     let index = cache.join("toy_odb12.idx");
     if repair {
         fs::create_dir_all(&cache).unwrap();
-        fs::write(&index, "corrupt").unwrap();
+        let mut file = fs::File::create(&index).unwrap();
+        file.write_all(b"corrupt").unwrap();
+        // Give in-place edits a distinct, exactly restorable mtime.
+        file.set_modified(std::time::UNIX_EPOCH).unwrap();
     }
     // The archive request runs after the locked cache lookup, before installation.
     toy_versions(dir, &toy_download(dir, change));
@@ -805,7 +808,10 @@ fn toy_publication(dir: &Path, repair: bool, change: &str) -> (PathBuf, std::pro
         .output()
         .unwrap();
     assert_eq!(read(dir, "requests").lines().count(), 2);
-    assert_eq!(fs::read_dir(cache).unwrap().count(), 1);
+    // Only the destination may remain, even when the stub removed it.
+    for entry in fs::read_dir(cache).unwrap() {
+        assert_eq!(entry.unwrap().path(), index);
+    }
     (index, result)
 }
 
@@ -873,7 +879,7 @@ fn index_publication_preserves_late_regular_file_on_miss() {
 fn index_publication_preserves_same_size_replacement_on_repair() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    // Both files are seven bytes long, so only the identity changes.
+    // Replace the inode without changing the file size.
     fs::write(dir.join("incoming"), b"updated").unwrap();
     let index = reject_toy_publication(
         dir,
@@ -882,6 +888,57 @@ fn index_publication_preserves_same_size_replacement_on_repair() {
         "index changed during build",
     );
     assert_eq!(fs::read(index).unwrap(), b"updated");
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_preserves_same_size_overwrite_on_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        true,
+        r#"printf updated > "$index""#,
+        "index changed during build",
+    );
+    assert_eq!(fs::read(&index).unwrap(), b"updated");
+    assert_ne!(
+        index.metadata().unwrap().modified().unwrap(),
+        std::time::UNIX_EPOCH
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_preserves_overwrite_with_restored_mtime() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        true,
+        r#"printf updated > "$index"
+           TZ=UTC0 /usr/bin/touch -m -t 197001010000 "$index""#,
+        "index changed during build",
+    );
+    assert_eq!(fs::read(&index).unwrap(), b"updated");
+    assert_eq!(
+        index.metadata().unwrap().modified().unwrap(),
+        std::time::UNIX_EPOCH
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn index_publication_respects_removal_on_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = reject_toy_publication(
+        tmp.path(),
+        true,
+        r#"/bin/rm "$index""#,
+        "index changed during build",
+    );
+    assert_eq!(
+        index.symlink_metadata().unwrap_err().kind(),
+        std::io::ErrorKind::NotFound
+    );
 }
 
 #[cfg(unix)]

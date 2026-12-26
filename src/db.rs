@@ -57,11 +57,15 @@ fn matches_locked_index(locked: &fs::Metadata, current: &fs::Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if locked.dev() != current.dev() || locked.ino() != current.ino() {
+        if locked.dev() != current.dev()
+            || locked.ino() != current.ino()
+            || locked.ctime() != current.ctime()
+            || locked.ctime_nsec() != current.ctime_nsec()
+        {
             return false;
         }
     }
-    locked.len() == current.len()
+    locked.len() == current.len() && locked.modified().ok() == current.modified().ok()
 }
 
 pub(crate) fn local_lineage(lineage: &str) -> Result<Option<&Path>> {
@@ -173,20 +177,22 @@ pub fn ensure(
     temp.as_file().sync_all()?;
     // Building can take a long time. Only replace the index that failed the locked read.
     verify_cache_lock(&lock, &lock_path)?;
-    if let Some(current) = index_metadata(&path)? {
-        let locked = locked_index.with_context(|| {
-            format!(
-                "completeness index appeared during build: {}",
-                path.display()
-            )
-        })?;
+    let current = index_metadata(&path)?;
+    if let Some(locked) = locked_index {
         ensure!(
-            matches_locked_index(&locked, &current),
+            current
+                .as_ref()
+                .is_some_and(|meta| matches_locked_index(&locked, meta)),
             "completeness index changed during build: {}",
             path.display()
         );
         temp.persist(&path)?;
     } else {
+        ensure!(
+            current.is_none(),
+            "completeness index appeared during build: {}",
+            path.display()
+        );
         temp.persist_noclobber(&path)
             .with_context(|| format!("failed to install completeness index {}", path.display()))?;
     }
