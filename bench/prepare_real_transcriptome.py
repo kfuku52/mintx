@@ -17,17 +17,21 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import errno
 import gzip
 import html.parser
 import json
+import os
 import re
 import shutil
 import stat
 import sys
 import urllib.parse
 import urllib.request
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Iterable, TextIO
 
 if __package__:
@@ -241,6 +245,63 @@ def validate_outputs(outputs: Iterable[Path], sources: Iterable[Path | None]) ->
         used[identity] = f"output {path}"
 
 
+def refuse_overwrite(existing: Iterable[Path]) -> None:
+    joined = ", ".join(str(path) for path in existing)
+    if joined:
+        raise SystemExit(f"refusing to overwrite existing output(s): {joined}; pass --force")
+
+
+def install_new_output(temp: Path, output: Path) -> None:
+    """Create the output exclusively, copying only when hard links are unsupported."""
+    try:
+        output.hardlink_to(temp)
+        return
+    except NotImplementedError:
+        pass
+    except OSError as exc:
+        if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS):
+            raise
+
+    created = None
+    try:
+        with temp.open("rb") as source, output.open("xb") as target:
+            created = os.fstat(target.fileno())
+            shutil.copyfileobj(source, target)
+    except BaseException:
+        # The name may have been replaced while we were copying.
+        with suppress(FileNotFoundError):
+            if created is not None and os.path.samestat(created, output.lstat()):
+                output.unlink()
+        raise
+
+
+def install_outputs(
+    staged: dict[Path, Path], sources: Iterable[Path | None], *, force: bool
+) -> None:
+    """Recheck all destinations, then install sequentially with metadata last."""
+    if force:
+        # Apply prior permissions to the new files before replacing any names.
+        for output, temp in staged.items():
+            try:
+                mode = output.lstat().st_mode
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(mode):
+                temp.chmod(mode & 0o777)
+    else:
+        refuse_overwrite(output for output in staged if output.exists())
+
+    validate_outputs(staged, sources)
+    for output, temp in staged.items():
+        if force:
+            temp.replace(output)
+        else:
+            try:
+                install_new_output(temp, output)
+            except FileExistsError:
+                refuse_overwrite([output])
+
+
 def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
     outdir: Path = args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
@@ -253,10 +314,7 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
     metadata_output = outdir / "metadata.json"
     outputs = [transcript_output, gene_map_output, expression_output, metadata_output]
     if not args.force:
-        existing = [path for path in outputs if path.exists()]
-        if existing:
-            joined = ", ".join(str(path) for path in existing)
-            raise SystemExit(f"refusing to overwrite existing output(s): {joined}; pass --force")
+        refuse_overwrite(path for path in outputs if path.exists())
 
     transcript_path = fetch_to_cache(inputs.transcript_source, source_dir, outputs=outputs)
     annotation_path = (
@@ -264,9 +322,8 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
         if inputs.annotation_source
         else None
     )
-    validate_outputs(
-        outputs, [transcript_path, annotation_path, args.expression_tsv, args.expression_gct]
-    )
+    sources = [transcript_path, annotation_path, args.expression_tsv, args.expression_gct]
+    validate_outputs(outputs, sources)
 
     biotypes = parse_include_biotypes(args.include_biotype)
     records_in = 0
@@ -308,10 +365,6 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
         args.gene_expression_mode,
     )
 
-    write_real_transcripts(transcript_output, records)
-    write_gene_map(gene_map_output, records, args.copy_group_source)
-    write_expression(expression_output, records, weights)
-
     metadata = {
         "prepared_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "provider": inputs.provider,
@@ -352,9 +405,16 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
         "records_with_gene_symbol": sum(1 for record in records if record.gene_symbol),
         "records_with_biotype": sum(1 for record in records if record.transcript_biotype),
     }
-    with metadata_output.open("w") as handle:
-        json.dump(metadata, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    with TemporaryDirectory(dir=outdir) as directory:
+        staged = {path: Path(directory) / path.name for path in outputs}
+        write_real_transcripts(staged[transcript_output], records)
+        write_gene_map(staged[gene_map_output], records, args.copy_group_source)
+        write_expression(staged[expression_output], records, weights)
+        with staged[metadata_output].open("w") as handle:
+            json.dump(metadata, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+
+        install_outputs(staged, sources, force=args.force)
 
     print(
         "prepared "

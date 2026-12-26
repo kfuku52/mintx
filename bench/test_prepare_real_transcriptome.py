@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import io
 import json
 import os
@@ -111,7 +112,8 @@ class OutputSafetyTest(unittest.TestCase):
         self.gene_map = self.outdir / "gene_map.tsv"
         self.expression = self.outdir / "expression.tsv"
         self.metadata = self.outdir / "metadata.json"
-        for path in (self.transcripts, self.gene_map, self.expression):
+        self.outputs = (self.transcripts, self.gene_map, self.expression, self.metadata)
+        for path in self.outputs[:-1]:
             path.write_bytes(f"old {path.name}\n".encode())
 
     def prepare(self, *args: str, transcript: Path | str | None = None) -> int:
@@ -135,6 +137,13 @@ class OutputSafetyTest(unittest.TestCase):
 
     def file_bytes(self) -> dict[Path, bytes]:
         return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def clear_outputs(self) -> None:
+        for path in self.outputs:
+            path.unlink(missing_ok=True)
+
+    def assert_outdir_contains(self, *paths: Path) -> None:
+        self.assertCountEqual(self.outdir.iterdir(), [self.outdir / "source", *paths])
 
     def assert_refused(
         self, output: Path, reason: str, *args: str, transcript: Path | str | None = None
@@ -239,10 +248,166 @@ class OutputSafetyTest(unittest.TestCase):
         self.assert_refused(self.metadata, "regular file", "--force")
         self.assertTrue(self.metadata.is_fifo())
 
+    def test_metadata_write_failure_leaves_outputs_untouched(self) -> None:
+        def fail_dump(data, handle, **kwargs):
+            handle.write('{"partial":')
+            raise OSError("metadata write failed")
+
+        self.metadata.write_bytes(b"old metadata")
+        for args in (("--force",), ()):
+            with self.subTest(args=args):
+                if not args:
+                    self.clear_outputs()
+                before = self.file_bytes()
+                with (
+                    patch.object(json, "dump", side_effect=fail_dump),
+                    self.assertRaisesRegex(OSError, "metadata write failed"),
+                ):
+                    self.prepare(*args)
+                self.assertEqual(self.file_bytes(), before)
+                self.assert_outdir_contains(*(self.outputs if args else ()))
+
+    def test_force_replaces_hardlink_and_keeps_private_modes(self) -> None:
+        other = self.root / "unrelated"
+        other.hardlink_to(self.gene_map)
+        self.metadata.write_bytes(b"old metadata")
+        modes = (0o600, 0o640, 0o640, 0o600)
+        for path, mode in zip(self.outputs, modes):
+            path.chmod(mode)
+        self.addCleanup(os.umask, os.umask(0o022))
+
+        self.assertEqual(self.prepare("--force"), 0)
+        self.assertEqual(other.read_bytes(), b"old gene_map.tsv\n")
+        self.assertFalse(other.samefile(self.gene_map))
+        self.assertEqual(tuple(p.stat().st_mode & 0o777 for p in self.outputs), modes)
+        self.assert_outdir_contains(*self.outputs)
+
+    def test_force_rechecks_aliases_after_staging(self) -> None:
+        dump = json.dump
+
+        def add_alias(*args, **kwargs):
+            dump(*args, **kwargs)
+            self.metadata.hardlink_to(self.fasta)
+
+        expected = self.file_bytes()
+        expected[self.metadata] = self.fasta.read_bytes()
+        with (
+            patch.object(json, "dump", side_effect=add_alias),
+            self.assertRaisesRegex(SystemExit, "same file"),
+        ):
+            self.prepare("--force")
+        self.assertEqual(self.file_bytes(), expected)
+        self.assertTrue(self.metadata.samefile(self.fasta))
+        self.assert_outdir_contains(*self.outputs)
+
+    def test_without_force_rechecks_all_names_before_installing(self) -> None:
+        self.clear_outputs()
+        dump = json.dump
+
+        def create_output(data, handle, **kwargs):
+            dump(data, handle, **kwargs)
+            stage = Path(handle.name).parent
+            self.assertEqual(stage.parent, self.outdir)
+            self.assertEqual(stage.stat().st_mode & 0o077, 0)
+            self.assertCountEqual(stage.iterdir(), [stage / p.name for p in self.outputs])
+            self.metadata.write_bytes(b"concurrent")
+
+        with (
+            patch.object(json, "dump", side_effect=create_output),
+            self.assertRaises(SystemExit) as error,
+        ):
+            self.prepare()
+        self.assertEqual(
+            str(error.exception),
+            f"refusing to overwrite existing output(s): {self.metadata}; pass --force",
+        )
+        self.assertEqual(self.metadata.read_bytes(), b"concurrent")
+        self.assert_outdir_contains(self.metadata)
+
+    def test_without_force_never_clobbers_a_racing_install(self) -> None:
+        self.clear_outputs()
+        link = os.link
+
+        def race(source, destination, **kwargs):
+            self.transcripts.write_bytes(b"concurrent")
+            link(source, destination, **kwargs)
+
+        with (
+            patch.object(os, "link", side_effect=race),
+            self.assertRaisesRegex(SystemExit, "pass --force"),
+        ):
+            self.prepare()
+        self.assertEqual(self.transcripts.read_bytes(), b"concurrent")
+        self.assert_outdir_contains(self.transcripts)
+
+    def test_unsupported_hardlinks_fall_back_to_copy(self) -> None:
+        self.clear_outputs()
+        errors = [
+            OSError(errno.ENOTSUP, "unsupported"),
+            OSError(errno.EOPNOTSUPP, "unsupported"),
+            OSError(errno.ENOSYS, "unavailable"),
+            NotImplementedError(),
+        ]
+        with patch.object(os, "link", side_effect=errors):
+            self.assertEqual(self.prepare(), 0)
+        self.assert_prepared_outputs()
+
+    def test_copy_fallback_refuses_a_competing_file(self) -> None:
+        self.clear_outputs()
+
+        def race(source, destination, **kwargs):
+            self.transcripts.write_bytes(b"concurrent")
+            raise OSError(errno.ENOTSUP, "unsupported")
+
+        with patch.object(os, "link", side_effect=race), self.assertRaises(SystemExit) as error:
+            self.prepare()
+        self.assertEqual(
+            str(error.exception),
+            f"refusing to overwrite existing output(s): {self.transcripts}; pass --force",
+        )
+        self.assertEqual(self.transcripts.read_bytes(), b"concurrent")
+        self.assert_outdir_contains(self.transcripts)
+
+    def test_failed_copy_removes_only_its_own_partial_file(self) -> None:
+        def fail_copy(source, destination):
+            destination.write(b"partial")
+            if replaced:
+                self.transcripts.unlink()
+                self.transcripts.write_bytes(b"concurrent")
+            raise OSError(errno.ENOSPC, "copy failed")
+
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced):
+                self.clear_outputs()
+                with (
+                    patch.object(os, "link", side_effect=NotImplementedError),
+                    patch("shutil.copyfileobj", side_effect=fail_copy),
+                    self.assertRaisesRegex(OSError, "copy failed"),
+                ):
+                    self.prepare()
+                if replaced:
+                    self.assertEqual(self.transcripts.read_bytes(), b"concurrent")
+                    self.assert_outdir_contains(self.transcripts)
+                else:
+                    self.assert_outdir_contains()
+
+    def test_link_io_error_does_not_fall_back_to_copy(self) -> None:
+        self.clear_outputs()
+        failure = OSError(errno.EIO, "link failed")
+        with patch.object(os, "link", side_effect=failure), self.assertRaises(OSError) as error:
+            self.prepare()
+        self.assertIs(error.exception, failure)
+        self.assert_outdir_contains()
+
     def test_regular_outputs_require_force_and_are_replaced(self) -> None:
         self.metadata.write_bytes(b"old metadata")
         self.assert_refused(self.metadata, "pass --force")
-        self.assertEqual(self.prepare("--force"), 0)
+        with patch.object(os, "replace", wraps=os.replace) as replace:
+            self.assertEqual(self.prepare("--force"), 0)
+        self.assertEqual(replace.call_args.args[1], self.metadata)
+        self.assert_prepared_outputs()
+
+    def assert_prepared_outputs(self) -> None:
         self.assertEqual(self.fasta.read_bytes(), b">tx gene:g\nACGT\n")
         self.assertEqual(
             self.transcripts.read_bytes(),
@@ -252,7 +417,17 @@ class OutputSafetyTest(unittest.TestCase):
             self.gene_map.read_bytes(), b"transcript_id\tgene_id\tcopy_group\ntx\tg\t.\n"
         )
         self.assertEqual(self.expression.read_bytes(), b"transcript_id\texpression_weight\ntx\t1\n")
-        self.assertEqual(json.loads(self.metadata.read_text())["records_written"], 1)
+        metadata = json.loads(self.metadata.read_text())
+        self.assertEqual(metadata["records_written"], 1)
+        self.assertEqual(
+            metadata["outputs"],
+            {
+                "transcript_fasta": str(self.transcripts),
+                "gene_map": str(self.gene_map),
+                "expression_tsv": str(self.expression),
+            },
+        )
+        self.assert_outdir_contains(*self.outputs)
 
 
 class PrepareRealTranscriptomeTest(unittest.TestCase):
