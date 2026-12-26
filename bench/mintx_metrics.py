@@ -19,7 +19,9 @@ def expand_pattern(pattern: str, seed: str) -> Path:
     return Path(expanded)
 
 
-def output_conflict(out: Path | None, inputs: Iterable[Path]) -> str | None:
+def output_conflict(
+    out: Path | None, inputs: Iterable[Path], *, output_flag: str = "--out"
+) -> str | None:
     if out is None:
         return None
     resolved = out.resolve()
@@ -27,7 +29,7 @@ def output_conflict(out: Path | None, inputs: Iterable[Path]) -> str | None:
     for source in inputs:
         # Resolve even missing inputs, then check existing files for hard links.
         if resolved == source.resolve() or (out_exists and source.exists() and resolved.samefile(source)):
-            return f"--out {out} conflicts with input file {source}"
+            return f"{output_flag} {out} conflicts with input file {source}"
     return None
 
 

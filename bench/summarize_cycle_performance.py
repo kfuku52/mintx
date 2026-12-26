@@ -9,6 +9,11 @@ import math
 import statistics
 from pathlib import Path
 
+if __package__:
+    from .mintx_metrics import output_conflict
+else:
+    from mintx_metrics import output_conflict
+
 
 DEFAULT_METRICS = [
     "eval_full_interval_or_truth_contained_recall",
@@ -43,7 +48,8 @@ def main() -> int:
         action="append",
         required=True,
         help=(
-            "cycle snapshot in LABEL=PATH form. PATH may be a leaderboard.tsv, "
+            "cycle snapshot in LABEL=PATH form. Labels must be unique. "
+            "PATH may be a leaderboard.tsv, "
             "panel_summary.tsv, compare summary.tsv, or similar TSV."
         ),
     )
@@ -80,8 +86,22 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    snapshots = [read_snapshot(spec) for spec in args.snapshot]
-    labels = [snapshot.label for snapshot in snapshots]
+    snapshot_paths: dict[str, Path] = {}
+    for spec in args.snapshot:
+        label, path = parse_snapshot_spec(spec)
+        if label in snapshot_paths:
+            raise SystemExit(f"duplicate snapshot label: {label!r}")
+        snapshot_paths[label] = path
+
+    for flag, output in (("--out", args.out), ("--markdown-out", args.markdown_out)):
+        conflict = output_conflict(output, snapshot_paths.values(), output_flag=flag)
+        if conflict:
+            raise SystemExit(conflict)
+    if output_conflict(args.markdown_out, [args.out]):
+        raise SystemExit(f"--markdown-out {args.markdown_out} conflicts with --out {args.out}")
+
+    snapshots = [read_snapshot(item) for item in snapshot_paths.items()]
+    labels = list(snapshot_paths)
     current_label = args.current_label or labels[-1]
     previous_label = args.previous_label or (labels[-2] if len(labels) >= 2 else "")
     baseline_cycle_label = args.baseline_cycle_label or labels[0]
@@ -114,13 +134,17 @@ class Snapshot:
         self.by_tool = summarize_by_tool(rows, str(path))
 
 
-def read_snapshot(spec: str) -> Snapshot:
+def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
     if "=" not in spec:
         raise SystemExit(f"snapshot must be LABEL=PATH: {spec}")
     label, raw_path = spec.split("=", 1)
     if not label or not raw_path:
         raise SystemExit(f"snapshot must be LABEL=PATH: {spec}")
-    path = Path(raw_path)
+    return label, Path(raw_path)
+
+
+def read_snapshot(spec: str | tuple[str, Path]) -> Snapshot:
+    label, path = parse_snapshot_spec(spec) if isinstance(spec, str) else spec
     with path.open(newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
     return Snapshot(label, path, rows)

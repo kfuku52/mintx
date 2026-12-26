@@ -15,6 +15,112 @@ SCRIPT = Path(__file__).with_name("summarize_cycle_performance.py")
 
 
 class SummarizeCyclePerformanceTest(unittest.TestCase):
+    def assert_rejected(self, *args: str, error: str) -> None:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(error, result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_rejects_either_output_aliasing_any_snapshot_before_writing(self) -> None:
+        for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
+            for kind in ("same", "symlink", "hardlink", "missing"):
+                with self.subTest(flag=flag, kind=kind), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    first = root / "first.tsv"
+                    current = root / "current.tsv"
+                    source = root / "unused.tsv"
+                    other = root / "other"
+                    first.write_bytes(b"tool\tseconds\nmintx\t3\n")
+                    current.write_bytes(b"tool\tseconds\nmintx\t2\n")
+                    original = b"tool\tseconds\nmintx\t1\n"
+                    if kind != "missing":
+                        source.write_bytes(original)
+                    alias = alias_path(source, kind)
+                    other.write_bytes(b"old report")
+
+                    self.assert_rejected(
+                        "--snapshot", f"first={first}",
+                        "--snapshot", f"unused={source}",
+                        "--snapshot", f"current={current}",
+                        "--previous-label", "first",
+                        flag, str(alias), other_flag, str(other),
+                        error=f"{flag} {alias} conflicts with input file {source}",
+                    )
+                    self.assertEqual(other.read_bytes(), b"old report")
+                    if kind == "missing":
+                        self.assertFalse(source.exists())
+                    else:
+                        self.assertEqual(source.read_bytes(), original)
+
+    def test_rejects_output_aliases_before_writing(self) -> None:
+        for kind in ("same", "symlink", "hardlink", "missing", "dangling"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / "snapshot.tsv"
+                source.write_bytes(b"tool\tseconds\nmintx\t1\n")
+                out = root / "report.tsv"
+                if kind not in ("missing", "dangling"):
+                    out.write_bytes(b"old report")
+                md = alias_path(out, kind)
+
+                self.assert_rejected(
+                    "--snapshot", f"only={source}", "--out", str(out), "--markdown-out", str(md),
+                    error=f"--markdown-out {md} conflicts with --out {out}",
+                )
+                if kind in ("missing", "dangling"):
+                    self.assertFalse(out.exists())
+                else:
+                    self.assertEqual(out.read_bytes(), b"old report")
+
+    def test_rejects_duplicate_snapshot_label(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = root / "first.tsv"
+            last = root / "last.tsv"
+            first.write_bytes(b"tool\tseconds\nmintx\t1\n")
+            last.write_bytes(b"tool\tseconds\nmintx\t2\n")
+            out = root / "report.tsv"
+            md = root / "report.md"
+            self.assert_rejected(
+                "--snapshot", f"Cycle 1={first}", "--snapshot", f"Cycle 1={last}",
+                "--out", str(out), "--markdown-out", str(md),
+                error="duplicate snapshot label: 'Cycle 1'",
+            )
+            self.assertFalse(out.exists())
+            self.assertFalse(md.exists())
+
+    def test_snapshot_help_mentions_unique_labels(self) -> None:
+        help_text = subprocess.check_output([sys.executable, str(SCRIPT), "--help"], text=True)
+        self.assertIn("labels must be unique", " ".join(help_text.lower().split()))
+
+    def test_distinct_labels_can_share_a_snapshot_and_use_ten_cycle_label(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = root / "first.tsv"
+            current = root / "current.tsv"
+            first.write_bytes(b"tool\tseconds\nmintx\t1\n")
+            current.write_bytes(b"tool\tseconds\nmintx\t2\n")
+            out = root / "report.tsv"
+            subprocess.run(
+                [
+                    sys.executable, str(SCRIPT),
+                    "--snapshot", f"first={first}",
+                    "--snapshot", f"baseline={first}",
+                    "--snapshot", f"current={current}",
+                    "--previous-label", "first",
+                    "--ten-cycle-label", "baseline",
+                    "--out", str(out),
+                ],
+                check=True,
+            )
+            result = read_tsv(out)[0]
+            self.assertEqual(result["baseline_cycle_label"], "baseline")
+            self.assertEqual(result["previous_label"], "first")
+            self.assertEqual(result["current_label"], "current")
+            self.assertEqual(result["delta_vs_baseline_cycle_seconds"], "1")
+
     def test_compares_current_against_previous_and_baseline_cycle_snapshots(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -134,6 +240,17 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             self.assertEqual(row_out["previous_eval_full_interval_or_truth_contained_recall"], "0.4")
             self.assertEqual(row_out["current_seconds"], "1.1")
             self.assertEqual(row_out["baseline_cycle_label"], "Cycle 35")
+
+
+def alias_path(target: Path, kind: str) -> Path:
+    if kind in ("same", "missing"):
+        return target
+    alias = target.with_suffix(".alias")
+    if kind == "hardlink":
+        alias.hardlink_to(target)
+    else:
+        alias.symlink_to(target)
+    return alias
 
 
 def row(
