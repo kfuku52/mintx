@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -789,6 +790,137 @@ class WriteReportTsvTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as error:
                 write_report_tsv(out, ["value"], rows())
             self.assertEqual(str(error.exception), f"--out {out} is not a regular file")
+
+    def assert_rejects_change(self, out: Path, change: Callable[[], object]) -> None:
+        def rows():
+            yield {"value": "first"}
+            change()
+
+        with self.assertRaises(SystemExit) as error:
+            write_report_tsv(out, ["value"], rows())
+        self.assertIn(f"--out {out}", str(error.exception))
+        self.assertIn("changed", str(error.exception))
+
+    def test_preserves_created_edited_deleted_and_replaced_reports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "report.tsv"
+            self.assert_rejects_change(out, lambda: out.write_bytes(b"first"))
+            self.assertEqual(out.read_bytes(), b"first")
+
+            # Force a distinct mtime even on a coarse clock, keeping the size.
+            os.utime(out, (1, 1))
+            self.assert_rejects_change(out, lambda: out.write_bytes(b"other"))
+            self.assertEqual(out.read_bytes(), b"other")
+
+            replacement = out.with_name("replacement.tsv")
+            replacement.write_bytes(b"third")
+            os.utime(replacement, ns=(out.stat().st_atime_ns, out.stat().st_mtime_ns))
+            self.assert_rejects_change(out, lambda: replacement.replace(out))
+            self.assertEqual(out.read_bytes(), b"third")
+
+            self.assert_rejects_change(out, out.unlink)
+            self.assertFalse(os.path.lexists(out))
+
+    def test_rejects_report_redirected_to_another_file(self) -> None:
+        for symlink in (False, True):
+            with self.subTest(symlink=symlink), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "report.tsv"
+                other = out.with_name("valuable.tsv")
+                out.write_bytes(b"previous")
+                other.write_bytes(b"valuable")
+
+                def redirect():
+                    out.unlink()
+                    if symlink:
+                        out.symlink_to(other.name)
+                    else:
+                        os.link(other, out)
+
+                self.assert_rejects_change(out, redirect)
+                self.assertTrue(out.samefile(other))
+                self.assertEqual(out.is_symlink(), symlink)
+                self.assertEqual(other.read_bytes(), b"valuable")
+
+    def test_rejects_redirected_parent_before_creating_missing_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "first", root / "second"
+            first.mkdir()
+            second.mkdir()
+            parent = root / "current"
+            parent.symlink_to(first.name)
+
+            def redirect():
+                parent.unlink()
+                parent.symlink_to(second.name)
+
+            self.assert_rejects_change(parent / "new" / "report.tsv", redirect)
+            self.assertTrue(parent.samefile(second))
+            self.assertFalse((first / "new").exists())
+            self.assertFalse((second / "new").exists())
+
+    def test_rechecks_dangling_link_after_exclusive_creation(self) -> None:
+        for filled in (False, True):
+            with self.subTest(filled=filled), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "link.tsv"
+                target = out.with_name("new.tsv")
+                out.symlink_to(target.name)
+                real_open = os.open
+
+                def redirect_on_open(name, *args, **kwargs):
+                    fd = real_open(name, *args, **kwargs)
+                    if Path(name) == target:
+                        out.unlink()
+                        out.symlink_to("other.tsv")
+                        if filled:
+                            target.write_bytes(b"other writer")
+                    return fd
+
+                with mock.patch.object(os, "open", redirect_on_open):
+                    with self.assertRaises(SystemExit) as error:
+                        write_report_tsv(out, ["value"], [{"value": "first"}])
+                self.assertIn(f"--out {out}", str(error.exception))
+                self.assertEqual(os.readlink(out), "other.tsv")
+                self.assertFalse(out.exists())
+                if filled:
+                    self.assertEqual(target.read_bytes(), b"other writer")
+                else:
+                    self.assertFalse(target.exists())
+
+    def test_existing_report_behind_missing_parent_and_dotdot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.tsv"
+            target.write_bytes(b"old")
+            missing = target.with_name("missing")
+            out = missing / ".." / target.name
+            self.assert_rejects_change(out, lambda: target.write_bytes(b"edited"))
+            self.assertEqual(target.read_bytes(), b"edited")
+            self.assertFalse(missing.exists())
+
+            def rows():
+                yield {"value": "café\r\nx"}
+                self.assertFalse(missing.exists())
+
+            write_report_tsv(out, ["value"], rows(), lf_records=True)
+            self.assertTrue(out.samefile(target))
+            self.assertEqual(target.read_bytes(), b'value\n"caf\xc3\xa9\r\nx"\n')
+
+    def test_creates_dangling_link_target_without_bypassing_invalid_components(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "new.tsv"
+            out = target.with_name("link.tsv")
+            out.symlink_to("missing/../new.tsv")
+            with self.assertRaises(SystemExit) as error:
+                write_report_tsv(out, ["value"], [{"value": "first"}])
+            self.assertIn(f"--out {out}", str(error.exception))
+            self.assertTrue(out.is_symlink())
+            self.assertFalse(target.exists())
+
+            out.unlink()
+            out.symlink_to(target.name)
+            write_report_tsv(out, ["value"], [{"value": "first"}])
+            self.assertTrue(out.is_symlink())
+            self.assertEqual(target.read_bytes(), b"value\r\nfirst\r\n")
 
     def test_writes_exact_bytes_through_links(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
