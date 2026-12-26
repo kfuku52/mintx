@@ -66,6 +66,40 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                 self.assertEqual(group["nonzero_rows"], nonzero)
                 self.assertEqual(group["sum"], total)
 
+    def test_min_sum_round_trips_without_changing_gate_status(self) -> None:
+        for score, minimum, expected_exit in (
+            ("1000000000000", "1000000000001", 1),
+            ("1", "1.000000000002", 1),
+            ("-1.000000000002", "-1.000000000002", 0),
+        ):
+            rows = [{"report_score": score}]
+            for args in (
+                ("--metric", "score", "--min-sum", minimum),
+                ("--require-sum", f"score>={minimum}"),
+            ):
+                with self.subTest(args=args):
+                    [group] = self.summarize(
+                        rows, *args, "--require-passing-group", expected_exit=expected_exit
+                    )
+                    self.assertEqual(float(group["min_sum"]), float(minimum))
+                    self.assertEqual(
+                        group["passes_min_sum"], "false" if expected_exit else "true"
+                    )
+                    [replay] = self.summarize(
+                        rows, "--require-sum", f"score>={group['min_sum']}",
+                        "--require-passing-group", expected_exit=expected_exit,
+                    )
+                    self.assertEqual(replay["passes_min_sum"], group["passes_min_sum"])
+
+    def test_ordinary_min_sums_stay_compact(self) -> None:
+        report = self.summarize(
+            [{"report_score": "3", "report_count": "4"}],
+            "--metric", "score", "--min-sum", "2.5000", "--require-sum", "count>=4.0",
+        )
+        self.assertEqual(
+            {r["metric"]: r["min_sum"] for r in report}, {"score": "2.5", "count": "4"}
+        )
+
     def test_rank_uses_unrounded_sums_for_passing_and_failing_groups(self) -> None:
         rows = [
             {"batch": "a", "report_count": "1000000000001"},
