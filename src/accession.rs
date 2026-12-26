@@ -47,7 +47,7 @@ pub struct Download {
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq)]
-enum ReadSource {
+pub(crate) enum ReadSource {
     Auto,
     Ena,
     Sra,
@@ -104,6 +104,21 @@ fn run_candidate(input: &Path) -> Result<Option<Run<'_>>> {
     }))
 }
 
+/// Classify each library once, deferring VDB, cache and network access.
+pub(crate) enum ReadPlan {
+    Local(Resolved),
+    Public(String, ReadSource),
+}
+
+impl ReadPlan {
+    pub fn resolve(self, download: &Download) -> Result<Resolved> {
+        match self {
+            Self::Local(reads) => Ok(reads),
+            Self::Public(run, source) => download.resolve_run(&run, source),
+        }
+    }
+}
+
 impl ShortDownload {
     pub fn resolve(
         &self,
@@ -112,11 +127,22 @@ impl ShortDownload {
         interleaved: bool,
         trim_quality: bool,
     ) -> Result<Resolved> {
+        self.plan(input, right, interleaved, trim_quality)?
+            .resolve(&self.common)
+    }
+
+    pub fn plan(
+        &self,
+        input: PathBuf,
+        right: Option<PathBuf>,
+        interleaved: bool,
+        trim_quality: bool,
+    ) -> Result<ReadPlan> {
         let Some(run) = run_candidate(&input)? else {
-            return Ok(Resolved {
+            return Ok(ReadPlan::Local(Resolved {
                 right,
                 ..Resolved::local(input)
-            });
+            }));
         };
         ensure!(
             right.is_none() && !interleaved,
@@ -130,19 +156,23 @@ impl ShortDownload {
             !self.common.sra_lite || self.read_source != ReadSource::Ena,
             "--sra-lite cannot be combined with --read-source ena"
         );
-        self.common.resolve_run(run, self.read_source)
+        self.common.plan_run(run, self.read_source)
     }
 }
 
 impl Download {
     pub fn resolve_with_code(&self, input: PathBuf) -> Result<Resolved> {
+        self.plan_long(input)?.resolve(self)
+    }
+
+    pub fn plan_long(&self, input: PathBuf) -> Result<ReadPlan> {
         match run_candidate(&input)? {
-            Some(run) => self.resolve_run(run, ReadSource::Sra),
-            None => Ok(Resolved::local(input)),
+            Some(run) => self.plan_run(run, ReadSource::Sra),
+            None => Ok(ReadPlan::Local(Resolved::local(input))),
         }
     }
 
-    fn resolve_run(&self, candidate: Run<'_>, source: ReadSource) -> Result<Resolved> {
+    fn plan_run(&self, candidate: Run<'_>, source: ReadSource) -> Result<ReadPlan> {
         let run = candidate.name.as_str();
         if let (None, Some(input)) = (&self.sra_cache, candidate.directory) {
             // Accept the directory layout produced by prefetch.
@@ -152,8 +182,12 @@ impl Download {
                 "missing {} in local run directory",
                 archive.display()
             );
-            return Ok(Resolved::local(archive));
+            return Ok(ReadPlan::Local(Resolved::local(archive)));
         }
+        Ok(ReadPlan::Public(candidate.name, source))
+    }
+
+    fn resolve_run(&self, run: &str, source: ReadSource) -> Result<Resolved> {
         let use_ena = match source {
             ReadSource::Ena => true,
             ReadSource::Auto if !self.sra_lite => mintx_io::reads::check_vdb().is_err(),

@@ -143,6 +143,13 @@ exists. Use an explicit path such as `./ERR42` to require a local input.
 For controlled data or archives needing other credentials or dependencies,
 prepare the files with the SRA Toolkit first.
 
+When a hybrid assembly pairs a public run with a local library, MinTx
+checks the local paths, including any `-2` mate, before looking up the run
+or creating its cache.
+A missing path, dangling symlink, unexpected directory or missing `prefetch`
+archive stops the command and leaves existing outputs untouched. This check
+uses filesystem metadata only. It leaves stdin (`-`) and pipes unread.
+
 MinTx uses its built-in HTTPS client for lookups and downloads. `curl`
 is optional. To use it, set `MINTX_CURL` to the absolute path of the
 `curl` executable.

@@ -1,7 +1,7 @@
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
-use crate::accession::Resolved;
+use crate::accession::{ReadPlan, Resolved};
 use crate::completeness::{Database, Selection, Settings};
 use crate::swissprot::{
     self, SwissProtAnnotationOptions, SwissProtEnsureOptions, SwissProtGuideMode,
@@ -526,6 +526,13 @@ impl AssembleArgs {
     }
 }
 
+fn check_read_path(flag: &str, path: &Path) -> Result<()> {
+    if path != Path::new("-") {
+        crate::validate_catalog_input(flag, path)?;
+    }
+    Ok(())
+}
+
 pub fn run(args: AssembleArgs) -> Result<()> {
     let annotating = args.annotation_out.is_some();
     ensure!(
@@ -608,16 +615,17 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         ("annotation-out", args.annotation_out.as_deref()),
     ];
     mintx_io::paths::validate_paths(&[], &outputs, None)?;
+    let download = &args.download.common;
     let long = args
         .long
         .clone()
-        .map(|path| args.download.common.resolve_with_code(path))
+        .map(|path| download.plan_long(path))
         .transpose()?;
     let short = args
         .left
         .clone()
         .map(|left| {
-            args.download.resolve(
+            args.download.plan(
                 left,
                 args.right.clone(),
                 args.interleaved,
@@ -625,6 +633,24 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             )
         })
         .transpose()?;
+    // Only move local checks ahead of a public lookup. Purely local assemblies
+    // retain their existing output and annotation conflict diagnostics.
+    match (&short, &long) {
+        (Some(ReadPlan::Public(..)), Some(ReadPlan::Local(long))) => {
+            check_read_path("--long", &long.path)?;
+        }
+        (Some(ReadPlan::Local(short)), Some(ReadPlan::Public(..))) => {
+            if let Some(right) = &short.right {
+                check_read_path("-1", &short.path)?;
+                check_read_path("-2", right)?;
+            } else {
+                check_read_path("-i", &short.path)?;
+            }
+        }
+        _ => {}
+    }
+    let long = long.map(|plan| plan.resolve(download)).transpose()?;
+    let short = short.map(|plan| plan.resolve(download)).transpose()?;
     let short_code = short.as_ref().and_then(|r| r.genetic_code);
     let long_code = long.as_ref().and_then(|r| r.genetic_code);
     let genetic_code = match (args.genetic_code, short_code, long_code) {

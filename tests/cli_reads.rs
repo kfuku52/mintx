@@ -711,6 +711,30 @@ fn check_preflight_error_with_output(args: &[&str], flags: &[&str], output: &str
 }
 
 #[test]
+fn hybrid_checks_long_paths_before_public_short_reads() {
+    let short = &["assemble", "-i", "ERR42", "--read-source", "ena"];
+    for path in ["missing.fa", "./SRR12", "scratch"] {
+        check_preflight_error(short, &["--long", path], &format!("--long {path}"));
+    }
+    check_preflight_error(
+        short,
+        &["--long", "missing.fa", "--report", "out"],
+        "report path out aliases output out",
+    );
+}
+
+#[test]
+fn hybrid_checks_short_paths_before_public_long_reads() {
+    let long = &["assemble", "--long", "SRR12"];
+    check_preflight_error(long, &["-i", "missing.fa"], "-i missing.fa");
+    check_preflight_error(long, &["-1", "./ERR43", "-2", "2.fq"], "-1 ./ERR43");
+    check_preflight_error(long, &["-i", "scratch"], "scratch is a directory");
+    for path in ["missing.fq", "ERR43", "scratch"] {
+        check_preflight_error(long, &["-1", "1.fq", "-2", path], &format!("-2 {path}"));
+    }
+}
+
+#[test]
 fn invalid_short_assembly_options_precede_read_resolution() {
     let args = &["assemble", "-i", "ERR42", "--read-source", "ena"];
     check_preflight_error(args, &["-t", "0"], "v3 thread count must be positive");
@@ -1772,6 +1796,48 @@ mod sra {
     }
 
     #[test]
+    fn hybrid_checks_local_run_links_before_public_long_reads() {
+        let tmp = setup();
+        let dir = tmp.path();
+        symlink("prefetch", dir.join("ERR43")).unwrap();
+        fs::write(dir.join("tx.fa"), b"keep").unwrap();
+        let check = |expected: &str| {
+            let out = assemble(dir, "ERR43", &["--long", "SRR12", "--sra-lite"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains(expected), "{err}");
+            assert!(!err.contains("MINTX_VDB_LIBRARY"), "{err}");
+            assert!(!dir.join("mintx/sra").exists());
+            assert_eq!(fs::read(dir.join("tx.fa")).unwrap(), b"keep");
+        };
+        check("failed to inspect local input ERR43");
+        fs::create_dir(dir.join("prefetch")).unwrap();
+        check("missing ERR43/ERR43.sralite");
+    }
+
+    #[test]
+    fn hybrid_resolves_ena_with_a_local_long_read_link_and_cache_override() {
+        let tmp = setup();
+        let dir = tmp.path();
+        serve_fastq(dir, true);
+        fs::create_dir(dir.join("DRR016127")).unwrap();
+        symlink("1.fq", dir.join("SRR12")).unwrap();
+        ok(assemble(
+            dir,
+            "DRR016127",
+            &[
+                "--long",
+                "SRR12",
+                "--read-source",
+                "ena",
+                "--sra-cache",
+                "cache",
+            ],
+        ));
+        assert!(dir.join("cache/ena/DRR016127").is_dir());
+        assert!(!dir.join("cache/SRR12").exists());
+    }
+
+    #[test]
     fn accession_symlink_errors_stay_local() {
         for target in ["missing", "ERR42"] {
             let tmp = tempfile::tempdir().unwrap();
@@ -1795,6 +1861,13 @@ mod sra {
             dir,
             &["--annotation-out", "hits.tsv", "--swissprot-fasta", "out"],
             "output path out aliases Swiss-Prot FASTA out",
+        );
+        // A FIFO and stdin are valid mates. Neither should be opened before VDB.
+        let out = assemble(dir, "ERR42", &["-2", "-", "--long", "SRR12"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("MINTX_VDB_LIBRARY"),
+            "{err}"
         );
     }
 
