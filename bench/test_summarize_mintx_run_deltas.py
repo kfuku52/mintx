@@ -209,6 +209,51 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 self.assertEqual(requirement["row_type"], "new_report_requirement")
                 self.assertEqual((requirement["new"], requirement["status"]), (actual, gate))
 
+    def assert_empty_report_requirement(
+        self, root: Path, new_path: str, actual: str, status: str, *args: str,
+    ) -> None:
+        result = self.invoke_cli(
+            root, *args, "--require-new-report", "engine=", "--out", "deltas.tsv",
+        )
+        self.assertEqual(result.returncode, 0 if status == "ok" else 1, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, "deltas.tsv\n")
+        rows = read_tsv(root / "deltas.tsv")
+        (gate,) = [row for row in rows if row["row_type"] == "new_report_requirement"]
+        self.assertEqual((gate["metric"], gate["new"], gate["status"]), ("engine", actual, status))
+        self.assertEqual((gate["new_path"], gate["note"]), (new_path, "expected="))
+
+    def test_empty_report_requirement_in_runs(self) -> None:
+        for report, actual, status in (
+            (None, "", "failed"),
+            ("", "", "failed"),
+            ("Engine\t\n", "", "failed"),
+            ("engine\t \n", " ", "failed"),
+            ("engine\t\n", "", "ok"),
+        ):
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "new").mkdir()
+                if report is not None:
+                    (root / "new" / "mintx.report.tsv").write_text(report)
+                self.assert_empty_report_requirement(root, "new/mintx.report.tsv", actual, status, *RUN_ARGS)
+
+    def test_empty_report_requirement_in_summaries(self) -> None:
+        for candidate, actual, status in (
+            ({"other": ""}, "", "failed"),
+            ({"report_Engine": ""}, "", "failed"),
+            ({"engine": ""}, "", "ok"),
+            ({"engine": "v1", "report_engine": ""}, "", "ok"),
+            ({"report_engine": "v1", "engine": ""}, "v1", "failed"),
+        ):
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                write_summary_tsv(root / "base.tsv", [{"report_engine": ""}])
+                write_summary_tsv(root / "new.tsv", [candidate])
+                self.assert_empty_report_requirement(
+                    root, "new.tsv", actual, status, "--base-summary", "base.tsv", "--new-summary", "new.tsv",
+                )
+
     def test_headerless_numeric_metrics_and_legacy_headers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
