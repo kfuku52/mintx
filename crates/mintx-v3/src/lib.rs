@@ -20,6 +20,7 @@ pub mod quant;
 pub mod representatives;
 pub mod select;
 mod simplify;
+mod supported_catalog;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -238,9 +239,14 @@ impl Config {
         options: &AssemblyOptions,
         features: quant::Features<'_>,
         assessment: Option<&dyn Assessment>,
+        supported_catalog: Option<&Path>,
     ) -> Result<()> {
         let long = options.long;
         let representatives = self.representatives.as_ref();
+        ensure!(
+            supported_catalog.is_none() || representatives.is_some(),
+            "--supported-catalog requires --representatives"
+        );
         ensure!(self.threads > 0, "v3 thread count must be positive");
         if self.prune_shallow_fragments {
             ensure!(
@@ -295,6 +301,7 @@ impl Config {
             ],
             &[
                 ("output", Some(&self.output)),
+                ("supported-catalog", supported_catalog),
                 ("long-evidence", long.and_then(|r| r.evidence.as_deref())),
                 ("long-resolved", long.and_then(|r| r.resolved.as_deref())),
                 ("long-combined", long.and_then(|r| r.combined.as_deref())),
@@ -329,6 +336,8 @@ pub struct Stats {
     pub output_records: usize,
     pub output_bases: usize,
     pub representative_records: Option<usize>,
+    /// Representatives and rescued alternatives, if requested.
+    pub supported_records: Option<usize>,
     /// Number of paths extended using complete ORFs, if requested.
     pub orf_extensions: Option<usize>,
     /// Added paths from fork selection and rephasing, if enabled.
@@ -555,6 +564,11 @@ impl Stats {
         }
         if let Some(count) = self.representative_records {
             writeln!(out, "representative_records\t{count}")?;
+            if let Some(n) = self.supported_records {
+                writeln!(out, "supported_records\t{n}")?;
+                writeln!(out, "supported_rescued\t{}", n - count)?;
+                writeln!(out, "supported_pruned\t{}", self.output_records - n)?;
+            }
         }
         writeln!(out, "build_ms\t{}", self.build_ms)?;
         writeln!(out, "simplify_ms\t{}", self.simplify_ms)?;
@@ -690,6 +704,31 @@ pub fn assemble_with_grouping(
     assessment: Option<&dyn Assessment>,
     grouping: representatives::Grouping,
 ) -> Result<Stats> {
+    assemble_with_catalogs(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        features,
+        assessment,
+        grouping,
+        None,
+    )
+}
+
+/// As with [assemble_with_grouping], optionally also publish an ordered subset
+/// containing the final representatives and graph-supported alternatives.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_with_catalogs(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    grouping: representatives::Grouping,
+    supported_catalog: Option<&Path>,
+) -> Result<Stats> {
     ensure!(
         grouping == representatives::Grouping::Standard || config.representatives.is_some(),
         "--representative-grouping distinct requires --representatives"
@@ -712,7 +751,7 @@ pub fn assemble_with_grouping(
             && (library.left == Path::new("-") || library.right == Some(Path::new("-")))),
         "only one input can use stdin"
     );
-    config.validate(&options, features, assessment)?;
+    config.validate(&options, features, assessment, supported_catalog)?;
     ensure!(
         !long.is_some_and(|r| r.map_only && (r.resolved.is_some() || r.combined.is_some())),
         "--long-map-only conflicts with --long-resolved and --long-combined"
@@ -791,6 +830,13 @@ pub fn assemble_with_grouping(
             selection.as_deref_mut(),
         )?;
     }
+    let supported = if let Some((path, choices)) = supported_catalog.zip(selection.as_deref()) {
+        let keep = supported_catalog::select(&graph, &assembly.transcripts, choices)?;
+        memory.check("supported catalog")?;
+        Some((path, keep))
+    } else {
+        None
+    };
     let filtered = audit.finish()?;
     let mut stats = Stats {
         long: long_stats,
@@ -814,6 +860,9 @@ pub fn assemble_with_grouping(
         scratch_bytes,
         translation_scratch_bytes,
         link_scratch_bytes: assembly.link_scratch_bytes,
+        supported_records: supported
+            .as_ref()
+            .map(|(_, keep)| keep.iter().filter(|&&v| v).count()),
         representative_records: selection.as_ref().map(|choices| {
             choices
                 .iter()
@@ -857,7 +906,14 @@ pub fn assemble_with_grouping(
     if let Some((evidence, reads)) = stats.long.as_ref().zip(long) {
         evidence.publish(reads, &assembly)?;
     }
-    output::publish(config, &stats, &graph, &assembly, selection.as_deref())?;
+    output::publish(
+        config,
+        &stats,
+        &graph,
+        &assembly,
+        selection.as_deref(),
+        supported,
+    )?;
     // Release the optional catalogs before the quantification pass.
     drop(stats.long.take());
     let groups = config

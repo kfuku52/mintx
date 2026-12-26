@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::Path;
 
 use anyhow::Result;
 pub(crate) use mintx_io::output::atomic;
@@ -98,6 +99,7 @@ pub(crate) fn publish(
     g: &Compact,
     assembly: &Assembly,
     selection: Option<&[Choice]>,
+    supported: Option<(&Path, Vec<bool>)>,
 ) -> Result<()> {
     if let Some(path) = &cfg.gfa {
         atomic(path, |out| gfa(out, g, assembly))?;
@@ -145,6 +147,16 @@ pub(crate) fn publish(
                         format_args!("tx{}", i + 1),
                         &assembly.transcripts[i].sequence,
                     )?;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    if let Some((path, keep)) = supported {
+        atomic(path, |out| {
+            for (i, tx) in assembly.transcripts.iter().enumerate() {
+                if keep[i] {
+                    fasta_record(out, format_args!("tx{}", i + 1), &tx.sequence)?;
                 }
             }
             Ok(())
