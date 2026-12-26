@@ -3984,6 +3984,29 @@ class SingleReportOutputTest(unittest.TestCase):
                         self.assertTrue((self.root / out).is_file())
         self.assertEqual(existing.read_bytes(), b"keep")
 
+    def test_run_input_hard_links_through_a_missing_directory(self) -> None:
+        for name, option in (("compare", "--principal-file"), ("runs", "--eval-name")):
+            for i, dest in enumerate(("alias", "nested/alias", "missing/../nested/alias")):
+                with self.subTest(name=name, dest=dest):
+                    folder = f"{name}-{i}"
+                    run = self.root / "base" / folder
+                    (run / "nested").mkdir(parents=True)
+                    data = run / "Data"
+                    data.write_bytes(b"count\t2\n")
+                    alias = (run / dest).resolve()
+                    os.link(data, alias)
+
+                    source = f"{folder}/missing/../Data"
+                    out = f"base/{folder}/{dest}"
+                    result = self.invoke(name, option, source, "--out", out)
+                    self.assertEqual(result.returncode, 2 if name == "compare" else 1, result.stderr)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(f"--out {out} conflicts with input file base/{source}".encode(), result.stderr)
+                    self.assertNotIn(b"Traceback", result.stderr)
+                    self.assertFalse((run / "missing").exists())
+                    self.assertEqual(data.read_bytes(), b"count\t2\n")
+                    self.assertTrue(alias.samefile(data))
+
     def test_failed_gates_write_nested_files_and_follow_output_links(self) -> None:
         for name in self.commands:
             with self.subTest(name=name):

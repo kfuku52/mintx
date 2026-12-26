@@ -113,18 +113,18 @@ def output_conflict(
     # Even an existing destination can require mkdir before a ".." component.
     may_create = protect_missing and (not out_exists or ".." in out.parts)
     for source in inputs:
-        # Resolve even missing inputs, then check existing files for hard links.
         try:
-            conflict = resolved == source.resolve()
-            missing = False
-            if not conflict and (out_exists or may_create):
-                missing = not source.exists()
-                if out_exists and not missing:
-                    conflict = resolved.samefile(source)
+            # A missing component before ".." can hide an existing hard link.
+            target = source.resolve()
+            conflict = resolved == target
+            if not conflict and out_exists and target.exists():
+                conflict = resolved.samefile(target)
+            # The original spelling still matters for required directories.
+            check_directories = may_create and not conflict and not source.exists()
         except (OSError, RuntimeError) as exc:
             return f"{source}: {exc}"
 
-        if may_create and missing:
+        if check_directories:
             # Neither file may occupy a directory needed by the other.
             try:
                 conflict = output_needs_path(out, source) or (
