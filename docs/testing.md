@@ -39,6 +39,19 @@ python -m compileall bench scripts/ci_release_activity.py
 python -m unittest discover -s bench -p 'test_*.py'
 ```
 
+Without Matplotlib, the full bench suite can pass with two rendering tests
+skipped. Look for `rendering requires matplotlib` in verbose output. One
+skipped test checks the CLI summary and PNG, PDF and SVG files. The other
+checks label placement in a crowded plot. The five tests for TSV validation,
+percentages, paired metrics and label text still run.
+
+For a headless rerun of all seven tests, use an environment with Matplotlib
+and NumPy. Run this command from the repository root.
+
+```bash
+MPLBACKEND=Agg python -m unittest -v bench.test_plot_completeness
+```
+
 ## Regression coverage
 
 Check input validation, output correctness and memory use through the public
