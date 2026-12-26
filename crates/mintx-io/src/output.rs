@@ -1,8 +1,9 @@
 //! Stage each result beside its destination. Select compression by the final
 //! name and finish the stream before atomically replacing the destination.
-use std::fs::{create_dir_all, File};
+use std::fs::{create_dir_all, File, FileType};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{ensure, Context, Result};
 use flate2::{write::GzEncoder, Compression};
@@ -10,7 +11,45 @@ use tempfile::{NamedTempFile, TempPath};
 
 pub struct Output {
     path: PathBuf,
+    initial_entry: Option<DestinationEntry>,
     stream: Stream,
+}
+
+#[derive(PartialEq, Eq)]
+struct DestinationEntry {
+    kind: FileType,
+    len: u64,
+    modified: SystemTime,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+fn destination_entry(path: &Path) -> Result<Option<DestinationEntry>> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+
+    // Publishing replaces the entry itself, including a dangling symlink.
+    let context = || format!("failed to inspect output path {}", path.display());
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err).with_context(context),
+    };
+    Ok(Some(DestinationEntry {
+        kind: meta.file_type(),
+        len: meta.len(),
+        modified: meta.modified().with_context(context)?,
+        #[cfg(unix)]
+        device: meta.dev(),
+        #[cfg(unix)]
+        inode: meta.ino(),
+        #[cfg(unix)]
+        changed: (meta.ctime(), meta.ctime_nsec()),
+    }))
 }
 
 enum Stream {
@@ -73,6 +112,7 @@ impl Output {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let initial_entry = destination_entry(path)?;
         let (file, staged_path) = NamedTempFile::new_in(dir)?.into_parts();
         let temp = StagedFile {
             file,
@@ -86,6 +126,7 @@ impl Output {
         };
         Ok(Self {
             path: path.to_owned(),
+            initial_entry,
             stream,
         })
     }
@@ -97,10 +138,17 @@ impl Output {
         };
         // Direct callers can skip preflight, and the destination may have changed.
         crate::paths::check_output("output", &self.path, &self.path)?;
-        // The staging name can still change between this check and the rename.
+        let current = destination_entry(&self.path)?;
+        // Report staging errors first because a hard link at the staging path
+        // can also change the destination's ctime. Neither name is locked.
         let staged = temp
             .take_checked_path()
             .with_context(|| format!("cannot verify staged file for {}", self.path.display()))?;
+        ensure!(
+            current == self.initial_entry,
+            "output path {} changed during write",
+            self.path.display()
+        );
         if let Err(err) = staged.persist(&self.path) {
             // Recheck the name on drop before cleaning up a failed rename.
             temp.path = Some(err.path);
@@ -158,6 +206,131 @@ mod tests {
             "{err}"
         );
         assert_eq!(fs::read(path)?, b"previous");
+        Ok(())
+    }
+
+    fn assert_destination_changed(output: Output, path: &Path) {
+        let err = output.finish().unwrap_err().to_string();
+        assert!(
+            err.contains("changed") && err.contains(&path.display().to_string()),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn first_writer_to_finish_keeps_the_destination() -> Result<()> {
+        use std::io::Read;
+
+        for name in ["result", "result.gz"] {
+            for existing in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let path = dir.path().join(name);
+                if existing {
+                    fs::write(&path, b"old")?;
+                }
+                let mut first = Output::new(&path)?;
+                first.write_all(b"first")?;
+                let mut second = Output::new(&path)?;
+                second.write_all(b"second")?;
+                second.finish()?;
+                assert_destination_changed(first, &path);
+                let mut contents = String::new();
+                crate::open_text(&path)?.read_to_string(&mut contents)?;
+                assert_eq!(contents, "second");
+                assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finish_preserves_deletion_and_same_length_edit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result");
+        let (output, staged) = staged_output(&path)?;
+        fs::remove_file(&path)?;
+        assert_destination_changed(output, &path);
+        assert!(!path.try_exists()?);
+        assert!(!staged.try_exists()?);
+
+        let (output, staged) = staged_output(&path)?;
+        let mut file = File::create(&path)?;
+        file.write_all(b"external")?;
+        file.set_modified(std::time::UNIX_EPOCH)?;
+        drop(file);
+        assert_destination_changed(output, &path);
+        assert_eq!(fs::read(&path)?, b"external");
+        assert!(!staged.try_exists()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_preserves_replacement_with_same_length_and_mtime() -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result");
+        let (output, staged) = staged_output(&path)?;
+        let original = path.metadata()?;
+        let replacement = dir.path().join("replacement");
+        fs::write(&replacement, b"external")?;
+        File::open(&replacement)?.set_modified(original.modified()?)?;
+        fs::rename(&replacement, &path)?;
+        let current = path.metadata()?;
+        assert_ne!(original.ino(), current.ino());
+        assert_eq!(original.len(), current.len());
+        assert_eq!(original.modified()?, current.modified()?);
+        assert_destination_changed(output, &path);
+        assert_eq!(fs::read(&path)?, b"external");
+        assert!(!staged.try_exists()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_preserves_new_dangling_link() -> Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result");
+        let output = Output::new(&path)?;
+        symlink("missing", &path)?;
+        assert_destination_changed(output, &path);
+        assert_eq!(fs::read_link(path)?, Path::new("missing"));
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_compares_the_link_itself() -> Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir()?;
+        let link = dir.path().join("result");
+        let target = dir.path().join("target");
+        fs::write(&target, b"previous")?;
+        symlink("target", &link)?;
+        let mut output = Output::new(&link)?;
+        output.write_all(b"first")?;
+        let replacement = dir.path().join("replacement");
+        symlink("target", &replacement)?;
+        fs::rename(&replacement, &link)?;
+        assert_destination_changed(output, &link);
+        assert_eq!(fs::read_link(&link)?, Path::new("target"));
+        assert_eq!(fs::read(&target)?, b"previous");
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+
+        // Changing only the regular target leaves the link safe to replace.
+        atomic(&link, |out| {
+            out.write_all(b"second")?;
+            fs::write(&target, b"edited")?;
+            Ok(())
+        })?;
+        assert!(!link.is_symlink());
+        assert_eq!(fs::read(link)?, b"second");
+        assert_eq!(fs::read(target)?, b"edited");
         Ok(())
     }
 
@@ -306,6 +479,7 @@ mod tests {
         let encoder = GzEncoder::new(temp, Compression::fast());
         let output = Output {
             path: path.clone(),
+            initial_entry: destination_entry(&path)?,
             stream: Stream::Gzip(Box::new(BufWriter::new(encoder))),
         };
         assert!(output.finish().is_err());
