@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 import argparse
-import csv
+import math
+import os
 from pathlib import Path
+
+if __package__:
+    from . import mintx_metrics
+else:
+    import mintx_metrics
 
 
 DEFAULT_COLUMNS = [
@@ -36,8 +42,7 @@ ALIASES = {
 
 
 def read_aggregate(path):
-    with path.open(newline="") as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
+    _, rows = mintx_metrics.read_wide_tsv(path)
     if not rows:
         raise SystemExit(f"{path}: no aggregate rows")
     return rows[0]
@@ -63,30 +68,46 @@ def apply_cycle_overrides(rows, overrides):
 
 
 def format_value(row, key, fmt):
-    value = row.get(key, "")
-    if value == "":
-        for alias in ALIASES.get(key, []):
-            value = row.get(alias, "")
-            if value != "":
-                break
-    if value == "":
+    for column in (key, *ALIASES.get(key, ())):
+        value = row.get(column, "")
+        if value != "":
+            break
+    else:
         return ""
     if fmt == "{}":
-        return value
-    return fmt.format(float(value))
+        return mintx_metrics.markdown_cell(value)
+    try:
+        number = float(value)
+    except ValueError:
+        raise ValueError(f"{column}: invalid number {value!r}") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{column}: non-finite number {value!r}")
+    return fmt.format(number)
 
 
-def render_markdown(rows):
+def render_markdown(rows, paths=None):
     headers = [label for _key, label, _fmt in DEFAULT_COLUMNS]
     aligns = ["---"] + ["---:"] * (len(headers) - 1)
     lines = [
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join(aligns) + " |",
     ]
-    for row in rows:
-        values = [format_value(row, key, fmt) for key, _label, fmt in DEFAULT_COLUMNS]
+    for index, row in enumerate(rows):
+        try:
+            values = [format_value(row, key, fmt) for key, _label, fmt in DEFAULT_COLUMNS]
+        except ValueError as exc:
+            if paths is None:
+                raise
+            raise SystemExit(f"{paths[index]}: {exc}") from None
         lines.append("| " + " | ".join(values) + " |")
     return "\n".join(lines)
+
+
+def _file_path(value):
+    # Path would silently turn "report/" or "report/." into "report".
+    if os.path.basename(value) in ("", ".", "..") or "\0" in value:
+        raise argparse.ArgumentTypeError(f"expected a file path, got {value!r}")
+    return Path(value)
 
 
 def parse_args():
@@ -96,12 +117,15 @@ def parse_args():
     parser.add_argument(
         "aggregates",
         nargs="+",
-        type=Path,
-        help="aggregate_comparison.tsv files, in the order to report",
+        type=_file_path,
+        help=(
+            "aggregate_comparison.tsv files in report order. Validate the entire TSV "
+            "but render only the first data row of each file."
+        ),
     )
     parser.add_argument(
         "--out",
-        type=Path,
+        type=_file_path,
         help="optional output path; defaults to stdout",
     )
     parser.add_argument(
@@ -119,13 +143,23 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if args.out is not None:
+        preflight = mintx_metrics.preflight_outputs(
+            ("--out", args.out), ("", None), args.aggregates
+        )
     rows = [read_aggregate(path) for path in args.aggregates]
     apply_cycle_overrides(rows, args.override_cycle)
-    table = render_markdown(rows)
-    if args.out:
-        args.out.write_text(table + "\n")
-    else:
-        print(table)
+    table = render_markdown(rows, args.aggregates)
+    try:
+        # Validate UTF-8 in both modes, even if stdout accepts surrogate escapes.
+        data = (table + "\n").encode("utf-8")
+        if args.out is None:
+            print(table)
+            return
+    except UnicodeError as exc:
+        destination = f"--out {args.out}" if args.out else "stdout"
+        raise SystemExit(f"{destination}: {exc}") from None
+    mintx_metrics.write_prepared_outputs(("--out", args.out, data), preflight=preflight)
 
 
 if __name__ == "__main__":
