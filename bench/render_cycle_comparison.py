@@ -145,7 +145,7 @@ def main():
         # Validate UTF-8 in both modes, even if stdout accepts surrogate escapes.
         data = (table + "\n").encode("utf-8")
         if args.out is None:
-            print(table)
+            mintx_metrics.print_report_stdout(table)
             return
     except UnicodeError as exc:
         destination = f"--out {args.out}" if args.out else "stdout"
