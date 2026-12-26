@@ -2694,6 +2694,15 @@ pub(crate) fn acquire_cache_lock(
     timeout: Duration,
     poll: Duration,
 ) -> Result<File> {
+    acquire_cache_lock_with(old_path, timeout, poll, sleep)
+}
+
+fn acquire_cache_lock_with(
+    old_path: &Path,
+    timeout: Duration,
+    poll: Duration,
+    mut wait: impl FnMut(Duration),
+) -> Result<File> {
     let path = old_path.with_extension("flock");
     // Keep the lock-specific symlink diagnostic before the general cache file check.
     reject_symlink(&path)?;
@@ -2711,6 +2720,7 @@ pub(crate) fn acquire_cache_lock(
             Ok(()) => {
                 reject_symlink(old_path)?;
                 ensure!(!old_path.try_exists()?, "legacy cache lock exists at {}; finish older MinTx jobs before migrating the cache", old_path.display());
+                verify_cache_lock(&file, &path)?;
                 return Ok(file);
             }
             Err(std::fs::TryLockError::WouldBlock) => {
@@ -2719,13 +2729,47 @@ pub(crate) fn acquire_cache_lock(
                 if delay.is_zero() {
                     bail!("timed out waiting for cache lock {}", path.display())
                 }
-                sleep(delay);
+                wait(delay);
             }
             Err(std::fs::TryLockError::Error(error)) => {
                 return Err(error).context("failed to lock shared cache")
             }
         }
     }
+}
+
+// The kernel locks the open file. Its directory entry can change while we wait.
+fn verify_cache_lock(file: &File, path: &Path) -> Result<()> {
+    let locked = file
+        .metadata()
+        .with_context(|| format!("failed to inspect acquired cache lock {}", path.display()))?;
+    let current = symlink_metadata(path)
+        .with_context(|| format!("failed to recheck cache lock {}", path.display()))?;
+    ensure!(
+        !current.is_symlink(),
+        "refusing to use symlink lock path {}",
+        path.display()
+    );
+    ensure!(
+        locked.is_file() && current.is_file(),
+        "not a regular cache lock: {}",
+        path.display()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            locked.dev() == current.dev() && locked.ino() == current.ino(),
+            "cache lock replaced while waiting: {}",
+            path.display()
+        );
+        ensure!(
+            locked.nlink() == 1 && current.nlink() == 1,
+            "linked cache lock: {}",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 fn reject_symlink(path: &Path) -> Result<()> {
@@ -3030,6 +3074,82 @@ mod tests {
         std::fs::remove_file(&path)?;
         drop(acquire()?);
         assert_eq!(std::fs::read(target)?, b"keep");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn assert_cache_lock_wait_fails(path: &Path, reason: &str, change: impl FnOnce()) {
+        let legacy = path.with_extension("lock");
+        let owner = acquire_cache_lock(&legacy, Duration::ZERO, Duration::ZERO).unwrap();
+        let mut pending = Some((owner, change));
+        let err = acquire_cache_lock_with(&legacy, Duration::MAX, Duration::ZERO, |_| {
+            // The waiter has opened the file and received WouldBlock.
+            let (owner, change) = pending.take().expect("unexpected second wait");
+            change();
+            drop(owner);
+        })
+        .unwrap_err();
+        assert!(pending.is_none(), "expected contention");
+        let message = err.to_string();
+        assert!(message.contains(reason), "{message}");
+        assert!(message.contains(&path.display().to_string()), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_lock_rejects_independently_locked_replacement_after_wait() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("resource.flock");
+        let previous = dir.path().join("previous");
+        let next = dir.path().join("next");
+        let mut replacement = File::create_new(&next)?;
+        replacement.write_all(b"keep")?;
+        replacement.try_lock()?;
+        assert_cache_lock_wait_fails(&path, "replaced", || {
+            rename(&path, &previous).unwrap();
+            rename(&next, &path).unwrap();
+        });
+        assert_eq!(std::fs::read(&path)?, b"keep");
+        File::open(previous)?.try_lock()?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_lock_rejects_unlink_after_wait() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("resource.flock");
+        assert_cache_lock_wait_fails(&path, "cache lock", || {
+            std::fs::remove_file(&path).unwrap();
+        });
+        assert!(!path.try_exists()?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_lock_rejects_symlink_to_original_after_wait() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("resource.flock");
+        let previous = dir.path().join("previous");
+        assert_cache_lock_wait_fails(&path, "symlink", || {
+            rename(&path, &previous).unwrap();
+            std::os::unix::fs::symlink(&previous, &path).unwrap();
+        });
+        assert_eq!(std::fs::read_link(path)?, previous);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_lock_rejects_hard_link_after_wait() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("resource.flock");
+        let alias = dir.path().join("alias");
+        assert_cache_lock_wait_fails(&path, "linked", || {
+            std::fs::hard_link(&path, &alias).unwrap();
+        });
+        assert!(path.is_file() && alias.is_file());
         Ok(())
     }
 

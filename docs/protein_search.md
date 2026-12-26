@@ -8,6 +8,10 @@
 
 In `mintx swissprot annotate`, `--query` must point to a regular file because MinTx reopens it to validate the evidence. Empty files and symlinks to regular files are accepted. MinTx rejects directories and named pipes (FIFOs) before accessing the cache, downloading data, staging output or running DIAMOND. `--mode off` skips the check and does no work.
 
+## Shared cache locks
+
+Leave `locks/*.flock` files in place. The operating system releases the lock when the owner exits. On Unix, MinTx stops before writing if the lock file disappears, is replaced or becomes a symbolic or hard link while a job waits. Let all jobs using the cache finish before repairing it, or select a fresh directory with `--db-dir`.
+
 ## Swiss-Prot cache manifests
 
 MinTx uses the full `--swissprot-url` for transfers. In newly written `manifest.tsv` files, the `url` field keeps the HTTPS scheme, host, port and path. It omits the username and password, query and fragment. Local paths and `file://` names keep literal `?` and `#` characters. MinTx replaces tabs and line breaks in manifest values with spaces.
