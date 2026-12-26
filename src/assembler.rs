@@ -466,6 +466,7 @@ impl AssembleArgs {
     // directories and annotation paths. Check both before either assembly mode.
     fn plan_outputs(
         &self,
+        outputs: &[(&str, Option<&Path>)],
         short: Option<&Resolved>,
         long: Option<&Resolved>,
         completeness: Option<&crate::completeness::Plan<'_>>,
@@ -490,27 +491,11 @@ impl AssembleArgs {
         if inputs.is_empty() && self.annotation_out.is_none() {
             return Ok(None);
         }
-        let mut outputs = vec![
-            ("output", Some(self.output.as_path())),
-            ("representatives", self.representatives.as_deref()),
-            ("representative-map", self.representative_map.as_deref()),
-            ("representative-quant", self.representative_quant.as_deref()),
-            ("quant-out", self.quant_out.as_deref()),
-            ("bootstrap-out", self.quant.bootstrap_out.as_deref()),
-            ("long-evidence", self.long_evidence.as_deref()),
-            ("long-resolved", self.long_resolved.as_deref()),
-            ("long-combined", self.long_combined.as_deref()),
-            ("report", self.report.as_deref()),
-            ("gfa", self.gfa.as_deref()),
-            ("component-confidence", self.component_confidence.as_deref()),
-            ("filtered", self.filtered.as_deref()),
-        ];
         if let Some(plan) = completeness {
             inputs.extend(plan.inputs());
-            outputs.extend(plan.outputs());
         }
         let Some(out) = &self.annotation_out else {
-            mintx_io::paths::validate_paths(&inputs, &outputs, None)?;
+            mintx_io::paths::validate_paths(&inputs, outputs, None)?;
             return Ok(None);
         };
         let mode = match self.annotation_mode {
@@ -536,8 +521,7 @@ impl AssembleArgs {
             top_hit_min_bitscore_margin: swissprot::DEFAULT_TOP_HIT_MIN_BITSCORE_MARGIN,
             sketch_max_query_fanout: 0,
         };
-        outputs.push(("annotation-out", Some(out.as_path())));
-        options.validate_paths(mode, &inputs, &outputs)?;
+        options.validate_paths(mode, &inputs, outputs)?;
         Ok(Some((mode, options)))
     }
 }
@@ -604,6 +588,26 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             "minimum length and thread count must be positive"
         );
     }
+    // Reads may be accessions. Check outputs alone before resolving either library.
+    let outputs = [
+        ("output", Some(args.output.as_path())),
+        ("representatives", args.representatives.as_deref()),
+        ("representative-map", args.representative_map.as_deref()),
+        ("representative-quant", args.representative_quant.as_deref()),
+        ("quant-out", args.quant_out.as_deref()),
+        ("bootstrap-out", args.quant.bootstrap_out.as_deref()),
+        ("long-evidence", args.long_evidence.as_deref()),
+        ("long-resolved", args.long_resolved.as_deref()),
+        ("long-combined", args.long_combined.as_deref()),
+        ("report", args.report.as_deref()),
+        ("gfa", args.gfa.as_deref()),
+        ("component-confidence", args.component_confidence.as_deref()),
+        ("filtered", args.filtered.as_deref()),
+        ("completeness-out", args.completeness_out.as_deref()),
+        ("marker-out", args.marker_out.as_deref()),
+        ("annotation-out", args.annotation_out.as_deref()),
+    ];
+    mintx_io::paths::validate_paths(&[], &outputs, None)?;
     let long = args
         .long
         .clone()
@@ -654,6 +658,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         })
         .transpose()?;
     let annotation = args.plan_outputs(
+        &outputs,
         short.as_ref(),
         long.as_ref(),
         plan.as_ref(),

@@ -725,6 +725,7 @@ fn invalid_short_assembly_options_precede_read_resolution() {
     }
     check_preflight_error(args, &["--long", "SRR43", "--k", "24"], k_error);
     check_preflight_error(args, &["--k", "24", "--scratch-dir", "missing"], k_error);
+    check_preflight_error(args, &["--k", "24", "--report", "out"], k_error);
 }
 
 #[test]
@@ -733,6 +734,106 @@ fn invalid_long_assembly_options_precede_read_resolution() {
     let message = "minimum length and thread count must be positive";
     check_preflight_error(args, &["--threads", "0"], message);
     check_preflight_error(args, &["--min-len", "0"], message);
+    check_preflight_error(args, &["--min-len", "0", "--report", "out"], message);
+}
+
+#[test]
+fn invalid_short_assembly_outputs_precede_read_resolution() {
+    let args = &["assemble", "-i", "ERR42", "--read-source", "ena"];
+    check_preflight_error(
+        args,
+        &["--report", "./out"],
+        "report path ./out aliases output out",
+    );
+    check_preflight_error_with_output(args, &[], "scratch", "output path scratch is a directory");
+    for flag in [
+        "--representatives",
+        "--quant-out",
+        "--gfa",
+        "--component-confidence",
+        "--filtered",
+    ] {
+        check_preflight_error(args, &[flag, "out"], "aliases output out");
+    }
+    for flag in ["--representative-map", "--representative-quant"] {
+        check_preflight_error(
+            args,
+            &["--representatives", "groups.tsv", flag, "./groups.tsv"],
+            "aliases representatives groups.tsv",
+        );
+    }
+    check_preflight_error(
+        args,
+        &[
+            "--quant-out",
+            "groups.tsv",
+            "--bootstraps",
+            "1",
+            "--bootstrap-out",
+            "./groups.tsv",
+        ],
+        "bootstrap-out path ./groups.tsv aliases quant-out groups.tsv",
+    );
+}
+
+#[test]
+fn invalid_long_assembly_outputs_precede_read_resolution() {
+    let long = &["assemble", "--long", "SRR12"];
+    check_preflight_error(
+        long,
+        &["--report", "out"],
+        "report path out aliases output out",
+    );
+    check_preflight_error(
+        long,
+        &["--long-evidence", "scratch"],
+        "long-evidence path scratch is a directory",
+    );
+    let hybrid = &[
+        "assemble",
+        "-i",
+        "ERR42",
+        "--read-source",
+        "ena",
+        "--long",
+        "SRR12",
+    ];
+    for flag in ["--long-resolved", "--long-combined"] {
+        check_preflight_error(
+            hybrid,
+            &["--long-evidence", "groups.tsv", flag, "./groups.tsv"],
+            "aliases long-evidence groups.tsv",
+        );
+    }
+}
+
+#[test]
+fn invalid_annotation_and_completeness_outputs_precede_read_resolution() {
+    let args = &[
+        "assemble",
+        "-i",
+        "ERR42",
+        "--read-source",
+        "ena",
+        "--no-auto-download-db",
+    ];
+    check_preflight_error(
+        args,
+        &["--annotation-out", "./out"],
+        "annotation-out path ./out aliases output out",
+    );
+    check_preflight_error(
+        args,
+        &[
+            "--lineage",
+            "scratch",
+            "--completeness-out",
+            "groups.tsv",
+            "--marker-out",
+            "./groups.tsv",
+        ],
+        "marker-out path ./groups.tsv aliases completeness-out groups.tsv",
+    );
 }
 
 #[test]
@@ -1688,8 +1789,28 @@ mod sra {
             .arg(dir.join("ERR42"))
             .output()
             .unwrap());
-        // Conflicting outputs stop assembly after resolution, before opening the FIFO.
         check_local_failure(dir, &["--report", "out"], "aliases output");
+        // This conflict requires read resolution but still stops before opening the FIFO.
+        check_local_failure(
+            dir,
+            &["--annotation-out", "hits.tsv", "--swissprot-fasta", "out"],
+            "output path out aliases Swiss-Prot FASTA out",
+        );
+    }
+
+    #[test]
+    fn special_assembly_outputs_precede_read_resolution() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        ok(Command::new("mkfifo")
+            .arg(dir.join("pipe"))
+            .output()
+            .unwrap());
+        check_local_failure(
+            dir,
+            &["--report", "pipe"],
+            "report path pipe is not a regular file",
+        );
     }
 
     fn check_local_failure(dir: &Path, flags: &[&str], expected: &str) {
