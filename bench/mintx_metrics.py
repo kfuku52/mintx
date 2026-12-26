@@ -7,6 +7,18 @@ from collections.abc import Iterable
 from pathlib import Path
 
 
+def expand_pattern(pattern: str, seed: str) -> Path:
+    try:
+        expanded = pattern.format(seed=seed)
+    except KeyError as exc:
+        raise SystemExit(f"unknown format key in pattern: {exc}") from exc
+    except (AttributeError, IndexError, TypeError, ValueError) as exc:
+        raise SystemExit(
+            f"invalid pattern {pattern!r}. Use {{seed}} for the seed string and double literal braces."
+        ) from exc
+    return Path(expanded)
+
+
 def output_conflict(out: Path | None, inputs: Iterable[Path]) -> str | None:
     if out is None:
         return None

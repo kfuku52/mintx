@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_metric_tsv
+    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv
 else:
-    from mintx_metrics import output_conflict, read_metric_tsv
+    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -1303,13 +1303,6 @@ def format_key_list(keys: list[tuple[str, ...]]) -> str:
     if not keys:
         return "none"
     return ",".join("(" + ",".join(key) + ")" for key in keys[:5])
-
-
-def expand_pattern(pattern: str, seed: str) -> Path:
-    try:
-        return Path(pattern.format(seed=seed))
-    except KeyError as exc:
-        raise SystemExit(f"unknown format key in pattern: {exc}") from exc
 
 
 def run_output_dir(root: Path, variant: str) -> Path:

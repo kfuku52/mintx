@@ -48,6 +48,45 @@ class CompareMinTxRunsTest(unittest.TestCase):
         self.assertIn(str(source), result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_invalid_patterns_preserve_output(self) -> None:
+        for option, pattern in (
+            ("--base-pattern", "broken-{seed"),
+            ("--new-pattern", "run-{}"),
+            ("--base-pattern", "base-{seed:03d}"),
+            ("--new-pattern", "new-{seed.missing}"),
+            ("--base-pattern", "base-{seed[name]}"),
+        ):
+            with self.subTest(option=option, pattern=pattern), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                out = root / "comparison.tsv"
+                out.write_bytes(b"previous comparison\n")
+                result = self.invoke_cli(root, "--seed", "31", option, pattern, "--out", str(out))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(out.read_bytes(), b"previous comparison\n")
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("invalid pattern", result.stderr)
+                self.assertIn(pattern, result.stderr)
+                self.assertIn("{seed}", result.stderr)
+
+    def test_unknown_pattern_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.invoke_cli(Path(tmp), "--seed", "31", "--new-pattern", "new-{other}")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "unknown format key in pattern: 'other'\n")
+
+    def test_patterns_support_string_formatting_and_escaped_braces(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_report(root / "base-{031}", "phase_total_ms\t4\n")
+            write_report(root / "new-31", "phase_total_ms\t6\n")
+            _, total = self.run_cli(
+                root, "--seed", "31", "--phase-key", "phase_total_ms",
+                "--base-pattern", "base-{{{seed:0>3}}}", "--new-pattern", "new-{seed!s}",
+            )
+            self.assertEqual((total["base"], total["new"]), ("4", "6"))
+
     def test_out_rejects_reports_and_principal_files_on_either_side(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -12,9 +12,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_metric_tsv as read_report
+    from .mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report
 else:
-    from mintx_metrics import output_conflict, read_metric_tsv as read_report
+    from mintx_metrics import expand_pattern, output_conflict, read_metric_tsv as read_report
 
 
 DEFAULT_PRINCIPAL_FILES = [
@@ -301,13 +301,6 @@ def compare_runs(
         )
 
     return rows, has_mismatch
-
-
-def expand_pattern(pattern: str, seed: str) -> Path:
-    try:
-        return Path(pattern.format(seed=seed))
-    except KeyError as exc:
-        raise SystemExit(f"unknown format key in pattern: {exc}") from exc
 
 
 def run_output_dir(root: Path, variant: str) -> Path:

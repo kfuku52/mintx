@@ -42,6 +42,47 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
         self.assertIn(f"input file {source}", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_invalid_patterns_preserve_output(self) -> None:
+        for option, pattern in (
+            ("--new-pattern", "broken-{seed"),
+            ("--base-pattern", "run-{}"),
+            ("--base-pattern", "base-{seed:03d}"),
+            ("--new-pattern", "new-{seed.missing}"),
+            ("--new-pattern", "new-{seed[name]}"),
+        ):
+            with self.subTest(option=option, pattern=pattern), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                out = root / "delta.tsv"
+                out.write_bytes(b"previous summary\n")
+                result = self.invoke_run_cli(root, option, pattern, "--out", str(out))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(out.read_bytes(), b"previous summary\n")
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn("invalid pattern", result.stderr)
+                self.assertIn(pattern, result.stderr)
+                self.assertIn("{seed}", result.stderr)
+
+    def test_unknown_pattern_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.invoke_run_cli(Path(tmp), "--base-pattern", "base-{other}")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, "unknown format key in pattern: 'other'\n")
+
+    def test_patterns_support_string_formatting_and_escaped_braces(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_run(root / "base-001", recall="0.8", uncontained="2", preset="none")
+            write_run(root / "new-{1}", recall="0.9", uncontained="2", preset="none")
+            result = self.invoke_run_cli(
+                root, "--base-pattern", "base-{seed:0>3}", "--new-pattern", "new-{{{seed}}}",
+                "--eval-metric", "full_transcript_recall",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            metric = next(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
+            self.assertEqual((metric["base"], metric["new"]), ("0.8", "0.9"))
+
     def test_out_protects_eval_and_report_on_both_sides(self) -> None:
         for side in ("base", "new"):
             for name in ("mintx.eval.tsv", "mintx.report.tsv"):
