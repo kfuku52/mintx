@@ -15,9 +15,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 if __package__:
-    from .prepare_real_transcriptome import fetch_to_cache
+    from .prepare_real_transcriptome import fetch_to_cache, main
 else:
-    from prepare_real_transcriptome import fetch_to_cache
+    from prepare_real_transcriptome import fetch_to_cache, main
 
 
 SCRIPT = Path(__file__).with_name("prepare_real_transcriptome.py")
@@ -96,6 +96,163 @@ class FetchToCacheTest(unittest.TestCase):
         self.urlopen.assert_not_called()
         self.assertEqual(self.dest.readlink(), target)
         self.assertFalse(target.exists())
+
+
+class OutputSafetyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.fasta = self.root / "input.fa"
+        self.fasta.write_bytes(b">tx gene:g\nACGT\n")
+        self.outdir = self.root / "out"
+        self.outdir.mkdir()
+        self.transcripts = self.outdir / "real_transcripts.fa"
+        self.gene_map = self.outdir / "gene_map.tsv"
+        self.expression = self.outdir / "expression.tsv"
+        self.metadata = self.outdir / "metadata.json"
+        for path in (self.transcripts, self.gene_map, self.expression):
+            path.write_bytes(f"old {path.name}\n".encode())
+
+    def prepare(self, *args: str, transcript: Path | str | None = None) -> int:
+        argv = [
+            str(SCRIPT),
+            "--provider",
+            "ensembl",
+            "--species",
+            "human",
+            "--transcript-fasta",
+            str(transcript or self.fasta),
+            "--outdir",
+            str(self.outdir),
+            *args,
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            patch("urllib.request.urlopen", side_effect=AssertionError("unexpected download")),
+        ):
+            return main()
+
+    def file_bytes(self) -> dict[Path, bytes]:
+        return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+    def assert_refused(
+        self, output: Path, reason: str, *args: str, transcript: Path | str | None = None
+    ) -> None:
+        before = self.file_bytes()
+        with self.assertRaises(SystemExit) as error:
+            self.prepare(*args, transcript=transcript)
+        self.assertIn(str(output), str(error.exception))
+        self.assertIn(reason, str(error.exception))
+        self.assertEqual(self.file_bytes(), before)
+
+    def test_force_rejects_transcript_as_output(self) -> None:
+        self.transcripts.write_bytes(self.fasta.read_bytes())
+        self.assert_refused(self.transcripts, "same file", "--force", transcript=self.transcripts)
+
+    def test_force_rejects_metadata_hardlinked_to_transcript(self) -> None:
+        self.metadata.hardlink_to(self.fasta)
+        self.assert_refused(self.metadata, "same file", "--force")
+        self.assertTrue(self.metadata.samefile(self.fasta))
+
+    def test_force_rejects_annotation_alias_even_when_not_read(self) -> None:
+        annotation = self.root / "annotation.gtf"
+        annotation.symlink_to(self.gene_map)
+        self.assert_refused(self.gene_map, "same file", "--force", "--annotation", str(annotation))
+
+    def test_missing_annotation_cannot_be_created_as_output(self) -> None:
+        self.assert_refused(
+            self.metadata, "same file", "--force", "--annotation", str(self.metadata)
+        )
+
+    def test_force_rejects_expression_tsv_as_output(self) -> None:
+        self.expression.write_bytes(b"tx\t2\n")
+        self.assert_refused(
+            self.expression, "same file", "--force", "--expression-tsv", str(self.expression)
+        )
+
+    def test_force_rejects_metadata_hardlinked_to_expression_gct(self) -> None:
+        gct = self.root / "input.gct"
+        gct.write_bytes(b"Name\tDescription\tTissue\ntx\tg\t2\n")
+        self.metadata.hardlink_to(gct)
+        self.assert_refused(self.metadata, "same file", "--force", "--expression-gct", str(gct))
+
+    def test_force_rejects_cached_transcript_symlink_to_output(self) -> None:
+        cache = self.outdir / "source"
+        cache.mkdir()
+        self.metadata.write_bytes(self.fasta.read_bytes())
+        (cache / "cached.fa").symlink_to(self.metadata)
+        self.assert_refused(
+            self.metadata, "same file", "--force", transcript="https://example.invalid/cached.fa"
+        )
+
+    def test_force_rejects_output_hardlinked_to_cached_annotation(self) -> None:
+        cache = self.outdir / "source"
+        cache.mkdir()
+        (cache / "cached.gtf").hardlink_to(self.gene_map)
+        url = "https://example.invalid/cached.gtf"
+        self.assert_refused(self.gene_map, "same file", "--force", "--annotation", url)
+
+    def test_cache_miss_cannot_create_an_output_through_symlinked_cache_dir(self) -> None:
+        (self.outdir / "source").symlink_to(self.outdir, target_is_directory=True)
+        url = "https://example.invalid/metadata.json"
+        self.assert_refused(self.metadata, "same file", "--force", "--annotation", url)
+
+    def test_force_rejects_hardlinked_outputs(self) -> None:
+        self.metadata.hardlink_to(self.gene_map)
+        self.assert_refused(self.metadata, "same file", "--force")
+        self.assertTrue(self.metadata.samefile(self.gene_map))
+
+    def test_force_rejects_dangling_output_symlink(self) -> None:
+        target = self.root / "unrelated"
+        self.metadata.symlink_to(target)
+        self.assert_refused(self.metadata, "symlink", "--force")
+        self.assertEqual(self.metadata.readlink(), target)
+        self.assertFalse(target.exists())
+
+    def test_force_rejects_live_output_symlink(self) -> None:
+        target = self.root / "unrelated"
+        target.write_bytes(b"unrelated")
+        self.metadata.symlink_to(target)
+        self.assert_refused(self.metadata, "symlink", "--force")
+        self.assertEqual(self.metadata.readlink(), target)
+
+    def test_dangling_symlink_is_rejected_without_force(self) -> None:
+        target = self.root / "missing"
+        self.outdir = self.root / "empty"
+        self.outdir.mkdir()
+        link = self.outdir / "expression.tsv"
+        link.symlink_to(target)
+        self.assert_refused(link, "symlink")
+        self.assertEqual(link.readlink(), target)
+        self.assertFalse(target.exists())
+
+    def test_force_rejects_directory_before_any_writes(self) -> None:
+        self.metadata.mkdir()
+        self.assert_refused(self.metadata, "regular file", "--force")
+        self.assertTrue(self.metadata.is_dir())
+
+    def test_force_rejects_fifo_before_any_writes(self) -> None:
+        os.mkfifo(self.metadata)
+        # Keep a reader open so a regression cannot block the test on open("w").
+        self.addCleanup(os.close, os.open(self.metadata, os.O_RDONLY | os.O_NONBLOCK))
+        self.assert_refused(self.metadata, "regular file", "--force")
+        self.assertTrue(self.metadata.is_fifo())
+
+    def test_regular_outputs_require_force_and_are_replaced(self) -> None:
+        self.metadata.write_bytes(b"old metadata")
+        self.assert_refused(self.metadata, "pass --force")
+        self.assertEqual(self.prepare("--force"), 0)
+        self.assertEqual(self.fasta.read_bytes(), b">tx gene:g\nACGT\n")
+        self.assertEqual(
+            self.transcripts.read_bytes(),
+            b">tx gene_id=g gene_symbol=. transcript_biotype=.\nACGT\n",
+        )
+        self.assertEqual(
+            self.gene_map.read_bytes(), b"transcript_id\tgene_id\tcopy_group\ntx\tg\t.\n"
+        )
+        self.assertEqual(self.expression.read_bytes(), b"transcript_id\texpression_weight\ntx\t1\n")
+        self.assertEqual(json.loads(self.metadata.read_text())["records_written"], 1)
 
 
 class PrepareRealTranscriptomeTest(unittest.TestCase):

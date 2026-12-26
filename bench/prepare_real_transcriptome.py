@@ -22,6 +22,7 @@ import html.parser
 import json
 import re
 import shutil
+import stat
 import sys
 import urllib.parse
 import urllib.request
@@ -214,27 +215,57 @@ def resolve_inputs(args: argparse.Namespace) -> PreparedInputs:
     )
 
 
+def file_identity(path: Path, *, output: bool = False) -> tuple[int, int] | Path:
+    try:
+        info = path.lstat() if output else path.stat()
+    except FileNotFoundError:
+        # An annotation can be recorded without being opened, even if it is missing.
+        return path.resolve()
+    except OSError as exc:
+        raise SystemExit(f"cannot inspect {path}: {exc}") from exc
+
+    if output:
+        if stat.S_ISLNK(info.st_mode):
+            raise SystemExit(f"refusing to write output symlink: {path}")
+        if not stat.S_ISREG(info.st_mode):
+            raise SystemExit(f"output is not a regular file: {path}")
+    return info.st_dev, info.st_ino
+
+
+def validate_outputs(outputs: Iterable[Path], sources: Iterable[Path | None]) -> None:
+    used = {file_identity(path): f"input {path}" for path in sources if path is not None}
+    for path in outputs:
+        identity = file_identity(path, output=True)
+        if identity in used:
+            raise SystemExit(f"refusing to write output {path}: same file as {used[identity]}")
+        used[identity] = f"output {path}"
+
+
 def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
     outdir: Path = args.outdir
     outdir.mkdir(parents=True, exist_ok=True)
     source_dir = outdir / "source"
     source_dir.mkdir(exist_ok=True)
 
-    outputs = [
-        outdir / "real_transcripts.fa",
-        outdir / "gene_map.tsv",
-        outdir / "expression.tsv",
-        outdir / "metadata.json",
-    ]
+    transcript_output = outdir / "real_transcripts.fa"
+    gene_map_output = outdir / "gene_map.tsv"
+    expression_output = outdir / "expression.tsv"
+    metadata_output = outdir / "metadata.json"
+    outputs = [transcript_output, gene_map_output, expression_output, metadata_output]
     if not args.force:
         existing = [path for path in outputs if path.exists()]
         if existing:
             joined = ", ".join(str(path) for path in existing)
             raise SystemExit(f"refusing to overwrite existing output(s): {joined}; pass --force")
 
-    transcript_path = fetch_to_cache(inputs.transcript_source, source_dir)
+    transcript_path = fetch_to_cache(inputs.transcript_source, source_dir, outputs=outputs)
     annotation_path = (
-        fetch_to_cache(inputs.annotation_source, source_dir) if inputs.annotation_source else None
+        fetch_to_cache(inputs.annotation_source, source_dir, outputs=outputs)
+        if inputs.annotation_source
+        else None
+    )
+    validate_outputs(
+        outputs, [transcript_path, annotation_path, args.expression_tsv, args.expression_gct]
     )
 
     biotypes = parse_include_biotypes(args.include_biotype)
@@ -277,9 +308,9 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
         args.gene_expression_mode,
     )
 
-    write_real_transcripts(outdir / "real_transcripts.fa", records)
-    write_gene_map(outdir / "gene_map.tsv", records, args.copy_group_source)
-    write_expression(outdir / "expression.tsv", records, weights)
+    write_real_transcripts(transcript_output, records)
+    write_gene_map(gene_map_output, records, args.copy_group_source)
+    write_expression(expression_output, records, weights)
 
     metadata = {
         "prepared_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -296,9 +327,9 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
             "annotation": str(annotation_path) if annotation_path else None,
         },
         "outputs": {
-            "transcript_fasta": str(outdir / "real_transcripts.fa"),
-            "gene_map": str(outdir / "gene_map.tsv"),
-            "expression_tsv": str(outdir / "expression.tsv"),
+            "transcript_fasta": str(transcript_output),
+            "gene_map": str(gene_map_output),
+            "expression_tsv": str(expression_output),
         },
         "filters": {
             "include_biotype": sorted(biotypes),
@@ -321,7 +352,7 @@ def prepare_reference(args: argparse.Namespace, inputs: PreparedInputs) -> None:
         "records_with_gene_symbol": sum(1 for record in records if record.gene_symbol),
         "records_with_biotype": sum(1 for record in records if record.transcript_biotype),
     }
-    with (outdir / "metadata.json").open("w") as handle:
+    with metadata_output.open("w") as handle:
         json.dump(metadata, handle, indent=2, sort_keys=True)
         handle.write("\n")
 
@@ -401,7 +432,9 @@ def natural_sort_key(text: str) -> str:
     return re.sub(r"\d+", lambda m: f"{int(m.group()):012d}", text)
 
 
-def fetch_to_cache(source: str | None, cache_dir: Path) -> Path | None:
+def fetch_to_cache(
+    source: str | None, cache_dir: Path, *, outputs: Iterable[Path] = ()
+) -> Path | None:
     if source is None:
         return None
     parsed = urllib.parse.urlparse(source)
@@ -414,6 +447,8 @@ def fetch_to_cache(source: str | None, cache_dir: Path) -> Path | None:
             return dest
         if dest.exists() or dest.is_symlink():
             raise SystemExit(f"cache path is not a regular file: {dest}")
+        # A symlinked cache directory can redirect the download to a result path.
+        validate_outputs(outputs, [dest])
         print(f"downloading {source}", file=sys.stderr)
         with (
             staged_output(dest) as staged,
