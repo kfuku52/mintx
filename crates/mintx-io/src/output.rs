@@ -43,6 +43,8 @@ impl Output {
             Stream::Plain(writer) => writer.into_inner().map_err(|e| e.into_error())?,
             Stream::Gzip(writer) => writer.into_inner().map_err(|e| e.into_error())?.finish()?,
         };
+        // Direct callers can skip preflight, and the destination may have changed.
+        crate::paths::check_output("output", &self.path, &self.path)?;
         temp.persist(&self.path)
             .with_context(|| format!("publishing {}", self.path.display()))?;
         Ok(())
@@ -75,6 +77,50 @@ pub fn atomic(path: &Path, emit: impl FnOnce(&mut Output) -> Result<()>) -> Resu
 mod tests {
     use super::*;
     use std::fs;
+    #[cfg(unix)]
+    use std::process::Command;
+
+    #[cfg(unix)]
+    #[test]
+    fn finish_preserves_fifo_that_replaced_destination_during_write() -> Result<()> {
+        use std::os::unix::fs::FileTypeExt;
+
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("result.gz");
+        fs::write(&path, "previous")?;
+        let mut output = Output::new(&path)?;
+        output.write_all(b"replacement")?;
+        fs::remove_file(&path)?;
+        assert!(Command::new("mkfifo").arg(&path).status()?.success());
+
+        let err = output.finish().unwrap_err();
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        assert!(path.symlink_metadata()?.file_type().is_fifo());
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_checks_the_symlink_target_but_replaces_only_the_link() -> Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir()?;
+        let target = dir.path().join("target");
+        let link = dir.path().join("link");
+        symlink("target", &link)?;
+        assert!(Command::new("mkfifo").arg(&target).status()?.success());
+        assert!(atomic(&link, |_| Ok(())).is_err());
+        assert!(link.is_symlink());
+
+        fs::remove_file(&target)?;
+        fs::write(&target, b"previous")?;
+        atomic(&link, |out| Ok(out.write_all(b"new")?))?;
+        assert!(!link.is_symlink());
+        assert_eq!(fs::read(link)?, b"new");
+        assert_eq!(fs::read(target)?, b"previous");
+        Ok(())
+    }
 
     #[test]
     fn gzip_finish_error_preserves_destination_and_cleans_up() -> Result<()> {

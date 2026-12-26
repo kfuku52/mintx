@@ -10,8 +10,9 @@ pub fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-/// Inputs may be reused. Each output must have its own path, and an optional
-/// directory published as a single output must contain none of the other paths.
+/// Inputs may be reused. File outputs must have distinct paths and resolve to
+/// regular files if they exist. An optional directory published as a single
+/// output must contain none of the other paths.
 pub fn validate_paths(
     inputs: &[(&str, Option<&Path>)],
     outputs: &[(&str, Option<&Path>)],
@@ -23,9 +24,7 @@ pub fn validate_paths(
             let Some(path) = path else { continue };
             let resolved = resolve(path)?;
             if check {
-                if resolved.is_dir() {
-                    bail!("{label} path {} is a directory", path.display());
-                }
+                check_output(label, path, &resolved)?;
                 for (other_label, other, other_resolved) in &seen {
                     let same_inode = same_file(&resolved, other_resolved)?;
                     if same_inode || paths_overlap(&resolved, other_resolved)? {
@@ -62,6 +61,18 @@ pub fn validate_paths(
         }
     }
     Ok(())
+}
+
+pub(crate) fn check_output(label: &str, path: &Path, target: &Path) -> Result<()> {
+    match fs::metadata(target) {
+        Ok(meta) if meta.is_file() => Ok(()),
+        Ok(meta) if meta.is_dir() => bail!("{label} path {} is a directory", path.display()),
+        Ok(_) => bail!("{label} path {} is not a regular file", path.display()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => {
+            Err(e).with_context(|| format!("failed to inspect {label} path {}", path.display()))
+        }
+    }
 }
 
 fn resolve(path: &Path) -> Result<PathBuf> {

@@ -40,6 +40,45 @@ fn assembly_rejects_colliding_outputs_before_writing() {
 
 #[cfg(unix)]
 #[test]
+fn assembly_rejects_special_outputs_before_replacing_the_report() {
+    use std::os::unix::fs::{symlink, FileTypeExt};
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("input.fa"), b">r\nACGTACGTACGTACGT\n").unwrap();
+    fs::write(dir.join("report"), b"previous report").unwrap();
+    let pipe = dir.join("pipe");
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
+    symlink("pipe", dir.join("link")).unwrap();
+
+    // Assembly publishes the report before the primary FASTA.
+    for out in ["pipe", "new/../link"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "assemble", "-1", "input.fa", "-o", out, "--report", "report",
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{stderr}");
+        assert!(
+            stderr.contains(&format!("output path {out} is not a regular file")),
+            "{stderr}"
+        );
+        assert_eq!(fs::read(dir.join("report")).unwrap(), b"previous report");
+        assert!(pipe.symlink_metadata().unwrap().file_type().is_fifo());
+        assert!(dir.join("link").is_symlink());
+        assert!(!dir.join("new").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn missing_parent_does_not_hide_a_directory_symlink() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
