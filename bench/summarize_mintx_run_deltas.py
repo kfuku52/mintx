@@ -1291,10 +1291,14 @@ def format_summary_filter_group(group_filter: dict[str, str]) -> str:
 def summary_filter_group_hint(group_filter: dict[str, str]) -> str:
     if not group_filter:
         return "matches_all_summary_rows"
-    return " ".join(
-        f"--summary-filter {key}={value}"
-        for key, value in sorted(group_filter.items())
-    )
+    argv = []
+    for key, value in sorted(group_filter.items()):
+        item = f"{key}={value}"
+        if key.startswith("-"):
+            argv.append(f"--summary-filter={item}")
+        else:
+            argv.extend(("--summary-filter", item))
+    return shlex.join(argv)
 
 
 def summary_filter_group_note(group: SummaryFilterGroup) -> str:

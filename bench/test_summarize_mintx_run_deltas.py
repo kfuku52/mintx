@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -543,6 +544,57 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
             self.assertEqual(audits, sorted(f"tag={tag}" for tag in labels))
             pairs = [r["seed"] for r in rows if r["row_type"] == "summary_metric" and r["metric"] == "count"]
             self.assertEqual(pairs, ["id=1", "id=2"])
+
+    def test_summary_filter_group_audit_hints_replay_as_literal_arguments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tag = "O'Brien; \"West\"\\path"
+            write_summary_tsv(root / "panel.tsv", [
+                {"id": "1", "kind": "A", "tag": tag, "-x": "no"},
+                {"id": "2", "kind": "B", "tag": tag, "-x": "yes"},
+                {"id": "3", "kind": "A", "tag": "other", "-x": "no"},
+            ])
+            write_summary_tsv(root / "groups.tsv", [
+                {"group": f"tag={tag},kind=A", "recommended": "true"},
+                {"group": "-x=yes", "recommended": "true"},
+                {"group": "all", "recommended": "true"},
+            ])
+
+            def select(*filters: str) -> list[dict[str, str]]:
+                result = self.invoke_cli(
+                    root, "--base-summary", "panel.tsv", "--new-summary", "panel.tsv",
+                    "--summary-key", "id", "--summary-metric", "id", *filters,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return list(csv.DictReader(io.StringIO(result.stdout), delimiter="\t"))
+
+            rows = select("--summary-filter-groups", "groups.tsv")
+            hints = {}
+            for row in rows:
+                if row["row_type"] == "summary_filter_group":
+                    hint, *metadata = row["note"].rsplit(";", 4)
+                    self.assertEqual(metadata, [
+                        "candidate_delta_gates=0", "required_eval_sum_deltas=0",
+                        "required_report_sums=0", "required_summary_sum_deltas=0",
+                    ])
+                    hints[row["seed"]] = hint
+            self.assertEqual(hints["all"], "matches_all_summary_rows")
+            for group, expected, seed in (
+                (
+                    f"kind=A,tag={tag}",
+                    ["--summary-filter", "kind=A", "--summary-filter", f"tag={tag}"],
+                    "id=1",
+                ),
+                ("-x=yes", ["--summary-filter=-x=yes"], "id=2"),
+            ):
+                with self.subTest(group=group):
+                    argv = shlex.split(hints[group])
+                    self.assertEqual(argv, expected)
+                    pairs = [
+                        r["seed"] for r in select(*argv)
+                        if r["row_type"] == "summary_metric" and r["metric"] == "id"
+                    ]
+                    self.assertEqual(pairs, [seed])
 
     def test_group_hints_must_match_the_options_and_label_in_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
