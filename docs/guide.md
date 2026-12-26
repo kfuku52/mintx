@@ -79,6 +79,8 @@ Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzi
 
 Choose a new path or an existing regular file for each file output. Before writing results, MinTx checks the resolved paths and rejects directories, named pipes (FIFOs), sockets and device files. If the destination is a symbolic link to a regular file, MinTx replaces the link and leaves its target unchanged. You can still use pipes and standard input (`-`) for commands that support streamed reads.
 
+MinTx creates missing parent directories. Even in `part/../result`, `part` must be usable as a directory. It cannot be a file, a dangling symbolic link or another file output.
+
 Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside that run’s cache or prefetch directory to protect the reads and their metadata. For local read files, you can save results alongside the reads.
 
 | Assembly option | Output |

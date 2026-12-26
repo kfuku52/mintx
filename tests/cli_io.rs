@@ -79,6 +79,99 @@ fn assembly_checks_directory_syntax_before_replacing_the_report() {
     assert_ne!(fs::read(&report).unwrap(), b"previous report");
 }
 
+fn assemble_with_report(dir: &std::path::Path, out: &str, report: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .args(["assemble", "-i", "input", "-o", out, "--report", report])
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn assembly_checks_parents_before_replacing_the_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("input"), b">r\nACGTACGTACGTACGT\n").unwrap();
+    fs::write(dir.join("keep"), b"keep me").unwrap();
+    fs::write(dir.join("report"), b"previous report").unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("keep", dir.join("link")).unwrap();
+        std::os::unix::fs::symlink("absent", dir.join("dangling")).unwrap();
+    }
+    for out in [
+        "part/../keep/../result",
+        "part/../part",
+        #[cfg(unix)]
+        "part/../link/../result",
+        #[cfg(unix)]
+        "part/../dangling/../result",
+        #[cfg(unix)]
+        "dangling/result",
+    ] {
+        let result = assemble_with_report(dir, out, "report");
+        assert!(!result.status.success(), "{out}");
+        assert_eq!(
+            fs::read(dir.join("report")).unwrap(),
+            b"previous report",
+            "{out}"
+        );
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"keep me", "{out}");
+        assert!(!dir.join("part").exists(), "{out}");
+        assert!(!dir.join("result").exists(), "{out}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(out) && stderr.contains("directory"),
+            "{stderr}"
+        );
+    }
+    #[cfg(unix)]
+    {
+        assert!(dir.join("link").is_symlink());
+        assert!(dir.join("dangling").is_symlink());
+        let result = assemble_with_report(dir, "part/../link", "report");
+        assert!(result.status.success(), "{result:?}");
+        assert!(dir.join("link").is_file());
+        assert!(!dir.join("link").is_symlink());
+        assert_eq!(fs::read(dir.join("keep")).unwrap(), b"keep me");
+    }
+}
+
+#[test]
+fn assembly_rejects_file_outputs_needed_as_directories_in_either_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("input"), b">r\nACGTACGTACGTACGT\n").unwrap();
+    for (file, nested) in [
+        ("part", "part/../result"),
+        ("part", "part/sub/../../result"),
+        ("part/sub", "part/sub/../../result"),
+    ] {
+        for (out, report) in [(file, nested), (nested, file)] {
+            let result = assemble_with_report(dir, out, report);
+            assert!(!result.status.success(), "{out} {report}");
+            assert!(!dir.join("part").exists(), "{out} {report}");
+            assert!(!dir.join("result").exists(), "{out} {report}");
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                stderr.contains(&format!("output path {out} overlaps report {report}"))
+                    || stderr.contains(&format!("report path {report} overlaps output {out}")),
+                "{stderr}"
+            );
+        }
+    }
+
+    let result = assemble_with_report(dir, "part/report", "part/a/../result");
+    assert!(result.status.success(), "{result:?}");
+    assert!(dir.join("part/report").is_file());
+    assert!(dir.join("part/result").is_file());
+
+    let result = assemble_with_report(dir, "shared/child", "shared/../result");
+    assert!(result.status.success(), "{result:?}");
+    assert!(dir.join("shared/child").is_file());
+    assert!(dir.join("result").is_file());
+}
+
 #[cfg(unix)]
 #[test]
 fn assembly_rejects_special_outputs_before_replacing_the_report() {
