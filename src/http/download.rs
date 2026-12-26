@@ -9,7 +9,7 @@ use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -29,8 +29,12 @@ fn source_key(url: &str) -> String {
 }
 
 pub fn digest(path: &Path) -> Result<String> {
+    md5_digest(&mut File::open(path)?)
+}
+
+fn md5_digest(file: &mut File) -> Result<String> {
     let mut md5 = md5::Context::new();
-    io::copy(&mut File::open(path)?, &mut md5)?;
+    io::copy(file, &mut md5)?;
     Ok(format!("{:x}", md5.finalize()))
 }
 
@@ -42,6 +46,10 @@ pub struct Download<'a> {
 }
 
 pub fn regular_size(path: &Path) -> Result<Option<u64>> {
+    Ok(regular_metadata(path)?.map(|meta| meta.len()))
+}
+
+fn regular_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     let meta = match path.symlink_metadata() {
         Ok(m) => m,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -57,7 +65,7 @@ pub fn regular_size(path: &Path) -> Result<Option<u64>> {
         use std::os::unix::fs::MetadataExt;
         ensure!(meta.nlink() == 1, "linked cache file: {}", path.display());
     }
-    Ok(Some(meta.len()))
+    Ok(Some(meta))
 }
 
 #[derive(Clone, Default)]
@@ -180,6 +188,26 @@ impl Partial {
         self.prefix.total.is_some() && (self.digest_known || self.prefix.tag.is_some())
     }
 
+    fn check_complete(&self, path: &Path, expected: Option<u64>) -> Result<()> {
+        let len = self.prefix.offset;
+        let written = self.file.metadata()?;
+        let current = regular_metadata(path)?.context("partial size changed during download")?;
+        ensure!(
+            expected.is_none_or(|size| size == len) && written.len() == len && current.len() == len,
+            "partial size changed during download"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            ensure!(
+                written.dev() == current.dev() && written.ino() == current.ino(),
+                "partial file replaced during download: {}",
+                path.display()
+            );
+        }
+        Ok(())
+    }
+
     fn forget(&self) -> Result<()> {
         if regular_size(&self.marker)?.is_some() {
             fs::remove_file(&self.marker)?;
@@ -206,7 +234,11 @@ impl Partial {
         tmp.write_all(&checksum)?;
         tmp.write_all(&fields)?;
         tmp.as_file().sync_all()?;
-        tmp.persist(&self.marker)?;
+        if regular_size(&self.marker)?.is_some() {
+            tmp.persist(&self.marker)?;
+        } else {
+            tmp.persist_noclobber(&self.marker)?;
+        }
         Ok(())
     }
 }
@@ -395,18 +427,18 @@ impl Download<'_> {
             }
             match outcome {
                 Outcome::Complete => {
-                    ensure!(
-                        self.size
-                            .is_none_or(|expected| expected == part.prefix.offset)
-                            && regular_size(path)? == Some(part.prefix.offset),
-                        "partial size changed during download"
-                    );
                     let valid = match self.md5 {
-                        Some(expected) => digest(path)?.eq_ignore_ascii_case(expected),
+                        Some(expected) => {
+                            part.check_complete(path, self.size)?;
+                            part.file.rewind()?;
+                            md5_digest(&mut part.file)?.eq_ignore_ascii_case(expected)
+                        }
                         None => true,
                     };
                     if valid {
                         part.file.sync_all()?;
+                        // The directory entry can change while hashing or syncing the open file.
+                        part.check_complete(path, self.size)?;
                         part.forget()?;
                         return Ok(format!("{:x}", part.prefix.hash.finalize()));
                     }
@@ -970,6 +1002,96 @@ mod tests {
             }
             assert_eq!(fs::metadata(&path)?.len(), 0);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn completed_partial_returns_the_digest_of_the_received_bytes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db.part");
+        let bytes = b"\x00\xff\x80\x01";
+        let spec = Download {
+            name: "db",
+            urls: &["source".into()],
+            size: None,
+            md5: None,
+        };
+        let hash = spec.fetch_with(
+            &path,
+            |_, range, _| {
+                assert!(range.is_none());
+                reply(None, &bytes[..])
+            },
+            |_| panic!("unexpected retry"),
+        )?;
+        assert_eq!(fs::read(path)?, bytes);
+        assert_eq!(hash, format!("{:x}", Sha256::digest(bytes)));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn completed_partial_rejects_a_same_length_replacement() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db.part");
+        let moved = dir.path().join("moved");
+        let bytes = b"\x00\xff\x80\x01";
+        let replacement = b"\xfe\x00\x01\x02";
+        let spec = Download {
+            name: "db",
+            urls: &["source".into()],
+            size: None,
+            md5: None,
+        };
+        let result = spec.fetch_with(
+            &path,
+            |_, range, _| {
+                assert!(range.is_none());
+                fs::rename(&path, &moved)?;
+                fs::write(&path, replacement)?;
+                reply(None, &bytes[..])
+            },
+            |_| panic!("unexpected retry"),
+        );
+        assert_eq!(fs::read(moved)?, bytes);
+        assert_eq!(fs::read(&path)?, replacement);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!("partial file replaced during download: {}", path.display())
+        );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_partial_rejects_a_late_checkpoint_link() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.part");
+        let marker = path.with_extension("part.resume");
+        let target = dir.path().join("protected");
+        fs::write(&target, b"keep")?;
+        let spec = Download {
+            urls: &["source".into()],
+            ..reads(6)
+        };
+        let result = spec.fetch_with(
+            &path,
+            |_, range, _| {
+                if range.is_some() {
+                    return Err(ureq::Error::StatusCode(403).into());
+                }
+                std::os::unix::fs::symlink(&target, &marker)?;
+                reply(None, &b"\x00\xff\x80"[..])
+            },
+            |_| {},
+        );
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            format!("not a regular cache file: {}", marker.display())
+        );
+        assert_eq!(fs::read_link(marker)?, target);
+        assert_eq!(fs::read(target)?, b"keep");
+        assert_eq!(fs::read(path)?, b"\x00\xff\x80");
         Ok(())
     }
 
