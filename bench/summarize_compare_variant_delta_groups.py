@@ -8,9 +8,9 @@ import math
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_lf_tsv
+    from .mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 else:
-    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_lf_tsv
+    from mintx_metrics import output_conflict, read_wide_tsv, summary_filter_hint, write_report_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -637,13 +637,15 @@ def format_number(value: float) -> str:
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if (path.exists() or path.is_symlink()) and not path.is_file():
+        # A missing directory before ".." can hide a dangling output symlink.
+        # Resolve only the parent so the final link remains visible before mkdir.
+        entry = path.parent.resolve() / path.name if ".." in path.parts else path
+        if (entry.exists() or entry.is_symlink()) and not entry.is_file():
             raise SystemExit(f"--out {path}: not a regular file")
-        with path.open("w", encoding="utf-8", newline="") as handle:
-            write_lf_tsv(handle, FIELDNAMES, rows)
-    except OSError as exc:
-        raise SystemExit(f"--out {path}: {exc.strerror or exc}") from exc
+    except (OSError, RuntimeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        raise SystemExit(f"--out {path}: {reason}") from exc
+    write_report_tsv(path, FIELDNAMES, rows, lf_records=True)
 
 
 if __name__ == "__main__":

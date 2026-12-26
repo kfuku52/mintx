@@ -206,14 +206,21 @@ def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str,
     writer.writerows(rows)
 
 
-def write_report_tsv(path: Path, fieldnames: list[str], rows: Iterable[dict[str, str]]) -> None:
+def write_report_tsv(
+    path: Path,
+    fieldnames: list[str],
+    rows: Iterable[dict[str, str]],
+    *,
+    lf_records: bool = False,
+) -> None:
     """Render before opening the destination. The final in-place copy is not atomic."""
     try:
         check_output_path("--out", path)
         with tempfile.SpooledTemporaryFile(
             mode="w+", encoding="utf-8", newline="", max_size=1024 * 1024
         ) as report:
-            writer = csv.DictWriter(report, delimiter="\t", fieldnames=fieldnames)
+            stream = _LFRecordWriter(report) if lf_records else report
+            writer = csv.DictWriter(stream, delimiter="\t", fieldnames=fieldnames)
             writer.writeheader()
             for row in rows:
                 try:
