@@ -2277,6 +2277,138 @@ mod sra {
     }
 
     #[test]
+    fn ena_publication_rejects_new_plain_files() {
+        check_pending_files(None, r#"printf edited > "$path""#, Some("edited"));
+    }
+
+    #[test]
+    fn ena_publication_rejects_edits_to_stale_files() {
+        let edit = r#"
+            printf edited > "$path"
+            /usr/bin/touch -m -t 200001010000 "$path"
+        "#;
+        check_pending_files(Some("broken"), edit, Some("edited"));
+    }
+
+    #[test]
+    fn ena_publication_rejects_replaced_stale_files() {
+        let replace = r#"
+            printf edited > replacement
+            /usr/bin/touch -m -r "$path" replacement
+            /bin/mv replacement "$path"
+        "#;
+        check_pending_files(Some("broken"), replace, Some("edited"));
+    }
+
+    #[test]
+    fn ena_publication_rejects_deleted_stale_files() {
+        check_pending_files(Some("broken"), r#"/bin/rm "$path""#, None);
+    }
+
+    const ENA_PAIR: [&str; 2] = ["DRR016127_1.fastq.gz", "DRR016127_2.fastq.gz"];
+    const ENA_RUN_DIR: &str = "mintx/sra/ena/DRR016127";
+
+    fn placeholder_pair() -> tempfile::TempDir {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir.join(ENA_RUN_DIR))
+            .unwrap();
+        let [first, second] = ENA_PAIR;
+        fs::write(dir.join(first), "first!").unwrap();
+        fs::write(dir.join(second), "second").unwrap();
+        let root = "ftp.sra.ebi.ac.uk/vol1/fastq/DRR016/DRR016127";
+        let report = serde_json::json!([{
+            "run_accession": "DRR016127", "library_layout": "PAIRED",
+            "fastq_ftp": format!("{root}/{first};{root}/{second}"),
+            "fastq_md5": format!("{:x};{:x}", md5::compute("first!"), md5::compute("second")),
+            "fastq_bytes": "6;6"
+        }]);
+        fs::write(dir.join("report.json"), report.to_string()).unwrap();
+        tmp
+    }
+
+    fn check_pending_files(before: Option<&str>, change: &str, after: Option<&str>) {
+        let [first, second] = ENA_PAIR;
+        let marker = "filereport.json";
+        for (request, target) in [
+            (first, first),
+            (first, second),
+            (first, marker),
+            (second, second),
+            (second, marker),
+        ] {
+            let tmp = placeholder_pair();
+            let dir = tmp.path();
+            let run_dir = dir.join(ENA_RUN_DIR);
+            if let Some(old) = before {
+                for name in [first, second, marker] {
+                    fs::write(run_dir.join(name), old).unwrap();
+                }
+            }
+            let script = format!(
+                r#"
+                case "$*" in
+                  */{request})
+                    path={ENA_RUN_DIR}/{target}
+                    {change} ;;
+                esac
+                {ENA_CURL}"#
+            );
+            tool(dir, "curl", &script);
+            let out = assemble(dir, "DRR016127", &["--read-source", "ena"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            let expected = format!("cached file changed: {}", run_dir.join(target).display());
+            assert!(!out.status.success() && err.contains(&expected), "{err}");
+            let requests = fs::read_to_string(dir.join("requests")).unwrap();
+            assert!(requests.lines().last().unwrap().ends_with(request));
+            for name in [first, second, marker] {
+                let contents = if name == target {
+                    after
+                } else if name == first && request == second {
+                    Some("first!")
+                } else {
+                    before
+                };
+                let path = run_dir.join(name);
+                match contents {
+                    Some(bytes) => assert_eq!(fs::read_to_string(path).unwrap(), bytes),
+                    None => assert!(!path.try_exists().unwrap()),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ena_publication_repairs_stale_files_then_only_the_marker() {
+        let tmp = placeholder_pair();
+        let dir = tmp.path();
+        tool(dir, "curl", ENA_CURL);
+        let cache = dir.join(ENA_RUN_DIR);
+        for name in ENA_PAIR {
+            fs::write(cache.join(name), "broken").unwrap();
+        }
+        let marker = cache.join("filereport.json");
+        let report = fs::read(dir.join("report.json")).unwrap();
+        for attempt in 1..=2 {
+            fs::write(&marker, "broken").unwrap();
+            // The placeholder bytes are unreadable as gzip. Check installation directly.
+            let out = assemble(dir, "DRR016127", &["--read-source", "ena"]);
+            assert_eq!(fs::read(&marker).unwrap(), report, "{out:?}");
+            let requests = fs::read_to_string(dir.join("requests")).unwrap();
+            assert_eq!(requests.matches("filereport?").count(), attempt);
+            for name in ENA_PAIR {
+                same(dir, name, &format!("{ENA_RUN_DIR}/{name}"));
+                assert_eq!(requests.matches(name).count(), 1);
+            }
+        }
+    }
+
+    #[test]
     fn ena_publication_rejects_same_size_replacement() {
         let swap = r#"
             /usr/bin/touch -m -r "$first" replacement

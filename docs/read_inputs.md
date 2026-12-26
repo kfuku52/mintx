@@ -210,18 +210,21 @@ and transfer. A concurrent request for that lock fails with a diagnostic.
   HTTPS locations. It stores the verified archive as `DIR/RUN/RUN.sra` or
   `DIR/RUN/RUN.sralite`. A matching `.verified` file holds the size and MD5.
 
-Leave `.lock` and the run files in place while MinTx is running. Before
-installing each file and again before saving the verification record, MinTx
-rechecks the lock, read files and record. It rejects symlinks and special
-files. On Unix it also rejects hard links and a replaced lock.
+Leave `.lock` and the run files in place while MinTx is running. At the
+start of installation, MinTx records the presence and metadata of each
+destination, including the verification record. It rechecks the lock and
+all these paths before installing each file and before saving the record.
+If a file appears, disappears or changes unexpectedly, MinTx stops, even
+if it has yet to download that file. It can still replace unchanged stale files.
+MinTx rejects symlinks and special files. On Unix it also rejects hard
+links and a replaced lock.
 
-For each file already verified during installation, including a cache hit,
-MinTx compares the size and, where available, the modification time. On Unix
-it also compares the device, inode and status change time. These checks
-detect common same-size replacements and in-place writes without hashing
-the files again. Reading a file does not trigger a failure because MinTx
-ignores access time. Changes that preserve the checked metadata or occur
-after the last check can go undetected.
+MinTx compares size and, where available, modification time. On Unix it
+also compares device, inode and status change time. This catches common
+same-size edits and replacements without hashing files again. MinTx ignores
+access time, so reading a file is safe. Changes that preserve the checked
+metadata or occur after the last check, including just before a rename,
+can go undetected.
 
 If a check fails, wait for all users of the cache to finish, inspect the
 reported path and correct it before retrying.
