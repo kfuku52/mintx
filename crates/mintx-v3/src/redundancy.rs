@@ -1,5 +1,9 @@
 //! Look for a retained walk spelling the whole candidate in either orientation.
 //! A shared segment locates the comparison. It never establishes redundancy.
+#[cfg(test)]
+#[path = "prokaryote.rs"]
+mod prokaryote;
+
 use super::{Extender, Handle, Reason, Transcript, MAX_BRANCHES, STEP};
 use mintx_kmer::complement_base;
 use std::cmp::Reverse;

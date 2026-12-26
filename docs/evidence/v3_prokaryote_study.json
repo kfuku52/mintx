@@ -1,0 +1,749 @@
+{
+  "baseline_commit": "8caa3acb645383693e9000ba5ee1f82608b8a643",
+  "version": "0.7.0",
+  "options": [
+    "assemble",
+    "--threads",
+    "3",
+    "--organism",
+    "prokaryote",
+    "--high-depth",
+    "auto",
+    "--fragment-storage",
+    "auto",
+    "--genetic-code",
+    "11"
+  ],
+  "pairs": 5000000,
+  "threads": 3,
+  "seed": 20261221,
+  "driver_sha256": "1fdbeab361342f4b0c0b1932a4471beda378803f0864befabe94ff4604af7ab2",
+  "cargo_lock_sha256": "6cb87517ad6307fa9ed2de0e59a502b3fb232f50d77f8847a911e41735875270",
+  "lock_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+  "source_sha256": {
+    "base": "bee01994ae69c4c38812755e21c210615943ef9616911968d3d6713a71ca5fb3",
+    "candidate": "d165a5ef7156babb52f7e0b53ee668020ba0c954805b481c12394b101d536952"
+  },
+  "candidate_files": {
+    "crates/mintx-v3/src/prokaryote.rs": "bbc7db8e02dadb8f415033eca7b4356cff7676852c4d4adac56143a042c11d2b",
+    "crates/mintx-v3/src/redundancy.rs": "ea303613e3ee5f9bf9854fb0381bff21f787cfe4c2cd37718c543dd1f9627c87"
+  },
+  "binaries_sha256": {
+    "base": "aba8a9760ee0428d65b88f8f5f87de74b64607b4265970791b7daacc65fa565a",
+    "candidate": "6819e4232c11a8bcfbdab18994e3a431d59336adc000cffcf4f21bf8fc8fc3ff"
+  },
+  "tools": {
+    "scorer_sha256": "aba8a9760ee0428d65b88f8f5f87de74b64607b4265970791b7daacc65fa565a",
+    "minimap2_sha256": "9df4a140a04911e7c6767a7c199ff2d7303aa1e3dd4ff8ec4cce4df80f872a38",
+    "bacterial_index_sha256": "320750348646a29123d45b77a7e810f0d2297b285765f8b3720cc959b32a12f4"
+  },
+  "worker_sha256": "99cb0e5bc5be756f14776657fb9e9d944375b38d58a96655efacaaa7b04139a7",
+  "minimap2": "2.31-r1302",
+  "minimap2_threads": 2,
+  "minimap2_source_sha256": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
+  "estimator": "mintx-completeness-v2-estimate",
+  "lineage": {
+    "name": "bacteria_odb12",
+    "date": "2026-05-22",
+    "sha256": "8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6",
+    "n": 116
+  },
+  "genetic_code": 11,
+  "orthodb_version": "12.1",
+  "inputs": {
+    "SRR32251897": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000005845.2",
+      "references": {
+        "cds.bed": "9023702202deea0ae800aa0cf11b515d8c7150d5e1ee53abec0597f96118ad42",
+        "genomic.fna.gz": "a96d3cfa58c88d477013c768f90a11d2386d42a70d566abfb6d9013dcbd24255"
+      },
+      "raw_sha256": [
+        "305109654fe368a8ec5c081eeb3fa7ccf4d20df4b6835ac2bc33290bcf5cf880",
+        "f6679d10ce0de503677f59e555f80a9731db7e28effed86226fb944d427f1578"
+      ],
+      "mates_sha256": [
+        "18ffcf0142df56650635e99f16ce2e70018e9b023ef378decea6369dd5e5bd02",
+        "8d81e7e90fb87a6a4146ebcc37622dee59c408627300f40cd5b8ec434bdde19f"
+      ],
+      "eligible_sha256": "f34609f9d990b6a89d160f5283a6071d5f58869dfaf1e275d59f76af51de8f93",
+      "eligible": 4152,
+      "qc_receipt_sha256": "64c7f5a033d619653cbaba0fbe767f827670cb329b403c1bdb0351191abc27f8",
+      "command_sha256": "69479a915e1cc4d9f7b0f6a5617e22c87baf73e94afa043303fea518dbd40bbb",
+      "input_sha256": "e9db1cd8bf99dd6cf5342d8e01b9824efe89e371a102859731c08f913202d236",
+      "builds": {
+        "base": {
+          "outputs": {
+            "full.fa": "e0b91f9a41e96ef9c3ed42e7d369fda318c2ad8f6e919d80686e86ad5e6e1ad7",
+            "rep.fa": "bda8c9e0184b13b1773826a7925e8a1d9f42cfa5bfb4d1733db4524b0e38500e",
+            "map.tsv": "a1701b3ee2ba3836c4f1c8f25bdf292f14341f381b93f4f5a2ce152d471bc3c4",
+            "confidence.tsv": "8e7f3234d88fc909bc4c312452dfe15755cec2eef322c4196b6cb90007933e62",
+            "report.tsv": "beda1c340c6a4ae4a86015eb589fb069b7110e5840e9a8e0d850ee6b7c38be3b",
+            "filtered.fa": "04bf3536ddeab2f589c5e9afb15a991e38bd2ad04da4afa6d094e8b88df4c5fb",
+            "graph.gfa": "c8b826aea0580467a8e4a9bfa8195be700e094d896006a9b322703397ef742c3"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "6ca3d52e2032112cb0e7150299949e4b1d7c37bfe8e3741a99933e5b63999b8e",
+          "first": {
+            "seconds": 146.1327,
+            "cpu_seconds": 81.4221,
+            "load1": [
+              183.56,
+              145.73
+            ],
+            "rss_bytes": 1177403392,
+            "timing_ms": {
+              "build_ms": 66345,
+              "simplify_ms": 1509,
+              "compact_ms": 960,
+              "inference_ms": 76414,
+              "total_ms": 145440
+            }
+          },
+          "repeat": {
+            "seconds": 79.1331,
+            "cpu_seconds": 85.865,
+            "load1": [
+              62.58,
+              64.47
+            ],
+            "rss_bytes": 1209352192,
+            "timing_ms": {
+              "build_ms": 30666,
+              "simplify_ms": 877,
+              "compact_ms": 765,
+              "inference_ms": 46225,
+              "total_ms": 78832
+            }
+          }
+        },
+        "candidate": {
+          "outputs": {
+            "full.fa": "c3fbf7431f8389473b12e50dcbd78a85979e626f6a61608b97115cfbd76f3f96",
+            "rep.fa": "28a0a460586311e17e2cd71f3bb7c6717d5b465ecf3f379dceae6b2a7245df4b",
+            "map.tsv": "96fb87d2ad726f7c722173709844cf8c532b9a40219b69187df5c669c7ab5dc6",
+            "confidence.tsv": "9e84e67dafa14551aec247957f7d93bdf8ae99d2ec66503b821d8b96f3a1df39",
+            "report.tsv": "17ce39d80d8d787f74fb788030edb804d4dd5a1a2bb3b3ea51eb6b3a26eec889",
+            "filtered.fa": "e6fec6501d582a89ef5bf8a78b7dcaa096ef372c9ed733e60d3e0719057dd32e",
+            "graph.gfa": "438c9521394ec9d4ce049249db80f362c64d6d4e6d3205d19171d928bf541630"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "ec51361273faebd38d97a9fd8ffbd6df03a8a7cbfae95728f8371546d5cf7e8f",
+          "first": {
+            "seconds": 215.2778,
+            "cpu_seconds": 94.5313,
+            "load1": [
+              52.43,
+              71.0
+            ],
+            "rss_bytes": 1214922752,
+            "timing_ms": {
+              "build_ms": 116440,
+              "simplify_ms": 2425,
+              "compact_ms": 3287,
+              "inference_ms": 91720,
+              "total_ms": 214736
+            }
+          },
+          "repeat": {
+            "seconds": 71.8806,
+            "cpu_seconds": 87.082,
+            "load1": [
+              53.8,
+              55.14
+            ],
+            "rss_bytes": 1212432384,
+            "timing_ms": {
+              "build_ms": 25437,
+              "simplify_ms": 542,
+              "compact_ms": 527,
+              "inference_ms": 44154,
+              "total_ms": 71115
+            }
+          }
+        }
+      },
+      "removed": {
+        "contained": 4,
+        "incomplete": 3,
+        "multi": 4,
+        "sole": 0
+      },
+      "graph": {
+        "long_walks": 3861,
+        "all_segments_shared": 141,
+        "long_multi": 1498,
+        "shared_multi": 91
+      },
+      "comparisons": {
+        "full": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 7,
+          "added": 0,
+          "whole": 4,
+          "tiled": 3,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        },
+        "rep": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 5,
+          "added": 0,
+          "whole": 4,
+          "tiled": 1,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      },
+      "representative_losses": {}
+    },
+    "DRR191208": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009045.1",
+      "references": {
+        "cds.bed": "e1ab67e68ea4d9301c622e3f1eeea695da119eef5e68fa742bad83872ace86d2",
+        "genomic.fna.gz": "1a9e4f66533db783e9ecb6727355993a16a00ef36fa512dcac2de39eff1ae8c5"
+      },
+      "raw_sha256": [
+        "6e341ba07a667412442657e10953a13d3620c1340d5a84a0135d4760743da415",
+        "087a8d1e8301a845198c069933b21adc5e3308d86673b6d942c3c7b38987e95c"
+      ],
+      "mates_sha256": [
+        "931c67ab7989a85d99e97098e1fa26de9472ba5986069940708db2f73665bc50",
+        "79f7723ef02615266886e9b93168b401bacf389b2a1008843963c66407cdd0e2"
+      ],
+      "eligible_sha256": "fab985a6556232370b5c8ec891aea4f380522376f28f2ebf94f2a90a203af480",
+      "eligible": 3693,
+      "qc_receipt_sha256": "e36c3198ea78bdda7cfb8217ae7c23efbf905d30ca2359ccf2b0a0b0d42cc978",
+      "command_sha256": "168f90456f3d77fde6c61bd7779c22acd1022dcf5bb9c84a5f475003628bcb1f",
+      "input_sha256": "05df25f14719b01f3a280c9e480d68d1d4f07b91a6fdc9d065b7bd93fb5fa738",
+      "builds": {
+        "base": {
+          "outputs": {
+            "full.fa": "1dbe0797b0b4425a1c1addfb5968833fee5dded9001411aa7fd419e019b3a862",
+            "rep.fa": "c4cdcf7ae1b100e957c5bb8b23f48186bb8c8dd75ba5e6a2d86f0c2bf638c42b",
+            "map.tsv": "7e31717ec70e04fb87cbaa5ccd8bf144ae7ac6b03f6972ed2f76b8016a56bd7b",
+            "confidence.tsv": "4b6cf4d6807be2c70b0084a5b7d0acfa8889f66529e11b74c822ab0563daaa64",
+            "report.tsv": "cc13ce3f1f6642944064fa6b48105ffef25cfc21240ba24a2f2d9ed3abb8f547",
+            "filtered.fa": "b78f21adb474ccaba64b8bcb9f9747ee2b4f22f7fbcdb971b648bf4fdb86fc39",
+            "graph.gfa": "f55d952ea41f3513319a6d0959857530c1cd2d18f13386a1b7a13bb61dd7ede6"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "cb5d52ad0a6a04643e8dd002f4ce16502a7665042576e67ff54a09d77c55b038",
+          "first": {
+            "seconds": 150.7633,
+            "cpu_seconds": 82.7557,
+            "load1": [
+              155.51,
+              137.09
+            ],
+            "rss_bytes": 1601863680,
+            "timing_ms": {
+              "build_ms": 84406,
+              "simplify_ms": 33890,
+              "compact_ms": 4369,
+              "inference_ms": 25670,
+              "total_ms": 148476
+            }
+          },
+          "repeat": {
+            "seconds": 51.4322,
+            "cpu_seconds": 73.3286,
+            "load1": [
+              64.47,
+              48.27
+            ],
+            "rss_bytes": 1635713024,
+            "timing_ms": {
+              "build_ms": 32902,
+              "simplify_ms": 11460,
+              "compact_ms": 1183,
+              "inference_ms": 4811,
+              "total_ms": 50495
+            }
+          }
+        },
+        "candidate": {
+          "outputs": {
+            "full.fa": "1dbe0797b0b4425a1c1addfb5968833fee5dded9001411aa7fd419e019b3a862",
+            "rep.fa": "c4cdcf7ae1b100e957c5bb8b23f48186bb8c8dd75ba5e6a2d86f0c2bf638c42b",
+            "map.tsv": "7e31717ec70e04fb87cbaa5ccd8bf144ae7ac6b03f6972ed2f76b8016a56bd7b",
+            "confidence.tsv": "4b6cf4d6807be2c70b0084a5b7d0acfa8889f66529e11b74c822ab0563daaa64",
+            "report.tsv": "90628708a085afc6ab5b455e7fc6d1b4cfd37a51dd89a445cd1a18dcabc8324b",
+            "filtered.fa": "b78f21adb474ccaba64b8bcb9f9747ee2b4f22f7fbcdb971b648bf4fdb86fc39",
+            "graph.gfa": "f55d952ea41f3513319a6d0959857530c1cd2d18f13386a1b7a13bb61dd7ede6"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "62a2cb96e25985fb3247f35136fb289daaa5147457a0dfb6d5af8e18631c8290",
+          "first": {
+            "seconds": 119.5351,
+            "cpu_seconds": 77.6376,
+            "load1": [
+              68.84,
+              51.66
+            ],
+            "rss_bytes": 1577418752,
+            "timing_ms": {
+              "build_ms": 81660,
+              "simplify_ms": 21995,
+              "compact_ms": 2250,
+              "inference_ms": 12143,
+              "total_ms": 118220
+            }
+          },
+          "repeat": {
+            "seconds": 63.7021,
+            "cpu_seconds": 74.3457,
+            "load1": [
+              48.27,
+              39.42
+            ],
+            "rss_bytes": 1567735808,
+            "timing_ms": {
+              "build_ms": 39128,
+              "simplify_ms": 12711,
+              "compact_ms": 1285,
+              "inference_ms": 8895,
+              "total_ms": 62223
+            }
+          }
+        }
+      },
+      "removed": {
+        "contained": 0,
+        "incomplete": 0,
+        "multi": 0,
+        "sole": 0
+      },
+      "graph": {
+        "long_walks": 2914,
+        "all_segments_shared": 158,
+        "long_multi": 2069,
+        "shared_multi": 136
+      },
+      "comparisons": {
+        "full": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 0,
+          "added": 0,
+          "whole": 0,
+          "tiled": 0,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        },
+        "rep": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 0,
+          "added": 0,
+          "whole": 0,
+          "tiled": 0,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      },
+      "representative_losses": {}
+    },
+    "SRR14352896": {
+      "group": "bacterium",
+      "reference_comparison": "matched label",
+      "accession": "GCF_000009725.1",
+      "references": {
+        "cds.bed": "101918d5560f1d964abde6f2d554e0c4f2057606e393a044bbbbd171058cdbd6",
+        "genomic.fna.gz": "cfaccf8f61d32314e91d1c6258ecc266f3d458d6dae21c15d2c9b736a0502577"
+      },
+      "raw_sha256": [
+        "920e977df95e770c559ec4d9cbdc8e31955c3c76b2472a6eb04a00622bd4d90f",
+        "fb88f7b6a10e01ef744b46f8f4b8868fe33abcb278a01bd8f9c50d8280eb9966"
+      ],
+      "mates_sha256": [
+        "7cc387a55c7e60850bb2ed45158af42a65c30c285d07de5ebdc9bb485c7e5ad8",
+        "28b5bd91c69177b757db9b62c601f59e81cd66718000921e61520f8a6b2da667"
+      ],
+      "eligible_sha256": "1dbbfc0eef34642fa3961a77d8cb48c342eb5d2084c5d0575e8769a63dee5eb0",
+      "eligible": 2872,
+      "qc_receipt_sha256": "8ace2d6f3f8e0189be4cb6fe0b6919ecf00a6c768f786c4c3801396229c5bf17",
+      "command_sha256": "d63a19888a1d402a6491e3cc4f477ab29da776ca2c9198188a5c71465722a040",
+      "input_sha256": "c89bc6f576ed57f6483d32fb71d0d5f01e42aaf9ca80b3ba3206f95666ef2b0b",
+      "builds": {
+        "base": {
+          "outputs": {
+            "full.fa": "bd005231e24d6b2052e535ad45f2c88496f654e44dbb241d2df925c0a242d0e6",
+            "rep.fa": "e42aaa13ef3c0c223c703cd51a8c2f70ba522e2c1fe44b8af3f558d3b691493d",
+            "map.tsv": "116af21ee6fa249e6a1e8ed89cc0f766f79c5c2aa27288c0fbd8f3bd8acccfc4",
+            "confidence.tsv": "b164a870421c9a41745a175f4df7a1b3adf621a48066cb8b65640b5be82cb798",
+            "report.tsv": "d80c67c10cf8f122469e5c5ac3601b8127162083feb7451cf63dfc46c72e0bb3",
+            "filtered.fa": "e12dced0cd5b58dc7c5701a538f519b61724b4cae216e152536f2615e0e06199",
+            "graph.gfa": "6bb358245ceeba27dfb2a3addbd864839b43fbb686e92a6554ee8aa404b264a1"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "3fdfce5874594b940d0f3392c69b677426add104efa49bde0bd83a73fb939836",
+          "first": {
+            "seconds": 80.4253,
+            "cpu_seconds": 47.9751,
+            "load1": [
+              88.52,
+              66.92
+            ],
+            "rss_bytes": 807092224,
+            "timing_ms": {
+              "build_ms": 68315,
+              "simplify_ms": 1887,
+              "compact_ms": 823,
+              "inference_ms": 8898,
+              "total_ms": 80199
+            }
+          },
+          "repeat": {
+            "seconds": 37.2791,
+            "cpu_seconds": 44.0829,
+            "load1": [
+              39.37,
+              63.44
+            ],
+            "rss_bytes": 841154560,
+            "timing_ms": {
+              "build_ms": 31151,
+              "simplify_ms": 422,
+              "compact_ms": 1060,
+              "inference_ms": 4431,
+              "total_ms": 37119
+            }
+          }
+        },
+        "candidate": {
+          "outputs": {
+            "full.fa": "21bcd9b11e00c790f60d0c86ada490fdee2c0e5838ff60063605cc1c77fd94df",
+            "rep.fa": "f98c87fbf0dc4df2d11fcfdb96285388ef2f188758d59d56d6926b6dd3f18cfc",
+            "map.tsv": "33eb7d08e92fced94859aee72f543aeb5e72fd50f2688e52a180a125d6c2eb2f",
+            "confidence.tsv": "7a13e50248889d75ae0487555e56c8a5332ff6c7ce4f231c3cfea60609cb6d59",
+            "report.tsv": "2b5cd5c7a7a586e4b77d4817acb4778116b50a3791c87aaa5d00158cb7c31841",
+            "filtered.fa": "d8045da609df9c2b01aecb3faf83aa56e02d5d6d4351911d1503489be151e551",
+            "graph.gfa": "37916b7e59b37bcb384bfe6d83749f9cd05902e9e3ea754cb66aab6416ae9619"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "53258c16f20ce9cd70f6316b5d1d85302645a8ecdefcdf6ee6ea13b7e6edfd51",
+          "first": {
+            "seconds": 33.3923,
+            "cpu_seconds": 43.9125,
+            "load1": [
+              51.66,
+              60.51
+            ],
+            "rss_bytes": 843644928,
+            "timing_ms": {
+              "build_ms": 28606,
+              "simplify_ms": 339,
+              "compact_ms": 286,
+              "inference_ms": 3919,
+              "total_ms": 33214
+            }
+          },
+          "repeat": {
+            "seconds": 33.0613,
+            "cpu_seconds": 42.8578,
+            "load1": [
+              39.42,
+              41.06
+            ],
+            "rss_bytes": 843038720,
+            "timing_ms": {
+              "build_ms": 26345,
+              "simplify_ms": 315,
+              "compact_ms": 285,
+              "inference_ms": 5745,
+              "total_ms": 32765
+            }
+          }
+        }
+      },
+      "removed": {
+        "contained": 0,
+        "incomplete": 1,
+        "multi": 0,
+        "sole": 0
+      },
+      "graph": {
+        "long_walks": 2546,
+        "all_segments_shared": 67,
+        "long_multi": 644,
+        "shared_multi": 24
+      },
+      "comparisons": {
+        "full": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 1,
+          "added": 0,
+          "whole": 0,
+          "tiled": 1,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        },
+        "rep": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 0,
+          "added": 0,
+          "whole": 0,
+          "tiled": 0,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      },
+      "representative_losses": {}
+    },
+    "SRR24874357": {
+      "group": "bacterium",
+      "reference_comparison": "exploratory",
+      "accession": "GCF_000203835.1",
+      "references": {
+        "cds.bed": "5faee3a3792279c8b52a90221abc985a50a893c0fca356ba8295d703735d2c96",
+        "genomic.fna.gz": "a4fe6af87988f85040c3cda3695828b7bc6b306eada9f0177971c2a61540b97c"
+      },
+      "raw_sha256": [
+        "ca779baa53b511c42d15969526498effbae1ade6c203ced3e32c46e0574df85d",
+        "2e4c00f53dabef855f34a58135e9243c219c9ff4bd421429b37889990fa88ed2"
+      ],
+      "mates_sha256": [
+        "074f07cbdb462960cd2945178db39dfd1e2d15e3d142d1bd1d823cd3de4e92bd",
+        "92f8fbe40f1d900ba46bf53a606e841f9982b9b8b250ce7176a444a809bd8ec7"
+      ],
+      "eligible_sha256": "4b6f31482fe680151394bb46b77fa5a65a43cd4bcb1a831b83567e54e6b47fb5",
+      "eligible": 7091,
+      "qc_receipt_sha256": "edb6dd9922f829cd085c4d99e17b304fbb1e12d95f1a88ec037ce75351f37168",
+      "command_sha256": "e63ed6c5f36921f2645e3965710de776146357b4c287b809bba3d1c002f33eec",
+      "input_sha256": "00ab4976c7b45d80f8d179542c0490775e3c2bb7ea2769c58bc90090e2c5707d",
+      "builds": {
+        "base": {
+          "outputs": {
+            "full.fa": "319080790926f82f5ac9e4cdf5f2bfe7e52d644757640088ef63f17b5892fa34",
+            "rep.fa": "f6b8ff7a326b45eeef21a490762239aa8c6775fc98e801cb2bac91b765d6b6f6",
+            "map.tsv": "e3532d164d4c9e1e12dde8e176d33fe8f8454a94dd6e99c375388db4c6ba9aa9",
+            "confidence.tsv": "3f4186ba8fe09c22583d380f411893c5b20c6c20ee884ed9698656bc0b0c4bcd",
+            "report.tsv": "e54559f501d54d532e6d0c55147ad11a8d74e78d24f6e93dc2f428c8eca7a854",
+            "filtered.fa": "60e938f0481c8a5921f336825caeef7be8d8033e5dea8f933c1d5998b2ef5f7a",
+            "graph.gfa": "93f0713ff768752c0cd91c52394b40e1aa8fc5259786ebd5717ca5ac260d227d"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "4ebafadf514915687757192fc9d5644203ca8693fe89741c36ee362bb7ba1c7b",
+          "first": {
+            "seconds": 52.1822,
+            "cpu_seconds": 34.9588,
+            "load1": [
+              50.16,
+              43.39
+            ],
+            "rss_bytes": 670482432,
+            "timing_ms": {
+              "build_ms": 30723,
+              "simplify_ms": 1634,
+              "compact_ms": 1316,
+              "inference_ms": 16190,
+              "total_ms": 50822
+            }
+          },
+          "repeat": {
+            "seconds": 18.8111,
+            "cpu_seconds": 28.7147,
+            "load1": [
+              63.44,
+              49.76
+            ],
+            "rss_bytes": 670580736,
+            "timing_ms": {
+              "build_ms": 11233,
+              "simplify_ms": 764,
+              "compact_ms": 589,
+              "inference_ms": 4962,
+              "total_ms": 18112
+            }
+          }
+        },
+        "candidate": {
+          "outputs": {
+            "full.fa": "4abe489282d30b295c6a696050e3eafed83424068f51904a5d774870c5b37661",
+            "rep.fa": "350de24e3ed8c8d46a24a51fb6c1d99ecb2e2f6afe8b2d1a8737d2a02cc291d3",
+            "map.tsv": "f0e08bc89b2b7ba412e34e5883caa1201745fbb4e52fc00e006ca93cef6bb11b",
+            "confidence.tsv": "a09287e4f5808e5e3089825907746a67e1aec37d9bc2862c6fac0662d4618bb7",
+            "report.tsv": "fc6cbfd4efa8ef2e026bf49047087db7359471f8f8f359231e9f5e27e94c7f3e",
+            "filtered.fa": "b6442ec63223cbf4cb44fba117712b06c2832bdf3d791ac40ae737d77b6e3861",
+            "graph.gfa": "57496340ae53c9f9e9ab0da38406666cc73ab4bdc0f84ed4509226c61d74c120"
+          },
+          "storage": "disk",
+          "repeat_report_sha256": "d929eda634fe1547aad3fd7e08657a7a4a0d9e476d03fbc2c92400842a270998",
+          "first": {
+            "seconds": 26.6504,
+            "cpu_seconds": 34.9984,
+            "load1": [
+              60.51,
+              53.8
+            ],
+            "rss_bytes": 669990912,
+            "timing_ms": {
+              "build_ms": 15839,
+              "simplify_ms": 703,
+              "compact_ms": 578,
+              "inference_ms": 8805,
+              "total_ms": 26209
+            }
+          },
+          "repeat": {
+            "seconds": 23.0307,
+            "cpu_seconds": 31.01,
+            "load1": [
+              47.38,
+              41.11
+            ],
+            "rss_bytes": 670089216,
+            "timing_ms": {
+              "build_ms": 15090,
+              "simplify_ms": 967,
+              "compact_ms": 541,
+              "inference_ms": 5698,
+              "total_ms": 22568
+            }
+          }
+        }
+      },
+      "removed": {
+        "contained": 2,
+        "incomplete": 1,
+        "multi": 3,
+        "sole": 0
+      },
+      "graph": {
+        "long_walks": 7810,
+        "all_segments_shared": 440,
+        "long_multi": 6247,
+        "shared_multi": 418
+      },
+      "comparisons": {
+        "full": {
+          "recovered": {
+            "lost": [],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 3,
+          "added": 0,
+          "whole": 2,
+          "tiled": 1,
+          "uncovered": 0,
+          "removed_short": 0,
+          "added_short": 0
+        },
+        "rep": {
+          "recovered": {
+            "lost": [
+              "cds-WP_161270218.1"
+            ],
+            "gained": []
+          },
+          "small": {
+            "lost": [],
+            "gained": []
+          },
+          "marker_changes": {},
+          "removed": 1,
+          "added": 1,
+          "whole": 0,
+          "tiled": 0,
+          "uncovered": 1,
+          "removed_short": 0,
+          "added_short": 0
+        }
+      },
+      "representative_losses": {
+        "cds-WP_161270218.1": {
+          "bases": 3264,
+          "prior_representatives": [
+            "tx2084"
+          ],
+          "surviving_full_to_rep": {
+            "tx1017": "tx114",
+            "tx5872": "tx114",
+            "tx6069": "tx114"
+          }
+        }
+      }
+    }
+  },
+  "tsv_sha256": "b835b5a5b0dc137715eba47ec62d5a4a4c18c1a94be61a4bd90030682f462100",
+  "public_replay": {
+    "commit": "02bded409c88d8f3ef0ac430b7b2621d8487b31f",
+    "base_files_sha256": "61755018ff1363ca9d91e2945364649a8ed93ab19accf8661b4b256013bbc836",
+    "source_helper_sha256": "584d5ae9cf21535a2ce4e3b4765ea4f2aa4d7e1c59e50844b1abb243aecda995",
+    "changes": {
+      "docs/evidence/phase1_lock.json": {
+        "recorded_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+        "public_sha256": "dd5fb7fe02c9908d6addf1b25e0c1fd50e6f4ff3e72dcdd7aba01710b7773151"
+      },
+      "docs/evidence/v3_redundancy.json": {
+        "recorded_sha256": "10ebeba9e7b8a4558314e6235da8f15ebfb783b38d740c529f9b0c3c922442fb",
+        "public_sha256": "8fee4392778457a91ccb778aa58aaf495db64845c72d6f154d8bfb0a616066d2"
+      },
+      "bench/v3_prokaryote_study.py": {
+        "recorded_sha256": "1fdbeab361342f4b0c0b1932a4471beda378803f0864befabe94ff4604af7ab2",
+        "public_sha256": "581a91300f240d42975e95f5df6ef68a946913a68fc9fd96fddfef26d010fb79"
+      }
+    }
+  }
+}
