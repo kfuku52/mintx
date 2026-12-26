@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shlex
 import shutil
 import stat
 import tempfile
@@ -11,6 +12,13 @@ from collections.abc import Collection, Iterable, Iterator
 from contextlib import ExitStack
 from pathlib import Path
 from typing import TextIO
+
+
+def summary_filter_hint(group_by: list[str], key: tuple[str, ...]) -> str:
+    args = []
+    for column, value in zip(group_by, key):
+        args.extend(("--variant-delta-summary-filter", f"{column}={value}"))
+    return shlex.join(args)
 
 
 def expand_pattern(pattern: str, seed: str) -> Path:

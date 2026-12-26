@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import csv
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -89,6 +90,20 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
                     {"count": "true", "extra": "false"},
                 )
 
+    def test_summary_filters_round_trip(self) -> None:
+        tags = ["two words", "sample's", '"quoted"', "a\tb", r"a\b", "a\rb", "$tag", "*?[ab]"]
+        groups = self.summarize(
+            [{"tag": tag, "other key": "Y", "count": "1"} for tag in tags],
+            "--metric", "count", "--group-by", "tag", "--group-by", "other key",
+        )
+        option = "--variant-delta-summary-filter"
+        for tag, group in zip(sorted(tags), groups, strict=True):
+            with self.subTest(tag=tag):
+                self.assertEqual(group["group"], f"tag={tag},other key=Y")
+                expected = [option, f"tag={tag}", option, "other key=Y"]
+                self.assertEqual(shlex.split(group["summary_filters"]), expected)
+                self.assertEqual(group["summary_filters"], shlex.join(expected))
+
     def test_identical_display_labels_do_not_merge_group_gates(self) -> None:
         rows = [
             {"a": "X", "b": "Y,b=Z", "count": "0", "extra": "2"},
@@ -123,6 +138,7 @@ class SummarizeMintxReportSumGroupsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             [group] = read_tsv(out)
             self.assertEqual((group["rows"], group["numeric_rows"], group["sum"]), ("2", "1", "2"))
+            self.assertEqual(group["summary_filters"], "")
 
     def test_invalid_summaries_fail_before_writing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
