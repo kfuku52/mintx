@@ -38,6 +38,47 @@ fn assembly_rejects_colliding_outputs_before_writing() {
     }
 }
 
+#[test]
+fn assembly_checks_directory_syntax_before_replacing_the_report() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let report = dir.join("report");
+    fs::write(dir.join("input.fa"), b">r\nACGTACGTACGTACGT\n").unwrap();
+    fs::write(&report, b"previous report").unwrap();
+    let run = |out: &str| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .args([
+                "assemble", "-i", "input.fa", "--report", "report", "-o", out,
+            ])
+            .output()
+            .unwrap()
+    };
+    for out in [
+        "missing/",
+        "missing/.",
+        "missing/child/..",
+        #[cfg(windows)]
+        "missing\\",
+    ] {
+        let result = run(out);
+        assert!(!result.status.success(), "{result:?}");
+        assert_eq!(fs::read(&report).unwrap(), b"previous report", "{out}");
+        assert!(!dir.join("missing").exists(), "{out}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(&format!("output path {out} is a directory")),
+            "{stderr}"
+        );
+    }
+
+    let name = if cfg!(unix) { "out.fa." } else { "out.fa" };
+    let result = run(&format!("nested/./sub/../{name}"));
+    assert!(result.status.success(), "{result:?}");
+    assert!(dir.join("nested").join(name).is_file());
+    assert_ne!(fs::read(&report).unwrap(), b"previous report");
+}
+
 #[cfg(unix)]
 #[test]
 fn assembly_rejects_special_outputs_before_replacing_the_report() {

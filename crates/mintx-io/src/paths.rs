@@ -64,6 +64,15 @@ pub fn validate_paths(
 }
 
 pub(crate) fn check_output(label: &str, path: &Path, target: &Path) -> Result<()> {
+    // file_name() skips trailing separators and "/.". The original path
+    // must end with the filename even when the target doesn't exist yet.
+    let raw = path.as_os_str().as_encoded_bytes();
+    if !path
+        .file_name()
+        .is_some_and(|name| raw.ends_with(name.as_encoded_bytes()))
+    {
+        bail!("{label} path {} is a directory path", path.display());
+    }
     match fs::metadata(target) {
         Ok(meta) if meta.is_file() => Ok(()),
         Ok(meta) if meta.is_dir() => bail!("{label} path {} is a directory", path.display()),
