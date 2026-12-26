@@ -441,6 +441,83 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             self.assertIn("mintx_adaptive:component_density", result.stderr)
             self.assertIn("remap_density_ge_baseline=false", result.stderr)
 
+    def test_flags_use_unrounded_values_at_epsilon_bounds(self) -> None:
+        baseline = public_row("D", "ref", "ref", "1", "1", "1", "0", "0")
+        limit = "1.000000000001"
+        at_limit = public_row("D", "test", "equal", limit, limit, limit, "-1e-12", "-1e-12")
+        args = ("--baseline-label", "ref", "--require-all-core-win")
+        [equal] = run_summary([baseline, at_limit], *args)
+        self.assertEqual(equal["core_win_count"], "4")
+        self.assertEqual(equal["smaller_assembly_than_baseline"], "true")
+
+        ratio = "1.000000000003"
+        delta = "-1.000000000003e-12"
+        for metric, value, field, flag in [
+            ("seconds", ratio, "seconds_ratio_to_baseline", "faster_than_baseline"),
+            ("peak_rss_bytes", ratio, "peak_rss_ratio_to_baseline", "lower_rss_than_baseline"),
+            (
+                "assembly_bases", ratio, "assembly_bases_ratio_to_baseline",
+                "smaller_assembly_than_baseline",
+            ),
+            (
+                "remap_overall_alignment_rate", delta, "remap_delta_vs_baseline",
+                "remap_ge_baseline",
+            ),
+            (
+                "remap_per_assembly_mbase", delta, "remap_per_assembly_mbase_delta_vs_baseline",
+                "remap_density_ge_baseline",
+            ),
+        ]:
+            with self.subTest(metric=metric):
+                candidate = public_row("D", "test", "outside", "1", "1", "1", "0", "0")
+                candidate[metric] = value
+                result, report = run_summary_cli([baseline, candidate], *args)
+                [row] = report
+                self.assertEqual(row[field], "1" if value == ratio else "-1e-12")
+                self.assertEqual(row[field], equal[field])
+                self.assertEqual(row[flag], "false")
+                core = metric != "assembly_bases"
+                self.assertEqual(row["core_win_count"], "3" if core else "4")
+                self.assertEqual(row["all_core_win"], "false" if core else "true")
+                self.assertEqual(result.returncode, 1 if core else 0, result.stderr)
+
+    def test_overflow_is_missing_for_each_derived_field(self) -> None:
+        large, small = "1e250", "1e-250"
+        result, report = run_summary_cli(
+            [
+                public_row("D", "ref", "ref", small, small, small, "-1e308", "-1e308"),
+                public_row("D", "test", "overflow", large, "-1e250", large, "1e308", "1e308"),
+                public_row("D", "test", "z_finite", "1", "1", "1", "-1.1e308", "-1.1e308"),
+                public_row("R", "ref", "ref", large, "1", "1", small, small),
+                public_row("R", "test", "reverse", small, "1", "1", large, large),
+            ],
+            "--baseline-label", "ref", "--require-all-core-win",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        finite, overflow, reverse = report
+        self.assertEqual(finite["tool_label"], "z_finite")
+        self.assertEqual(finite["core_win_count"], "0")
+        for field in [
+            "seconds_ratio_to_baseline", "peak_rss_ratio_to_baseline", "rss_reduction_fraction",
+            "assembly_bases_ratio_to_baseline", "assembly_nonredundant_bases_ratio_to_baseline",
+            "remap_delta_vs_baseline", "remap_per_assembly_mbase_delta_vs_baseline",
+            "remap_per_nonredundant_mbase_delta_vs_baseline",
+            "faster_than_baseline", "lower_rss_than_baseline", "smaller_assembly_than_baseline",
+            "remap_ge_baseline", "remap_density_ge_baseline",
+        ]:
+            self.assertEqual(overflow[field], "", field)
+        self.assertEqual(overflow["core_win_count"], "0")
+        self.assertEqual(overflow["all_core_win"], "false")
+        self.assertEqual(overflow["remap_ratio_to_baseline"], "-1")
+        for field in [
+            "speedup_vs_baseline", "remap_ratio_to_baseline",
+            "remap_per_assembly_mbase_ratio_to_baseline",
+            "remap_per_nonredundant_mbase_ratio_to_baseline",
+        ]:
+            self.assertEqual(reverse[field], "", field)
+        self.assertEqual(reverse["seconds_ratio_to_baseline"], "0")
+        self.assertEqual(reverse["all_core_win"], "true")
+
     def test_included_baseline_alone_cannot_satisfy_gate(self) -> None:
         baseline = public_row("D", "rnaspades", "rnaspades", "10", "100", "500", "0.5", "1")
         winner = public_row("D", "mintx", "winner", "9", "90", "500", "0.6", "2")
@@ -597,6 +674,33 @@ class SummarizePublicOperatingPointsTest(unittest.TestCase):
             [(row["accession"], row["tool_label"]) for row in selected],
             [("density", "z_match"), ("remap", "z_match")],
         )
+
+    def test_full_and_top_order_use_unrounded_deltas(self) -> None:
+        for metric, field in [
+            ("remap_per_assembly_mbase", "remap_per_assembly_mbase_delta_vs_baseline"),
+            ("remap_overall_alignment_rate", "remap_delta_vs_baseline"),
+        ]:
+            with self.subTest(metric=metric):
+                rows = [public_row("D", "ref", "ref", "1", "1", "1", "0", "0")]
+                for label, value in [("a", "0.1234567890123"), ("z", "0.1234567890124")]:
+                    candidate = public_row("D", "test", label, "1", "1", "1", "0", "0")
+                    candidate[metric] = value
+                    rows.append(candidate)
+                args = ("--baseline-label", "ref", "--require-all-core-win")
+                full = run_summary(rows, *args)
+                self.assertEqual([row[field] for row in full], ["0.123456789012"] * 2)
+                self.assertEqual([row["tool_label"] for row in full], ["z", "a"])
+                top = run_summary(rows, *args, "--top-per-group", "1")
+                self.assertEqual([row["tool_label"] for row in top], ["z"])
+
+                # Separate groups with the same dataset and accession need the global sort.
+                baseline, a, z = rows
+                separate = [
+                    dict(baseline, group="1"), dict(a, group="1"),
+                    dict(baseline, group="2"), dict(z, group="2"),
+                ]
+                full = run_summary(separate, *args, "--group-column", "group")
+                self.assertEqual([row["tool_label"] for row in full], ["z", "a"])
 
     def test_full_output_breaks_core_ties_by_density_then_remap_then_label(self) -> None:
         rows = run_summary(
