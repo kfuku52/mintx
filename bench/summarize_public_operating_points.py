@@ -6,14 +6,16 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import stat
 import sys
 from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict
+    from .mintx_metrics import output_conflict, write_report_tsv
 else:
-    from mintx_metrics import output_conflict
+    from mintx_metrics import output_conflict, write_report_tsv
 
 
 DEFAULT_GROUP_COLUMNS = [
@@ -263,11 +265,25 @@ def main() -> int:
     return 1 if failures else 0
 
 
+@contextmanager
+def open_summary(path: Path) -> Iterator[csv.DictReader]:
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SystemExit(f"{path}: not a regular file")
+        with path.open(encoding="utf-8-sig", newline="") as handle:
+            yield csv.DictReader(handle, delimiter="\t")
+    except OSError as exc:
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise SystemExit(f"{path}: invalid UTF-8: {exc}") from exc
+    except csv.Error as exc:
+        raise SystemExit(f"{path}: invalid TSV: {exc}") from exc
+
+
 def read_inputs(paths: list[Path], requested_group_columns: list[str]) -> Iterator[InputRow]:
     group_columns = requested_group_columns or DEFAULT_GROUP_COLUMNS
     for path in paths:
-        with path.open(encoding="utf-8-sig", newline="") as handle:
-            reader = csv.DictReader(handle, delimiter="\t")
+        with open_summary(path) as reader:
             headers: set[str] = set()
             for name in reader.fieldnames or ():
                 if name in headers:
@@ -564,11 +580,8 @@ def format_number(value: float) -> str:
 
 
 def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, delimiter="\t", fieldnames=OUTPUT_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
+    report_rows = ({name: row.get(name, "") for name in OUTPUT_FIELDS} for row in rows)
+    write_report_tsv(path, OUTPUT_FIELDS, report_rows)
 
 
 if __name__ == "__main__":

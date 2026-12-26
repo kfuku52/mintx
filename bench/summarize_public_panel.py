@@ -7,13 +7,14 @@ import argparse
 import csv
 import io
 import json
+import stat
 from itertools import zip_longest
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict
+    from .mintx_metrics import output_conflict, write_report_tsv
 else:
-    from mintx_metrics import output_conflict
+    from mintx_metrics import output_conflict, write_report_tsv
 
 
 PREFERRED_COLUMNS = [
@@ -256,12 +257,8 @@ def main() -> int:
     if not rows:
         raise SystemExit("provide at least one --aggregate or --single input")
 
-    out.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = PREFERRED_COLUMNS + sorted({key for row in rows for key in row if key not in PREFERRED_COLUMNS})
-    with out.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t")
-        writer.writeheader()
-        writer.writerows(rows)
+    write_report_tsv(out, fieldnames, rows)
     print(out)
     return 0
 
@@ -269,13 +266,15 @@ def main() -> int:
 def read_utf8(path: Path, *, newline: str | None = None) -> io.StringIO:
     # Decode the whole input so error offsets are relative to the start of the file.
     try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SystemExit(f"{path}: not a regular file")
         return io.StringIO(path.read_bytes().decode("utf-8-sig"), newline=newline)
     except UnicodeDecodeError as exc:
         prefix = exc.object[:exc.start].replace(b"\r\n", b"\n")
         line = 1 + prefix.count(b"\n") + prefix.count(b"\r")
         raise SystemExit(f"{path}:{line}: invalid UTF-8: {exc.reason}") from exc
     except OSError as exc:
-        raise SystemExit(f"{path}: {exc.strerror}") from exc
+        raise SystemExit(f"{path}: {exc.strerror or exc}") from exc
 
 
 def reject_json_constant(value: str) -> None:
