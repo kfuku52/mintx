@@ -12,9 +12,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import read_metric_tsv as read_report
+    from .mintx_metrics import output_conflict, read_metric_tsv as read_report
 else:
-    from mintx_metrics import read_metric_tsv as read_report
+    from mintx_metrics import output_conflict, read_metric_tsv as read_report
 
 
 DEFAULT_PRINCIPAL_FILES = [
@@ -139,13 +139,9 @@ def main() -> int:
         raise SystemExit("at least one seed is required via --seeds or --seed")
 
     principal_files = args.principal_file or DEFAULT_PRINCIPAL_FILES
-    if args.out is not None:
-        out = args.out.resolve()
-        out_exists = out.exists()
-        for source in selected_input_paths(args, seeds, principal_files):
-            # Resolve even missing inputs, then check existing files for hard links.
-            if out == source.resolve() or (out_exists and source.exists() and out.samefile(source)):
-                parser.error(f"--out {args.out} conflicts with input file {source}")
+    conflict = output_conflict(args.out, selected_input_paths(args, seeds, principal_files))
+    if conflict:
+        parser.error(conflict)
 
     counter_keys = args.counter_key or DEFAULT_COUNTER_KEYS
     phase_keys = args.phase_key or DEFAULT_PHASE_KEYS

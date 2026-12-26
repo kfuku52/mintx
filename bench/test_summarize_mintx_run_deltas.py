@@ -12,24 +12,133 @@ from pathlib import Path
 
 
 SCRIPT = Path(__file__).with_name("summarize_mintx_run_deltas.py")
+RUN_ARGS = ("--base-pattern", "base", "--new-pattern", "new", "--variant", ".", "--seed", "1")
 
 
 class SummarizeMintxRunDeltasTest(unittest.TestCase):
-    def invoke_run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    def invoke_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [
-                sys.executable,
-                str(SCRIPT),
-                "--base-pattern", "base",
-                "--new-pattern", "new",
-                "--variant", ".",
-                "--seed", "1",
-                *args,
-            ],
+            [sys.executable, str(SCRIPT), *args],
             cwd=root,
             capture_output=True,
             text=True,
         )
+
+    def invoke_run_cli(self, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return self.invoke_cli(root, *RUN_ARGS, *args)
+
+    def assert_output_conflict(self, root: Path, source: Path, out: Path, *args: str) -> None:
+        path = root / source
+        original = path.read_bytes() if path.exists() else None
+        result = self.invoke_cli(root, *args, "--out", str(out))
+        if original is None:
+            self.assertFalse(path.exists())
+        else:
+            self.assertEqual(path.read_bytes(), original)
+            self.assertTrue((root / out).samefile(path))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn(f"--out {out}", result.stderr)
+        self.assertIn(f"input file {source}", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_out_protects_eval_and_report_on_both_sides(self) -> None:
+        for side in ("base", "new"):
+            for name in ("mintx.eval.tsv", "mintx.report.tsv"):
+                with self.subTest(side=side, name=name), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    write_run(root / side, recall="0.8", uncontained="2", preset="none")
+                    source = Path(side) / name
+                    out = source if side == "base" else Path("new") / ".." / source
+                    self.assert_output_conflict(root, source, out, *RUN_ARGS)
+
+    def test_out_rejects_links_to_custom_inputs_across_seeds(self) -> None:
+        args = (
+            "--base-pattern", "base-{seed}", "--new-pattern", "new-{seed}",
+            "--seeds", "11,13", "--seed", "17", "--variant", "custom",
+            "--eval-name", "scores.tsv", "--report-name", "timings.tsv",
+        )
+        for source, link in (
+            (Path("base-13/custom/scores.tsv"), Path.symlink_to),
+            (Path("new-17/custom/timings.tsv"), Path.hardlink_to),
+        ):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / source
+                path.parent.mkdir(parents=True)
+                path.write_text("count\t3\n")
+                alias = root / "alias.tsv"
+                link(alias, path)
+                self.assert_output_conflict(root, source, alias, *args)
+
+    def test_out_rejects_missing_inputs_before_creating_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = Path("base/mintx.report.tsv")
+            self.assert_output_conflict(root, report, report, *RUN_ARGS)
+            self.assertFalse((root / "base").exists())
+
+    def test_out_rejects_dangling_link_to_missing_summary_input(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            groups = Path("missing/groups.tsv")
+            alias = root / "link.tsv"
+            alias.symlink_to(groups)
+            self.assert_output_conflict(
+                root, groups, alias, "--base-summary", "a.tsv", "--new-summary", "b.tsv",
+                "--summary-filter-groups", str(groups),
+            )
+            self.assertTrue(alias.is_symlink())
+            self.assertFalse((root / "missing").exists())
+
+    def test_out_protects_repeated_summaries_and_filter_groups(self) -> None:
+        for source, link in (
+            (Path("base-2.tsv"), None),
+            (Path("new-2.tsv"), Path.symlink_to),
+            (Path("groups-2.tsv"), Path.hardlink_to),
+        ):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                args = []
+                for seed in ("1", "2"):
+                    for side in ("base", "new"):
+                        name = f"{side}-{seed}.tsv"
+                        write_summary_tsv(root / name, [{"seed": seed, "eval_recall": "0.8"}])
+                        args.extend([f"--{side}-summary", name])
+                    groups = f"groups-{seed}.tsv"
+                    write_summary_tsv(root / groups, [{"group": f"seed={seed}", "recommended": "true"}])
+                    args.extend(["--summary-filter-groups", groups])
+
+                out = source
+                if link:
+                    out = root / "alias.tsv"
+                    link(out, root / source)
+                self.assert_output_conflict(root, source, out, *args)
+
+    def test_out_replaces_adjacent_file_and_matches_stdout(self) -> None:
+        for mode in ("runs", "summaries"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                if mode == "runs":
+                    for side in ("base", "new"):
+                        write_run(root / side, recall="0.8", uncontained="2", preset="none")
+                    args = RUN_ARGS
+                    out = root / "base" / "delta.tsv"
+                else:
+                    for side in ("base", "new"):
+                        write_summary_tsv(root / f"{side}.tsv", [{"eval_full_transcript_recall": "0.8"}])
+                    args = ("--base-summary", "base.tsv", "--new-summary", "new.tsv")
+                    out = root / "delta.tsv"
+                inputs = {path: path.read_bytes() for path in root.rglob("*.tsv")}
+                out.write_text("previous output\n")
+                expected = self.invoke_cli(root, *args)
+                self.assertEqual(expected.returncode, 0, expected.stderr)
+                result = self.invoke_cli(root, *args, "-o", str(out))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, f"{out}\n")
+                self.assertEqual(out.read_text(), expected.stdout)
+                for path, original in inputs.items():
+                    self.assertEqual(path.read_bytes(), original)
 
     def test_first_report_metric_controls_exact_requirement(self) -> None:
         for report, actual, status, gate, exit_code in (

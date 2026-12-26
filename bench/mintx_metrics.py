@@ -1,9 +1,22 @@
-"""Read metric/value TSVs from MinTx runs."""
+"""Shared file handling for MinTx run comparisons and summaries."""
 
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable
 from pathlib import Path
+
+
+def output_conflict(out: Path | None, inputs: Iterable[Path]) -> str | None:
+    if out is None:
+        return None
+    resolved = out.resolve()
+    out_exists = resolved.exists()
+    for source in inputs:
+        # Resolve even missing inputs, then check existing files for hard links.
+        if resolved == source.resolve() or (out_exists and source.exists() and resolved.samefile(source)):
+            return f"--out {out} conflicts with input file {source}"
+    return None
 
 
 def read_metric_tsv(path: Path) -> dict[str, str]:

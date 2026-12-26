@@ -7,13 +7,14 @@ import argparse
 import csv
 import math
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import read_metric_tsv
+    from .mintx_metrics import output_conflict, read_metric_tsv
 else:
-    from mintx_metrics import read_metric_tsv
+    from mintx_metrics import output_conflict, read_metric_tsv
 
 
 DeltaRequirement = tuple[str, str, float]
@@ -305,6 +306,9 @@ def main() -> int:
     if (summary_metrics or required_aggregate_summary_sum_delta) and not summary_mode:
         raise SystemExit("--summary-metric and --require-aggregate-summary-sum-delta require summary mode")
     if summary_mode:
+        conflict = output_conflict(args.out, args.base_summary + args.new_summary + args.summary_filter_groups)
+        if conflict:
+            raise SystemExit(conflict)
         rows, failed = summarize_summaries(
             args,
             eval_metrics,
@@ -321,6 +325,9 @@ def main() -> int:
         seeds = parse_seed_args(args.seeds, args.seed)
         if not seeds:
             raise SystemExit("at least one seed is required via --seeds or --seed")
+        conflict = output_conflict(args.out, run_input_paths(args, seeds))
+        if conflict:
+            raise SystemExit(conflict)
         rows, failed = summarize_runs(
             args,
             seeds,
@@ -345,6 +352,14 @@ def parse_seed_args(csv_seeds: str, repeated: list[str]) -> list[str]:
         if clean:
             seeds.append(clean)
     return seeds
+
+
+def run_input_paths(args: argparse.Namespace, seeds: list[str]) -> Iterator[Path]:
+    for seed in dict.fromkeys(seeds):
+        for pattern in (args.base_pattern, args.new_pattern):
+            root = run_output_dir(expand_pattern(pattern, seed), args.variant)
+            yield root / args.eval_name
+            yield root / args.report_name
 
 
 def parse_key_values(items: list[str]) -> dict[str, str]:
