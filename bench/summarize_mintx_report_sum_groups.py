@@ -224,19 +224,20 @@ def summarize_groups(
         grouped.setdefault(key, []).append(row)
 
     # Different keys can share a display label. Decide the gate before flattening.
-    out_rows = []
+    ranked_rows = []
     has_passing_group = False
     for key, group_rows in grouped.items():
         summaries = [
-            summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
+            _summarize_group(key, group_rows, metric, metric_column, group_by, min_sum)
             for metric, metric_column, min_sum in requirements
         ]
-        if all(row["passes_min_sum"] == "true" for row in summaries):
+        if all(row["passes_min_sum"] == "true" for row, _ in summaries):
             has_passing_group = True
         elif passing_only:
             continue
-        out_rows.extend(summaries)
-    return sorted(out_rows, key=rank_key), has_passing_group
+        ranked_rows.extend(summaries)
+    ranked_rows.sort(key=lambda item: rank_key(*item))
+    return [_format_sum(*item) for item in ranked_rows], has_passing_group
 
 
 def summarize_group(
@@ -247,6 +248,17 @@ def summarize_group(
     group_by: list[str],
     min_sum: float,
 ) -> dict[str, str]:
+    return _format_sum(*_summarize_group(key, rows, metric, metric_column, group_by, min_sum))
+
+
+def _summarize_group(
+    key: tuple[str, ...],
+    rows: list[dict[str, str]],
+    metric: str,
+    metric_column: str,
+    group_by: list[str],
+    min_sum: float,
+) -> tuple[dict[str, str], float]:
     values = [
         value
         for value in (parse_float(row.get(metric_column, "")) for row in rows)
@@ -270,19 +282,26 @@ def summarize_group(
         "rows": str(len(rows)),
         "numeric_rows": str(len(values)),
         "nonzero_rows": str(nonzero),
-        "sum": format_number(total),
+        "sum": "",  # Preserve field order while deferring rounding until after ranking.
         "mean": format_number(total / len(values) if values else math.nan),
         "min": format_number(min(values) if values else math.nan),
         "max": format_number(max(values) if values else math.nan),
         "summary_filters": summary_filter_hint(group_by, key),
         "source_paths": ",".join(source_paths),
-    }
+    }, total
 
 
-def rank_key(row: dict[str, str]) -> tuple[int, float, str, str]:
+def _format_sum(row: dict[str, str], total: float) -> dict[str, str]:
+    row["sum"] = format_number(total)
+    return row
+
+
+def rank_key(row: dict[str, str], total: float | None = None) -> tuple[int, float, str, str]:
     passes_rank = 0 if row["passes_min_sum"] == "true" else 1
-    total = parse_float(row["sum"])
-    return (passes_rank, -(total if total is not None else float("-inf")), row["metric"], row["group"])
+    if total is None:  # Callers sorting already formatted rows have only the display value.
+        total = parse_float(row["sum"])
+    total_rank = -total if total is not None and math.isfinite(total) else math.inf
+    return (passes_rank, total_rank, row["metric"], row["group"])
 
 
 def parse_float(value: str | None) -> float | None:
