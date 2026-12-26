@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import errno
 import os
 import subprocess
 import sys
@@ -36,6 +37,106 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), [str(out), str(md)])
         self.assertEqual(read_tsv(out)[0]["current_seconds"], "1")
         self.assertIn("| A | seconds | 1s |  | 1s |  | 0 |", md.read_text())
+
+    def test_reads_bom_and_quoted_cells_with_tool_label_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "snapshot.tsv"
+            source.write_bytes(
+                b'\xef\xbb\xbftool\ttool_label\tmean_seconds\t_source_path\r\n'
+                b'"A\t""v1"""\t\t1\t"one\r\ntwo"\r\n'
+                b'\r\n'
+                b'"A\t""v1"""\t\t3\t"one\r\ntwo"\r\n'
+                b'B\talias\t5\tother\r\n'
+                b'\t\t9\tignored\r\n'
+            )
+            out = root / "report.tsv"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--snapshot", f"only={source}", "--out", str(out)],
+                check=True, capture_output=True, timeout=CLI_TIMEOUT,
+            )
+
+            first, second = read_tsv(out)
+            self.assertEqual(first["tool_label"], 'A\t"v1"')
+            self.assertEqual(first["tool"], 'A\t"v1"')
+            self.assertEqual(first["source_paths"], "one\r\ntwo")
+            self.assertEqual(first["current_groups"], "2")
+            self.assertEqual(first["current_seconds"], "2")
+            self.assertEqual((second["tool_label"], second["tool"]), ("alias", "B"))
+
+    def test_rejects_invalid_snapshots_before_writing_either_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            valid = root / "valid.tsv"
+            valid.write_bytes(b"tool\tseconds\nA\t1\n")
+            bad = root / "bad.tsv"
+            fifo = root / "pipe"
+            os.mkfifo(fifo)
+            out = root / "report.tsv"
+            md = root / "report.md"
+
+            for source, data, error in (
+                (bad, b"", "missing TSV header"),
+                (bad, b"tool\t \nA\t1\n", "blank header in column 2"),
+                (bad, b"tool\tseconds\tseconds\nA\t1\t2\n", "duplicate header 'seconds'"),
+                (bad, b"tool\tseconds\nA\t1\nB\n", "line 3: expected 2 columns, got 1"),
+                (bad, b"tool\tseconds\n\t1\t2\n", "line 2: expected 2 columns, got 3"),
+                (bad, b'tool\tseconds\n"A\t1\n', "line 2: invalid TSV"),
+                (bad, b"tool\tseconds\n\xff\t1\n", "invalid UTF-8"),
+                (root / "missing.tsv", None, os.strerror(errno.ENOENT)),
+                (root, None, "not a regular file"),
+                (fifo, None, "not a regular file"),
+            ):
+                with self.subTest(source=source, error=error):
+                    if data is not None:
+                        source.write_bytes(data)
+                    out.write_bytes(b"old TSV")
+                    md.write_bytes(b"old Markdown")
+                    self.assert_rejected(
+                        "--snapshot", f"first={valid}",
+                        "--snapshot", f"unused={source}",
+                        "--snapshot", f"current={valid}",
+                        "--previous-label", "first",
+                        "--out", str(out), "--markdown-out", str(md),
+                        error=f"{source}: {error}",
+                    )
+                    self.assertEqual(out.read_bytes(), b"old TSV")
+                    self.assertEqual(md.read_bytes(), b"old Markdown")
+
+    def test_escapes_table_cells_only_in_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            baseline = "base|0\r\nstart"
+            previous = "prev\\|1\rold"
+            current = "now\\\\|2\nnew"
+            tool = "A\\path\\|B\r\nC"
+            metric = "size|a\\\\|b\rc\nd_bytes"
+            args = [sys.executable, str(SCRIPT)]
+            for index, label in enumerate((baseline, previous, current), 1):
+                source = root / f"{index}.tsv"
+                write_tsv(source, [{"tool_label": tool, metric: str(index * 1024)}])
+                args.extend(["--snapshot", f"{label}={source}"])
+            out = root / "report.tsv"
+            md = root / "report.md"
+            subprocess.run(
+                [*args, "--metric", metric, "--out", str(out), "--markdown-out", str(md)],
+                check=True, capture_output=True, timeout=CLI_TIMEOUT,
+            )
+
+            [result] = read_tsv(out)
+            self.assertEqual(result["tool_label"], tool)
+            self.assertEqual(result["baseline_cycle_label"], baseline)
+            self.assertEqual(result["previous_label"], previous)
+            self.assertEqual(result["current_label"], current)
+            self.assertEqual(result[f"current_{metric}"], "3072")
+            self.assertEqual(
+                md.read_bytes(),
+                rb"| tool | metric | base\|0<br>start | prev\\\|1<br>old | now\\\\\|2<br>new | "
+                rb"delta vs prev\\\|1<br>old | delta vs base\|0<br>start |" b"\n"
+                b"|---|---:|---:|---:|---:|---:|---:|\n"
+                rb"| A\path\\\|B<br>C | size\|a\\\\\|b<br>c<br>d_bytes | "
+                b"1 KiB | 2 KiB | 3 KiB | +1 KiB | +2 KiB |\n",
+            )
 
     def test_rejects_either_output_aliasing_any_snapshot_before_writing(self) -> None:
         for flag, other_flag in (("--out", "--markdown-out"), ("--markdown-out", "--out")):
@@ -259,6 +360,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     "--tool-label", "a", "--tool-label", "A", "--tool-label", "a",
                 ],
                 check=True,
+                timeout=CLI_TIMEOUT,
             )
 
             with out.open(newline="") as handle:
@@ -277,7 +379,9 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
             )
 
     def test_help_describes_snapshot_and_selection_rules(self) -> None:
-        help_text = subprocess.check_output([sys.executable, str(SCRIPT), "--help"], text=True)
+        help_text = subprocess.check_output(
+            [sys.executable, str(SCRIPT), "--help"], text=True, timeout=CLI_TIMEOUT
+        )
         help_text = " ".join(help_text.lower().split()).replace("- ", "-")
         self.assertIn("labels must be unique", help_text)
         self.assertEqual(help_text.count("first-seen order"), 2)
@@ -303,6 +407,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     "--out", str(out),
                 ],
                 check=True,
+                timeout=CLI_TIMEOUT,
             )
             result = read_tsv(out)[0]
             self.assertEqual(result["baseline_cycle_label"], "baseline")
@@ -354,6 +459,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     "peak_rss_bytes",
                 ],
                 check=True,
+                timeout=CLI_TIMEOUT,
             )
 
             rows = read_tsv(out)
@@ -422,6 +528,7 @@ class SummarizeCyclePerformanceTest(unittest.TestCase):
                     "seconds",
                 ],
                 check=True,
+                timeout=CLI_TIMEOUT,
             )
 
             row_out = read_tsv(out)[0]

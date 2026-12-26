@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import re
 import stat
 import statistics
 import tempfile
@@ -13,9 +14,9 @@ from collections.abc import Collection
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import output_conflict
+    from .mintx_metrics import output_conflict, read_wide_tsv
 else:
-    from mintx_metrics import output_conflict
+    from mintx_metrics import output_conflict, read_wide_tsv
 
 
 DEFAULT_METRICS = [
@@ -248,8 +249,7 @@ def parse_snapshot_spec(spec: str) -> tuple[str, Path]:
 
 def read_snapshot(spec: str | tuple[str, Path]) -> Snapshot:
     label, path = parse_snapshot_spec(spec) if isinstance(spec, str) else spec
-    with path.open(newline="") as handle:
-        rows = list(csv.DictReader(handle, delimiter="\t"))
+    _, rows = read_wide_tsv(path)
     return Snapshot(label, path, rows)
 
 
@@ -517,8 +517,8 @@ def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -
         for metric in metrics:
             lines.append(
                 "| {tool} | {metric} | {baseline} | {previous} | {current} | {delta_previous} | {delta_baseline} |".format(
-                    tool=row["tool_label"],
-                    metric=metric,
+                    tool=markdown_cell(row["tool_label"]),
+                    metric=markdown_cell(metric),
                     baseline=markdown_value(metric, row.get(f"baseline_cycle_{metric}", "")),
                     previous=markdown_value(metric, row.get(f"previous_{metric}", "")),
                     current=markdown_value(metric, row.get(f"current_{metric}", "")),
@@ -532,11 +532,17 @@ def write_markdown(path: Path, rows: list[dict[str, str]], metrics: list[str]) -
     path.write_text("\n".join(lines) + "\n")
 
 
+def markdown_cell(text: str) -> str:
+    text = re.sub(r"\r\n?|\n", "<br>", text)
+    # Double only the backslashes before a pipe, then escape the pipe itself.
+    return re.sub(r"(?<!\\)(\\*)\|", r"\1\1\\|", text)
+
+
 def markdown_header_label(rows: list[dict[str, str]], key: str, fallback: str) -> str:
     for row in rows:
         label = row.get(key, "")
         if label:
-            return label
+            return markdown_cell(label)
     return fallback
 
 
