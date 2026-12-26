@@ -308,7 +308,8 @@ def main() -> int:
         default=[],
         metavar="KEY=VALUE",
         help=(
-            "fail unless each candidate report has exactly this value. "
+            "fail unless each candidate report contains KEY with exactly VALUE. "
+            "KEY= requires a present key with an empty value. "
             "May be repeated if values for the same key agree."
         ),
     )
@@ -593,22 +594,9 @@ def summarize_runs(
             rows.append(row)
             add_numeric_values(numeric_values, "report", metric, values)
 
-        for key, expected in required_new_report.items():
-            actual = new_report.get(key, "")
-            status = "ok" if actual == expected else "failed"
-            failed = failed or status != "ok"
-            rows.append(
-                make_row(
-                    "new_report_requirement",
-                    seed,
-                    "report",
-                    key,
-                    status,
-                    new=actual,
-                    new_path=new_root / args.report_name,
-                    note=f"expected={expected}",
-                )
-            )
+        failed = add_new_report_requirements(
+            rows, new_report, required_new_report, seed, new_root / args.report_name,
+        ) or failed
 
     for (source, metric), values in sorted(numeric_values.items()):
         rows.append(aggregate_row("aggregate_mean", source, metric, values, len(seeds), mean))
@@ -772,22 +760,9 @@ def summarize_summaries(
                 add_group_numeric_values(group_numeric_values, group_key, "summary", metric, values)
 
         new_report = summary_metric_values(pair["new_row"], "report")
-        for key, expected in required_new_report.items():
-            actual = new_report.get(key, "")
-            status = "ok" if actual == expected else "failed"
-            failed = failed or status != "ok"
-            rows.append(
-                make_row(
-                    "new_report_requirement",
-                    pair["label"],
-                    "report",
-                    key,
-                    status,
-                    new=actual,
-                    new_path=pair["new_path"],
-                    note=f"expected={expected}",
-                )
-            )
+        failed = add_new_report_requirements(
+            rows, new_report, required_new_report, pair["label"], pair["new_path"],
+        ) or failed
 
     for (source, metric), values in sorted(numeric_values.items()):
         rows.append(aggregate_row("aggregate_mean", source, metric, values, len(pairs), mean))
@@ -1561,6 +1536,33 @@ def aggregate_row(
         ratio=format_number(new / base if base else math.nan),
         note=f"base_seen={len(base_values)};new_seen={len(new_values)};expected={expected}",
     )
+
+
+def add_new_report_requirements(
+    rows: list[dict[str, str]],
+    new_report: dict[str, str],
+    required_new_report: dict[str, str],
+    seed: str,
+    new_path: Path,
+) -> bool:
+    failed = False
+    for key, expected in required_new_report.items():
+        actual = new_report.get(key, "")
+        status = "ok" if key in new_report and actual == expected else "failed"
+        failed = failed or status != "ok"
+        rows.append(
+            make_row(
+                "new_report_requirement",
+                seed,
+                "report",
+                key,
+                status,
+                new=actual,
+                new_path=new_path,
+                note=f"expected={expected}",
+            )
+        )
+    return failed
 
 
 def report_sum_passes(new_sum: float, minimum: float, tolerance: float) -> bool:
