@@ -15,9 +15,21 @@ from reprlib import Repr
 from typing import NamedTuple, Optional
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
+    from .mintx_metrics import (
+        ReportDestination,
+        _file_path,
+        preflight_report,
+        print_output_path,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
+    from mintx_metrics import (
+        ReportDestination,
+        _file_path,
+        preflight_report,
+        print_output_path,
+        write_report_tsv,
+    )
 
 
 DEFAULT_GROUP_COLUMNS = [
@@ -268,7 +280,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if conflict := output_conflict(args.out, args.summary):
+    preflight, conflict = preflight_report(args.out, args.summary)
+    if conflict:
         raise SystemExit(conflict)
     if args.top_per_group < 0:
         parser.error(f"--top-per-group must be non-negative, got {args.top_per_group}")
@@ -281,7 +294,7 @@ def main() -> int:
         args.include_baseline,
         args.top_per_group,
     )
-    write_tsv(args.out, out_rows)
+    write_tsv(args.out, out_rows, preflight=preflight)
     failures = core_win_failures(out_rows) if args.require_all_core_win else []
     for message in failures:
         print(message, file=sys.stderr)
@@ -621,9 +634,11 @@ def format_number(value: float | None) -> str:
     return f"{value:.12g}" if value is not None else ""
 
 
-def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+def write_tsv(
+    path: Path, rows: list[dict[str, str]], *, preflight: ReportDestination | None = None
+) -> None:
     report_rows = ({name: row.get(name, "") for name in OUTPUT_FIELDS} for row in rows)
-    write_report_tsv(path, OUTPUT_FIELDS, report_rows)
+    write_report_tsv(path, OUTPUT_FIELDS, report_rows, preflight=preflight)
 
 
 if __name__ == "__main__":

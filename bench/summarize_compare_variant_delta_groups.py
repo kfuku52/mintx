@@ -9,10 +9,11 @@ from pathlib import Path
 
 if __package__:
     from .mintx_metrics import (
+        ReportDestination,
         _file_path,
         _group_by_column,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
@@ -21,10 +22,11 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        ReportDestination,
         _file_path,
         _group_by_column,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
@@ -185,7 +187,7 @@ def main() -> int:
     if not eval_requirements and not summary_requirements and not report_requirements:
         raise SystemExit("at least one eval, summary, or report requirement is required")
 
-    conflict = output_conflict(args.out, args.summary)
+    preflight, conflict = preflight_report(args.out, args.summary)
     if conflict:
         raise SystemExit(conflict)
     rows, headers_by_path = read_inputs(args.summary)
@@ -233,7 +235,7 @@ def main() -> int:
         report_requirements=resolved_report,
         passing_only=args.passing_only,
     )
-    write_tsv(args.out, out_rows)
+    write_tsv(args.out, out_rows, preflight=preflight)
     print_output_path(args.out)
     return 1 if args.require_passing_group and not has_passing_group else 0
 
@@ -705,7 +707,9 @@ def format_number(value: float) -> str:
     return f"{value:.12g}"
 
 
-def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
+def write_tsv(
+    path: Path, rows: list[dict[str, str]], *, preflight: ReportDestination | None = None
+) -> None:
     try:
         # A missing directory before ".." can hide a dangling output symlink.
         # Resolve only the parent so the final link remains visible before mkdir.
@@ -715,7 +719,7 @@ def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
     except (OSError, RuntimeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"--out {path}: {reason}") from exc
-    write_report_tsv(path, FIELDNAMES, rows, lf_records=True)
+    write_report_tsv(path, FIELDNAMES, rows, lf_records=True, preflight=preflight)
 
 
 if __name__ == "__main__":

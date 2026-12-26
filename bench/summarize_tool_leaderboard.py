@@ -10,9 +10,23 @@ from collections.abc import Sequence
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, print_output_path, read_wide_tsv, write_report_tsv
+    from .mintx_metrics import (
+        ReportDestination,
+        _file_path,
+        preflight_report,
+        print_output_path,
+        read_wide_tsv,
+        write_report_tsv,
+    )
 else:
-    from mintx_metrics import _file_path, output_conflict, print_output_path, read_wide_tsv, write_report_tsv
+    from mintx_metrics import (
+        ReportDestination,
+        _file_path,
+        preflight_report,
+        print_output_path,
+        read_wide_tsv,
+        write_report_tsv,
+    )
 
 
 IDENTITY_COLUMNS = [
@@ -202,7 +216,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        conflict = output_conflict(args.out, args.summary)
+        preflight, conflict = preflight_report(args.out, args.summary)
     except (OSError, RuntimeError) as exc:
         raise SystemExit(f"cannot check --out {args.out} against --summary paths: {exc}") from exc
     if conflict:
@@ -218,7 +232,7 @@ def main() -> int:
     group_columns = args.group_column or default_group_columns(rows)
     grouped_rows = collapse_tool_groups(rows, group_columns, args.label_column, metric_specs)
     leaderboard = summarize_leaderboard(grouped_rows, metric_specs, quality_metric)
-    write_tsv(args.out, leaderboard, metric_specs)
+    write_tsv(args.out, leaderboard, metric_specs, preflight=preflight)
     print_output_path(args.out)
     return 0
 
@@ -650,10 +664,16 @@ def leaderboard_rank_key(row: dict[str, str]) -> tuple[float, float, float, str]
     return (quality_rank, seconds_rank, rss_rank, row["tool_label"])
 
 
-def write_tsv(path: Path, rows: list[dict[str, str]], metric_specs: list[tuple[str, str]]) -> None:
+def write_tsv(
+    path: Path,
+    rows: list[dict[str, str]],
+    metric_specs: list[tuple[str, str]],
+    *,
+    preflight: ReportDestination | None = None,
+) -> None:
     fieldnames = BASE_FIELDS + [field for metric, _ in metric_specs for field in metric_fields(metric)]
     report_rows = ({name: row.get(name, "") for name in fieldnames} for row in rows)
-    write_report_tsv(path, fieldnames, report_rows)
+    write_report_tsv(path, fieldnames, report_rows, preflight=preflight)
 
 
 if __name__ == "__main__":

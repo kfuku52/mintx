@@ -15,11 +15,12 @@ from pathlib import Path
 
 if __package__:
     from .mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         _group_by_column,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
@@ -28,11 +29,12 @@ if __package__:
     )
 else:
     from mintx_metrics import (
+        ReportDestination,
         _file_path,
         _file_path_string,
         _group_by_column,
         format_threshold,
-        output_conflict,
+        preflight_report,
         print_output_path,
         read_wide_tsv,
         resolve_source_metric_column,
@@ -134,11 +136,11 @@ def main() -> int:
     args = parser.parse_args()
 
     requirements = parse_requirements(args.metric, args.min_sum, args.require_sum)
-    rows, headers_by_path = read_inputs(args.summary)
-    conflict = output_conflict(args.out, map(Path, args.summary))
+    preflight, conflict = preflight_report(args.out, map(Path, args.summary))
     if conflict:
         raise SystemExit(conflict)
 
+    rows, headers_by_path = read_inputs(args.summary)
     filters = parse_filters(args.filter)
     validate_columns(headers_by_path, args.group_by, filters)
     resolved_requirements = [
@@ -152,7 +154,7 @@ def main() -> int:
         group_by=args.group_by,
         passing_only=args.passing_only,
     )
-    write_tsv(args.out, out_rows)
+    write_tsv(args.out, out_rows, preflight=preflight)
     print_output_path(args.out)
     return 1 if args.require_passing_group and not has_passing_group else 0
 
@@ -356,8 +358,10 @@ def format_number(value: float) -> str:
     return f"{value:.12g}"
 
 
-def write_tsv(path: Path, rows: list[dict[str, str]]) -> None:
-    write_report_tsv(path, FIELDNAMES, rows)
+def write_tsv(
+    path: Path, rows: list[dict[str, str]], *, preflight: ReportDestination | None = None
+) -> None:
+    write_report_tsv(path, FIELDNAMES, rows, preflight=preflight)
 
 
 if __name__ == "__main__":
