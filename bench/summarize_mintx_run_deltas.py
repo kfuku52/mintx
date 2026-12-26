@@ -710,14 +710,20 @@ def summarize_summaries(
         ]
         for group_key in pair_group_keys:
             group_expected[group_key] = group_expected.get(group_key, 0) + 1
+
+        base_eval = summary_metric_values(pair["base_row"], "eval")
+        new_eval = summary_metric_values(pair["new_row"], "eval")
+        base_report = summary_metric_values(pair["base_row"], "report")
+        new_report = summary_metric_values(pair["new_row"], "report")
+
         for metric in eval_metrics:
             row, values = metric_row(
                 "summary_metric",
                 pair["label"],
                 "eval",
                 metric,
-                summary_metric_values(pair["base_row"], "eval"),
-                summary_metric_values(pair["new_row"], "eval"),
+                base_eval,
+                new_eval,
                 pair["base_path"],
                 pair["new_path"],
             )
@@ -733,8 +739,8 @@ def summarize_summaries(
                 pair["label"],
                 "report",
                 metric,
-                summary_metric_values(pair["base_row"], "report"),
-                summary_metric_values(pair["new_row"], "report"),
+                base_report,
+                new_report,
                 pair["base_path"],
                 pair["new_path"],
             )
@@ -759,7 +765,6 @@ def summarize_summaries(
             for group_key in pair_group_keys:
                 add_group_numeric_values(group_numeric_values, group_key, "summary", metric, values)
 
-        new_report = summary_metric_values(pair["new_row"], "report")
         failed = add_new_report_requirements(
             rows, new_report, required_new_report, pair["label"], pair["new_path"],
         ) or failed
