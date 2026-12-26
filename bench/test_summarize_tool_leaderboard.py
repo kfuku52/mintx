@@ -127,6 +127,46 @@ class SummarizeToolLeaderboardTest(unittest.TestCase):
                     self.assertIn(reason, result.stderr)
                     self.assertEqual(out.read_bytes(), b"previous results\n")
 
+    def test_rejects_blank_tools_in_later_summary_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, last = root / "first.tsv", root / "last.tsv"
+            first.write_text("tool\tstatus\tseconds\nbase\tok\t3\n")
+            existing, new = root / "old.tsv", root / "new" / "leaderboard.tsv"
+            existing.write_bytes(b"previous results\n")
+            prefix = 'tool\tstatus\ttool_label\tseconds\n"two\nlines"\tok\t\t2\n\n'
+            for content, ordinal in (
+                ('tool\n\n""\n', 1),
+                (prefix + "\tok\t\t1\n", 2),
+                (prefix + "   \tok\t\t1\n", 2),
+                (prefix + '"\t\u3000\n"\tfailed\talias\t1\n', 2),
+            ):
+                last.write_text(content, encoding="utf-8")
+                for out in (existing, new):
+                    with self.subTest(content=content, out=out):
+                        result = self.run_cli(
+                            "--summary", first, "--summary", last, "--out", out, expect_error=True
+                        )
+                        self.assertIn(f"--summary {last}", result.stderr)
+                        self.assertIn(f"data row {ordinal}", result.stderr)
+                        self.assertIn("tool", result.stderr)
+                        self.assertEqual(existing.read_bytes(), b"previous results\n")
+                        self.assertFalse(new.parent.exists())
+
+    def test_nonblank_tools_keep_exact_spelling_and_ranks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            empty, summary, out = root / "empty.tsv", root / "summary.tsv", root / "out.tsv"
+            empty.write_text("tool\n")
+            summary.write_text(
+                '\ufefftool\tstatus\tseconds\n\n" a\tb\r\nc "\tok\t1\n\n"a\tb\r\nc"\tavailable\t2\n',
+                encoding="utf-8",
+            )
+            self.run_cli("--summary", empty, "--summary", summary, "--out", out)
+            rows = read_tsv(out)
+            self.assertEqual([row["tool"] for row in rows], [" a\tb\r\nc ", "a\tb\r\nc"])
+            self.assertEqual([row["mean_seconds_rank"] for row in rows], ["1", "2"])
+
     def test_rejects_missing_requested_columns_before_creating_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -164,7 +164,8 @@ def main() -> int:
         help=(
             "summary.tsv, summary.aggregate.tsv, panel_summary.tsv, or real_read_summary.tsv. "
             "Use UTF-8 TSV (optional BOM) with unique nonblank headers and matching row widths. "
-            "The tool column is required. _summary_path is reserved. "
+            "The tool column is required and must be nonblank in every data row, "
+            "regardless of status or tool_label. _summary_path is reserved. "
             "A nonempty status must be exactly 'ok' or 'available' for success. "
             "Aggregate fields determine success only when status is absent or empty. "
             "Repeat for multiple files. Each regular file counts once, even via symlinks or "
@@ -264,7 +265,9 @@ def read_inputs(
             if column not in headers:
                 raise SystemExit(f"--summary {path}: missing --group-column {column!r}")
         all_headers.update(headers)
-        for row in file_rows:
+        for ordinal, row in enumerate(file_rows, 1):
+            if not row["tool"].strip():
+                raise SystemExit(f"--summary {path}: data row {ordinal}: blank tool value")
             row["_summary_path"] = str(path)
         rows.extend(file_rows)
 
