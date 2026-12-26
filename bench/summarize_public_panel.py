@@ -13,9 +13,9 @@ from itertools import zip_longest
 from pathlib import Path
 
 if __package__:
-    from .mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
+    from .mintx_metrics import _file_path, preflight_report, print_output_path, write_report_tsv
 else:
-    from mintx_metrics import _file_path, output_conflict, print_output_path, write_report_tsv
+    from mintx_metrics import _file_path, preflight_report, print_output_path, write_report_tsv
 
 
 PREFERRED_COLUMNS = [
@@ -232,7 +232,8 @@ def main() -> int:
         }
     except argparse.ArgumentTypeError as exc:
         parser.error(str(exc))
-    if conflict := output_conflict(out, inputs):
+    preflight, conflict = preflight_report(out, inputs)
+    if conflict:
         raise SystemExit(conflict)
 
     rows: list[dict[str, str]] = []
@@ -264,7 +265,7 @@ def main() -> int:
         raise SystemExit("provide at least one --aggregate or --single input")
 
     fieldnames = PREFERRED_COLUMNS + sorted({key for row in rows for key in row if key not in PREFERRED_COLUMNS})
-    write_report_tsv(out, fieldnames, rows)
+    write_report_tsv(out, fieldnames, rows, preflight=preflight)
     print_output_path(out)
     return 0
 

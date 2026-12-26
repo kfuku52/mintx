@@ -283,6 +283,9 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    preflight, conflict = mintx_metrics.preflight_report(args.out, map(Path, args.summary))
+    if conflict:
+        raise SystemExit(conflict)
     rows = read_inputs(args.summary)
     if not rows:
         raise SystemExit("no input rows")
@@ -323,10 +326,7 @@ def main() -> int:
     if args.uncontained_metric is None:
         args.uncontained_metric = "eval_uncontained_contigs"
     summary_rows = summarize_variants(rows, metrics, quality_metric, args)
-    conflict = mintx_metrics.output_conflict(args.out, map(Path, args.summary))
-    if conflict:
-        raise SystemExit(conflict)
-    write_tsv(args.out, summary_rows, metrics)
+    write_tsv(args.out, summary_rows, metrics, preflight=preflight)
     mintx_metrics.print_output_path(args.out)
     return 0
 
@@ -947,11 +947,17 @@ def format_number(value: float) -> str:
     return f"{value:.12g}"
 
 
-def write_tsv(path: Path, rows: list[dict[str, str]], metrics: list[str]) -> None:
+def write_tsv(
+    path: Path,
+    rows: list[dict[str, str]],
+    metrics: list[str],
+    *,
+    preflight: mintx_metrics.ReportDestination | None = None,
+) -> None:
     fieldnames = BASE_FIELDS + metric_fields(metrics)
     # The shared writer rejects extra keys. Only pass the selected columns.
     selected_rows = ({field: row.get(field, "") for field in fieldnames} for row in rows)
-    mintx_metrics.write_report_tsv(path, fieldnames, selected_rows)
+    mintx_metrics.write_report_tsv(path, fieldnames, selected_rows, preflight=preflight)
 
 
 def metric_fields(metrics: list[str]) -> list[str]:
