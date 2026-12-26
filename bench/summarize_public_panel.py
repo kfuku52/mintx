@@ -8,6 +8,11 @@ import csv
 import json
 from pathlib import Path
 
+if __package__:
+    from .mintx_metrics import output_conflict
+else:
+    from mintx_metrics import output_conflict
+
 
 PREFERRED_COLUMNS = [
     "dataset",
@@ -176,6 +181,7 @@ def main() -> int:
         "--aggregate",
         nargs=3,
         action="append",
+        default=[],
         metavar=("DATASET", "METADATA_JSON", "SUMMARY_AGGREGATE_TSV"),
         help="add a repeated-run summary.aggregate.tsv",
     )
@@ -183,6 +189,7 @@ def main() -> int:
         "--single",
         nargs=4,
         action="append",
+        default=[],
         metavar=("DATASET", "METADATA_JSON", "SUMMARY_TSV", "TOOL"),
         help="add one row from a non-aggregate summary.tsv, which must contain exactly one row for TOOL",
     )
@@ -199,16 +206,25 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    out = Path(args.out)
+    inputs = (
+        Path(path)
+        for _, metadata, summary, *_ in args.aggregate + args.single
+        for path in (metadata, summary)
+    )
+    if conflict := output_conflict(out, inputs):
+        raise SystemExit(conflict)
+
     variant_rules = {
         (str(Path(summary_path)), tool): variant
         for summary_path, tool, variant in args.tool_variant or []
     }
     rows: list[dict[str, str]] = []
-    for dataset, metadata_path, summary_path in args.aggregate or []:
+    for dataset, metadata_path, summary_path in args.aggregate:
         metadata = read_metadata(Path(metadata_path))
         for row in read_tsv(Path(summary_path)):
             rows.append(public_row(dataset, metadata, row, Path(summary_path), "aggregate", variant_rules))
-    for dataset, metadata_path, summary_path, tool in args.single or []:
+    for dataset, metadata_path, summary_path, tool in args.single:
         metadata = read_metadata(Path(metadata_path))
         matches = [row for row in read_tsv(Path(summary_path)) if row.get("tool") == tool]
         if not matches:
@@ -231,7 +247,6 @@ def main() -> int:
     if not rows:
         raise SystemExit("provide at least one --aggregate or --single input")
 
-    out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = PREFERRED_COLUMNS + sorted({key for row in rows for key in row if key not in PREFERRED_COLUMNS})
     with out.open("w", newline="") as handle:

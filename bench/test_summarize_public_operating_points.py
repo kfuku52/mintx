@@ -10,11 +10,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .test_summarize_public_panel import assert_output_conflicts
+else:
+    from test_summarize_public_panel import assert_output_conflicts
+
 
 SCRIPT = Path(__file__).with_name("summarize_public_operating_points.py")
 
 
 class SummarizePublicOperatingPointsTest(unittest.TestCase):
+    def test_output_cannot_overwrite_repeated_summaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root / "first.tsv", root / "second.tsv"
+            first.write_bytes(b"tool\nrnaspades\n")
+            second.write_bytes(b"tool\ndemo\n")
+            assert_output_conflicts(
+                self, SCRIPT, [first, second], ["--summary", first, "--summary", second]
+            )
+
     def test_pairs_candidates_against_dataset_baseline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

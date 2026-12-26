@@ -9,6 +9,11 @@ import math
 import sys
 from pathlib import Path
 
+if __package__:
+    from .mintx_metrics import output_conflict
+else:
+    from mintx_metrics import output_conflict
+
 
 DEFAULT_GROUP_COLUMNS = [
     "dataset",
@@ -218,6 +223,9 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
+
+    if conflict := output_conflict(args.out, args.summary):
+        raise SystemExit(conflict)
 
     rows = collapse_duplicate_labels(read_inputs(args.summary), args.group_column)
     out_rows = summarize_pairs(
