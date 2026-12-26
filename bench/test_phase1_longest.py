@@ -1,4 +1,4 @@
-"""Offline checks for the six-species release and the longest-per-group transforms."""
+"""Offline checks for successive releases and the longest-per-group transforms."""
 import csv
 from pathlib import Path
 import tempfile
@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import phase1_completeness as p
 import phase1_longest as l
+import phase1_panel as panel
 import phase1_representatives as r
 
 
@@ -96,13 +97,14 @@ class Release(unittest.TestCase):
             path = p.EVIDENCE/(stem+".tsv")
             info = r.read(path.with_suffix(".json"))
             self.assertEqual(info["tsv_sha256"], p.sha(path))
-            self.assertEqual(info["asof"], "2026-12-25T20:34:17+09:00")
-            self.assertEqual(info["cutoff"], dict(
+            self.assertEqual(info["asof"], panel.ASOF)
+            self.assertEqual(info["previous"]["asof"], "2026-12-25T20:34:17+09:00")
+            self.assertEqual(info["previous"]["cutoff"], dict(
                 limit=42, archived=42, jobs={"SRR10584696-rnabloom": "137199624",
                                             "SRR10584696-mintx-v3": "137202578"},
                 snapshot_sha256="5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"))
-            self.assertEqual(info["cutoff"]["snapshot_sha256"], l.SNAPSHOT)
-            self.assertEqual(tuple(info["matched_runs"]), l.RUNS)
+            self.assertEqual(info["previous"]["cutoff"]["snapshot_sha256"], l.SNAPSHOT)
+            self.assertEqual(tuple(info["matched_runs"]), panel.RUNS)
             with path.open() as f:
                 reader = csv.DictReader(f, delimiter="\t")
                 self.assertEqual(reader.fieldnames, p.FIELDS)
@@ -111,22 +113,24 @@ class Release(unittest.TestCase):
         self.chosen, self.info = load("phase1_longest")
 
     def test_552d4e5e_tables_and_traces(self):
-        prior = self.main["previous"]
+        prior = self.main["previous"]["previous"]
         self.assertEqual(prior["commit"], "552d4e5e")
         self.assertEqual(prior["asof"], "2026-12-25T20:00:01+09:00")
         self.assertEqual(prior["json_sha256"], l.PREVIOUS)
         self.assertEqual(prior["selected_json_sha256"], l.PREVIOUS_SELECTED)
         self.assertEqual(prior["cutoff"], dict(limit=41, archived=40, pending="SRR10584696-rnabloom",
                          job="137199624", snapshot_sha256="68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"))
-        self.assertEqual(p.digest(p.plan.encode(self.info["subsets"])),
+        self.assertEqual(p.digest(p.plan.encode(self.info["subsets"][:12])),
                          "285a43ab1b08b805a3f061dfc99fc8df0987890f996e86f2afacb44c014312e3")
-        self.assertEqual(p.digest(p.plan.encode(self.info["inputs"])),
+        self.assertEqual(p.digest(p.plan.encode({k: self.info["inputs"][k] for k in l.RUNS})),
                          "4e9088dc28c042496d1820037da3da669e4e45bd683e8d9681ef88d9d59123a9")
         for rows, field, expected in (
                 (self.full, "tsv_sha256", "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809"),
                 (self.chosen, "selected_tsv_sha256", "c57a596cf6b6e25a00e8182e421a2500128466dbbfc1c3433a29592e1c2d019c")):
             old = []
             for x in rows:
+                if x["run"] not in l.RUNS:
+                    continue
                 if x["run"] == l.SIXTH and x["tool"] in ("mintx-v3", "rnabloom", p.REP):
                     x = {k: x[k] for k in ("run", "tool", "reference_comparison", "trial")}
                     if x["tool"] == "rnabloom":
@@ -160,20 +164,20 @@ class Release(unittest.TestCase):
             self.assertEqual(l.write_tsv(path, parents)["tsv_sha256"], r.BASE)
             digest = l.write_tsv(path, old)["tsv_sha256"]
             self.assertEqual(digest, "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90")
-            self.assertEqual(digest, self.info["previous"]["previous"]["tsv_sha256"])
+            self.assertEqual(digest, self.info["previous"]["previous"]["previous"]["tsv_sha256"])
             self.assertEqual(self.main["previous"], self.info["previous"])
 
     def test_trace_scores_and_omitted_measurements(self):
         self.assertEqual(self.info["parent_tsv_sha256"], self.main["tsv_sha256"])
-        self.assertEqual(self.info["status_counts"], dict(ok=18))
-        self.assertEqual(self.info["marker_calls"], 18*p.N)
+        self.assertEqual(self.info["status_counts"], dict(ok=24))
+        self.assertEqual(self.info["marker_calls"], 24*p.N)
         self.assertEqual(self.info["minimap2"], r.MM)
         self.assertEqual(self.info["minimap2_source_sha256"], l.MM_SOURCE)
         self.assertEqual(self.info["binary_sha256"], self.main["binary_sha256"])
         self.assertEqual(self.main["qc"][l.SIXTH], "3cc2f7c5c98bc22308a605b121bc4dba29df06c476c509cba422e7509ac6851a")
         reps = r.read(p.EVIDENCE/"phase1_representatives.json")
-        self.assertEqual(self.info["previous"]["previous"]["representative_binary_sha256"],
-                         reps["previous"]["binary_sha256"])
+        self.assertEqual(self.info["previous"]["previous"]["previous"]["representative_binary_sha256"],
+                         reps["previous"]["previous"]["binary_sha256"])
         self.assertEqual(self.info["binary_sha256"], reps["binary_sha256"])
         self.assertEqual(self.info["minimap2_sha256"], reps["minimap2_sha256"])
         parents = {(x["run"], x["tool"]): x for x in self.full}
@@ -184,16 +188,19 @@ class Release(unittest.TestCase):
                          "a21822ec362c525920ab67b17154e66a3eb822871b4073bee1a90bff32c981cd")
         self.assertEqual(parents[l.SIXTH, "mintx-v3"]["receipt_sha256"],
                          "80b4a2c27959d832a9509bdba9a751b297b3bd53ebd79622cf94e6e9dfd1b96d")
-        new = {x["unit"]: x for x in self.main["new_full"]}
+        new = {x["unit"]: x for x in self.main["previous"]["new_full"]}
         self.assertEqual(set(new), {"SRR10584696-mintx-v3.3", "SRR10584696-rnabloom.3"})
-        new.update({x["unit"]: x for x in self.main["previous"]["new_full"]})
+        new.update({x["unit"]: x for x in self.main["previous"]["previous"]["new_full"]})
         self.assertEqual(set(new), {"SRR31059543-translig.3", "SRR31059543-rnabloom.3",
                                     "SRR10584696-translig.3", "SRR10584696-rnaspades.3",
                                     "SRR10584696-mintx-v3.3", "SRR10584696-rnabloom.3"})
+        additional = {x["unit"]: x for x in self.main["new_full"]}
+        self.assertEqual(set(additional), {p.selected(run, t) for run in panel.RUNS[6:] for t in p.TOOLS})
+        new.update(additional)
         subsets = {(x["run"], x["tool"]): x for x in self.info["subsets"]}
-        self.assertEqual(set(subsets), {(run, t) for run in l.RUNS for t in ("translig-longest", "rnaspades-longest")})
+        self.assertEqual(set(subsets), {(run, t) for run in panel.RUNS for t in ("translig-longest", "rnaspades-longest")})
         self.assertEqual([(x["run"], x["tool"]) for x in self.chosen],
-                         [(run, t) for run in l.RUNS for t in l.DERIVED.values()])
+                         [(run, t) for run in panel.RUNS for t in l.DERIVED.values()])
         for x in self.full+self.chosen:
             run, tool = x["run"], x["tool"]
             self.assertEqual(x["trial"], "1" if run == p.RICE else "3")
@@ -243,13 +250,13 @@ class Release(unittest.TestCase):
 
     def test_common_denominators_and_pairing(self):
         runs, totals, reduced = l.compare(self.full, self.chosen)
-        self.assertEqual(tuple(runs), l.RUNS)
+        self.assertEqual(tuple(runs), panel.RUNS)
         for tool, name in l.DERIVED.items():
             rows = [x for x in self.chosen if x["run"] in runs and x["tool"] == name]
             for k in p.TOTALS:
                 self.assertEqual(reduced[name][k], sum(int(x[k]) for x in rows))
             for k in l.MEANS:
-                self.assertAlmostEqual(reduced[name][k], sum(float(x[k]) for x in rows)/6)
+                self.assertAlmostEqual(reduced[name][k], sum(float(x[k]) for x in rows)/8)
             self.assertLess(reduced[name]["records"], totals[tool]["records"])
             self.assertFalse(set(l.RESOURCES).intersection(reduced[name]))
         for bad in (self.chosen[1:], self.chosen+self.chosen[:1]):
@@ -264,7 +271,7 @@ class Release(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing remap"):
             l.compare(self.full, [dict(self.chosen[0], properly_paired=""), *self.chosen[1:]])
         with self.assertRaisesRegex(ValueError, "incomplete release"):
-            l.tables(self.full[:-4], self.chosen[:-3])
+            l.tables(self.full[:-4], self.chosen[:-3], expected=panel.RUNS)
 
 
 if __name__ == "__main__":

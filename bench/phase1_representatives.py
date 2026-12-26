@@ -55,32 +55,40 @@ def supplement(receipts, unit, info):
     return json.loads(raw), h, extra
 
 
-def eligible_targets(receipts, run, info, dest):
+def eligible_targets(receipts, run, info, dest, *, new=False):
     qc_report, h, eligible = supplement(receipts, "qc-"+run, info)
     qc = p.inputs(run, qc_report, h)
     ids = json.loads(eligible)
-    require(qc_report["status"] == "ok" and qc[0] == info["qc"][run] and len(ids) == qc[1]
+    require(qc_report["status"] == "ok" and (run not in info["qc"] if new else qc[0] == info["qc"][run])
+            and len(ids) == qc[1]
             and all(isinstance(key, str) and key for key in ids)
             and ids == sorted(set(ids)) and h["extra_sha256"] == qc_report["expression"]["eligible_sha256"],
             "QC targets")
     (dest/"eligible.json").write_bytes(eligible)
+    h["expression"] = qc_report["expression"]
     return qc, h
+
+
+def organism_args(args, run):
+    return [p.SAMPLES[run]["organism"] if arg == "eukaryote" else arg for arg in args]
 
 
 def verify_parent(receipts, row, info, dest, *, qc=None):
     run = row["run"]
-    unit = p.selected(run, "mintx-v3")
+    unit = p.unit_for(run, "mintx-v3")
     if qc is None:
         qc, _ = eligible_targets(receipts, run, info, dest)
     report, h, commands = supplement(receipts, unit, info)
     rec = receipts[unit]
-    original = p.original(run, "mintx-v3", report, h, qc)
-    require(all(str(v) == row[k] for k, v in original.items()) and
+    verify = p.original if run in p.PANEL else p.verified_trial
+    original = verify(run, "mintx-v3", report, h, qc)
+    require(all(str(v) == str(row[k]) for k, v in original.items()) and
             (row["zip_sha256"], row["report_sha256"], row["receipt_sha256"], row["job"]) ==
             (rec["meta"]["sha256"], h["report_sha256"], campaign.digest(rec), rec["meta"]["identity"]["job"]),
             "changed parent")
     cmd, = json.loads(commands)
-    require(cmd["command"] == report["metrics"]["command"] and shlex.split(cmd["command"]) == ARCHIVED
+    require(cmd["command"] == report["metrics"]["command"]
+            and shlex.split(cmd["command"]) == organism_args(ARCHIVED, run)
             and cmd["assembly_sha256"] == row["assembly_sha256"] and report["versions"]["minimap2"][1] == MM,
             "frozen parameters")
     return report, h["extra_sha256"]
@@ -151,24 +159,42 @@ def isolated_binary(work):
         return build(src, work/"asm6"), sha(path)
 
 
-def assemble(work, dest, mates, row):
+def generate(work, dest, mates, run):
+    """Bind reusable local replay files to the executable, arguments and exact input pair."""
     binary = work/"asm/release/mintx"
     full, reps, mapping = dest/"full.fa", dest/"rep.fa", dest/"map.tsv"
-    cmd = [*OPTIONS, "--scratch-dir", dest, "-1", mates[0], "-2", mates[1], "-o", full,
+    cmd = [*organism_args(OPTIONS, run), "--scratch-dir", dest, "-1", mates[0], "-2", mates[1], "-o", full,
            "--report", dest/"report.tsv", "--component-confidence", dest/"confidence.tsv",
            "--representatives", reps, "--representative-map", mapping]
     diag = {}
-    if row["run"] == p.CILIATE:
+    if run == p.CILIATE:
         # This negative control is never a source of reported representatives.
         sp.run([binary, *cmd, "--genetic-code", "6", "--orf-starts", "atg"], check=True)
         diag["global_code6_primary_sha256"] = sha(full)
-        require(diag["global_code6_primary_sha256"] != row["assembly_sha256"], "unexpected code 6 control")
         binary, diag["selection_only_lib_sha256"] = isolated_binary(work)
-    sp.run([binary, *cmd], check=True)
+    if run in p.BACTERIA:
+        cmd.extend(["--genetic-code", "11"])
+    cache = dest/"replay.key"
+    outputs = [full, reps, mapping, dest/"report.tsv", dest/"confidence.tsv"]
+    key = [sha(binary), list(map(str, cmd)), list(map(sha, mates))]
+    if not (run != p.CILIATE and cache.is_file() and all(f.is_file() for f in outputs)
+            and cache.read_bytes() == plan.encode(key + [list(map(sha, outputs))])):
+        sp.run([binary, *cmd], check=True)
+        cache.write_bytes(plan.encode(key + [list(map(sha, outputs))]))
+    return binary, diag
+
+
+def assemble(work, dest, mates, row):
+    binary, diag = generate(work, dest, mates, row["run"])
+    if row["run"] == p.CILIATE:
+        require(diag["global_code6_primary_sha256"] != row["assembly_sha256"], "unexpected code 6 control")
+    full, reps, mapping = dest/"full.fa", dest/"rep.fa", dest/"map.tsv"
     n = subset(full, reps, mapping, row["assembly_sha256"], int(row["records"]))
     with (dest/"report.tsv").open() as stream:
         stats = dict(csv.reader(stream, delimiter="\t"))
-    require(int(stats["representative_records"]) == n and stats["genetic_code"] == "1",
+    code = "11" if row["run"] in p.BACTERIA else "1"
+    require(int(stats["representative_records"]) == n and stats["genetic_code"] == code
+            and stats["orf_starts"] == ("table" if code == "11" else "atg"),
             "selection report")
     return dict(primary_sha256=sha(full), assembly_sha256=sha(reps), map_sha256=sha(mapping),
                 records=n, assembler_sha256=sha(binary), **diag)
@@ -190,10 +216,19 @@ def tally(lines, expected):
 
 
 def remap(mm, fa, mates):
-    with sp.Popen([mm, "-ax", "sr", "-t", "3", fa, *mates], stdout=sp.PIPE) as proc:
+    cmd = [mm, "-ax", "sr", "-t", "3", fa, *mates]
+    key = [list(map(str, cmd)), list(map(sha, [mm, fa, *mates])), 2*plan.TARGET]
+    cache = fa.with_suffix(".remap.json")
+    if cache.is_file():
+        saved = read(cache)
+        count = saved["proper"]
+        if saved["sha256"] == p.digest(plan.encode([key, count])) and 0 <= count <= 2*plan.TARGET:
+            return count
+    with sp.Popen(cmd, stdout=sp.PIPE) as proc:
         with proc.stdout:
             count = tally(proc.stdout, 2*plan.TARGET)
         require(proc.wait() == 0, "remap failed")
+    cache.write_bytes(plan.encode(dict(proper=count, sha256=p.digest(plan.encode([key, count])))))
     return count
 
 
@@ -217,11 +252,15 @@ def download(remote, dest, expected):
 
 
 def references(work, run):
-    row = p.PANEL[run]
+    row = p.SAMPLES[run]
     ref = read(work/"pkg"/plan.REFERENCES)["samples"][row["position"]-1]
-    require(ref["run"] == run and ref["reference"]["assembly"] == row["accession"], "reference")
+    require(ref["run"] == run and ref["reference"]["assembly"] == row["accession"]
+            and p.digest(plan.encode(ref["annotation"])) == row["index_sha256"], "reference")
     hashes = {}
-    for name in ("rna.fna.gz", "genomic.fna.gz"):
+    if run in p.BACTERIA:
+        hashes["cds.bed"] = ref["annotation"]["bed_sha256"]
+        download(f"{PANEL}/index/{row['position']}/cds.bed", work/run/"cds.bed", hashes["cds.bed"])
+    for name in (("genomic.fna.gz",) if run in p.BACTERIA else ("rna.fna.gz", "genomic.fna.gz")):
         hashes[name] = ref["reference"]["inputs"][name]["sha256"]
         download(f"{PANEL}/refs/{row['accession']}/{name}", work/run/name, hashes[name])
     return hashes
@@ -247,20 +286,13 @@ def with_remap(metrics, proper):
 
 
 def marker_calls(work, dest, parent, asm):
-    lineage = work/f"{p.LINEAGE}.{p.DATE}.tar.gz"
-    binary = work/"target/release/mintx"
-    require(plan.source_hash(plan.source_files()) == p.SOURCE and sha(lineage) == p.LINEAGE_SHA
-            and sp.check_output([binary, "--version"]).strip() == b"mintx 0.5.1", "scorer identity")
-    with tarfile.open(lineage) as tar:
-        ids = {Path(m.name).stem for m in tar if m.name.endswith(".hmm")}
+    scorer = p.scorer(work)
     calls = []
     for name, data in [("full", parent), ("rep", asm)]:
         row = dict(run=parent["run"], assembly_sha256=data["assembly_sha256"], records=int(data["records"]))
-        p.score(work, sha(binary), lineage, ids, dest/(name+".fa"), row)
+        calls.append(p.score(work, *scorer, dest/(name+".fa"), row))
         if name == "full":
             require(all(str(v) == parent[k] for k, v in row.items()), "parent native score changed")
-        with (dest/(name+".markers")).open() as f:
-            calls.append({r["marker_id"]: r["full_status"] for r in csv.DictReader(f, delimiter="\t")})
     return row, transitions(*calls)
 
 
@@ -359,15 +391,20 @@ def publish(work, mm, pairs):
     p.write_results(work, combined, {k: info[k] for k in ("asof", "binary_sha256", "mount_sha256", "qc")}, evidence)
 
 
-def replay(work, root, worker, mm, parent, report, cmd_hash, ref_hashes):
-    run = parent["run"]
+def sampled_mates(root, worker, run, report):
     dest = root/run
     raw = []
-    for i, mate in enumerate(p.PANEL[run]["raw"], 1):
+    for i, mate in enumerate(p.SAMPLES[run]["raw"], 1):
         path = dest/f"{run}_{i}.fastq.gz"
         download(f"{PANEL}/data/{path.name}", path, mate["sha256"])
         raw.append(path)
-    mates = sample(worker, raw, report["qc"], dest/"reads")
+    return sample(worker, raw, report["qc"], dest/"reads")
+
+
+def replay(work, root, worker, mm, parent, report, cmd_hash, ref_hashes):
+    run = parent["run"]
+    dest = root/run
+    mates = sampled_mates(root, worker, run, report)
     asm = assemble(root, dest, mates, parent)
     measured = [with_remap(alignment(worker, mm, fa), remap(mm, fa, mates))
                 for fa in (dest/"full.fa", dest/"rep.fa")]

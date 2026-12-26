@@ -16,14 +16,16 @@
   "lineage_date": "2026-05-13",
   "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
   "n": 125,
-  "asof": "2026-12-25T20:34:17+09:00",
+  "asof": "2026-12-26T10:01:34+09:00",
   "matched_runs": [
     "SRR12023559",
     "SRR8306012",
     "SRR9945457",
     "SRR26924267",
     "SRR31059543",
-    "SRR10584696"
+    "SRR10584696",
+    "SRR6475615",
+    "SRR32097004"
   ],
   "files": [
     "bench/phase1_completeness.py",
@@ -37,85 +39,123 @@
     "bench/phase1_longest.py",
     "bench/test_phase1_longest.py",
     "docs/evidence/phase1_longest.tsv",
-    "docs/evidence/phase1_longest.json"
+    "docs/evidence/phase1_longest.json",
+    "bench/phase1_panel.py",
+    "bench/test_phase1_panel.py",
+    "docs/evidence/phase1_panel.json",
+    "docs/evidence/phase1_bacteria.json",
+    "docs/evidence/phase1_bacteria.tsv",
+    "docs/evidence/phase1_bacteria_selected.tsv"
   ],
   "cutoff": {
-    "limit": 42,
-    "archived": 42,
-    "jobs": {
-      "SRR10584696-rnabloom": "137199624",
-      "SRR10584696-mintx-v3": "137202578"
-    },
-    "snapshot_sha256": "5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"
+    "limit": 66,
+    "archived": 66,
+    "controls": 18,
+    "snapshot_sha256": "3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1",
+    "last": "SRR24874357-translig",
+    "job": "137281507",
+    "accepted": true
   },
   "previous": {
-    "commit": "552d4e5e",
-    "asof": "2026-12-25T20:00:01+09:00",
+    "commit": "ed8cc92c",
+    "json_sha256": "f107510a366f12c4d63d5adb2d72cd56d35114cac0c3a2d67f75d617ecfa2c20",
+    "selected_json_sha256": "d6f768094049b056365d0c9466ebbf62da9f64399d39d91fddbf4281ec4de506",
+    "selected_tsv_sha256": "277b0baaec34fa9919571469205fa143c97c4eef15d02d48e5c380effb936be8",
+    "representatives_sha256": "43fd75866841e7e9fe2b4bd4454235deb53d444df06f17a6a3395e98fb4daaff",
+    "minimap2_sha256": "4d76544ff4cee6b0ca203f47803e54d42eb1a7b82d8283cdb2617532ce7929ed",
+    "asof": "2026-12-25T20:34:17+09:00",
     "cutoff": {
-      "limit": 41,
-      "archived": 40,
-      "pending": "SRR10584696-rnabloom",
-      "job": "137199624",
-      "snapshot_sha256": "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
+      "limit": 42,
+      "archived": 42,
+      "jobs": {
+        "SRR10584696-rnabloom": "137199624",
+        "SRR10584696-mintx-v3": "137202578"
+      },
+      "snapshot_sha256": "5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"
     },
-    "json_sha256": "7b002db6930c28ab85a5f5ad8f2520ea5481b4dc219b52688b1a93028440c8c2",
-    "selected_json_sha256": "b3dd2dc020c6c30432b9672eb9cbad0dad77a3225663a32f64775be10aa0cf2e",
-    "tsv_sha256": "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809",
-    "selected_tsv_sha256": "c57a596cf6b6e25a00e8182e421a2500128466dbbfc1c3433a29592e1c2d019c",
-    "representatives_sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
-    "binary_sha256": "85965026ee252aa96fa440cea4f3b9a35aff851f8a1876378ba1df67749121bb",
-    "minimap2_sha256": "5531fa90cf060d6ec8badb82d3426d41c86ff1d28c6cf9b890e01118cde07c1f",
+    "tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3",
+    "binary_sha256": "7265bf65508b72db3ad15f75f784e5c0e21cf84e4680d4fbf7da06eee20671f2",
     "new_full": [
       {
-        "unit": "SRR31059543-translig.3",
-        "matches_95": 336
+        "unit": "SRR10584696-mintx-v3.3",
+        "matches_95": 894
       },
       {
-        "unit": "SRR31059543-rnabloom.3",
-        "matches_95": 1051
-      },
-      {
-        "unit": "SRR10584696-translig.3",
-        "matches_95": 618
-      },
-      {
-        "unit": "SRR10584696-rnaspades.3",
-        "matches_95": 668
+        "unit": "SRR10584696-rnabloom.3",
+        "matches_95": 757
       }
     ],
     "previous": {
-      "commit": "deef491b",
-      "asof": "2026-12-25T16:38:11+09:00",
-      "json_sha256": "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5",
-      "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
-      "full_binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
-      "representative_binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41"
+      "commit": "552d4e5e",
+      "asof": "2026-12-25T20:00:01+09:00",
+      "cutoff": {
+        "limit": 41,
+        "archived": 40,
+        "pending": "SRR10584696-rnabloom",
+        "job": "137199624",
+        "snapshot_sha256": "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
+      },
+      "json_sha256": "7b002db6930c28ab85a5f5ad8f2520ea5481b4dc219b52688b1a93028440c8c2",
+      "selected_json_sha256": "b3dd2dc020c6c30432b9672eb9cbad0dad77a3225663a32f64775be10aa0cf2e",
+      "tsv_sha256": "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809",
+      "selected_tsv_sha256": "c57a596cf6b6e25a00e8182e421a2500128466dbbfc1c3433a29592e1c2d019c",
+      "representatives_sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
+      "binary_sha256": "85965026ee252aa96fa440cea4f3b9a35aff851f8a1876378ba1df67749121bb",
+      "minimap2_sha256": "5531fa90cf060d6ec8badb82d3426d41c86ff1d28c6cf9b890e01118cde07c1f",
+      "new_full": [
+        {
+          "unit": "SRR31059543-translig.3",
+          "matches_95": 336
+        },
+        {
+          "unit": "SRR31059543-rnabloom.3",
+          "matches_95": 1051
+        },
+        {
+          "unit": "SRR10584696-translig.3",
+          "matches_95": 618
+        },
+        {
+          "unit": "SRR10584696-rnaspades.3",
+          "matches_95": 668
+        }
+      ],
+      "previous": {
+        "commit": "deef491b",
+        "asof": "2026-12-25T16:38:11+09:00",
+        "json_sha256": "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5",
+        "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
+        "full_binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
+        "representative_binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41"
+      }
     }
   },
-  "binary_sha256": "7265bf65508b72db3ad15f75f784e5c0e21cf84e4680d4fbf7da06eee20671f2",
+  "binary_sha256": "a262fb1e571aa483a0994e558ce79ea15c2a7011db2d2a7eb91278a422a81d93",
   "species": {
     "SRR12023559": "\u30a4\u30cd\uff08*Oryza sativa*\uff09",
     "SRR8306012": "*Chlamydomonas reinhardtii*",
     "SRR9945457": "*Salpingoeca rosetta*",
     "SRR26924267": "*Tetrahymena thermophila*",
     "SRR31059543": "*Dictyostelium discoideum*",
-    "SRR10584696": "*Emiliania huxleyi*"
+    "SRR10584696": "*Emiliania huxleyi*",
+    "SRR6475615": "*Guillardia theta*",
+    "SRR32097004": "*Naegleria gruberi*"
   },
   "commands": [
     "cargo build --release --locked --offline --bin mintx -j 2",
     "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
     "make -C <minimap2-2.31> -j2 aarch64=1",
-    "python3 -BS bench/phase1_longest.py <work> <minimap2> <previous/docs/evidence>",
+    "python3 -BS bench/phase1_panel.py <work> <minimap2> <previous/docs/evidence>",
     "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
     "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'",
     "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2",
     "cargo test --release --locked --offline --workspace --no-fail-fast -j 2 -- --test-threads=2"
   ],
-  "tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3",
+  "tsv_sha256": "691181608987ed4c9241c56bd0f4be1851d18694c7f7940762013fdbbfac5dbb",
   "status_counts": {
-    "ok": 24
+    "ok": 32
   },
-  "marker_calls": 3000,
+  "marker_calls": 4000,
   "assembler_version": "0.3.11",
   "assembler_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
   "qc": {
@@ -124,16 +164,42 @@
     "SRR9945457": "377e7245b74cd90eeaf7beedb8021d01a83fd0ce671232c35f2c7d641704ba96",
     "SRR26924267": "fd506c9b818213f02e972c77ab0661cf5b1e5e19055fbbc6b776a5f084818963",
     "SRR31059543": "5c1bcfbb916d1e948cd6b0e05af883c46a02d62dad98b971a69dce4c6cd12e4a",
-    "SRR10584696": "3cc2f7c5c98bc22308a605b121bc4dba29df06c476c509cba422e7509ac6851a"
+    "SRR10584696": "3cc2f7c5c98bc22308a605b121bc4dba29df06c476c509cba422e7509ac6851a",
+    "SRR6475615": "ac195276defca350ae080f33013224876b4a6ea82cb862db63b33a1f51cfc823",
+    "SRR32097004": "e6c550e0c3f54d3de66917a15f8b9e0d183de5cead1b9d69917a3ae785f69124"
   },
   "new_full": [
     {
-      "unit": "SRR10584696-mintx-v3.3",
-      "matches_95": 894
+      "unit": "SRR6475615-mintx-v3.3",
+      "matches_95": 1433
     },
     {
-      "unit": "SRR10584696-rnabloom.3",
-      "matches_95": 757
+      "unit": "SRR6475615-translig.3",
+      "matches_95": 1061
+    },
+    {
+      "unit": "SRR6475615-rnaspades.3",
+      "matches_95": 1087
+    },
+    {
+      "unit": "SRR6475615-rnabloom.3",
+      "matches_95": 1622
+    },
+    {
+      "unit": "SRR32097004-mintx-v3.3",
+      "matches_95": 2665
+    },
+    {
+      "unit": "SRR32097004-translig.3",
+      "matches_95": 2258
+    },
+    {
+      "unit": "SRR32097004-rnaspades.3",
+      "matches_95": 2339
+    },
+    {
+      "unit": "SRR32097004-rnabloom.3",
+      "matches_95": 2735
     }
   ],
   "aggregation": {
@@ -157,5 +223,5 @@
     ],
     "rss_gib": "sampled_group_rss_bytes / 2^30"
   },
-  "evidence": "22 full successes retained from 552d4e5e. Checked receipt and ZIP hashes, trials, jobs and target counts. Only new_full uses this scorer binary. Verified both archived reports, QC and FASTAs and recounted all native calls. Rice .1, others .3."
+  "evidence": "24 unchanged parents verified against receipts, trials and target counts. Eight new full FASTAs checked against verified archives. All new native scores recounted."
 }

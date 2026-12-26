@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import NamedTuple
 import zipfile
 
 import phase1_plan as plan
@@ -27,6 +28,8 @@ EVIDENCE = plan.LOCK.parent
 CHECKPOINT = json.loads((EVIDENCE / "phase1_single.json").read_bytes())
 FROZEN = json.loads(plan.LOCK.read_bytes())
 PANEL = {r["run"]: r for r in FROZEN["samples"] if r["group"] == "eukaryote"}
+BACTERIA = {r["run"]: r for r in FROZEN["samples"][:12] if r["group"] == "bacterium"}
+SAMPLES = PANEL | BACTERIA
 TOOLS = ("mintx-v3", "translig", "rnaspades", "rnabloom")
 REP = "mintx-representative"
 RICE = "SRR12023559"
@@ -40,6 +43,18 @@ DATE = "2026-05-13"
 LINEAGE_URL = f"https://busco-data.s3.amazonaws.com/lineages/{LINEAGE}.{DATE}.tar.gz"
 LINEAGE_SHA = "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce"
 N = 125
+
+
+class Lineage(NamedTuple):
+    name: str
+    date: str
+    sha256: str
+    n: int
+
+
+EUK_DB = Lineage(LINEAGE, DATE, LINEAGE_SHA, N)
+BACTERIAL_DB = Lineage("bacteria_odb12", "2026-05-22",
+                       "8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6", 116)
 SSH = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateHostKeys=no",
        "-oClearAllForwardings=yes", "-oForwardAgent=no", "-oForwardX11=no", "-oControlMaster=no",
        "-oControlPath=none", "-oConnectTimeout=15", "-oServerAliveInterval=30"]
@@ -48,6 +63,13 @@ SSH = ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oUpdateH
 def selected(run, tool):
     require(run in PANEL and tool in TOOLS, "outside the eukaryote panel")
     return f"{run}-{tool}.{1 if run == RICE else 3}"
+
+
+def unit_for(run, tool):
+    if run in BACTERIA:
+        require(tool in TOOLS, "unknown tool")
+        return f"{run}-{tool}.3"
+    return selected(run, tool)
 
 
 # Only these read-only helpers are sent to python3 -BS on the two endpoints.
@@ -104,6 +126,7 @@ def metadata(root, pin):
 
 
 def archive(root, record, cached, replay=False):
+    import time
     mounted = mount()
     directory(root)
     meta = record["meta"]
@@ -133,12 +156,16 @@ def archive(root, record, cached, replay=False):
             extra = "metadata/assembler_commands.json" if member else "eligible.json"
             header["extra_sha256"] = files[extra]
         print(json.dumps(header), flush=True)
-        sys.stdout.buffer.write(raw)
+        payload = ["report.json"]
         if replay:
-            sys.stdout.buffer.write(z.read(extra))
+            payload.append(extra)
         elif member and files[member] != cached:
-            with z.open(member) as stream:
-                shutil.copyfileobj(stream, sys.stdout.buffer)
+            payload.append(member)
+        for name in payload:
+            with z.open(name) as stream:
+                while block := stream.read(256*1024):
+                    time.sleep(len(block)/(19*2**20))
+                    sys.stdout.buffer.write(block)
     check(regular(path) == stamp and mount() == mounted, "archive changed")
 
 
@@ -189,7 +216,7 @@ def fetch(work, unit, record):
 
 
 def inputs(run, report, header):
-    row, qc, expr = PANEL[run], report["qc"], report["expression"]
+    row, qc, expr = SAMPLES[run], report["qc"], report["expression"]
     require(header["slots"] == FROZEN["slots"] and header["queue"] == FROZEN["queue"]
             and all(report[k] == row[k] for k in ("run", "group", "accession", "index_sha256",
                                                    "reference_comparison"))
@@ -203,8 +230,8 @@ def inputs(run, report, header):
     return digest(plan.encode([qc, report["versions"], expr["eligible_sha256"]])), expr["eligible"]
 
 
-def original(run, tool, report, header, qc):
-    trial = int(selected(run, tool)[-1])
+def verified_trial(run, tool, report, header, qc):
+    trial = int(unit_for(run, tool)[-1])
     m, status = report["metrics"], report["status"]
     expected = FROZEN["external"].get(tool, dict(sha256=campaign.BINARY, version="mintx 0.3.11"))
     require(inputs(run, report, header) == qc and header["cpu"] == campaign.CPU
@@ -221,8 +248,22 @@ def original(run, tool, report, header, qc):
         return dict(result, status=status)
     require(m["assembly_sha256"] == header["assembly_sha256"] and int(m["returncode"]) == 0,
             "assembly identity or return code")
-    return dict(result, status=status, assembly_sha256=m["assembly_sha256"],
-                **quality_fields(report["quality"], qc[1]))
+    return dict(result, status=status, assembly_sha256=m["assembly_sha256"])
+
+
+def original(run, tool, report, header, qc):
+    require(run in PANEL, "eukaryotic quality only")
+    result = verified_trial(run, tool, report, header, qc)
+    if result["status"] == "ok":
+        result.update(quality_fields(report["quality"], qc[1]))
+    return result
+
+
+def paired_fields(q):
+    proper = q["properly_paired"]
+    require(0 <= proper <= 2*plan.TARGET and
+            math.isclose(proper/(2*plan.TARGET), q["properly_paired_fraction"]), "proper pairs")
+    return dict(properly_paired=proper, proper_pct=f"{100*q['properly_paired_fraction']:.5f}")
 
 
 def quality_fields(q, eligible, *, remapped=True):
@@ -242,19 +283,17 @@ def quality_fields(q, eligible, *, remapped=True):
                   f1_95=f"{q['bi95']['f1_percent']:.8f}", partial=q["partial"],
                   chimera_candidates=chimera, chimera_pct=f"{100*chimera/records:.6f}")
     if remapped:
-        proper = q["properly_paired"]
-        require(0 <= proper <= 2*plan.TARGET and
-                math.isclose(proper/(2*plan.TARGET), q["properly_paired_fraction"]), "proper pairs")
-        result.update(properly_paired=proper, proper_pct=f"{100*q['properly_paired_fraction']:.5f}")
+        result.update(paired_fields(q))
     return result
 
 
-def recount(summary, markers, ids, code, records):
+def recount(summary, markers, ids, code, records, *, calls=None):
+    db = BACTERIAL_DB if code == 11 else EUK_DB
     require(summary["set"] == "full" and summary["mintx_version"] == VERSION
-            and summary["estimator"] == ESTIMATOR and summary["lineage"] == LINEAGE
-            and summary["source_sha256"] == LINEAGE_SHA and summary["creation_date"] == DATE
+            and summary["estimator"] == ESTIMATOR and summary["lineage"] == db.name
+            and summary["source_sha256"] == db.sha256 and summary["creation_date"] == db.date
             and int(summary["genetic_code"]) == code and int(summary["transcripts"]) == records
-            and int(summary["n"]) == len(ids) == N, "wrong scorer, panel or transcript count")
+            and int(summary["n"]) == len(ids) == db.n, "wrong scorer, panel or transcript count")
     seen, counts = set(), Counter()
     for row in markers:
         key, status = row["marker_id"], row["full_status"]
@@ -267,47 +306,57 @@ def recount(summary, markers, ids, code, records):
                 "marker status and hit IDs disagree")
         seen.add(key)
         counts[status] += 1
+        if calls is not None:
+            calls[key] = status
     require(seen == ids, "missing marker")
     counts["C"] = counts["S"] + counts["D"]
-    result = dict(estimator=ESTIMATOR, lineage=LINEAGE, lineage_sha256=LINEAGE_SHA,
-                  genetic_code=code, n=N)
+    result = dict(estimator=ESTIMATOR, lineage=db.name, lineage_sha256=db.sha256,
+                  genetic_code=code, n=db.n)
     for k in "CSDFM":
-        pct = f"{100*counts[k]/N:.4f}"
+        pct = f"{100*counts[k]/db.n:.4f}"
         require(int(summary[k]) == counts[k] and summary[k+"_pct"] == pct, "marker totals differ")
         result[k], result[k+"_pct"] = counts[k], pct
     return result
 
 
+def native_command(work, lineage, fasta, code, summary, markers):
+    return [work/"target/release/mintx", "completeness", "-i", fasta,
+            "--lineage", lineage, "--db-dir", work/"db", "--no-auto-download-db",
+            "--genetic-code", str(code), "-t", "4", "-o", summary, "--marker-out", markers]
+
+
 def score(work, binary_hash, lineage, ids, fasta, row):
-    code = 6 if row["run"] == CILIATE else 1
+    run = row["run"]
+    require(run in SAMPLES and sha(fasta) == row["assembly_sha256"], "unknown run or changed FASTA")
+    db = BACTERIAL_DB if run in BACTERIA else EUK_DB
+    code = 11 if run in BACTERIA else 6 if run == CILIATE else 1
     summary, markers, cache = [fasta.with_suffix(ext) for ext in (".summary", ".markers", ".key")]
-    key = [row["assembly_sha256"], binary_hash, LINEAGE_SHA, code]
+    key = [row["assembly_sha256"], binary_hash, db.sha256, code]
     if not (cache.exists() and summary.exists() and markers.exists()
             and cache.read_bytes() == json.dumps(key + [sha(summary), sha(markers)]).encode()):
-        subprocess.run([work/"target/release/mintx", "completeness", "-i", fasta,
-                        "--lineage", lineage, "--db-dir", work/"db", "--no-auto-download-db",
-                        "--genetic-code", str(code), "-t", "4", "-o", summary,
-                        "--marker-out", markers], check=True)
+        subprocess.run(native_command(work, lineage, fasta, code, summary, markers), check=True)
     require(sha(fasta) == key[0], "changed local FASTA")
+    calls = {}
     with summary.open() as f, markers.open() as g:
         full, = csv.DictReader(f, delimiter="\t")
-        row.update(recount(full, csv.DictReader(g, delimiter="\t"), ids, code, row["records"]))
+        row.update(recount(full, csv.DictReader(g, delimiter="\t"), ids, code, int(row["records"]), calls=calls))
     hashes = [sha(summary), sha(markers)]
     cache.write_text(json.dumps(key + hashes))
     row.update(summary_sha256=hashes[0], marker_sha256=hashes[1])
+    return calls
 
 
-def scorer(work):
+def scorer(work, db=EUK_DB):
     binary = work/"target/release/mintx"
-    lineage = work/f"{LINEAGE}.{DATE}.tar.gz"
+    lineage = work/f"{db.name}.{db.date}.tar.gz"
     require(plan.source_hash(plan.source_files()) == SOURCE and
             subprocess.check_output([binary, "--version"], text=True).strip() == "mintx "+VERSION
-            and sha(lineage) == LINEAGE_SHA, "wrong source, version or lineage")
+            and sha(lineage) == db.sha256, "wrong source, version or lineage")
     binary_hash = sha(binary)
     with tarfile.open(lineage) as tar:
-        ids = {Path(m.name).stem for m in tar if m.name.endswith(".hmm")}
-    require(len(ids) == N, "wrong marker inventory")
-    return binary_hash, lineage, ids
+        ids = [Path(m.name).stem for m in tar if m.name.endswith(".hmm")]
+    require(len(ids) == len(set(ids)) == db.n, "wrong marker inventory")
+    return binary_hash, lineage, set(ids)
 
 
 def collect(work):

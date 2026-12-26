@@ -1,0 +1,731 @@
+{
+  "asof": "2026-12-26T10:01:34+09:00",
+  "files": [
+    "bench/phase1_completeness.py",
+    "bench/test_phase1_completeness.py",
+    "docs/phase1_completeness.md",
+    "docs/evidence/phase1_completeness.tsv",
+    "docs/evidence/phase1_completeness.json",
+    "bench/phase1_representatives.py",
+    "bench/test_phase1_representatives.py",
+    "docs/evidence/phase1_representatives.json",
+    "bench/phase1_longest.py",
+    "bench/test_phase1_longest.py",
+    "docs/evidence/phase1_longest.tsv",
+    "docs/evidence/phase1_longest.json",
+    "bench/phase1_panel.py",
+    "bench/test_phase1_panel.py",
+    "docs/evidence/phase1_panel.json",
+    "docs/evidence/phase1_bacteria.json",
+    "docs/evidence/phase1_bacteria.tsv",
+    "docs/evidence/phase1_bacteria_selected.tsv"
+  ],
+  "commands": [
+    "cargo build --release --locked --offline --bin mintx -j 2",
+    "python3 -BS -c 'import sys; sys.path.insert(0, \"bench\"); import phase1_panel as b; b.check_bacterial_db(b.Path(sys.argv[1]))' <work>",
+    "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
+    "make -C <minimap2-2.31> -j2 aarch64=1",
+    "python3 -BS bench/phase1_panel.py <work> <minimap2> <previous/docs/evidence>",
+    "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code 11 -t 4 -o <summary> --marker-out <markers>",
+    "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'",
+    "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2",
+    "cargo test --release --locked --offline --workspace --no-fail-fast -j 2 -- --test-threads=2",
+    "minimap2 -x asm5 -c --eqx -t 4 <genomic.fna.gz> <fa>",
+    "mintx assemble --threads 4 --organism prokaryote --high-depth auto --fragment-storage auto --scratch-dir <tmp> -1 <mate1> -2 <mate2> -o <full.fa> --report <report.tsv> --component-confidence <confidence.tsv> --representatives <rep.fa> --representative-map <map.tsv> --genetic-code 11"
+  ],
+  "cutoff": {
+    "limit": 66,
+    "archived": 66,
+    "controls": 18,
+    "snapshot_sha256": "3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1",
+    "last": "SRR24874357-translig",
+    "job": "137281507",
+    "accepted": true
+  },
+  "binary_sha256": "fb02e9d9c04cbad52ce99cfda51e55436afc4ccd9776417fadacfd7c8fe2243f",
+  "lineage": "bacteria_odb12",
+  "lineage_date": "2026-05-22",
+  "lineage_md5": "a00b520c960409e7ffa01252e09cb733",
+  "lineage_sha256": "8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6",
+  "genetic_code": 11,
+  "lineage_url": "https://busco-data.s3.amazonaws.com/lineages/bacteria_odb12.2026-05-22.tar.gz",
+  "n": 116,
+  "hmm_count": 116,
+  "native_status": "ok",
+  "attempts": 28,
+  "exit_code": 0,
+  "index": {
+    "sha256": "320750348646a29123d45b77a7e810f0d2297b285765f8b3720cc959b32a12f4",
+    "importer_source_sha256": "698c5babbdcd03a0692b32b2a43f04effad5392230456b6d05c01bd8624a4d1b",
+    "ortho_db_version": "12.1",
+    "lengths_cutoff": false,
+    "stock_import_error": "Error: inconsistent OrthoDB_version",
+    "change": "crates/mintx-v3/src/completeness_profile.rs: require 12.1 for bacteria_odb12 dated 2026-05-22 in db ensure only."
+  },
+  "marker_ids": [
+    "5293449at2",
+    "9759736at2",
+    "9767721at2",
+    "9771806at2",
+    "9776390at2",
+    "9776733at2",
+    "9778364at2",
+    "9778722at2",
+    "9781053at2",
+    "9782003at2",
+    "9788336at2",
+    "9790352at2",
+    "9791908at2",
+    "9793681at2",
+    "9797833at2",
+    "9799262at2",
+    "9800507at2",
+    "9800696at2",
+    "9800719at2",
+    "9801107at2",
+    "9801213at2",
+    "9801330at2",
+    "9801549at2",
+    "9801753at2",
+    "9802065at2",
+    "9802219at2",
+    "9802304at2",
+    "9802309at2",
+    "9802366at2",
+    "9802408at2",
+    "9802554at2",
+    "9802589at2",
+    "9802617at2",
+    "9802672at2",
+    "9803017at2",
+    "9803201at2",
+    "9803250at2",
+    "9803420at2",
+    "9803474at2",
+    "9803541at2",
+    "9803610at2",
+    "9803667at2",
+    "9803672at2",
+    "9803740at2",
+    "9803773at2",
+    "9803884at2",
+    "9803954at2",
+    "9803965at2",
+    "9804006at2",
+    "9804072at2",
+    "9804243at2",
+    "9804305at2",
+    "9804464at2",
+    "9804478at2",
+    "9804647at2",
+    "9804716at2",
+    "9804753at2",
+    "9804933at2",
+    "9805007at2",
+    "9805026at2",
+    "9805455at2",
+    "9805462at2",
+    "9805609at2",
+    "9805706at2",
+    "9805969at2",
+    "9806014at2",
+    "9806135at2",
+    "9806197at2",
+    "9806379at2",
+    "9806396at2",
+    "9806415at2",
+    "9806626at2",
+    "9806637at2",
+    "9806651at2",
+    "9806661at2",
+    "9806954at2",
+    "9807019at2",
+    "9807064at2",
+    "9807233at2",
+    "9807240at2",
+    "9807416at2",
+    "9807419at2",
+    "9807458at2",
+    "9807553at2",
+    "9807653at2",
+    "9807878at2",
+    "9808036at2",
+    "9808150at2",
+    "9808348at2",
+    "9808773at2",
+    "9808936at2",
+    "9808966at2",
+    "9809045at2",
+    "9809052at2",
+    "9809073at2",
+    "9809075at2",
+    "9809084at2",
+    "9809248at2",
+    "9809356at2",
+    "9809796at2",
+    "9810191at2",
+    "9810293at2",
+    "9810939at2",
+    "9811714at2",
+    "9811748at2",
+    "9811804at2",
+    "9812008at2",
+    "9812272at2",
+    "9812273at2",
+    "9812702at2",
+    "9812769at2",
+    "9812943at2",
+    "9813334at2",
+    "9813375at2",
+    "9814755at2",
+    "9815296at2"
+  ],
+  "calls": {
+    "SRR32251897-mintx-v3": "DSDDSSSDDFSDDSDDSSDSDDSSDDDSDDDDDDDDDDDDDSDDDSDDDSDSDDSSSDDDMDDDDDDDDDDDDSSDSSFDDDDSDDDDMDDDDMDDDDDDDDDDDSDDDDDDDDDD",
+    "SRR32251897-translig": "DSDSSDSSDFSDDSDDDDSSSDDSSSSDSDSSSDFSSDSSDSDSDDDDDSSDSDSSSSDSMSSDSSSDDDSSSSSSSSFSSSDSSSDSMDSDDMSSDSSSSDSSDDSDDDDDSSSD",
+    "SRR32251897-rnaspades": "SSSSSSSSSFSDSSDDSSSSSDSSSSSSSDSDDSSSSSSSDSDSSSSDSSSSSSSSSSDSFDDDSSSSDSDSSSSSSSFSSSSSSDDSMSSDDMSSSSSSSDSSSSDSSSSDDSSS",
+    "SRR32251897-rnabloom": "SSSSDSSDSFSDDSDDSDDDDDFSDSDDDDSDDSDDDDSSDDDDSSDDDSSSDSSSSDDSMSDDDDDSDDDDDDDSSSFDSDDSDSDDMDDDDMDDSDSDSDDDDDSDSDSSSDSD",
+    "DRR191208-mintx-v3": "SDDDDDDDDFDDDSDDDDDDSDDDSFDDDDDDDDDDDDDDDDDDSDDDDSDDDSDDDDDDMDFDDDDSDDDDDSDDDDDSDDDDDDDDFDDDDMDDDDDDDDDDDDDDDDDDDDDD",
+    "DRR191208-translig": "DDSSSSSDDFSSSSDSMSSSSDSSSFSSDDSDDSSDMSSSMSSDSDDDSSSSDDSSSSDMMSFSDDDSDDMDSSSSSSSSSDSSDSSSFSSDDMDDSMSSDFDDDSSSSSSSSSDD",
+    "DRR191208-rnaspades": "SSSSSSSDDFSSSSDDSSSDSDSSSFSSDDSDDDSDDDDDDSDDSSDDSSDDDSSDSSDSMSFDDDDSDDDDSSSSSSSSDDSSDDSSFSSSDMDDSSSSSDDDDSSSSDSSDSSD",
+    "DRR191208-rnabloom": "SDDDDDSDDFDSSDDDDDDDSDDDSFDDDDDDDDSDDDDDDDDDDDDDDDDDDSDDDSDDMDFDDDDSDDDDDDSDDSDSDDDDDDDDFSDDDMDDDDDDDDDDDDDDSDDSDDDD",
+    "SRR14352896-mintx-v3": "SFSDSDMDDSDSDDDDDSDDDDDDDDDMDDSDDDFDDSDDDSDDFMDDDSSDDSSDDMDSMSDDDDDSDDDDDSDFFSDDDDDDDDDDSFDDDMDDFDSDMDDDDDDSSDDSDDFF",
+    "SRR14352896-translig": "SFSSSDMDSSDSSDDDDSDDDDDDDDDMDDSDDDFDDSDDDSDDFMDDDSSDDSSDSMDDMSDDDDDSDDDDDSDFFSSSDDDDDDDDSFSDDMDDFDSSMDDDDDDDSDDDDDFF",
+    "SRR14352896-rnaspades": "SFSSFDMDDSDDSDDDDSDDDDDDDDDMDDSDDDFDDSDDDSDDFMSDDSSDDSSDSMDSMSDDDDDFDDDDSSDFFSSSDDDDDDDSSFSDDMDDFDSMMDDDDDDSSDDSDDFF",
+    "SRR14352896-rnabloom": "DFDSFDMDDSDDSDDDDSFDSDDDDSDMDDFDDDFDDSDDDSDDFMDDSSFDDSSDSMDSMDDDDDDFDDDDSSDFFSDSDDDDDDDSSFDDDMDDFDSMMDDDDDDMSDDSDDFF",
+    "SRR24874357-mintx-v3": "DDDDDDDDDMDDDSDDDDDDDDDDDDSDDDDDDDDDDDDDDDDDDDDDDDDDDDDDFDDDMDDDDDDDDDDDDDDDDSDDDDDDDDDDDDDDDMDDDDDDFDDDDDDDDMDSDDDD",
+    "SRR24874357-translig": "DDDDDDSDDMSDDDDDDDMDSDDDSDDDDDDDDMDDDDDSDDSDSDDDMDDDDDDSFDDDMDSDDDDDDDDDDSDDDSMDSDMDDSDDDDDDDMDDDDDDFDDDDMSDDMDDDDDD",
+    "SRR24874357-rnaspades": "SSSSSSSDSMSSSSDSSSSSSDSDSSSSDDSDDSSDDSSSDSSDSSSSSDSSDSSSFSDSMDSSDSDSDDDDDSSSDSSSSFSSDSSSSDDSDMSDSDSDFDDDSSSSSMSSSDSS",
+    "SRR24874357-rnabloom": "DSDDDDDDDMDDDDDDDSDDDDSDSDDDDDDDDDDDDDDDDDSDDDDDDDDSDDSDFDDDMDDDDDDSDDDDDSDDSDDDDDDSDDDDDDDDDMDDDDDDFDDDDDSDDMDDDDDD",
+    "SRR32251897-mintx-representative": "SSSSSSSSSFSDSSDDSSSSSDSSSSDSDDSDDDSDSDMSDSDDSSSDSSMSDSSSMSDDMSDDSDSSDDSSSSSSSFFSSSDSDDDSMSSDDMSDSSSSSDSSSSDDSDSDMSSS",
+    "SRR32251897-translig-longest": "DSDSSSSFDFSDDSSDDDSSSDDSSSSDSDSFSDFFSDSSSSSSDSDDDSSSMDSSSSSSMSSSFSMDDSFFSSSSSSFSSFDSSSDSMDSDSMFSSMSSSSMMDDSDDDDDSSSD",
+    "SRR32251897-rnaspades-longest": "SSSSSSSSSFSSSSDDSSSSSSSSFSSSFDSDDSSSSSSSDMDSSSSSSSSSSSSSMSDSFSDDSSSSDSDSSSSSSFFMSSSSDDDSMSSDDMSSSSSSSDSSSSDSSSSDDSSS",
+    "DRR191208-mintx-representative": "SSSSSSSDDFSSSSDDSSSSSDSSSFSSDDSDDSSDDSDSDSDDSSDDDSSDDSSSSSDSMDFDDSDSDDDDSSSSMSSSSDDSDDDSFSSSDMDDSDSSSDDDDSSSSDSSDSSD",
+    "DRR191208-translig-longest": "SSSSSSSDDFSSSSDSMSSSSDSSSFSSDDSDSSSDMSSSMSSDSSDDSSSSDSSSSMSMMSFSDSDSDDMDSSSSSSSSSDSFDSSSFSSSSMDDSMSSSFSDDSSSSSSSSSSD",
+    "DRR191208-rnaspades-longest": "SSSSSSSSDMSSSSSMMSSSSSSSSFSMSSSSSSSSSSSDSMSSSSSSMSSMSSSSSSSSMSFSSSSSSSSSSSSSSSMSSSMSSSSSFSSSSMSSSSSSSSSSSMSSSSSSSSSS",
+    "SRR14352896-mintx-representative": "SFSDSDMDSSDSDDDDDSDDDDDDDDDMDDSDDSFDDSDDDSDDFMSDDSSDDSSDSMDSMSDDDDDSDDDDDSDFFSSSDDDDDDDDSFSDDMDDFDSSMDDDDDDSSDDSDDFF",
+    "SRR14352896-translig-longest": "SFSSSDMDSSDSSDDDDSDDDDDDDDDMDDSDDDFDDSDDDSDDFMDDDSSDDSSDSMDDMSDDDDDSDDDDDSDFFSSSDDDDDDDDSFSDDMDDFDSSMDDDDDDDSDDDDDFF",
+    "SRR14352896-rnaspades-longest": "SFSSFDMDDSDDSDDDDSSDDDDDDDDMDDSDDDFDDSDDDSDDFMSDDSSDDSSDSMDSMSDDDDDFDDDDSSDFFSSSDDDDDDDSSFSDDMDSFDSMMDDDDDDSSDDSDDFF",
+    "SRR24874357-mintx-representative": "SSSSSSDDSMDMSSDSDMSSSDSSSSFSDDDDDSSDDMSSDSSDSSDDSSSDDSSSFSDSMDSDDDDSDDDDSSSSSSDSSDSSDDSDMSSDDMDDSDSSFDDDDSSDSMSSSSSD",
+    "SRR24874357-translig-longest": "SSDSSDSDSMSSDDDSDSMDSSSDMSSSDDDDDMDDDSDSDSSDSSDSMSSSDSDSFDDDMDSDDDDDDDDDSSDDDSMSSDMSDSSDSDSDDMDDDDDSFDDDDMSSDMDDDSDD",
+    "SRR24874357-rnaspades-longest": "SSSSSSSMSMSSSSMSSSSSSSSSSSSSSSSMMSSMMSSMMSSSSSSMSSSSMSSSMMMSMMSMMSMSMMMMSSSSSSSSMMSSSMSSSSSSMMMMSMSSFMMMSSSSSMSSSSSS"
+  },
+  "campaign": "mintx-phase1-02e2ce601ec4502842b62776",
+  "version": "0.5.1",
+  "source_commit": "a2cc1e759998107add282196491f35a70b1771b1",
+  "source_sha256": "09d147d372fcc24b23e1e9e4e4130adb69a0fe8eb1ab082098d231a300cf3e75",
+  "package_sha256": "b627c293ac8f32f6535d5c69cd371af0902b77cb5b1ff63700f01feb628c186c",
+  "contract_sha256": "defd25008a85138c7854b463558df99f47c849be3e49aba4f34d82c6a2b19d0f",
+  "owner_sha256": "ccf396fb232810c805e7c5baee2e219fd35f4b82bade939d4ba0b4de157883d3",
+  "lock_sha256": "5da7e964e0896f5f323c39652d00178d0b4829373bddda19403111fb44654f9f",
+  "mount_sha256": "5b6cbb9ec5283f044712767404d81b6b87955dcc63f32a13ce72939a22dc0afd",
+  "assembler_version": "0.3.11",
+  "assembler_sha256": "a276e85ec2ba447bfd96a4bb7fd516b2b7e86e4629ea0af9f48ec4a779f959ff",
+  "estimator": "mintx-completeness-v2-estimate",
+  "matched_runs": [
+    "SRR32251897",
+    "DRR191208",
+    "SRR14352896",
+    "SRR24874357"
+  ],
+  "species": {
+    "SRR32251897": "*Escherichia coli*",
+    "DRR191208": "*Bacillus subtilis*",
+    "SRR14352896": "*Synechocystis* sp. PCC 6803",
+    "SRR24874357": "*Streptomyces coelicolor*"
+  },
+  "tsv_sha256": "b93fb4cff5fb1c0229c464c7d7efb811b4ede58d10ea9a92dfcad36798af5a93",
+  "status_counts": {
+    "ok": 16
+  },
+  "marker_calls": 1856,
+  "inputs": {
+    "SRR32251897": {
+      "qc": "fdb36ccbc7cc42c2ca3db4c12aee3da5dedb21fb4c38504f35d81e77eb84a68c",
+      "report_sha256": "8516f798349f3cab50a278e40b8a4d09e2afb9638d4d63e816172b7e81af1221",
+      "eligible_sha256": "f34609f9d990b6a89d160f5283a6071d5f58869dfaf1e275d59f76af51de8f93",
+      "targets": 4152,
+      "accession": "GCF_000005845.2",
+      "references": {
+        "cds.bed": "9023702202deea0ae800aa0cf11b515d8c7150d5e1ee53abec0597f96118ad42",
+        "genomic.fna.gz": "a96d3cfa58c88d477013c768f90a11d2386d42a70d566abfb6d9013dcbd24255"
+      },
+      "receipt_sha256": "64c7f5a033d619653cbaba0fbe767f827670cb329b403c1bdb0351191abc27f8",
+      "zip_sha256": "56d67747243fc1a6686390620a62cfbac286eb6cc420a974ee40b4b1e572c7b5",
+      "raw_sha256": [
+        "305109654fe368a8ec5c081eeb3fa7ccf4d20df4b6835ac2bc33290bcf5cf880",
+        "f6679d10ce0de503677f59e555f80a9731db7e28effed86226fb944d427f1578"
+      ],
+      "mates_sha256": [
+        "18ffcf0142df56650635e99f16ce2e70018e9b023ef378decea6369dd5e5bd02",
+        "8d81e7e90fb87a6a4146ebcc37622dee59c408627300f40cd5b8ec434bdde19f"
+      ],
+      "run": "SRR32251897",
+      "circular": [
+        "NC_000913.3"
+      ],
+      "expression": {
+        "ambiguous": 36,
+        "short_cds": 413,
+        "depth_sha256": "6bf3bbf60d7feabd209c85757bf2dbfcb24f89ffe702b8f81087fc25b79abe44",
+        "eligible": 4152,
+        "eligible_sha256": "f34609f9d990b6a89d160f5283a6071d5f58869dfaf1e275d59f76af51de8f93"
+      },
+      "full_replays": {
+        "mintx-v3": {
+          "recovered_ids_sha256": "3285d88dd6a1e7ef50a926540cd0c6b1f1bc4a31305e51ea2e7bf9898d03cad5",
+          "chimera_ids_sha256": "be5bc233616a53cf8389a53d5169d50e4685079c63b4abf44a9e32c49150ef94"
+        },
+        "translig": {
+          "recovered_ids_sha256": "f5523d6ea9c9a264a56fc3205c4088a8da7c1b26332e9d40b6a41201824d0724",
+          "chimera_ids_sha256": "396586a7291dd8b8ac5fca21e500d16f3dc1f1aafd38a94b414f57dd3e965a88"
+        },
+        "rnaspades": {
+          "recovered_ids_sha256": "f939ff81dc33d15bd573cea446f3181949f9df23e7bd20878b6bfd662367edd4",
+          "chimera_ids_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+        },
+        "rnabloom": {
+          "recovered_ids_sha256": "2e6bc2a0eb7d72efa9bc483505f1e17321289f1e8e4a39ab43cade92ac0d5fae",
+          "chimera_ids_sha256": "ee07c350125a731170e9a4e3c7c63a9405b7464f42c9e449cb4fa1e958a843f3"
+        }
+      }
+    },
+    "DRR191208": {
+      "qc": "291c68cb26665c18c9564c21034d67d8a6f2d36533930499fc5ea2b8a7c9be2d",
+      "report_sha256": "82258abea1bb6f6cebc199cba82f0b28a52f6e9be575a6d4d593a13442c140a7",
+      "eligible_sha256": "fab985a6556232370b5c8ec891aea4f380522376f28f2ebf94f2a90a203af480",
+      "targets": 3693,
+      "accession": "GCF_000009045.1",
+      "references": {
+        "cds.bed": "e1ab67e68ea4d9301c622e3f1eeea695da119eef5e68fa742bad83872ace86d2",
+        "genomic.fna.gz": "1a9e4f66533db783e9ecb6727355993a16a00ef36fa512dcac2de39eff1ae8c5"
+      },
+      "receipt_sha256": "e36c3198ea78bdda7cfb8217ae7c23efbf905d30ca2359ccf2b0a0b0d42cc978",
+      "zip_sha256": "6cf9998e0b032c86240557aa8bf018a385d5eb60377fa54fd89490c62d32ddb8",
+      "raw_sha256": [
+        "6e341ba07a667412442657e10953a13d3620c1340d5a84a0135d4760743da415",
+        "087a8d1e8301a845198c069933b21adc5e3308d86673b6d942c3c7b38987e95c"
+      ],
+      "mates_sha256": [
+        "931c67ab7989a85d99e97098e1fa26de9472ba5986069940708db2f73665bc50",
+        "79f7723ef02615266886e9b93168b401bacf389b2a1008843963c66407cdd0e2"
+      ],
+      "run": "DRR191208",
+      "circular": [
+        "NC_000964.3"
+      ],
+      "expression": {
+        "ambiguous": 2,
+        "short_cds": 503,
+        "depth_sha256": "2eddae059395fcf774fc02544cf76b7113c5fa85c7ba62fe7214a36c5422bf66",
+        "eligible": 3693,
+        "eligible_sha256": "fab985a6556232370b5c8ec891aea4f380522376f28f2ebf94f2a90a203af480"
+      },
+      "full_replays": {
+        "mintx-v3": {
+          "recovered_ids_sha256": "56fb3045763996b793ddca7066d8d35fd5ff9d0a0274ffabed96dada7ffb5346",
+          "chimera_ids_sha256": "2cbbe62680cf3968adef9bb6381c27ee3e81bdcdba942079f7b81e867993f283"
+        },
+        "translig": {
+          "recovered_ids_sha256": "34d9d59439027806cdb368084d8f2239a5c3bd2e57ec8be78a0fc883285ceb61",
+          "chimera_ids_sha256": "98e621dcdf98f1ab7fe6c53fef3e6ba0ba960a02d9a5b500beb0994d653b7a0a"
+        },
+        "rnaspades": {
+          "recovered_ids_sha256": "8e5fe43a33c2d919fa530bbadd1c6765ca70718264e46f33a6190195127ef7f8",
+          "chimera_ids_sha256": "cc132584f1e21c9f754dc25570527ef732bc44d5316e68422849e2dede42a91d"
+        },
+        "rnabloom": {
+          "recovered_ids_sha256": "bbeaa0841590b2bb94878a00dcaaa656813914a675c589c59dff6b8688d436c5",
+          "chimera_ids_sha256": "1501af9ccc03a0118710d4acc78edb6fbca24706407c5a13a04cbec57dcb2681"
+        }
+      }
+    },
+    "SRR14352896": {
+      "qc": "7d412b7432e271358b86520030e648f919ff24b5adfade2d36bef16494dacc57",
+      "report_sha256": "11a0fd526b2e1d15ca9a07de6ac9e1f44f1ba9039bc56e2789ca81620c15c2ad",
+      "eligible_sha256": "1dbbfc0eef34642fa3961a77d8cb48c342eb5d2084c5d0575e8769a63dee5eb0",
+      "targets": 2872,
+      "accession": "GCF_000009725.1",
+      "references": {
+        "cds.bed": "101918d5560f1d964abde6f2d554e0c4f2057606e393a044bbbbd171058cdbd6",
+        "genomic.fna.gz": "cfaccf8f61d32314e91d1c6258ecc266f3d458d6dae21c15d2c9b736a0502577"
+      },
+      "receipt_sha256": "8ace2d6f3f8e0189be4cb6fe0b6919ecf00a6c768f786c4c3801396229c5bf17",
+      "zip_sha256": "d4ae3a4e0ca41108da842042f8515f35cb6aba4daaf23cfbf69887579fb2cd33",
+      "raw_sha256": [
+        "920e977df95e770c559ec4d9cbdc8e31955c3c76b2472a6eb04a00622bd4d90f",
+        "fb88f7b6a10e01ef744b46f8f4b8868fe33abcb278a01bd8f9c50d8280eb9966"
+      ],
+      "mates_sha256": [
+        "7cc387a55c7e60850bb2ed45158af42a65c30c285d07de5ebdc9bb485c7e5ad8",
+        "28b5bd91c69177b757db9b62c601f59e81cd66718000921e61520f8a6b2da667"
+      ],
+      "run": "SRR14352896",
+      "circular": [
+        "NC_000911.1",
+        "NC_005229.1",
+        "NC_005230.1",
+        "NC_005231.1",
+        "NC_005232.1"
+      ],
+      "expression": {
+        "ambiguous": 26,
+        "short_cds": 348,
+        "depth_sha256": "ed834c1a5151fa9b6a6f4314e27002d85ac57313957f556e4c23e5670abf5243",
+        "eligible": 2872,
+        "eligible_sha256": "1dbbfc0eef34642fa3961a77d8cb48c342eb5d2084c5d0575e8769a63dee5eb0"
+      },
+      "full_replays": {
+        "mintx-v3": {
+          "recovered_ids_sha256": "fbc298a03669dbd19cac72d17bc97913c0741b38228582fa89c5493b8134bb8f",
+          "chimera_ids_sha256": "9d10fee74756e16ecd36be2f6d605e85f789b8de2fc0f3b2e4952e4254bf9f55"
+        },
+        "translig": {
+          "recovered_ids_sha256": "1036f3701e7abafb176ecd83c0a7cf2393e811fd56d4f7c9c6986cb4fb91443f",
+          "chimera_ids_sha256": "928f415e653dc2313360c8686ec76e76b768b6b2695addae7244423a9a06dd5a"
+        },
+        "rnaspades": {
+          "recovered_ids_sha256": "5be2517bb1628c6afe3741f45290f49aa1dea9d1bdc6d00fcab8c7566052156b",
+          "chimera_ids_sha256": "c3688771a5a4de7504514b0b3f3581c208bf85d324e468726201a432f72cb5ca"
+        },
+        "rnabloom": {
+          "recovered_ids_sha256": "6277368860dfe49362ab75dbf675cde7501e7e36854816bfb4e869aef44f383a",
+          "chimera_ids_sha256": "0dafb87ea85fa09f1ba3ee1e6873d6144119d0b891c3eed3a04be733afe34604"
+        }
+      }
+    },
+    "SRR24874357": {
+      "qc": "d9d84be22f25a42304415be1af4474ae51b61ab6494c911733d99f2a72c9f54d",
+      "report_sha256": "130d41b7baa0c39b01299d3e91b30205b5b1a0663b6c29d666ea16b134c5f7a4",
+      "eligible_sha256": "4b6f31482fe680151394bb46b77fa5a65a43cd4bcb1a831b83567e54e6b47fb5",
+      "targets": 7091,
+      "accession": "GCF_000203835.1",
+      "references": {
+        "cds.bed": "5faee3a3792279c8b52a90221abc985a50a893c0fca356ba8295d703735d2c96",
+        "genomic.fna.gz": "a4fe6af87988f85040c3cda3695828b7bc6b306eada9f0177971c2a61540b97c"
+      },
+      "receipt_sha256": "edb6dd9922f829cd085c4d99e17b304fbb1e12d95f1a88ec037ce75351f37168",
+      "zip_sha256": "f0e078896971a1f9bccc03c7323f0b17920fee0257b35e7508f393fde8cca20f",
+      "raw_sha256": [
+        "ca779baa53b511c42d15969526498effbae1ade6c203ced3e32c46e0574df85d",
+        "2e4c00f53dabef855f34a58135e9243c219c9ff4bd421429b37889990fa88ed2"
+      ],
+      "mates_sha256": [
+        "074f07cbdb462960cd2945178db39dfd1e2d15e3d142d1bd1d823cd3de4e92bd",
+        "92f8fbe40f1d900ba46bf53a606e841f9982b9b8b250ce7176a444a809bd8ec7"
+      ],
+      "run": "SRR24874357",
+      "circular": [
+        "NC_003904.1"
+      ],
+      "expression": {
+        "ambiguous": 61,
+        "short_cds": 492,
+        "depth_sha256": "1854507fa32ef772a5be597823027e02232c96f71fb2a3ef229aa2c2ede5996c",
+        "eligible": 7091,
+        "eligible_sha256": "4b6f31482fe680151394bb46b77fa5a65a43cd4bcb1a831b83567e54e6b47fb5"
+      },
+      "full_replays": {
+        "mintx-v3": {
+          "recovered_ids_sha256": "be126d2707fc0dcaf6ae44b59e490f7d3109be29e91f8e2f8f3388b6750dea95",
+          "chimera_ids_sha256": "b95ba0301e0639d731611d05b1caafd24e69ab1fa89dc96d44412dbc956f18c4"
+        },
+        "translig": {
+          "recovered_ids_sha256": "1d18b81b121d200d29b7d6f6f3dd9f997a27d709f8beb981da2996c53db70d86",
+          "chimera_ids_sha256": "9c07ee4d74843e99ea822f9d60a3e87fcdd8a25ee3c4b7ea619dd839163ca81f"
+        },
+        "rnaspades": {
+          "recovered_ids_sha256": "417c73fb609ed39ea2a04c40d5394513dcce4e8b8b345453dd2e704308a68347",
+          "chimera_ids_sha256": "f0dec96bec6914590f4ef6ddef57cdea2ddc279c847f4e8f95aebe80a40b9c99"
+        },
+        "rnabloom": {
+          "recovered_ids_sha256": "2a089f78a0747a6b9c25e9ca2df4e73fb1f62d7aa815604a294507f6ae64dd7e",
+          "chimera_ids_sha256": "d61d4aaf4f2af36038483cb183c4b637465de6706177b0194e6dd59a6386d06a"
+        }
+      }
+    }
+  },
+  "minimap2": "2.31-r1302",
+  "minimap2_sha256": "b52f6c65195301a96ab6a72dbe6fc89586c7c63c4d6dcf28cc17c47baa7adbaa",
+  "minimap2_source_sha256": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
+  "replay_binary_sha256": "5e82601677ab0e38fbb117fb3bb2b97e1d87b7b06b0d0ce83693287aa5e0df0a",
+  "worker": "prokaryotic_recovery.score",
+  "aggregation": {
+    "totals": [
+      "records",
+      "eligible",
+      "recovered",
+      "short_cds",
+      "short_cds_recovered",
+      "excluded_ambiguous",
+      "chimera_candidates"
+    ],
+    "equal_species_means": [
+      "recovery_pct",
+      "short_recovery_pct",
+      "chimera_pct",
+      "C_pct",
+      "S_pct",
+      "D_pct",
+      "F_pct",
+      "M_pct",
+      "proper_pct",
+      "seconds",
+      "sampled_group_rss_bytes"
+    ]
+  },
+  "selected": {
+    "tsv_sha256": "bf4bf00d6c66a4af65fa03cda001094674bee287b5b287ddab5439c724062048",
+    "status_counts": {
+      "ok": 12
+    },
+    "marker_calls": 1392,
+    "matched_runs": [
+      "SRR32251897",
+      "DRR191208",
+      "SRR14352896",
+      "SRR24874357"
+    ],
+    "equal_species_means": [
+      "recovery_pct",
+      "short_recovery_pct",
+      "chimera_pct",
+      "C_pct",
+      "S_pct",
+      "D_pct",
+      "F_pct",
+      "M_pct"
+    ],
+    "traces": [
+      {
+        "primary_sha256": "3dfdf9af2267a96bb21cf453d10088f90d883d26d707ebff5b19388bac937e8d",
+        "assembly_sha256": "a5e65b34a0ca6598226276fd7c9b3efe3ec68de3ab2f15363d14aa146212e119",
+        "map_sha256": "bc55b4cde37b120054139e4a0e802094905ce8fe5eb8dac54a7197a22aaab9d6",
+        "records": 9022,
+        "assembler_sha256": "5e82601677ab0e38fbb117fb3bb2b97e1d87b7b06b0d0ce83693287aa5e0df0a",
+        "commands_sha256": "69479a915e1cc4d9f7b0f6a5617e22c87baf73e94afa043303fea518dbd40bbb",
+        "selection_code": 11,
+        "selection_starts": "table",
+        "parent_records": 10919,
+        "parent_bases": 43630404,
+        "removed": 1897,
+        "run": "SRR32251897",
+        "tool": "mintx-representative",
+        "parent_tool": "mintx-v3",
+        "trial": 3,
+        "parent_assembly_sha256": "3dfdf9af2267a96bb21cf453d10088f90d883d26d707ebff5b19388bac937e8d",
+        "genome_paf_sha256": "b9293d6267e90777cc62eb4e9599ec0c6f03bf65599c0b944ff5266763807108",
+        "recovered_ids_sha256": "fd06d7bd2f9879251b181453b60114e6529c4f401b7361f17e1cde4819db1ae7",
+        "chimera_ids_sha256": "be5bc233616a53cf8389a53d5169d50e4685079c63b4abf44a9e32c49150ef94"
+      },
+      {
+        "parent_records": 3231,
+        "parent_bases": 7762900,
+        "records": 3107,
+        "bases": 7148834,
+        "removed": 124,
+        "tied_groups": 21,
+        "numeric_singletons": 183,
+        "run": "SRR32251897",
+        "tool": "translig-longest",
+        "parent_tool": "translig",
+        "trial": 3,
+        "parent_assembly_sha256": "c693ffef4a387e0bd138c9634ed2cb3fc060d38587b8be7719b95ebfa85a96b4",
+        "assembly_sha256": "a697117f11dd8512ef1c40585849fd5e313920eb93499ed9637a8c2bc8f2b4a8",
+        "genome_paf_sha256": "69614a19b1e7867dab870e96d9505472627920958e0ecef186430456c101d400",
+        "recovered_ids_sha256": "16520f4895fe5069c502aafb76d1f98d1f8df3a6d3d9387391a9d2712ccee63d",
+        "chimera_ids_sha256": "cc0915457efbc9b0c6b2c225465ad114273883d197e440934547038318c34f56"
+      },
+      {
+        "parent_records": 12056,
+        "parent_bases": 9158376,
+        "records": 11918,
+        "bases": 8558786,
+        "removed": 138,
+        "tied_groups": 1,
+        "numeric_singletons": 0,
+        "run": "SRR32251897",
+        "tool": "rnaspades-longest",
+        "parent_tool": "rnaspades",
+        "trial": 3,
+        "parent_assembly_sha256": "d44ca566703de9ad96ad149d4ce78a88829eabfbb62353ecdeb70af2f1a0fcdd",
+        "assembly_sha256": "cf35da883806ec2acb94975d9af5ed6374df0f875e8bcf061fc8ee396acdb645",
+        "genome_paf_sha256": "a56bff9566d9bf11f54e289f848c2267533add1254408ccbc41c59afebcdf582",
+        "recovered_ids_sha256": "0f8f9bae7da4268b055df956283944816469824038302c71e1ad446e1c2cde88",
+        "chimera_ids_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      },
+      {
+        "primary_sha256": "5c159e047c61542823df0236f0366b8db39d82d0d6448331d3657a0d0af269db",
+        "assembly_sha256": "fd4647fce2bb5cfb5bfbb098dee135ca6fa2773d532796000e8579f05719821f",
+        "map_sha256": "25c88bc6fc976d8d56781d038279a3414d94a69cee92bceaa1ecb0bb0f6e7f2a",
+        "records": 2024,
+        "assembler_sha256": "5e82601677ab0e38fbb117fb3bb2b97e1d87b7b06b0d0ce83693287aa5e0df0a",
+        "commands_sha256": "168f90456f3d77fde6c61bd7779c22acd1022dcf5bb9c84a5f475003628bcb1f",
+        "selection_code": 11,
+        "selection_starts": "table",
+        "parent_records": 3840,
+        "parent_bases": 26079886,
+        "removed": 1816,
+        "run": "DRR191208",
+        "tool": "mintx-representative",
+        "parent_tool": "mintx-v3",
+        "trial": 3,
+        "parent_assembly_sha256": "5c159e047c61542823df0236f0366b8db39d82d0d6448331d3657a0d0af269db",
+        "genome_paf_sha256": "077ce246188ff8201620ee585939c73ccbd97794b0895d0d0e45be7295fbf391",
+        "recovered_ids_sha256": "6b630a80a3c798046e0df687940d738a72a7aeb2d7b81ef5be5c47f25a58698b",
+        "chimera_ids_sha256": "2cbbe62680cf3968adef9bb6381c27ee3e81bdcdba942079f7b81e867993f283"
+      },
+      {
+        "parent_records": 1315,
+        "parent_bases": 3904568,
+        "records": 1255,
+        "bases": 3614082,
+        "removed": 60,
+        "tied_groups": 6,
+        "numeric_singletons": 118,
+        "run": "DRR191208",
+        "tool": "translig-longest",
+        "parent_tool": "translig",
+        "trial": 3,
+        "parent_assembly_sha256": "161301d3be3b1a09e5b12a290c418a26f5e26060fbb95138bf264c0404e6bc97",
+        "assembly_sha256": "e673fc199f5678a7ef4558f75fb21bcefac3fafdefa1e091a844c8cb0852735d",
+        "genome_paf_sha256": "baba603472fc5b1bbc4ac86ba8139234ab5f9c37fdba646a999db43cb5b9494d",
+        "recovered_ids_sha256": "ae0a5397fe745a0fd8636b5aa668777936b595487ee45ad1d268fde50abb00cb",
+        "chimera_ids_sha256": "c0c3fcfaaf0257681b3f79c0b1b3a08e1f18312761bf366affc2bc9b5d76a87a"
+      },
+      {
+        "parent_records": 5315,
+        "parent_bases": 5738473,
+        "records": 5209,
+        "bases": 4629033,
+        "removed": 106,
+        "tied_groups": 0,
+        "numeric_singletons": 0,
+        "run": "DRR191208",
+        "tool": "rnaspades-longest",
+        "parent_tool": "rnaspades",
+        "trial": 3,
+        "parent_assembly_sha256": "685c756ee8c5fc687d18e7caf8b5692f685e519803f4a3cdcc71fc5f7187a477",
+        "assembly_sha256": "65f6e1a15aee69d5602665a99c7eb7b286326d13ff3ce87202b10b00a73a6a67",
+        "genome_paf_sha256": "099bdff82ca987687dbc42c13448af686087c483ab7d8db0c17a0c1c0034b620",
+        "recovered_ids_sha256": "99d107022d0746e7402a2ac4c83110d5f36abaa75ce3ebdad0721fa256fc93fc",
+        "chimera_ids_sha256": "5d447041b1016e02721728c5ace1131d906a5dca39d41bdc7e04526b57c3f132"
+      },
+      {
+        "primary_sha256": "f7337ee01167ac8a5e46fdcb50d87d713c1c1a9e647df5d769d37506758f933f",
+        "assembly_sha256": "2293a909c18cc3aed9fb5e1b1136b7c061caf0cfde22c432a10b6cc39941d0a0",
+        "map_sha256": "9d77a73a1693792fed36a6a31b12bd098f35f98c40516ed9193b402ce515ef7d",
+        "records": 13951,
+        "assembler_sha256": "5e82601677ab0e38fbb117fb3bb2b97e1d87b7b06b0d0ce83693287aa5e0df0a",
+        "commands_sha256": "d63a19888a1d402a6491e3cc4f477ab29da776ca2c9198188a5c71465722a040",
+        "selection_code": 11,
+        "selection_starts": "table",
+        "parent_records": 15254,
+        "parent_bases": 11872047,
+        "removed": 1303,
+        "run": "SRR14352896",
+        "tool": "mintx-representative",
+        "parent_tool": "mintx-v3",
+        "trial": 3,
+        "parent_assembly_sha256": "f7337ee01167ac8a5e46fdcb50d87d713c1c1a9e647df5d769d37506758f933f",
+        "genome_paf_sha256": "ad6442c4e97c4444b0135e27a3a70c0b67dfa175e25c2158ebfebdac46bd3d44",
+        "recovered_ids_sha256": "bcccbf69071f24f11a634179794e46c0c88a9c1ff84f89dde767fea2c923c3f2",
+        "chimera_ids_sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+      },
+      {
+        "parent_records": 6221,
+        "parent_bases": 6607258,
+        "records": 6073,
+        "bases": 6357041,
+        "removed": 148,
+        "tied_groups": 40,
+        "numeric_singletons": 234,
+        "run": "SRR14352896",
+        "tool": "translig-longest",
+        "parent_tool": "translig",
+        "trial": 3,
+        "parent_assembly_sha256": "ffd779049beba2147b10af019fd0b33b634e4ec79a8d90c1834b0061a408ac2c",
+        "assembly_sha256": "06cb059e6052d709c94ff1e3474338581d1155571f5fbace3b9116346f30d87b",
+        "genome_paf_sha256": "0593e2e52372c57ba4332bd871a432b894947a9e9974e8fb9cbcd00443ae4c99",
+        "recovered_ids_sha256": "fafcc5505e5caa3030f18e20e4945bcc0ee5a8c7ea58756560176f122c77f431",
+        "chimera_ids_sha256": "03845eb71757a9fd49e432e07847baa77aad415f27a9841e414074987dbc53e8"
+      },
+      {
+        "parent_records": 13831,
+        "parent_bases": 8594160,
+        "records": 13546,
+        "bases": 7997688,
+        "removed": 285,
+        "tied_groups": 1,
+        "numeric_singletons": 0,
+        "run": "SRR14352896",
+        "tool": "rnaspades-longest",
+        "parent_tool": "rnaspades",
+        "trial": 3,
+        "parent_assembly_sha256": "724a7e1df176f9a0ffe571f83363ea30ffa659bd34c538fc390f3a75217ba233",
+        "assembly_sha256": "ac24e4a23e5a1e400ce9790552e4d27d318bb9c92f06914818241c3e2c7849db",
+        "genome_paf_sha256": "50d715c36796a715de0e09b51351f082901972073090ca5c7650cfe69ca67ac0",
+        "recovered_ids_sha256": "19ed44a918d2292252ab9b1d2d28ba93d579be04fa05788b7c9e4f1c3dde1a4a",
+        "chimera_ids_sha256": "090f870886dcf71704e2fa3443878245a2729e68b9477ea7e85b1dfccc975355"
+      },
+      {
+        "primary_sha256": "2e7d338006e9930573cf3bca358c2bb6a15a0f429d30851337f7ac9b8e8cb914",
+        "assembly_sha256": "c7c15a16e88a4c6de0db801a35f1de0620a68680ae38ce49c95fc003202ab3a3",
+        "map_sha256": "15eaa99245c62a2f22428b62727b66dee7b97b76b4146fc4cdd609d0a4f6aee3",
+        "records": 4872,
+        "assembler_sha256": "5e82601677ab0e38fbb117fb3bb2b97e1d87b7b06b0d0ce83693287aa5e0df0a",
+        "commands_sha256": "e63ed6c5f36921f2645e3965710de776146357b4c287b809bba3d1c002f33eec",
+        "selection_code": 11,
+        "selection_starts": "table",
+        "parent_records": 12501,
+        "parent_bases": 81990293,
+        "removed": 7629,
+        "run": "SRR24874357",
+        "tool": "mintx-representative",
+        "parent_tool": "mintx-v3",
+        "trial": 3,
+        "parent_assembly_sha256": "2e7d338006e9930573cf3bca358c2bb6a15a0f429d30851337f7ac9b8e8cb914",
+        "genome_paf_sha256": "5f1b2c9de8d696d6ce9478ae3186cf77cc53d257d572233e0adc8167b116fca4",
+        "recovered_ids_sha256": "93e17ac897c7559bab407251d39e11bcd90a92bb0258249bad157313fb8ec4ac",
+        "chimera_ids_sha256": "b95ba0301e0639d731611d05b1caafd24e69ab1fa89dc96d44412dbc956f18c4"
+      },
+      {
+        "parent_records": 2635,
+        "parent_bases": 14351098,
+        "records": 2143,
+        "bases": 10373097,
+        "removed": 492,
+        "tied_groups": 61,
+        "numeric_singletons": 294,
+        "run": "SRR24874357",
+        "tool": "translig-longest",
+        "parent_tool": "translig",
+        "trial": 3,
+        "parent_assembly_sha256": "36b5fcfbc8506994b07781f7e43d9084bb6db8d6be59dca5ffc24fac4a6d96ac",
+        "assembly_sha256": "a02a7c911cb021ed931394d0da58517db99dc61859a0393a46a953db87e25f1c",
+        "genome_paf_sha256": "04db107411e407113209320e42b7f475a164915554b96475d1d8825e6915ec81",
+        "recovered_ids_sha256": "9e9c404b2defd43275f34a8f9accd5953fdc33582c64f3223cefea724ccc05c6",
+        "chimera_ids_sha256": "386a17b05354c425a40cf2646d104f6777febee3fe1dc534ca95e604a5d0ccf3"
+      },
+      {
+        "parent_records": 3149,
+        "parent_bases": 8602402,
+        "records": 3006,
+        "bases": 7736035,
+        "removed": 143,
+        "tied_groups": 0,
+        "numeric_singletons": 0,
+        "run": "SRR24874357",
+        "tool": "rnaspades-longest",
+        "parent_tool": "rnaspades",
+        "trial": 3,
+        "parent_assembly_sha256": "89cc3b518a5daa1e5fa527bedcd62dd902c2d4f389d177856980b075490bcaf8",
+        "assembly_sha256": "0f8540e542b19fd97e1db0271d37528934473141143cbd213da183fbca433a83",
+        "genome_paf_sha256": "c1c87d5d05cd789c3d0b302b8ec74b25fbd6088e243c075270e4d72a03db6d89",
+        "recovered_ids_sha256": "79095b07e955c10bb6fb9ec4be6722d07d462847a25b80cb1ce3f70864ba0a15",
+        "chimera_ids_sha256": "432abb4c8441708e2de1e6fe49dfe7b528122b437cfaf53484d0655a5a1a7432"
+      }
+    ]
+  },
+  "evidence": "Exact QC ID sets and BED lengths replace depth selection only. Reproduced all full genome-derived metrics and PAF hashes. Proper pairs from full reports only. Original archive and unmodified 0.5.1 scorer. Separate importer for the declared OrthoDB version. Each call string follows marker_ids order, one S/D/F/M per marker."
+}

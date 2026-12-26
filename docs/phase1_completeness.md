@@ -1,11 +1,11 @@
-# 500 万ペアでの転写産物復元と保存マーカーの検出
+# 500 万ペアでの転写産物・発現 CDS の復元と保存マーカーの検出
 
-[Phase 1](phase1.md) の公開 RNA-seq を各種 500 万ペアずつ使った。**全出力**の表では Mintx 0.3.11（v3）、TransLiG 1.3、rnaSPAdes 4.3.0、RNA-Bloom 2.0.1 を比較する。**代表・最長配列**の表では、同じアセンブリから配列を選んだ後の結果を比較する。選び方は手法ごとに異なる。F1 は参照転写産物の復元、C は保存マーカーの検出を評価する。
+[Phase 1](phase1.md) の公開 RNA-seq を各種 500 万ペアずつ使った。**全出力**の表では Mintx 0.3.11（v3）、TransLiG 1.3、rnaSPAdes 4.3.0、RNA-Bloom 2.0.1 を比較する。**代表・最長配列**の表では、同じアセンブリから配列を選んだ後の結果を比較する。選び方は手法ごとに異なる。真核生物は参照転写産物との一対一対応、細菌は発現 CDS の復元で評価する。保存マーカーの検出には真核生物で 125 個、細菌で 116 個の異なるマーカーを使った。両群の値は別々に集計した。
 
 <!-- results -->
-**2026-12-25 20:34:17 JST**　全出力 24 件、Mintx 代表 6 件、最長配列の集合 12 件を採点した。両集計とも 4 法の全出力が揃った 6 種を使う。
+**2026-12-26 10:01:34 JST**　真核生物は全出力 32 件、Mintx 代表 8 件、最長配列の集合 16 件を採点した。両集計とも 4 法の全出力が揃った 8 種を使う。
 
-## 6 種の集計
+## 真核生物 8 種の集計
 
 一致・出力・削減数・部分は合計。削減率は親の全出力の合計に対する削減数の割合。その他の割合、秒、RSS は各種を等しく重み付けした算術平均。
 
@@ -13,22 +13,24 @@
 
 |手法|F1 90 %|F1 95 %|一致|出力|部分|キメラ候補 %|適正対 %|秒|群 RSS GiB|C %|S %|D %|F %|M %|
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|Mintx|11.11|5.89|18905|229780|77282|0.43|90.54|30.52|0.91|68.80|40.40|28.40|15.07|16.13|
-|TransLiG|10.87|5.78|12825|121887|36107|8.38|88.12|2584.10|9.84|67.73|48.40|19.33|14.13|18.13|
-|rnaSPAdes|9.55|4.89|15434|216648|67175|0.63|90.69|763.33|2.93|66.93|59.33|7.60|16.27|16.80|
-|RNA-Bloom|9.07|5.00|15890|233260|99503|0.91|91.68|701.08|3.39|64.53|40.27|24.27|15.33|20.13|
+|Mintx|11.39|6.49|24962|304394|89066|0.45|91.66|27.16|0.83|69.00|38.20|30.80|14.30|16.70|
+|TransLiG|12.25|7.04|17878|160905|41561|7.22|89.53|2450.76|9.45|67.60|49.10|18.50|14.10|18.30|
+|rnaSPAdes|10.73|5.99|20745|278573|78336|0.54|91.71|759.81|2.86|67.70|61.20|6.50|15.20|17.10|
+|RNA-Bloom|10.36|6.26|22091|299358|114315|0.81|92.44|655.44|3.43|64.50|41.60|22.90|15.70|19.80|
+
+Mintx の一致数は計 24,962 件、TransLiG は 17,878 件だった。一方、平均 F1 90 はそれぞれ 11.39% と 12.25%。F1 の分母には出力数も入るので、一致数の多さだけでは F1 の高低は決まらない。
 
 ### 代表・最長配列
 
 |手法|F1 90 %|F1 95 %|一致|出力|削減数|削減率 %|部分|キメラ候補 %|C %|S %|D %|F %|M %|
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-|Mintx 代表|12.22|6.38|16481|164947|64833|28.22|61822|0.36|68.40|65.20|3.20|15.07|16.53|
-|TransLiG グラフ最長|10.59|5.63|11466|108409|13478|11.06|34327|8.40|66.40|52.93|13.47|14.93|18.67|
-|rnaSPAdes 最長|9.32|4.75|14605|210066|6582|3.04|66322|0.48|65.20|62.67|2.53|17.33|17.47|
+|Mintx 代表|13.46|7.70|22078|207062|97332|31.98|69633|0.38|68.30|65.30|3.00|14.50|17.20|
+|TransLiG グラフ最長|12.36|7.14|16283|139669|21236|13.20|39433|7.24|66.40|55.00|11.40|14.90|18.70|
+|rnaSPAdes 最長|10.56|5.89|19770|268290|10283|3.69|77363|0.41|66.20|63.90|2.30|16.00|17.80|
 
-選択後は 3 法とも一致数と C が低下した。全出力に対する平均 F1 90 の変化は Mintx 代表で +1.10 ポイント、TransLiG グラフ最長で -0.28 ポイント、rnaSPAdes 最長で -0.23 ポイント。Mintx では一致数が 2,424 件減ったが、F1 の分母に入る出力数も 64,833 件減った。
+選択後は 3 法とも一致数と C が低下した。全出力に対する平均 F1 90 の変化は Mintx 代表で +2.08 ポイント、TransLiG グラフ最長で +0.11 ポイント、rnaSPAdes 最長で -0.17 ポイント。Mintx では一致数が 2,884 件減ったが、F1 の分母に入る出力数も 97,332 件減った。
 
-## 種別の結果
+## 真核生物の種別結果
 
 C〜M はマーカー数（全 125 個に対する %）。† は参照配列との比較が探索的な種。削減数・削減率は同じ種・同じ手法の全出力を基準とする。
 
@@ -60,6 +62,14 @@ C〜M はマーカー数（全 125 個に対する %）。† は参照配列と
 |*Emiliania huxleyi*|SRR10584696†|TransLiG|5.15|2.53|1257|26267|3525|3.26|90.06|2231.00|7.98|82 (65.6)|61 (48.8)|21 (16.8)|19 (15.2)|24 (19.2)|
 |*Emiliania huxleyi*|SRR10584696†|rnaSPAdes|3.86|1.90|1358|47867|6607|0.33|93.23|544.53|2.39|84 (67.2)|80 (64.0)|4 (3.2)|21 (16.8)|20 (16.0)|
 |*Emiliania huxleyi*|SRR10584696†|RNA-Bloom|4.66|2.37|1487|41286|7618|0.50|91.69|561.48|2.84|78 (62.4)|53 (42.4)|25 (20.0)|22 (17.6)|25 (20.0)|
+|*Guillardia theta*|SRR6475615|Mintx|7.95|5.05|2257|39646|4707|0.47|93.08|19.22|0.68|83 (66.4)|47 (37.6)|36 (28.8)|20 (16.0)|22 (17.6)|
+|*Guillardia theta*|SRR6475615|TransLiG|8.74|5.34|1736|22584|2425|5.43|91.68|1936.26|8.08|75 (60.0)|52 (41.6)|23 (18.4)|25 (20.0)|25 (20.0)|
+|*Guillardia theta*|SRR6475615|rnaSPAdes|6.03|3.69|1776|41708|6060|0.30|93.40|601.00|2.61|84 (67.2)|77 (61.6)|7 (5.6)|20 (16.0)|21 (16.8)|
+|*Guillardia theta*|SRR6475615|RNA-Bloom|8.47|5.77|2381|39093|7159|0.28|93.22|437.38|3.42|72 (57.6)|47 (37.6)|25 (20.0)|29 (23.2)|24 (19.2)|
+|*Naegleria gruberi*|SRR32097004|Mintx|16.46|11.54|3800|34968|7077|0.54|97.01|14.99|0.52|91 (72.8)|32 (25.6)|59 (47.2)|10 (8.0)|24 (19.2)|
+|*Naegleria gruberi*|SRR32097004|TransLiG|24.00|16.34|3317|16434|3029|2.04|95.83|2165.18|8.52|93 (74.4)|76 (60.8)|17 (13.6)|10 (8.0)|22 (17.6)|
+|*Naegleria gruberi*|SRR32097004|rnaSPAdes|22.50|14.89|3535|20217|5101|0.25|96.12|897.57|2.70|91 (72.8)|90 (72.0)|1 (0.8)|10 (8.0)|24 (19.2)|
+|*Naegleria gruberi*|SRR32097004|RNA-Bloom|20.00|14.32|3820|27005|7653|0.72|96.28|599.64|3.64|89 (71.2)|67 (53.6)|22 (17.6)|13 (10.4)|23 (18.4)|
 
 ### 代表・最長配列
 
@@ -83,56 +93,155 @@ C〜M はマーカー数（全 125 個に対する %）。† は参照配列と
 |*Emiliania huxleyi*|SRR10584696†|Mintx 代表|5.09|2.54|1358|30852|18232|37.14|5253|0.41|83 (66.4)|82 (65.6)|1 (0.8)|21 (16.8)|21 (16.8)|
 |*Emiliania huxleyi*|SRR10584696†|TransLiG グラフ最長|5.08|2.53|1152|22873|3394|12.92|3302|3.26|80 (64.0)|72 (57.6)|8 (6.4)|20 (16.0)|25 (20.0)|
 |*Emiliania huxleyi*|SRR10584696†|rnaSPAdes 最長|3.82|1.89|1329|47020|847|1.77|6572|0.30|84 (67.2)|83 (66.4)|1 (0.8)|21 (16.8)|20 (16.0)|
+|*Guillardia theta*|SRR6475615|Mintx 代表|9.58|6.12|1979|24157|15489|39.07|3518|0.57|81 (64.8)|76 (60.8)|5 (4.0)|22 (17.6)|22 (17.6)|
+|*Guillardia theta*|SRR6475615|TransLiG グラフ最長|8.90|5.40|1553|17734|4850|21.48|2322|5.61|73 (58.4)|64 (51.2)|9 (7.2)|27 (21.6)|25 (20.0)|
+|*Guillardia theta*|SRR6475615|rnaSPAdes 最長|5.97|3.65|1660|38413|3295|7.90|5971|0.22|82 (65.6)|79 (63.2)|3 (2.4)|20 (16.0)|23 (18.4)|
+|*Naegleria gruberi*|SRR32097004|Mintx 代表|24.81|17.24|3618|17958|17010|48.64|4293|0.28|89 (71.2)|88 (70.4)|1 (0.8)|10 (8.0)|26 (20.8)|
+|*Naegleria gruberi*|SRR32097004|TransLiG グラフ最長|26.40|17.96|3264|13526|2908|17.70|2784|1.94|93 (74.4)|89 (71.2)|4 (3.2)|10 (8.0)|22 (17.6)|
+|*Naegleria gruberi*|SRR32097004|rnaSPAdes 最長|22.60|14.97|3505|19811|406|2.01|5070|0.23|91 (72.8)|90 (72.0)|1 (0.8)|10 (8.0)|24 (19.2)|
+
+## 細菌の集計（4 法が揃った 4 種）
+
+全出力 16 件と代表・最長配列 12 件について、発現 CDS の復元と保存マーカーの検出を比較した。全 28 集合で同じ `bacteria_odb12`（116 マーカー）と遺伝暗号表 11 を使った。
+
+発現 CDS とその復元数、短い CDS とその復元数、多重除外、出力、キメラ候補は合計。割合・秒・群 RSS は種ごとの値の単純平均。全出力と選択後で同じ種を使った。真核生物との合算は行わない。
+
+### 全出力
+
+|手法|発現 CDS|復元|復元率 %|短い CDS|短い CDS 復元|短い CDS 復元率 %|多重除外|出力|キメラ候補|候補率 %|適正対 %|秒|群 RSS GiB|C %|S %|D %|F %|M %|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Mintx|17808|15712|86.67|1756|1594|90.59|125|42514|13|0.04|87.63|34.63|0.79|92.89|13.36|79.53|3.66|3.45|
+|TransLiG|17808|15038|83.00|1756|1506|85.66|125|13402|142|1.42|83.39|1952.75|9.10|89.87|37.50|52.37|4.09|6.03|
+|rnaSPAdes|17808|15262|83.86|1756|1557|88.25|125|34351|27|0.16|87.71|891.11|2.58|92.03|54.31|37.72|4.53|3.45|
+|RNA-Bloom|17808|14716|80.31|1756|1502|85.33|125|36521|34|0.11|90.75|985.41|2.97|91.16|20.26|70.91|4.96|3.88|
+
+発現 CDS の平均復元率は Mintx 86.67%、rnaSPAdes 83.86%、TransLiG 83.00%、RNA-Bloom 80.31% だった。
+
+### 代表・最長配列（探索的）
+
+|手法|発現 CDS|復元|復元率 %|短い CDS|短い CDS 復元|短い CDS 復元率 %|多重除外|出力|キメラ候補|候補率 %|C %|S %|D %|F %|M %|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|Mintx 代表|17808|15063|83.16|1756|1530|87.05|125|29869|12|0.08|90.52|48.49|42.03|4.09|5.39|
+|TransLiG グラフ最長|17808|14838|82.04|1756|1487|84.55|125|12578|116|1.30|86.42|45.69|40.73|6.03|7.54|
+|rnaSPAdes 最長|17808|14663|80.80|1756|1494|84.71|125|33679|10|0.07|82.54|63.36|19.18|4.53|12.93|
+
+選択による発現 CDS 復元率の変化は、各手法の全出力を基準にすると Mintx 代表で -3.50 ポイント、TransLiG グラフ最長で -0.96 ポイント、rnaSPAdes 最長で -3.07 ポイント。1 出力に複数の CDS が含まれるため、出力数の変化と復元数の変化は一対一に対応しない。
+
+## 細菌の種別結果
+
+C〜M はマーカー数（全 116 個に対する %）。† は参照配列との比較が探索的な種。
+
+### 全出力
+
+|種|Run|手法|発現 CDS|復元|復元率 %|短い CDS|短い CDS 復元|短い CDS 復元率 %|多重除外|出力|キメラ候補|候補率 %|適正対 %|秒|群 RSS GiB|C|S|D|F|M|
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|*Escherichia coli*|SRR32251897|Mintx|4152|3926|94.56|413|395|95.64|36|10919|1|0.01|94.48|45.59|1.00|111 (95.7)|25 (21.6)|86 (74.1)|2 (1.7)|3 (2.6)|
+|*Escherichia coli*|SRR32251897|TransLiG|4152|3769|90.78|413|378|91.53|36|3231|31|0.96|91.74|1883.37|9.15|110 (94.8)|65 (56.0)|45 (38.8)|3 (2.6)|3 (2.6)|
+|*Escherichia coli*|SRR32251897|rnaSPAdes|4152|3808|91.71|413|386|93.46|36|12056|0|0.00|91.79|1395.92|2.44|111 (95.7)|87 (75.0)|24 (20.7)|3 (2.6)|2 (1.7)|
+|*Escherichia coli*|SRR32251897|RNA-Bloom|4152|3710|89.35|413|388|93.95|36|7486|3|0.04|92.77|525.81|2.01|110 (94.8)|43 (37.1)|67 (57.8)|3 (2.6)|3 (2.6)|
+|*Bacillus subtilis*|DRR191208|Mintx|3693|3157|85.49|503|422|83.90|2|3840|3|0.08|82.77|38.25|1.03|110 (94.8)|10 (8.6)|100 (86.2)|4 (3.4)|2 (1.7)|
+|*Bacillus subtilis*|DRR191208|TransLiG|3693|2966|80.31|503|382|75.94|2|1315|21|1.60|78.11|1277.65|11.32|103 (88.8)|67 (57.8)|36 (31.0)|5 (4.3)|8 (6.9)|
+|*Bacillus subtilis*|DRR191208|rnaSPAdes|3693|3115|84.35|503|418|83.10|2|5315|10|0.19|83.56|542.20|2.08|110 (94.8)|62 (53.4)|48 (41.4)|4 (3.4)|2 (1.7)|
+|*Bacillus subtilis*|DRR191208|RNA-Bloom|3693|2910|78.80|503|377|74.95|2|8054|12|0.15|82.94|1571.96|4.00|110 (94.8)|16 (13.8)|94 (81.0)|4 (3.4)|2 (1.7)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|Mintx|2872|2169|75.52|348|296|85.06|26|15254|1|0.01|74.66|38.52|0.67|100 (86.2)|23 (19.8)|77 (66.4)|9 (7.8)|7 (6.0)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|TransLiG|2872|2116|73.68|348|280|80.46|26|6221|13|0.21|68.27|2213.25|8.45|100 (86.2)|28 (24.1)|72 (62.1)|9 (7.8)|7 (6.0)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|rnaSPAdes|2872|2017|70.23|348|278|79.89|26|13831|3|0.02|76.95|928.90|2.85|97 (83.6)|29 (25.0)|68 (58.6)|11 (9.5)|8 (6.9)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|RNA-Bloom|2872|1879|65.42|348|269|77.30|26|13807|5|0.04|88.58|1348.68|4.21|93 (80.2)|23 (19.8)|70 (60.3)|14 (12.1)|9 (7.8)|
+|*Streptomyces coelicolor*|SRR24874357†|Mintx|7091|6460|91.10|492|481|97.76|61|12501|8|0.06|98.60|16.15|0.47|110 (94.8)|4 (3.4)|106 (91.4)|2 (1.7)|4 (3.4)|
+|*Streptomyces coelicolor*|SRR24874357†|TransLiG|7091|6187|87.25|492|466|94.72|61|2635|77|2.92|95.44|2436.73|7.48|104 (89.7)|14 (12.1)|90 (77.6)|2 (1.7)|10 (8.6)|
+|*Streptomyces coelicolor*|SRR24874357†|rnaSPAdes|7091|6322|89.16|492|475|96.54|61|3149|14|0.44|98.54|697.41|2.97|109 (94.0)|74 (63.8)|35 (30.2)|3 (2.6)|4 (3.4)|
+|*Streptomyces coelicolor*|SRR24874357†|RNA-Bloom|7091|6217|87.67|492|468|95.12|61|7174|14|0.20|98.73|495.20|1.66|110 (94.8)|12 (10.3)|98 (84.5)|2 (1.7)|4 (3.4)|
+
+### 代表・最長配列（探索的）
+
+|種|Run|手法|発現 CDS|復元|復元率 %|短い CDS|短い CDS 復元|短い CDS 復元率 %|多重除外|出力|キメラ候補|候補率 %|C|S|D|F|M|
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|*Escherichia coli*|SRR32251897|Mintx 代表|4152|3734|89.93|413|374|90.56|36|9022|1|0.01|106 (91.4)|70 (60.3)|36 (31.0)|3 (2.6)|7 (6.0)|
+|*Escherichia coli*|SRR32251897|TransLiG グラフ最長|4152|3684|88.73|413|367|88.86|36|3107|28|0.90|97 (83.6)|64 (55.2)|33 (28.4)|11 (9.5)|8 (6.9)|
+|*Escherichia coli*|SRR32251897|rnaSPAdes 最長|4152|3538|85.21|413|359|86.92|36|11918|0|0.00|105 (90.5)|84 (72.4)|21 (18.1)|6 (5.2)|5 (4.3)|
+|*Bacillus subtilis*|DRR191208|Mintx 代表|3693|3002|81.29|503|400|79.52|2|2024|3|0.15|109 (94.0)|64 (55.2)|45 (38.8)|4 (3.4)|3 (2.6)|
+|*Bacillus subtilis*|DRR191208|TransLiG グラフ最長|3693|2958|80.10|503|382|75.94|2|1255|17|1.35|101 (87.1)|77 (66.4)|24 (20.7)|6 (5.2)|9 (7.8)|
+|*Bacillus subtilis*|DRR191208|rnaSPAdes 最長|3693|3064|82.97|503|413|82.11|2|5209|3|0.06|101 (87.1)|99 (85.3)|2 (1.7)|3 (2.6)|12 (10.3)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|Mintx 代表|2872|2124|73.96|348|291|83.62|26|13951|0|0.00|100 (86.2)|31 (26.7)|69 (59.5)|9 (7.8)|7 (6.0)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|TransLiG グラフ最長|2872|2112|73.54|348|278|79.89|26|6073|12|0.20|100 (86.2)|28 (24.1)|72 (62.1)|9 (7.8)|7 (6.0)|
+|*Synechocystis* sp. PCC 6803|SRR14352896|rnaSPAdes 最長|2872|1995|69.46|348|274|78.74|26|13546|1|0.01|97 (83.6)|31 (26.7)|66 (56.9)|11 (9.5)|8 (6.9)|
+|*Streptomyces coelicolor*|SRR24874357†|Mintx 代表|7091|6203|87.48|492|465|94.51|61|4872|8|0.16|105 (90.5)|60 (51.7)|45 (38.8)|3 (2.6)|8 (6.9)|
+|*Streptomyces coelicolor*|SRR24874357†|TransLiG グラフ最長|7091|6084|85.80|492|460|93.50|61|2143|59|2.75|103 (88.8)|43 (37.1)|60 (51.7)|2 (1.7)|11 (9.5)|
+|*Streptomyces coelicolor*|SRR24874357†|rnaSPAdes 最長|7091|6066|85.55|492|448|91.06|61|3006|6|0.20|80 (69.0)|80 (69.0)|0 (0.0)|1 (0.9)|35 (30.2)|
 <!-- results -->
 
 ## 表の読み方
 
-- [試料一覧](v3_multispecies_plan.md) に各種の参照配列を示す。† の種も含め、両方の集計に同じ 6 種を使った。各手法で「一致」が減っても、出力数が減ると F1 が上がることがある。平均値の差は表示用に丸める前の値から求めた。
+- [試料一覧](v3_multispecies_plan.md) に各種の参照配列を示す。† の種も含め、真核生物の両集計に同じ 8 種を使った。各手法で「一致」が減っても、出力数が減ると F1 が上がることがある。平均値の差は表示用に丸める前の値から求めた。細菌では同じ 4 種を両集計に使った。
 - F1 90・F1 95 は発現対象（核由来、Salmon TPM ≥ 1）と出力の両側被覆率をそれぞれ 90% 以上・95% 以上として求めた。どちらも同一率 ≥ 95%、整列長 ≥ 100 bp が条件。F1（%）は 200 × 各条件の一対一対応数 ÷（出力数 ＋ 対象数）。「一致」は 90% 条件の対応数。「部分」は出力側の被覆率が 90% 以上で両側 90% を満たすヒットがない出力数。
-- キメラ候補はゲノム分割整列で候補となった出力の割合。適正対は再マッピングで proper pair と判定されたリードの割合（分母 1,000 万）。[全出力 TSV](evidence/phase1_completeness.tsv) に対象数、候補数、適正対のリード数も収録した。
+- 真核生物のキメラ候補はゲノム分割整列で候補となった出力の割合。適正対は再マッピングで proper pair と判定されたリードの割合（分母 1,000 万）。[全出力 TSV](evidence/phase1_completeness.tsv) に対象数、候補数、適正対のリード数も収録した。
 - 秒は元の Linux ジョブ（4 スレッド）のアセンブル経過時間。群 RSS はプロセス群の標本値（`sampled_group_rss_bytes` ÷ 2³⁰）。共有ページの重複計上や短いピークの見落としがありうる。単一プロセスのピーク（`peak_rss_bytes`）も TSV に残した。イネだけ事前のウォームアップがあり、各条件 1 回のため速度差は暫定値。選択・採点時間は含まない。
-- [代表・最長配列 TSV](evidence/phase1_longest.tsv) の試行番号は親の試行を示す。選択後の行にジョブ ID や資源量を転記していない。最長配列にはリードを再マップしていないため、適正対も空欄。Mintx 代表の適正対は 6 種とも TSV に残し、選択後の比較表では列を省いた。
-- [Mintx 独自の推定](completeness.md) `mintx-completeness-v2-estimate` で系統データを `eukaryota_odb12.2`（2026-05-13）に固定した。この設定は真核生物の比較専用で、細菌・古細菌は対象外。核の遺伝暗号表は *T. thermophila* のみ 6、他は 1。公式 BUSCO のスコアとは直接比較できない。
-- C は完全長相当の検出（S ＋ D）。S は 1 転写産物、D は複数の転写産物 ID に完全長相当のヒットがあるマーカー。D にはアイソフォーム、対立遺伝子、冗長な出力も寄与し、ゲノム上の重複は断定できない。F は断片のみ、M は検出なし。発現していない遺伝子も M になりうる。
+- [代表・最長配列 TSV](evidence/phase1_longest.tsv) の試行番号は親の試行を示す。選択後の行にジョブ ID や資源量を転記していない。最長配列にはリードを再マップしていないため、適正対も空欄。真核生物の Mintx 代表の適正対は 8 種とも TSV に残し、選択後の比較表では列を省いた。
+- 両群とも Mintx 0.5.1 独自の推定 `mintx-completeness-v2-estimate` を用いた。公式 BUSCO のスコアとは直接比較できない。真核生物は `eukaryota_odb12.2`（2026-05-13）に固定し、核の遺伝暗号表は *T. thermophila* のみ 6、他は 1 とした。細菌は全種で `bacteria_odb12`（2026-05-22）と表 11 を使った。
+- C は完全長相当の検出（S ＋ D）。S は出力配列の 1 ID、D は複数の ID に完全長相当のヒットがあるマーカー。D にはアイソフォーム、対立遺伝子、冗長な出力も寄与し、ゲノム上の重複は断定できない。F は断片のみ、M は検出なし。発現していない遺伝子も M になりうる。
 
 ## 代表と最長配列の選び方
 
-- **Mintx 代表**（`mintx-representative`）は凍結した Mintx のグラフに基づく代表。前回の 5 件をそのまま使い、*E. huxleyi* のみ今回再構築した。
+- **Mintx 代表**（`mintx-representative`）は凍結した Mintx のグラフに基づく代表。真核生物では前回の 6 件を引き継ぎ、*G. theta* と *N. gruberi* を再構築した。細菌でも 4 種を再構築した。
 - **rnaSPAdes 最長**（`rnaspades-longest`）は ID 末尾の `_gN_iM` から `gN` だけを取り、同じ番号の中で最長の 1 配列を残す。NODE 番号とアイソフォーム番号はグループ分けに使わない。`_length_` の値と実長の一致も確認した。
 - **TransLiG グラフ最長**（`translig-longest`）は `Graph_` 直後から次のアンダースコアまでの整数 N をグラフ番号とする。数字だけの ID は 1 件ずつ独立に残し、同じ番号のグラフとも区別する。グラフは比較のための代理単位であり、1 グラフが 1 遺伝子に対応する保証はない。
 - RNA-Bloom の E はカバレッジの階層を示す。配列をまとめるための遺伝子やグラフの識別子としては使えないため、全出力だけを比較した。
 
-最長配列は FASTA ごとに選び、ID の形式、重複、塩基列、親の件数・総塩基数を検証した。改行を除いた実際の塩基数で比較し、同長なら入力で最初の配列を採用した。採用したレコードのヘッダー・塩基列・順序は入力のまま。6 種 × 2 法の 12 集合を、各種の固定 RNA・ゲノム参照に minimap2 2.31-r1302 で改めて整列した。QC で確定した発現対象 ID と凍結版 `phase1_worker.euk_metrics` で復元・部分・キメラ候補を再計算した。保存マーカーは各集合を独立した FASTA として Mintx 0.5.1 の `completeness -i` で採点した。[採点記録](evidence/phase1_longest.json) に親と選択後の件数、同長の組数、数字 ID 数、参照・対象 ID・FASTA・整列・採点結果のハッシュを収録した。
+最長配列は FASTA ごとに選び、ID の形式、重複、塩基列、親の件数・総塩基数を検証した。改行を除いた実際の塩基数で比較し、同長なら入力で最初の配列を採用した。採用したレコードのヘッダー・塩基列・順序は入力のまま。真核生物 8 種 × 2 法の 16 集合を、各種の固定 RNA・ゲノム参照に minimap2 2.31-r1302 で改めて整列した。QC で確定した発現対象 ID と凍結版 `phase1_worker.euk_metrics` で復元・部分・キメラ候補を再計算した。保存マーカーは各集合を独立した FASTA として Mintx 0.5.1 の `completeness -i` で採点した。[採点記録](evidence/phase1_longest.json) に親と選択後の件数、同長の組数、数字 ID 数、参照・対象 ID・FASTA・整列・採点結果のハッシュを収録した。
 
 ### Mintx 代表の再構築と照合
 
 *E. huxleyi* では代表を選ぶと出力が 49,084 件から 30,852 件に減った。一致数は 1,730 件から 1,358 件に減り、F1 90 は 4.83% から 5.09% に上がった。適正対の割合は全出力で 92.09%、代表で 90.82%。完全長相当の 83 マーカーはすべて残り、うち 57 個が複数ヒットから単一ヒット（D → S）に変わった。このほかに断片のみだった 1 個が検出されなくなった（F → M）。
 
-6 種それぞれで 125 個のマーカーを全出力と代表の間で照合した。D → S はイネ 38、*Chlamydomonas* 3、*Salpingoeca* 30、*Tetrahymena* 47、*Dictyostelium* 13、*Emiliania* 57 の延べ 188 件。完全長相当の検出を失ったのはイネで 1 件（S → M）、*Chlamydomonas* で 1 件（S → F）、*Tetrahymena* で 1 件（D → F）だった。
+真核生物 8 種で 125 個ずつ、延べ 1,000 個のマーカーを対応付けると、Mintx で D → S は 275 件、完全長相当の検出を失ったのは 7 件だった。今回追加した *G. theta* では 31 件が D → S、2 件が S → F。*N. gruberi* では 56 件が D → S、2 件が D → M になった。後者では出力数が 34,968 件から 17,958 件に減る一方、一致は 3,800 件から 3,618 件への減少にとどまり、F1 90 は 16.46% から 24.81% に上がった。
 
 アーカイブの FASTA だけではグラフ上の所属を復元できない。[再構築スクリプト](../bench/phase1_representatives.py) は凍結済みの `code.tgz` を SHA-256 で照合し、別の一時領域に展開する。検証済みの公開 FASTQ から同梱の抽出器（seed 20261221）で順序を保って抽出し、100 万・500 万ペアの両端を QC 記録と照合した。RNA・ゲノム参照と QC の発現対象 ID もハッシュで固定した。
 
 - `metadata/assembler_commands.json` と報告書に記録された 0.3.11 の条件に `--representatives` と `--representative-map` を追加した。標準のグラフ選択をそのまま使い、マーカーや参照配列での選別・調整はしていない。
-- アセンブルは全種で元の暗号表 1。*T. thermophila* では全体を表 6 に切り替えると全出力のハッシュが変わったため、この試行は不採用とした。一時コピーの `crates/mintx-v3/src/lib.rs` で `representatives::select` に渡す `config.genetic_code` だけを `representatives::GeneticCode::Ciliate` に置き換えた。開始規則は ATG のまま、代表選択とマーカー採点にのみ表 6 を使った。
+- 真核生物のアセンブルは元の暗号表 1。*T. thermophila* では全体を表 6 に切り替えると全出力のハッシュが変わったため、この試行は不採用とした。一時コピーの `crates/mintx-v3/src/lib.rs` で `representatives::select` に渡す `config.genetic_code` だけを `representatives::GeneticCode::Ciliate` に置き換えた。開始規則は ATG のまま、代表選択とマーカー採点にのみ表 6 を使った。
 - 元の全出力と SHA-256 が一致したものだけを採用した。代表は ID・ヘッダー・塩基列・順序を保つ重複 ID のない部分集合で、全 ID の対応先が代表であり、代表だけが自分自身に対応することを確認した。
-- 全出力と代表を別々に minimap2 2.31-r1302 で整列し、同梱の `phase1_worker.euk_metrics` で再計算した。適正対も各 FASTA に 500 万ペアを再マップして測定した。SAM の QC 合格かつ主整列のレコードが 1,000 万件あることを確認し、ペア・適正対フラグがあり未マップでないリードを数えた。全 6 種で、再構築した全出力の評価値と RNA・ゲノム両方の整列ファイルの SHA-256 がアーカイブと一致した。
-- 保存マーカーは各 FASTA に `mintx completeness -i` と `--marker-out` を適用した。[再構築記録](evidence/phase1_representatives.json) に元のハッシュ、代表のハッシュ、判定が変わったマーカー ID を種ごとに示す。
+- 真核生物は全出力と代表を別々に minimap2 2.31-r1302 で整列し、同梱の `phase1_worker.euk_metrics` で再計算した。適正対も各 FASTA に 500 万ペアを再マップして測定した。SAM の QC 合格かつ主整列のレコードが 1,000 万件あることを確認し、ペア・適正対フラグがあり未マップでないリードを数えた。真核生物 8 種で、再構築した全出力の評価値と RNA・ゲノム両方の整列ファイルの SHA-256 がアーカイブと一致した。
+- 真核生物の保存マーカーは各 FASTA に `mintx completeness -i` と `--marker-out` を適用した。[再構築記録](evidence/phase1_representatives.json) に元のハッシュ、代表のハッシュ、判定が変わったマーカー ID を種ごとに示す。
+
+## 細菌の評価条件と解釈
+
+[計画](v3_multispecies_plan.md) に従い、転写産物の境界を仮定せず、1 出力で複数の CDS を復元できるものとした。転写産物の一対一 F1 や部分一致は定義しない。† は試料と参照の対応が探索的な比較。短い CDS の復元率は整列感度にも左右される。ここでは凍結時と同じ整列条件だけを使った。
+
+- 発現 CDS は長さ 100 bp 以上で、固有に整列したリードが 80% 以上を覆う注釈 CDS。QC ではマップ済みの主整列のうち MAPQ 20 以上 255 未満を固有整列とした。主整列全体では条件を満たすが固有整列に限ると外れるものを「多重除外」とした。短い CDS は発現 CDS のうち 300 bp 未満で、短い CDS の復元率の分母はその件数。
+- ゲノムに `minimap2 -x asm5 -c --eqx -t 4` で整列し、二次整列を除き MAPQ 20 以上 255 未満を使用した。単一出力の連続した整列が CDS 内で被覆率 90% 以上、同一率 95% 以上なら復元とする。環状配列の原点で連続する整列は接続する。別々の出力の断片を合算せず、同じ CDS は 1 回だけ数えた。
+- 互いに重ならない各 200 bp 以上の区間が異なる参照配列または逆向きに整列した出力をキメラ候補とした。同一鎖の隣接 CDS をまたぐだけでは該当せず、同一鎖の遠隔結合はこの定義では拾えない。
+- [細菌の全出力 TSV](evidence/phase1_bacteria.tsv) の品質・時間・メモリは検証済みの報告値。対象 ID の集合は QC アーカイブの `eligible.json` を使った。深度から対象を選ぶ処理だけをこの集合と凍結 BED の CDS 長で置き換え、凍結版 [prokaryotic_recovery.score](../bench/prokaryotic_recovery.py) で再計算した。種ごとに全 4 法の整列ハッシュ、出力数・塩基数・N50・短い出力数、CDS・短い CDS 復元、キメラ候補を元の値と照合してから、同じ処理で部分集合を評価した。
+- [細菌の代表・最長配列 TSV](evidence/phase1_bacteria_selected.tsv) はグラフ等を単位に配列を減らした探索的比較で、遺伝子別アイソフォームの比較ではない。Mintx は凍結条件の `--organism prokaryote` で代表と対応表を出力し、暗号表 11 の開始規則を使った。全出力の SHA-256 と対応表を真核生物と同様に検証した。選択後はリードを再マップしておらず、独立したアセンブル試行もないため、適正対・実行時間・RSS は空欄。
+- 細菌の両 TSV で `records`、`bases`、`n50`、`short` は順に出力本数、総塩基数、N50（bp）、300 bp 未満の出力本数。`short_cds` と `short_cds_recovered` は短い発現 CDS の総数と復元数。キメラ候補率の分母は各集合の出力本数である。
+
+### 細菌の保存マーカー
+
+全出力 16 件、代表 4 件、最長配列 8 件をそれぞれ独立した FASTA として採点した。全件で [bacteria_odb12（2026-05-22）](https://busco-data.s3.amazonaws.com/lineages/bacteria_odb12.2026-05-22.tar.gz) を使った。MD5 は `a00b520c960409e7ffa01252e09cb733`、SHA-256 は `8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6`。HMM とスコア閾値には同じ 116 個の ID がある。初回に試した別系統データ `bacteria_odb12.2` の結果は含めていない。
+
+**索引作成時の互換性**　配布物の `dataset.cfg` は系統名 `bacteria_odb12`、`OrthoDB_version=12.1` と記載している。Mintx 0.5.1 は `_odb12` で版番号 12 または 12.0 を想定し、空の DB に直接取り込むと `Error: inconsistent OrthoDB_version` で停止した。そこで [集計スクリプト](../bench/phase1_panel.py) の `build_bacterial_index` で、索引作成専用の一時コピーをビルドした。`completeness_profile.rs` の版番号の照合だけを変更し、この系統名と日付には 12.1 を要求した。このコピーは `db ensure` にだけ使った。
+
+配布物は名前も内容も変更していない。`lengths_cutoff` がない `_odb12` では、元の実装が HMM の長さの 4/5 を切り上げて最低長とする。閾値ファイルの追加はない。別々に作成した索引がバイト単位で一致することを確認した。索引の SHA-256 を照合し、**無改変の 0.5.1** で元のアーカイブを指定して `completeness --genetic-code 11` を実行した。
+
+両 TSV の `status=ok` はアセンブリと CDS 評価、`native_status=ok` はマーカー採点の成功を示す。[検証記録](evidence/phase1_bacteria.json) の `marker_ids` は共通の ID 順、`calls` は各集合の判定をこの順に並べた文字列。全出力で 1,856 件、選択後で 1,392 件の判定を確認した。各集合で S ＋ D ＝ C、C ＋ F ＋ M ＝ 116 となる。
+
+*S. coelicolor* の rnaSPAdes では、最長配列を選ぶと出力が 3,149 本から 3,006 本に、復元した発現 CDS が 6,322 件から 6,066 件に減った。完全長相当の検出は 109 個から 80 個に減り、22 個が D → M、7 個が S → M になった。別の 13 個は D → S となり、完全長相当の検出を維持した。この例では、D の減少には複数ヒットの解消と検出の消失の両方が含まれる。
 
 ## 締切と検証
 
-[固定計画](evidence/phase1_lock.json) と [引き継ぎ記録](evidence/phase1_single.json) に従い、イネは試行 `.1`、他は単回の `.3` を使う。2026-12-25 20:34:17 JST の `snapshot(limit=42)` で、先頭 42 件（準備・QC 18 件と 6 種 × 4 法の採用試行 24 件）の受領記録とジョブ ID を固定した。最後の 2 件は `SRR10584696-rnabloom`（137199624）と `SRR10584696-mintx-v3`（137202578）。7 種目以降は対象外。
+**集計の締切は 2026-12-26 10:01:34 JST**。09:49 JST 時点では 65 件を受領し、最後の `SRR24874357-translig`（ジョブ 137281507）は実行中だった。10:00:04 JST に全 66 件の受領が確認され、締切時の `p.snapshot(limit=66)` でも同じ SHA-256（`3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1`）を確認した。内訳は準備・QC 18 件と、12 種 × 4 法の採用試行 48 件。最後の試行も QNAP 照合に合格し、細菌 4 種すべてを集計に含めた。13 種目以降は対象外。[固定計画](evidence/phase1_lock.json) と [引き継ぎ記録](evidence/phase1_single.json) に従い、イネは試行 `.1`、他は単回の `.3` を使った。
 
-[集計スクリプト](../bench/phase1_longest.py) は [読取・採点処理](../bench/phase1_completeness.py) で SHIROKANE の所有記録・凍結パッケージ・切替契約、終了値 0、ready・accepted・ack の一致、一時 ZIP の消去を検証する。QNAP から読む際はマウント、verified 記録、ZIP、マニフェストの全項目、転送後の各ファイルを照合する。QC の発現対象 ID はハッシュ・件数・順序・一意性を確認する。
+[集計スクリプト](../bench/phase1_panel.py) は [読取・採点処理](../bench/phase1_completeness.py) で SHIROKANE の所有記録・凍結パッケージ・切替契約、終了値 0、ready・accepted・ack の一致、一時 ZIP の消去を検証する。QNAP から読む際はマウント、verified 記録、ZIP、マニフェストの全項目、転送後の各ファイルを照合する。QC の発現対象 ID はハッシュ・件数・順序・一意性を確認した。
 
-- 前回（`552d4e5e`、20:00:01 JST）の TSV 2 ファイルと JSON 3 ファイルを SHA-256 で照合し、全出力 22 行、代表 5 行、最長配列 12 行を変更せず引き継いだ。全出力の受領記録・ジョブ・試行・対象数を照合し、代表と最長配列の検証記録も保持した。
-- *E. huxleyi* の RNA-Bloom と Mintx の全出力をアーカイブから取得し、ツール、入力ペア、発現対象、試行、出力 FASTA と報告値を確認した。参照配列と QC の対象 ID は同種の最長配列に用いたものと同一。[全出力の採点記録](evidence/phase1_completeness.json) に今回追加した 2 件を示す。
-- 新規の全出力 2 件と Mintx 代表 1 件についてマーカー ID 集合と配列数を検証し、個別判定から S・D・F・M と C を再集計して要約の全件数・割合と照合した。採点のキャッシュは FASTA、実行ファイル、系統データ、暗号表、要約と判定の各ハッシュが一致する場合だけ使う。
+- 前回（`de24f584b71182157b75c0674713f6cf2e6ac8d1`、2026-12-25 20:34:17 JST）の TSV 2 ファイルと JSON 3 ファイルをハッシュで照合した。全出力 24 行と代表・最長配列 18 行を変更せず引き継ぎ、元の受領記録、親子関係と採点記録も保持した。
+- 新規の真核生物の全出力 8 件、代表 2 件、最長配列 4 件はそれぞれ 125 個のマーカー ID と配列数を検証した。S・D・F・M と C を個別判定から再集計し、要約の全件数・割合と照合した。[全出力の採点記録](evidence/phase1_completeness.json) と [照合用ハッシュ一覧](evidence/phase1_panel.json) を参照。
+- 独立検証では、追加 6 種の QC 6 件と全出力 24 件をアーカイブから再照合した。再ビルドした 0.5.1 は実行ファイルのハッシュが測定時と異なったが、`SRR32097004` の TransLiG 全出力・グラフ最長でマーカー判定と要約のハッシュがともに一致した。`SRR24874357` の同じ 2 集合でも、ゲノム整列、復元 CDS の ID、キメラ候補の ID のハッシュが一致した。
+- 細菌のマーカー再採点時は保存済みの CDS 評価値を引き継いだ。全出力を検証済みのアーカイブから取得し、最長配列は全出力から再選択した。Mintx 代表だけは細菌 4 種のリードから再構築した。全 28 集合の FASTA と代表 4 件の対応表が元の SHA-256 と一致した。真核生物の全 56 集合の採点記録は変更していない。
 
 ## 再現手順
 
-今回の実行環境は Mac（arm64）、Rust 1.100.1、Python 3.14.7。採点にはコミット `f761cb28027534adfac2fb8175cc0f893c3d7f51` の Mintx 0.5.1 を使う。ビルド先や処理系で実行ファイルのハッシュは変わりうる。最長配列 12 件とその時点の全出力の再現手順は `git show 552d4e5e:docs/phase1_completeness.md`、最初の代表 5 件は `git show deef491b:docs/phase1_completeness.md` で参照できる。過去の測定を再現する場合は対応するコミットのスクリプトと証拠ファイルを使う。
+今回の実行環境は Mac（arm64）、Rust 1.100.1、Python 3.14.7。採点にはコミット `f761cb28027534adfac2fb8175cc0f893c3d7f51` の Mintx 0.5.1 を使う。ビルド先や処理系で実行ファイルのハッシュは変わりうる。過去の 6 種の再現手順は `de24f584b71182157b75c0674713f6cf2e6ac8d1`、`552d4e5e`、`deef491b` の各 `docs/phase1_completeness.md` を参照。過去の測定を再現する場合は対応するコミットのスクリプトと証拠ファイルを使う。
 
-次は履歴を含むチェックアウトのルートで実行する。同一のアーカイブを用意済みの場合は、下の `git archive` に代えて `scorer.tar` と `previous.tar`（`552d4e5e`）を `$base` にコピーする。両ホストへのアクセスは読み取り専用で、公開 FASTQ と参照配列は転送速度を制限して取得する。ローカルでのリード抽出・再アセンブル・再マッピングは `SRR10584696` の Mintx に限る。ジョブの投入は行わない。
+リポジトリのルートから、採点用のソースと過去 6 種の証拠ファイルをそれぞれ `git archive` で取り出す。現在の集計に必要なスクリプトと証拠ファイルだけを `$snapshot` にコピーし、そこで 4 組の Python テストを実行する。保存済みの結果をオフラインで照合する場合は、次のブロックだけを実行する。
 
 ```sh
 set -e
@@ -143,42 +252,88 @@ base=$(mktemp -d)
 snapshot="$base/snapshot"
 work="$base/work"
 mkdir "$snapshot" "$work" "$base/previous"
-git archive --format=tar -o "$base/scorer.tar" f761cb28027534adfac2fb8175cc0f893c3d7f51 \
-  -- Cargo.toml Cargo.lock src crates tests
-git archive --format=tar -o "$base/previous.tar" 552d4e5e -- docs/evidence/phase1_completeness.tsv \
-  docs/evidence/phase1_completeness.json docs/evidence/phase1_representatives.json \
-  docs/evidence/phase1_longest.tsv docs/evidence/phase1_longest.json
+git archive --format=tar -o "$base/scorer.tar" f761cb28027534adfac2fb8175cc0f893c3d7f51 -- \
+    Cargo.toml Cargo.lock src crates tests
+git archive --format=tar -o "$base/previous.tar" de24f584b71182157b75c0674713f6cf2e6ac8d1 -- \
+    docs/evidence/phase1_completeness.tsv docs/evidence/phase1_completeness.json \
+    docs/evidence/phase1_representatives.json \
+    docs/evidence/phase1_longest.tsv docs/evidence/phase1_longest.json
 tar -xf "$base/scorer.tar" -C "$snapshot"
 tar -xf "$base/previous.tar" -C "$base/previous"
 mkdir -p "$snapshot/bench" "$snapshot/docs/evidence"
-cp bench/phase1_plan.py bench/phase1_single_hgc.py bench/phase1_store.py "$snapshot/bench/"
-cp docs/phase1_completeness.md "$snapshot/docs/"
-cp docs/evidence/phase1_lock.json docs/evidence/phase1_single.json "$snapshot/docs/evidence/"
-for name in completeness representatives longest; do
-  cp "bench/phase1_$name.py" "bench/test_phase1_$name.py" "$snapshot/bench/"
-  cp "docs/evidence/phase1_$name.json" "$snapshot/docs/evidence/"
+for name in completeness representatives longest panel; do
+    cp "bench/phase1_${name}.py" "bench/test_phase1_${name}.py" "$snapshot/bench/"
 done
-cp docs/evidence/phase1_completeness.tsv docs/evidence/phase1_longest.tsv "$snapshot/docs/evidence/"
+cp bench/phase1_plan.py bench/phase1_single_hgc.py bench/phase1_store.py \
+    bench/prokaryotic_recovery.py "$snapshot/bench/"
+cp docs/phase1_completeness.md "$snapshot/docs/"
+cp docs/evidence/phase1_lock.json docs/evidence/phase1_single.json \
+    docs/evidence/phase1_completeness.tsv docs/evidence/phase1_completeness.json \
+    docs/evidence/phase1_representatives.json \
+    docs/evidence/phase1_longest.tsv docs/evidence/phase1_longest.json \
+    docs/evidence/phase1_bacteria.tsv docs/evidence/phase1_bacteria_selected.tsv \
+    docs/evidence/phase1_bacteria.json docs/evidence/phase1_panel.json "$snapshot/docs/evidence/"
 cd "$snapshot"
 "$py" -BS -m unittest discover -s bench -p 'test_phase1_*.py'
+```
+
+テストでは 4 つの TSV から集計表と種別表を再生成し、本文と照合する。真核生物 56 件と細菌 28 件について、各 FASTA を単独で採点したときの要約行を TSV から復元し、保存済みの SHA-256 と照合する。細菌ではさらに 3,248 件の個別判定から各集合の件数と割合を再計算する。
+
+測定を再現する場合は、同じシェルで次に進む。両ホストへのアクセスは読み取り専用。公開 FASTQ、固定参照配列、アーカイブの入力を順次取得し、転送を 19 MiB/s 以下に制限する。ローカルでの再構築は 7〜12 種目の Mintx に限る。ジョブの投入は行わない。作業領域を再利用する場合、再構築はコマンド・実行ファイル・両端リード・出力群、再マップはコマンド・実行ファイル・入力一式・集計値のハッシュを照合する。採点は FASTA・実行ファイル・系統データ・暗号表と判定・要約両方のハッシュを照合する。結果は `$work` に出力する。
+
+```sh
 export CARGO_TARGET_DIR="$work/target"
 cargo build --release --locked --offline --bin mintx -j 2
 cargo test --release --locked --offline --workspace --no-fail-fast -j 2 -- --test-threads=2
 cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2
 file=eukaryota_odb12.2.2026-05-13.tar.gz
-curl -q -fsS "https://busco-data.s3.amazonaws.com/lineages/$file" -o "$work/$file"
+curl -q --limit-rate 19M -fsS "https://busco-data.s3.amazonaws.com/lineages/$file" -o "$work/$file"
 test "$(md5 -q "$work/$file")" = 3df24ef73dfb0ce8487a889a163a4cff
 printf '%s  %s\n' 6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce "$work/$file" | shasum -a 256 -c -
 "$work/target/release/mintx" db ensure completeness --lineage "$work/$file" --db-dir "$work/db" --no-auto-download-db
+file=bacteria_odb12.2026-05-22.tar.gz
+curl -q --limit-rate 19M -fsS "https://busco-data.s3.amazonaws.com/lineages/$file" -o "$work/$file"
+test "$(md5 -q "$work/$file")" = a00b520c960409e7ffa01252e09cb733
+printf '%s  %s\n' 8e727319e5692650c9998416458bd2b69f432b8658f9eb4e5a1aef623b7150a6 "$work/$file" | shasum -a 256 -c -
+"$py" -BS -c 'import sys; sys.path.insert(0, "bench"); import phase1_panel as b; b.check_bacterial_db(b.Path(sys.argv[1]))' "$work"
 mm="$work/minimap2-2.31"
-curl -q -fsSL https://codeload.github.com/lh3/minimap2/tar.gz/refs/tags/v2.31 -o "$work/mm.tar.gz"
+curl -q --limit-rate 19M -fsSL https://codeload.github.com/lh3/minimap2/tar.gz/refs/tags/v2.31 -o "$work/mm.tar.gz"
 printf '%s  %s\n' bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b "$work/mm.tar.gz" | shasum -a 256 -c -
 tar -xzf "$work/mm.tar.gz" -C "$work"
 make -C "$mm" -j2 aarch64=1
-"$py" -BS bench/phase1_longest.py "$work" "$mm/minimap2" "$base/previous/docs/evidence"
+"$py" -BS bench/phase1_panel.py "$work" "$mm/minimap2" "$base/previous/docs/evidence"
 cmp "$work/phase1_completeness.tsv" docs/evidence/phase1_completeness.tsv
 cmp "$work/phase1_longest.tsv" docs/evidence/phase1_longest.tsv
+cmp "$work/phase1_bacteria.tsv" docs/evidence/phase1_bacteria.tsv
+cmp "$work/phase1_bacteria_selected.tsv" docs/evidence/phase1_bacteria_selected.tsv
 cmp "$work/phase1_completeness.md" docs/phase1_completeness.md
 ```
 
-結果は `$work` に出力する。表だけを照合する場合は、上の Python テストが両 TSV から本文中の表を再生成し、保存された本文との一致を確認する。
+### 保存した細菌 FASTA だけでの再照合
+
+上記と同じ作業領域に全 28 件の FASTA が残っていれば、`$snapshot` で次を実行できる。ファイル名は各 Run のディレクトリ内の `<Run>-<tool>.3.fa`、`rep.fa`、`translig-longest.fa`、`rnaspades-longest.fa`。アーカイブの再取得、リードの処理、ゲノムへの再整列は不要。各 FASTA の SHA-256 を確認した上で、採点済みの出力がある場合もマーカーを再集計する。
+
+```sh
+"$py" -BS - "$work" <<'PY'
+import csv
+from pathlib import Path
+import sys
+
+sys.path.insert(0, "bench")
+import phase1_panel as b
+
+work = Path(sys.argv[1]).resolve()
+rows = []
+for name in ("phase1_bacteria.tsv", "phase1_bacteria_selected.tsv"):
+    with (b.p.EVIDENCE/name).open() as f:
+        rows.extend(csv.DictReader(f, delimiter="\t"))
+before = [x.copy() for x in rows]
+native = b.score_bacteria(work, b.check_bacterial_db(work), rows)
+b.check_calls(rows, native)
+b.bacterial_compare(rows[:16], rows[16:])
+saved = b.r.read(b.p.EVIDENCE/"phase1_bacteria.json")
+b.require(len(rows) == 28 and all({k: str(v) for k, v in x.items()} == y
+          for x, y in zip(rows, before, strict=True)), "changed scores")
+b.require(all(native[k] == saved[k] for k in ("marker_ids", "calls")), "changed markers")
+PY
+```

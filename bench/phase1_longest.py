@@ -34,19 +34,19 @@ def cutoff(state):
     return state
 
 
-def previous(directory):
-    """Authenticate both tables, all twelve longest traces and the five paired replays."""
+def previous(directory, full_hash=PREVIOUS, selected_hash=PREVIOUS_SELECTED):
+    """Authenticate the two parent tables and all selection traces together."""
     def table(stem, expected):
         path = directory/(stem+".json")
-        require(sha(path) == expected, "wrong 552d4e5e metadata")
+        require(sha(path) == expected, "wrong previous metadata")
         info = r.read(path)
         tsv = path.with_suffix(".tsv")
-        require(sha(tsv) == info["tsv_sha256"], "wrong 552d4e5e table")
+        require(sha(tsv) == info["tsv_sha256"], "wrong previous table")
         with tsv.open() as f:
             return list(csv.DictReader(f, delimiter="\t")), info
 
-    full, main = table("phase1_completeness", PREVIOUS)
-    selected, extra = table("phase1_longest", PREVIOUS_SELECTED)
+    full, main = table("phase1_completeness", full_hash)
+    selected, extra = table("phase1_longest", selected_hash)
     path = directory/"phase1_representatives.json"
     require(sha(path) == extra["representatives"]["sha256"] and
             extra["parent_tsv_sha256"] == main["tsv_sha256"], "changed representative evidence")
@@ -181,6 +181,7 @@ def measure(work, mm, old):
 SPECIES = dict(zip(RUNS, ("イネ（*Oryza sativa*）", "*Chlamydomonas reinhardtii*", "*Salpingoeca rosetta*",
                           "*Tetrahymena thermophila*", "*Dictyostelium discoideum*", "*Emiliania huxleyi*"),
                    strict=True))
+SPECIES.update(SRR6475615="*Guillardia theta*", SRR32097004="*Naegleria gruberi*")
 LABELS = {**p.LABELS, "translig-longest": "TransLiG グラフ最長", "rnaspades-longest": "rnaSPAdes 最長"}
 MEANS = ["f1", "f1_95", "chimera_pct", *[k+"_pct" for k in "CSDFM"]]
 RESOURCES = ("job", "seconds", "cpu_seconds", "peak_rss_bytes", "sampled_group_rss_bytes",
@@ -246,10 +247,11 @@ def table(rows, *, summary, subsets=False):
     return "\n".join(lines)
 
 
-def tables(full, selected):
+def tables(full, selected, *, expected=RUNS, asof=ASOF):
     runs, totals, reduced = compare(full, selected)
     parents = {(x["run"], DERIVED[x["tool"]]): x for x in full if x["tool"] in DERIVED}
-    require(tuple(runs) == RUNS and len(full) == 24 and len(selected) == 18, "incomplete release")
+    require(tuple(runs) == expected and len(full) == len(expected)*len(p.TOOLS)
+            and len(selected) == len(expected)*len(DERIVED), "incomplete release")
     nrep = sum(x["tool"] == p.REP for x in selected)
 
     def detail(rows, subsets=False):
@@ -260,31 +262,36 @@ def tables(full, selected):
     b = table([(label, reduced[label], totals[tool]) for tool, label in DERIVED.items()],
               summary=True, subsets=True)
     blocks = [
-        f"**{ASOF[:10]} {ASOF[11:19]} JST**　全出力 {len(full)} 件、Mintx 代表 {nrep} 件、"
+        f"**{asof[:10]} {asof[11:19]} JST**　真核生物は全出力 {len(full)} 件、Mintx 代表 {nrep} 件、"
         f"最長配列の集合 {len(selected)-nrep} 件を採点した。両集計とも 4 法の全出力が揃った {len(runs)} 種を使う。",
-        f"## {len(runs)} 種の集計",
+        f"## 真核生物 {len(runs)} 種の集計",
         "一致・出力・削減数・部分は合計。削減率は親の全出力の合計に対する削減数の割合。"
         "その他の割合、秒、RSS は各種を等しく重み付けした算術平均。",
-        "### 全出力", a, "### 代表・最長配列", b,
+        "### 全出力", a,
+        f"Mintx の一致数は計 {totals['mintx-v3']['matches']:,} 件、"
+        f"TransLiG は {totals['translig']['matches']:,} 件だった。"
+        f"一方、平均 F1 90 はそれぞれ {totals['mintx-v3']['f1']:.2f}% と {totals['translig']['f1']:.2f}%。"
+        "F1 の分母には出力数も入るので、一致数の多さだけでは F1 の高低は決まらない。",
+        "### 代表・最長配列", b,
         "選択後は 3 法とも一致数と C が低下した。全出力に対する平均 F1 90 の変化は "
         + "、".join(f"{LABELS[label]}で {reduced[label]['f1']-totals[tool]['f1']:+.2f} ポイント"
                     for tool, label in DERIVED.items())+"。"
         f"Mintx では一致数が {totals['mintx-v3']['matches']-reduced[p.REP]['matches']:,} 件減ったが、"
         f"F1 の分母に入る出力数も {totals['mintx-v3']['records']-reduced[p.REP]['records']:,} 件減った。",
-        "## 種別の結果",
+        "## 真核生物の種別結果",
         "C〜M はマーカー数（全 125 個に対する %）。† は参照配列との比較が探索的な種。"
         "削減数・削減率は同じ種・同じ手法の全出力を基準とする。",
         "### 全出力", detail(full), "### 代表・最長配列", detail(selected, True)]
     return "\n\n".join(blocks)
 
 
-def write_tsv(path, rows):
+def write_tsv(path, rows, fields=p.FIELDS):
     with path.open("w", newline="") as out:
-        writer = csv.DictWriter(out, p.FIELDS, delimiter="\t", lineterminator="\n")
+        writer = csv.DictWriter(out, fields, delimiter="\t", lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     return dict(tsv_sha256=sha(path), status_counts=Counter(x["status"] for x in rows),
-                marker_calls=sum(int(x["n"]) for x in rows if x["status"] == "ok"))
+                marker_calls=sum(int(x["n"]) for x in rows if x.get("marker_sha256")))
 
 
 def write(work, old, full, selected, data):

@@ -95,6 +95,24 @@ class Representatives(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             replay.tally(lines, 8)
 
+    def test_remap_reuse_requires_identical_inputs_and_count(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(replay.sp, "Popen") as popen, \
+                patch.object(replay.plan, "TARGET", 1):
+            mm, fa, left, right = paths = [Path(tmp)/x for x in ("mm", "in.fa", "left", "right")]
+            for path in paths:
+                path.write_text(path.name)
+            proc = popen.return_value.__enter__.return_value
+            proc.wait.return_value = 0
+            for n, path in enumerate([None, *paths, fa.with_suffix(".remap.json")], 1):
+                if path == fa.with_suffix(".remap.json"):
+                    path.write_bytes(p.plan.encode(dict(replay.read(path), proper=1)))
+                elif path:
+                    path.write_text("changed")
+                proc.stdout = io.BytesIO(b"a\t99\ttx\na\t147\ttx\n")
+                for _ in range(2):
+                    self.assertEqual(replay.remap(mm, fa, [left, right]), 2)
+                self.assertEqual(popen.call_count, n)
+
     def test_complete_losses_are_distinct_from_duplicate_to_single(self):
         before = dict(zip("abcdef", "DDSFSM"))
         after = dict(zip("abcdef", "SFMMSM"))
@@ -110,13 +128,17 @@ class Representatives(unittest.TestCase):
         info = replay.read(p.EVIDENCE/"phase1_longest.json")
         with (p.EVIDENCE/"phase1_completeness.tsv").open() as f:
             parents = list(csv.DictReader(f, delimiter="\t"))
-        self.assertEqual(len(parents), 24)
+        self.assertEqual(len(parents), 32)
         path = p.EVIDENCE/"phase1_representatives.json"
         evidence = json.loads(path.read_bytes())
-        self.assertEqual(evidence["previous"]["parent_tsv_sha256"], replay.BASE)
-        self.assertEqual(evidence["previous"]["asof"], replay.ASOF)
+        self.assertEqual(evidence["previous"]["previous"]["parent_tsv_sha256"], replay.BASE)
+        self.assertEqual(evidence["previous"]["previous"]["asof"], replay.ASOF)
         self.assertEqual(evidence["previous"]["sha256"], info["previous"]["representatives_sha256"])
         self.assertEqual(evidence["previous"]["sha256"],
+                         "43fd75866841e7e9fe2b4bd4454235deb53d444df06f17a6a3395e98fb4daaff")
+        self.assertEqual(p.digest(p.plan.encode(evidence["runs"][:6])),
+                         "8cdaeaad8f94d040a19bf84cd7a71af0d20197955d5b852ef6c76aae3a9edba9")
+        self.assertEqual(evidence["previous"]["previous"]["sha256"],
                          "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7")
         self.assertEqual(p.digest(p.plan.encode(evidence["runs"][:5])),
                          "ed485aef0b4575ac80ca5e3850d4305405a75c52be7d9083194a435dc05e0a51")
@@ -133,9 +155,9 @@ class Representatives(unittest.TestCase):
             rows.append(parent)
             if parent["tool"] == "mintx-v3":
                 rows.append(reps[parent["run"]])
-        self.assertEqual(len(rows), 30)
+        self.assertEqual(len(rows), 40)
         indices = [i for i, r in enumerate(rows) if r["tool"] == "mintx-v3"]
-        self.assertEqual(tuple(rows[i]["run"] for i in indices), longest.RUNS)
+        self.assertEqual(tuple(rows[i]["run"] for i in indices), tuple(p.PANEL))
         for i, item in zip(indices, evidence["runs"], strict=True):
             parent, rep = rows[i:i+2]
             self.assertEqual(rep["tool"], p.REP)
@@ -164,16 +186,17 @@ class Representatives(unittest.TestCase):
             for field in ("map_sha256", "assembler_sha256", "commands_sha256",
                           "rna_paf_sha256", "genome_paf_sha256"):
                 self.assertRegex(item[field], "^[a-f0-9]{64}$")
+            if parent["run"] not in replay.RUNS:
+                self.assertEqual(item["raw_sha256"], [m["sha256"] for m in p.PANEL[parent["run"]]["raw"]])
+                self.assertEqual(item["summary_sha256"], rep["summary_sha256"])
+                self.assertEqual(item["full_summary_sha256"], parent["summary_sha256"])
+                self.assertEqual(item["properly_paired"], int(rep["properly_paired"]))
+                self.assertEqual(item["full_properly_paired"], int(parent["properly_paired"]))
             if parent["run"] == longest.SIXTH:
                 self.assertEqual((parent["records"], rep["records"]), ("49084", "30852"))
                 self.assertEqual((item["full_properly_paired"], item["properly_paired"]), (9209136, 9082230))
                 self.assertEqual({k: len(v) for k, v in item["changed_markers"].items()},
                                  {"D_to_S": 57, "F_to_M": 1})
-                self.assertEqual(item["raw_sha256"], [m["sha256"] for m in p.PANEL[longest.SIXTH]["raw"]])
-                self.assertEqual(item["summary_sha256"], rep["summary_sha256"])
-                self.assertEqual(item["full_summary_sha256"], parent["summary_sha256"])
-                self.assertEqual(item["properly_paired"], int(rep["properly_paired"]))
-                self.assertEqual(item["full_properly_paired"], int(parent["properly_paired"]))
                 self.assertEqual(item["mates_sha256"], [
                     "7228ffd6061a0b01c28b022fd4f91339e6d74d5c6d2c8b5345056d4e4630efac",
                     "93b6f44cee4342de02286470f8c5c9a1f242dc194848f4bb4c3415351fe5772d"])

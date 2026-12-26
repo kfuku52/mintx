@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import phase1_completeness as p
 import phase1_longest as longest
+import phase1_panel as panel
 
 
 class Completeness(unittest.TestCase):
@@ -101,7 +102,7 @@ class Completeness(unittest.TestCase):
             self.assertNotIn("f1", result)
             self.assertNotIn("f1_95", result)
 
-    def test_published_tables_round_trip_all_six_species(self):
+    def test_published_tables_round_trip_all_eight_eukaryotes(self):
         path = p.EVIDENCE / "phase1_completeness.tsv"
         info = json.loads(path.with_suffix(".json").read_bytes())
         self.assertEqual(p.sha(path), info["tsv_sha256"])
@@ -112,20 +113,22 @@ class Completeness(unittest.TestCase):
         rows = list(reader)
         runs, aggregates = p.matched(rows)
         self.assertEqual(runs, info["matched_runs"])
-        self.assertEqual(info["status_counts"], dict(ok=24))
+        self.assertEqual(info["status_counts"], dict(ok=32))
         self.assertEqual(info["marker_calls"], sum(int(r["n"]) for r in rows if r["status"] == "ok"))
         self.assertEqual(tuple(aggregates), p.TOOLS)
-        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106+2069+int(rows[20]["matches"]))
-        self.assertEqual(tuple(runs), longest.RUNS)
+        self.assertEqual(aggregates["mintx-v3"]["matches"], 15106+2069+sum(int(rows[i]["matches"]) for i in (20, 24, 28)))
+        self.assertEqual(tuple(runs), panel.RUNS)
         self.assertEqual([(x["run"], x["tool"]) for x in rows],
-                         [(run, tool) for run in longest.RUNS for tool in p.TOOLS])
+                         [(run, tool) for run in panel.RUNS for tool in p.TOOLS])
         self.assertTrue(all(row["status"] == "ok" for row in rows))
         body = (p.plan.ROOT / p.FILES[2]).read_text().split("<!-- results -->")[1].strip()
         with (p.EVIDENCE/"phase1_longest.tsv").open() as f:
             selected = list(csv.DictReader(f, delimiter="\t"))
-        self.assertEqual(body, longest.tables(rows, selected))
+        body, bacteria = body.split("\n\n## 細菌の集計")
+        self.assertNotIn("F1", bacteria)
+        self.assertEqual(body, longest.tables(rows, selected, expected=panel.RUNS, asof=panel.ASOF))
         tables = [block.splitlines() for block in body.split("\n\n") if block.startswith("|")]
-        self.assertEqual([len(t)-2 for t in tables], [4, 3, 24, 18])
+        self.assertEqual([len(t)-2 for t in tables], [4, 3, 32, 24])
         self.assertNotIn("集計外", body)
         for i, (table, width) in enumerate(zip(tables, (15, 14, 17, 16), strict=True)):
             self.assertIn("|F1 90 %|F1 95 %|", table[0])
@@ -187,14 +190,19 @@ class Completeness(unittest.TestCase):
             fasta = work/"input.fa"
             fasta.write_bytes(b">a\nAAA\n")
             row = dict(run=p.CILIATE, assembly_sha256=p.sha(fasta), records=1)
-            for i, binary in enumerate(["bin1", "bin1", "bin2", "bin2", "bin2"]):
+            for i, binary in enumerate(["bin1", "bin1", "bin2", "bin2", "bin2", "bin2"]):
                 if i == 3:
                     fasta.with_suffix(".markers").write_text("truncated")
                 if i == 4:
                     row["run"] = p.RICE
+                if i == 5:
+                    row["run"] = "SRR24874357"
                 p.score(work, binary, work/"lineage", set(), fasta, row)
+            fasta.write_bytes(b">a\nTTT\n")
+            with self.assertRaisesRegex(ValueError, "changed FASTA"):
+                p.score(work, "bin2", work/"lineage", set(), fasta, row)
             self.assertEqual([cmd[cmd.index("--genetic-code")+1]
-                              for call in run.call_args_list for cmd in call.args], ["6", "6", "6", "1"])
+                              for call in run.call_args_list for cmd in call.args], ["6", "6", "6", "1", "11"])
 
     def test_receipt_member_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:

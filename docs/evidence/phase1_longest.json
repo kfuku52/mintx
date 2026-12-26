@@ -16,14 +16,16 @@
   "lineage_date": "2026-05-13",
   "lineage_sha256": "6267f7b111fe7826e0d9f2a3dcd2e01d5b3bb0c6e54476e3d1b08dcba96424ce",
   "n": 125,
-  "asof": "2026-12-25T20:34:17+09:00",
+  "asof": "2026-12-26T10:01:34+09:00",
   "matched_runs": [
     "SRR12023559",
     "SRR8306012",
     "SRR9945457",
     "SRR26924267",
     "SRR31059543",
-    "SRR10584696"
+    "SRR10584696",
+    "SRR6475615",
+    "SRR32097004"
   ],
   "files": [
     "bench/phase1_completeness.py",
@@ -37,93 +39,131 @@
     "bench/phase1_longest.py",
     "bench/test_phase1_longest.py",
     "docs/evidence/phase1_longest.tsv",
-    "docs/evidence/phase1_longest.json"
+    "docs/evidence/phase1_longest.json",
+    "bench/phase1_panel.py",
+    "bench/test_phase1_panel.py",
+    "docs/evidence/phase1_panel.json",
+    "docs/evidence/phase1_bacteria.json",
+    "docs/evidence/phase1_bacteria.tsv",
+    "docs/evidence/phase1_bacteria_selected.tsv"
   ],
   "cutoff": {
-    "limit": 42,
-    "archived": 42,
-    "jobs": {
-      "SRR10584696-rnabloom": "137199624",
-      "SRR10584696-mintx-v3": "137202578"
-    },
-    "snapshot_sha256": "5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"
+    "limit": 66,
+    "archived": 66,
+    "controls": 18,
+    "snapshot_sha256": "3aab32857d78b37d0eef01057938e3241e7ae98ea1cefc38cc2045e591cfd8b1",
+    "last": "SRR24874357-translig",
+    "job": "137281507",
+    "accepted": true
   },
   "previous": {
-    "commit": "552d4e5e",
-    "asof": "2026-12-25T20:00:01+09:00",
+    "commit": "ed8cc92c",
+    "json_sha256": "f107510a366f12c4d63d5adb2d72cd56d35114cac0c3a2d67f75d617ecfa2c20",
+    "selected_json_sha256": "d6f768094049b056365d0c9466ebbf62da9f64399d39d91fddbf4281ec4de506",
+    "selected_tsv_sha256": "277b0baaec34fa9919571469205fa143c97c4eef15d02d48e5c380effb936be8",
+    "representatives_sha256": "43fd75866841e7e9fe2b4bd4454235deb53d444df06f17a6a3395e98fb4daaff",
+    "minimap2_sha256": "4d76544ff4cee6b0ca203f47803e54d42eb1a7b82d8283cdb2617532ce7929ed",
+    "asof": "2026-12-25T20:34:17+09:00",
     "cutoff": {
-      "limit": 41,
-      "archived": 40,
-      "pending": "SRR10584696-rnabloom",
-      "job": "137199624",
-      "snapshot_sha256": "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
+      "limit": 42,
+      "archived": 42,
+      "jobs": {
+        "SRR10584696-rnabloom": "137199624",
+        "SRR10584696-mintx-v3": "137202578"
+      },
+      "snapshot_sha256": "5e0315c8068966c768507c25457e6240660d6ad1ebf12cc28e6ac38f4d3960d4"
     },
-    "json_sha256": "7b002db6930c28ab85a5f5ad8f2520ea5481b4dc219b52688b1a93028440c8c2",
-    "selected_json_sha256": "b3dd2dc020c6c30432b9672eb9cbad0dad77a3225663a32f64775be10aa0cf2e",
-    "tsv_sha256": "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809",
-    "selected_tsv_sha256": "c57a596cf6b6e25a00e8182e421a2500128466dbbfc1c3433a29592e1c2d019c",
-    "representatives_sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
-    "binary_sha256": "85965026ee252aa96fa440cea4f3b9a35aff851f8a1876378ba1df67749121bb",
-    "minimap2_sha256": "5531fa90cf060d6ec8badb82d3426d41c86ff1d28c6cf9b890e01118cde07c1f",
+    "tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3",
+    "binary_sha256": "7265bf65508b72db3ad15f75f784e5c0e21cf84e4680d4fbf7da06eee20671f2",
     "new_full": [
       {
-        "unit": "SRR31059543-translig.3",
-        "matches_95": 336
+        "unit": "SRR10584696-mintx-v3.3",
+        "matches_95": 894
       },
       {
-        "unit": "SRR31059543-rnabloom.3",
-        "matches_95": 1051
-      },
-      {
-        "unit": "SRR10584696-translig.3",
-        "matches_95": 618
-      },
-      {
-        "unit": "SRR10584696-rnaspades.3",
-        "matches_95": 668
+        "unit": "SRR10584696-rnabloom.3",
+        "matches_95": 757
       }
     ],
     "previous": {
-      "commit": "deef491b",
-      "asof": "2026-12-25T16:38:11+09:00",
-      "json_sha256": "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5",
-      "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
-      "full_binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
-      "representative_binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41"
+      "commit": "552d4e5e",
+      "asof": "2026-12-25T20:00:01+09:00",
+      "cutoff": {
+        "limit": 41,
+        "archived": 40,
+        "pending": "SRR10584696-rnabloom",
+        "job": "137199624",
+        "snapshot_sha256": "68f45e4ec3c6d44d9b0dea9fcb6b016f0a08463f1409b931cce0c1b4ad1b7e82"
+      },
+      "json_sha256": "7b002db6930c28ab85a5f5ad8f2520ea5481b4dc219b52688b1a93028440c8c2",
+      "selected_json_sha256": "b3dd2dc020c6c30432b9672eb9cbad0dad77a3225663a32f64775be10aa0cf2e",
+      "tsv_sha256": "30b34f040906c20486845d558470f3e8f03b32ce2c8051d75ef428ee9eecd809",
+      "selected_tsv_sha256": "c57a596cf6b6e25a00e8182e421a2500128466dbbfc1c3433a29592e1c2d019c",
+      "representatives_sha256": "9c32a1a198171b69d5a41b2f857a48454e0a2b2a6f43332f653261fd49f344b7",
+      "binary_sha256": "85965026ee252aa96fa440cea4f3b9a35aff851f8a1876378ba1df67749121bb",
+      "minimap2_sha256": "5531fa90cf060d6ec8badb82d3426d41c86ff1d28c6cf9b890e01118cde07c1f",
+      "new_full": [
+        {
+          "unit": "SRR31059543-translig.3",
+          "matches_95": 336
+        },
+        {
+          "unit": "SRR31059543-rnabloom.3",
+          "matches_95": 1051
+        },
+        {
+          "unit": "SRR10584696-translig.3",
+          "matches_95": 618
+        },
+        {
+          "unit": "SRR10584696-rnaspades.3",
+          "matches_95": 668
+        }
+      ],
+      "previous": {
+        "commit": "deef491b",
+        "asof": "2026-12-25T16:38:11+09:00",
+        "json_sha256": "94fb62c5eaffee203b32139666f403a1138eb3fcaa19cdedf222064ef3105cd5",
+        "tsv_sha256": "c1e6c6235a5c283d1fd9c48fdd59cadaea357df70cb2e135a4f3084f692d0f90",
+        "full_binary_sha256": "87f6625c4c29174dbc30164d7f856944cddc420a9d8e1cef3686060d9eed1f56",
+        "representative_binary_sha256": "f11a0b7020b428c3cf8ffc1a015f0096548fb176cc9c18fb3bb0e46791c90a41"
+      }
     }
   },
-  "binary_sha256": "7265bf65508b72db3ad15f75f784e5c0e21cf84e4680d4fbf7da06eee20671f2",
+  "binary_sha256": "a262fb1e571aa483a0994e558ce79ea15c2a7011db2d2a7eb91278a422a81d93",
   "species": {
     "SRR12023559": "\u30a4\u30cd\uff08*Oryza sativa*\uff09",
     "SRR8306012": "*Chlamydomonas reinhardtii*",
     "SRR9945457": "*Salpingoeca rosetta*",
     "SRR26924267": "*Tetrahymena thermophila*",
     "SRR31059543": "*Dictyostelium discoideum*",
-    "SRR10584696": "*Emiliania huxleyi*"
+    "SRR10584696": "*Emiliania huxleyi*",
+    "SRR6475615": "*Guillardia theta*",
+    "SRR32097004": "*Naegleria gruberi*"
   },
   "commands": [
     "cargo build --release --locked --offline --bin mintx -j 2",
     "mintx db ensure completeness --lineage <archive> --db-dir <db> --no-auto-download-db",
     "make -C <minimap2-2.31> -j2 aarch64=1",
-    "python3 -BS bench/phase1_longest.py <work> <minimap2> <previous/docs/evidence>",
+    "python3 -BS bench/phase1_panel.py <work> <minimap2> <previous/docs/evidence>",
     "mintx completeness -i <fa> --lineage <archive> --db-dir <db> --no-auto-download-db --genetic-code <1|6> -t 4 -o <summary> --marker-out <markers>",
     "python3 -BS -m unittest discover -s bench -p 'test_phase1_*.py'",
     "cargo test --release --locked --offline --test cli_completeness -j 2 -- --test-threads=2",
     "cargo test --release --locked --offline --workspace --no-fail-fast -j 2 -- --test-threads=2"
   ],
-  "tsv_sha256": "277b0baaec34fa9919571469205fa143c97c4eef15d02d48e5c380effb936be8",
+  "tsv_sha256": "5c126bfc375424ab35b4adf560afe5a59609eb7408a691e1d97b690fdb6f2084",
   "status_counts": {
-    "ok": 18
+    "ok": 24
   },
-  "marker_calls": 2250,
-  "parent_tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3",
+  "marker_calls": 3000,
+  "parent_tsv_sha256": "691181608987ed4c9241c56bd0f4be1851d18694c7f7940762013fdbbfac5dbb",
   "representatives": {
     "file": "docs/evidence/phase1_representatives.json",
-    "sha256": "43fd75866841e7e9fe2b4bd4454235deb53d444df06f17a6a3395e98fb4daaff",
-    "parent_tsv_sha256": "8ceb19e8178d9b34325960ac803e3eee8475a189048e04304a671c75e93c7ab3"
+    "sha256": "1b377998172c3b0564ab383e2b2e8b6944a26fa02bd2b6cd48d2bc4f75519102",
+    "parent_tsv_sha256": "691181608987ed4c9241c56bd0f4be1851d18694c7f7940762013fdbbfac5dbb"
   },
   "minimap2": "2.31-r1302",
-  "minimap2_sha256": "4d76544ff4cee6b0ca203f47803e54d42eb1a7b82d8283cdb2617532ce7929ed",
+  "minimap2_sha256": "b52f6c65195301a96ab6a72dbe6fc89586c7c63c4d6dcf28cc17c47baa7adbaa",
   "minimap2_source_sha256": "bff334a0e4512644e2f3e29944aeec408f49450f4f74dc39fe89e5273869255b",
   "alignments": [
     "minimap2 -x asm5 -c --secondary=yes -N 20 -t 4 <rna.fna.gz> <fa>",
@@ -196,6 +236,48 @@
         "rna.fna.gz": "299c24086ba6fb31c13c3ad592c48e9580cd2b2e2b562b19071716b2ef48d7a3",
         "genomic.fna.gz": "84f0d1722988d648b57ef8420a8a698ac5ced9bded7016fb904d9f7761cec944"
       }
+    },
+    "SRR6475615": {
+      "qc": "ac195276defca350ae080f33013224876b4a6ea82cb862db63b33a1f51cfc823",
+      "report_sha256": "4e5a7f32a5d980a2e9d7e01802ac05a8160a1f191ca22d4c3a6cfee1c20071fb",
+      "eligible_sha256": "2b413f66965b57e50f8982993743596cea9df10a579654f4bf0ac7dea3bd3b1e",
+      "targets": 17156,
+      "accession": "GCF_000315625.1",
+      "references": {
+        "rna.fna.gz": "f9aa9d600c103375b6212f8b339e5b71c9592e13f09e9c13b0b361da8f17f36c",
+        "genomic.fna.gz": "73f3da5868d89711d27a84115a6f2e0ca23b128a1d27aa203b47f6ea0e975e47"
+      },
+      "receipt_sha256": "a6955de7288ff02c5fd3574cf4fe5627ac2136f79f7762ba431892e00fea887a",
+      "zip_sha256": "bb030939e9375e8d344947fc6eebe3636099e59260dc8c83eb890498b85e248c",
+      "raw_sha256": [
+        "33396f78ac540cf37b68da9536b791267f2a5a4d3326152968b34c7418a8cc56",
+        "d9876f2943c5e6d08302a66d4129e26beb0fb549640f7275ec953dd3a36e7238"
+      ],
+      "mates_sha256": [
+        "ddc708e3785b3ef4a194b8d2aa94a4a0bdf96c3eb354dfaf7d13d726c7a89b62",
+        "ebb15396236a2e56416be6234f77cec4a6eaedfb650de19285d3c8b11caad9bd"
+      ]
+    },
+    "SRR32097004": {
+      "qc": "e6c550e0c3f54d3de66917a15f8b9e0d183de5cead1b9d69917a3ae785f69124",
+      "report_sha256": "755fdbc205a276c5b4409702917e4b11e2e1922f1fd4fa9b409f3813f438c414",
+      "eligible_sha256": "838f2c0361ce770d1c7054c6fc9a309df3f4f3be51a21a8346802820ba565e9f",
+      "targets": 11204,
+      "accession": "GCF_000004985.1",
+      "references": {
+        "rna.fna.gz": "e4802e31a317f20f39ecccec0395dfe6f1dacb2e02c6413819d478382410a3ac",
+        "genomic.fna.gz": "b95145971c4fb44ceedb2baa702485716f6b2497dfcc4a83a0dc328b275b414c"
+      },
+      "receipt_sha256": "3cbedadc54feae0b78648a5b981140eb5b5f47dc3ba15cfce45448de736166c1",
+      "zip_sha256": "4c1fbfbf940627dea9bf76c9265601fd5953eb5ad99ce97035a53d70031728bd",
+      "raw_sha256": [
+        "37c263a993ac6ca7b45902d9dab2d22166128ac884fa404e52a92cc9e4dd427b",
+        "fc1cd1807176ffec74c785359ddf69beaf8d55efd23a0bb411df20995481b647"
+      ],
+      "mates_sha256": [
+        "76f1cf44420bd99a205bb49aade3c123c9a27c1a524189427dd3f5803afa419d",
+        "0f40bea7baa0685079b78d9ed729d3fb229d00c75f5d690fe678066b0714c8d8"
+      ]
     }
   },
   "subsets": [
@@ -450,6 +532,90 @@
       "summary_sha256": "ee7791461bc530e4ac5b628d3afb1b451539f17edcfd3fb69241187525a7b0e3",
       "marker_sha256": "00f55bcf3ec46f7000ff007374b9a650b429341d505a679ae783d939625d4c5d",
       "genetic_code": 1
+    },
+    {
+      "run": "SRR6475615",
+      "tool": "translig-longest",
+      "trial": 3,
+      "parent_tool": "translig",
+      "parent_assembly_sha256": "a5a648d846e02e066d63d148300e5514d3fcf1a869209f11c77e42693be9ab4c",
+      "parent_records": 22584,
+      "parent_bases": 36909749,
+      "records": 17734,
+      "bases": 26324395,
+      "removed": 4850,
+      "tied_groups": 90,
+      "numeric_singletons": 1208,
+      "matches_95": 942,
+      "rna_paf_sha256": "679a1af4f1a7df0d8c82cb327c7daa55bcaaa0847d285b4768bee4dbfdd14eb5",
+      "genome_paf_sha256": "6299406e61927ef272700b92f256951a3b2446bbd597409bf3a3db352949acd9",
+      "assembly_sha256": "902462ad030db378fba67a774a16a3f40fca0b38e5c3c189dbb5797bf0c9d10f",
+      "summary_sha256": "23fdce51390c4e80d1fd903a67ad2e19d2153a0c0c99a2329e018ee3a9c34f3e",
+      "marker_sha256": "d03bab83a2d224964a8b1ba19db66fd75a6b30e39f99b85e9bba275b3ecddc78",
+      "genetic_code": 1
+    },
+    {
+      "run": "SRR6475615",
+      "tool": "rnaspades-longest",
+      "trial": 3,
+      "parent_tool": "rnaspades",
+      "parent_assembly_sha256": "fe3fcf70a31b5eaabd956c17eaf7df171083161cc9dd4b22b6b3250a4a55c755",
+      "parent_records": 41708,
+      "parent_bases": 36035517,
+      "records": 38413,
+      "bases": 29811333,
+      "removed": 3295,
+      "tied_groups": 3,
+      "numeric_singletons": 0,
+      "matches_95": 1013,
+      "rna_paf_sha256": "1c0e9c7dd33f7f5614e96e2426d72b1ea621258aed57aa317d92d42128c05aca",
+      "genome_paf_sha256": "ce3fea3dd41de489e97b7cf90723ab7a87889a77197839d594407b25d8154ada",
+      "assembly_sha256": "e527069905d29932b487b97bc64a7e6c935282999f264428aebf8c07f8af2a71",
+      "summary_sha256": "63c2252b87b6cd8366c07ee328dc6bb4f11d08ee41588375a21934c236197b42",
+      "marker_sha256": "c6f932ad35a09c19ab3b589f4d934741d756e2f4db5f294be1b32cabe4013c2c",
+      "genetic_code": 1
+    },
+    {
+      "run": "SRR32097004",
+      "tool": "translig-longest",
+      "trial": 3,
+      "parent_tool": "translig",
+      "parent_assembly_sha256": "78b51f488ffcfd26945ea330392f1b43c6b5cbade4fdf55e4d964af2b3bcbae6",
+      "parent_records": 16434,
+      "parent_bases": 25683943,
+      "records": 13526,
+      "bases": 20075729,
+      "removed": 2908,
+      "tied_groups": 660,
+      "numeric_singletons": 498,
+      "matches_95": 2221,
+      "rna_paf_sha256": "ede8bbbdda273460d98ae7548c5b308893f15429fb72f3779f2f5674cf7d952a",
+      "genome_paf_sha256": "7ee9f365fb8657bab9c7b9116b429ee9248d458a07d9de718c8c495da689142e",
+      "assembly_sha256": "aaa3ffa6907edf611edc01b9d5bd86893ca0b49726d4c1ef2795e7b6ec186bb4",
+      "summary_sha256": "e865e86eea8ec1fb68fa732d3d23a98aca24e41e3bd1ddfc001be28342f29258",
+      "marker_sha256": "3d5286bcd1f75296b3277c22757165f7d3c2ccd308504c3807469de16e870598",
+      "genetic_code": 1
+    },
+    {
+      "run": "SRR32097004",
+      "tool": "rnaspades-longest",
+      "trial": 3,
+      "parent_tool": "rnaspades",
+      "parent_assembly_sha256": "0ebd18bb1e7cf06b1c261d6fee1b8615d95cbfcbe6c431b30f714b05a82675d0",
+      "parent_records": 20217,
+      "parent_bases": 21528820,
+      "records": 19811,
+      "bases": 20789063,
+      "removed": 406,
+      "tied_groups": 8,
+      "numeric_singletons": 0,
+      "matches_95": 2321,
+      "rna_paf_sha256": "84a8d60d22d34e03c3f51a2768d2ecd0252a4f4d06ca84cdc6e12ebfcc26abb9",
+      "genome_paf_sha256": "d1eba3ed7bcb65e74d441fff1d8064f0b89f374c031f1ab1e74dbeeb6eae79bc",
+      "assembly_sha256": "7932dae2f02f19504f0f6ba8accf844d3bd3a049f5f689cf9beb53b67056ce9a",
+      "summary_sha256": "f537bfa9fd2631c20c536d09a497af71729a47a7978c6683bff5b8bc4c31ccb2",
+      "marker_sha256": "80755957d96030f9e04e1ae181aab1abc2a9e0ceac8f84f1068537f25418d528",
+      "genetic_code": 1
     }
   ],
   "aggregation": {
@@ -470,5 +636,5 @@
     ],
     "reduction": "100 * sum(parent records - selected records) / sum(parent records)"
   },
-  "evidence": "17 successes retained from 552d4e5e including all 12 longest subsets and their original alignment and native traces. Only the sixth Mintx representative uses the new binaries. No read remap for longest. No subset resource measurements."
+  "evidence": "18 unchanged selections. Four new longest subsets and two graph replays. No read remap for eukaryotic longest subsets. No subset resource measurements."
 }
