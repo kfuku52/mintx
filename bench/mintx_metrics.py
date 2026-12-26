@@ -215,6 +215,62 @@ def write_lf_tsv(stream: TextIO, fieldnames: list[str], rows: Iterable[dict[str,
     writer.writerows(rows)
 
 
+def _report_file_state(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _report_destination(path: Path) -> tuple[Path, tuple[int, ...] | None]:
+    check_output_path("--out", path)
+    # A missing parent in "new/../report" can hide an existing destination.
+    target = path.resolve()
+    try:
+        return target, _report_file_state(target.stat())
+    except FileNotFoundError:
+        return target, None
+
+
+def _publish_report(
+    path: Path, report: TextIO, target: Path, original: tuple[int, ...] | None
+) -> None:
+    changed = f"--out {path}: destination changed while rendering report"
+    if _report_destination(path) != (target, original):
+        raise SystemExit(changed)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    name = os.fspath(path)
+    flags = os.O_WRONLY | getattr(os, "O_NONBLOCK", 0)
+    if original is None:
+        # O_EXCL rejects even a dangling symlink. Follow only leaf links,
+        # keeping components such as "missing/.." for the OS to validate.
+        seen = set()
+        while os.path.islink(name):
+            if name in seen:
+                raise SystemExit(changed)
+            seen.add(name)
+            name = os.path.join(os.path.dirname(name), os.readlink(name))
+        if Path(name).resolve() != target:
+            raise SystemExit(changed)
+        flags |= os.O_CREAT | os.O_EXCL
+
+    # Open existing files without O_CREAT or O_TRUNC, including write-only files.
+    fd = os.open(name, flags, 0o666)
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle, ExitStack() as cleanup:
+        if original is None:
+            cleanup.callback(_remove_empty_output, Path(name), fd)
+        if path.resolve() != target:
+            raise SystemExit(changed)
+        current = path.stat()
+        opened = os.fstat(fd)
+        if not os.path.samestat(current, opened) or (original is None and opened.st_size):
+            raise SystemExit(changed)
+        if original is not None:
+            if _report_file_state(opened) != original:
+                raise SystemExit(changed)
+            handle.truncate(0)
+        cleanup.pop_all()
+        shutil.copyfileobj(report, handle, length=64 * 1024)
+
+
 def write_report_tsv(
     path: Path,
     fieldnames: list[str],
@@ -224,7 +280,7 @@ def write_report_tsv(
 ) -> None:
     """Render before opening the destination. The final in-place copy is not atomic."""
     try:
-        check_output_path("--out", path)
+        target, original = _report_destination(path)
         with tempfile.SpooledTemporaryFile(
             mode="w+", encoding="utf-8", newline="", max_size=1024 * 1024
         ) as report:
@@ -238,10 +294,7 @@ def write_report_tsv(
                     raise SystemExit(f"--out {path}: invalid TSV row: {exc}") from None
             report.seek(0)
 
-            check_output_path("--out", path)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("w", encoding="utf-8", newline="") as handle:
-                shutil.copyfileobj(report, handle, length=64 * 1024)
+            _publish_report(path, report, target, original)
     except (OSError, RuntimeError, ValueError, csv.Error) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
         raise SystemExit(f"--out {path}: {reason}") from None
