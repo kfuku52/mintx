@@ -2271,6 +2271,7 @@ fn write_candidate_summary<'a>(
     for (annotation, final_path) in annotations {
         let lengths = fasta_query_lengths(&annotation.query_fasta)?;
         let hits = read_diamond_hits(&annotation.evidence_path)?;
+        let displayed_path = sanitize_tsv(&final_path.to_string_lossy());
         for (query_id, query_len) in lengths {
             let summary = summarize_query_hits(
                 query_len,
@@ -2300,7 +2301,7 @@ fn write_candidate_summary<'a>(
                 sanitize_tsv(&annotation.label),
                 sanitize_tsv(&query_id),
                 query_len,
-                final_path.display(),
+                displayed_path,
                 summary.hits,
                 sanitize_tsv(&summary.accessions.join(",")),
                 sanitize_tsv(&summary.top_accession),

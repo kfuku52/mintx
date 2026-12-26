@@ -36,6 +36,8 @@ The two IDs precede percentage identity, alignment length in columns, mismatches
 
 Both `bitscore` and `pident` must be finite. Percentage identity must be between 0 and 100 inclusive. If a row violates these limits, MinTx reports the column and line number and leaves existing evidence and candidate summaries unchanged.
 
+In candidate summaries, `evidence_path` displays each tab, carriage return and line feed as a space so the path stays in one TSV field. The evidence file keeps its original path on disk.
+
 `swissprot annotate` requires a finite, non-negative `--top-hit-min-bitscore-margin` (default 5). A candidate with two or more accessions is ambiguous when the top two bit scores differ by less than this margin. A margin of 0 permits ties.
 
 ## Native search method

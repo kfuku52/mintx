@@ -126,6 +126,40 @@ fn native_matches_standalone_on_final_representatives_without_changing_assembly(
 
 const OFFLINE_ANNOTATE: &str = "swissprot annotate --db-dir db --no-auto-download-db";
 
+#[cfg(unix)]
+#[test]
+fn candidate_summary_keeps_the_evidence_path_in_one_tsv_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let candidate = "new\tcolumn\rnext\nline.fa";
+    for name in ["query.fa", "proteins.fa", candidate] {
+        fs::write(dir.join(name), ">placeholder\nX\n").unwrap();
+    }
+    let out = cli(
+        dir,
+        &[
+            OFFLINE_ANNOTATE,
+            "--mode native --query query.fa --swissprot-fasta proteins.fa",
+            "--candidate-summary summary.tsv --candidate-fasta",
+        ],
+    )
+    .arg(format!("alt={candidate}"))
+    .output()
+    .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(dir.join(format!("{candidate}.swissprot.tsv")).is_file());
+
+    let summary = read(dir, "summary.tsv");
+    let rows: Vec<_> = summary.lines().collect();
+    assert_eq!(rows.len(), 2, "{summary:?}");
+    let header: Vec<_> = rows[0].split('\t').collect();
+    let fields: Vec<_> = rows[1].split('\t').collect();
+    assert_eq!(header.len(), 22);
+    assert_eq!(fields.len(), header.len());
+    assert_eq!(header[3], "evidence_path");
+    assert_eq!(fields[3], "new column next line.fa.swissprot.tsv");
+}
+
 #[test]
 fn standalone_query_is_checked_before_cache_or_output_writes() {
     let tmp = tempfile::tempdir().unwrap();
