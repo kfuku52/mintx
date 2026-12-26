@@ -1152,6 +1152,30 @@ class SummarizeMintxRunDeltasTest(unittest.TestCase):
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(out.read_bytes(), b"previous summary\n")
 
+    def test_run_file_options_reject_directory_spellings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run = root / "new"
+            (run / "d").mkdir(parents=True)
+            (run / "d/data").write_bytes(b"count\t42\n")
+            (run / "link").symlink_to("d/data")
+            existing, absent = root / "keep.tsv", root / "absent.tsv"
+            existing.write_bytes(b"keep")
+            for option in ("--report-name", "--eval-name"):
+                for name, out in (
+                    ("d/data/", existing), ("link/.", absent), ("missing/", existing),
+                    ("missing/..", absent), ("", existing),
+                ):
+                    with self.subTest(option=option, name=name):
+                        result = self.invoke_run_cli(root, option, "d/data", option, name, "--out", str(out))
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertNotIn("Traceback", result.stderr)
+                        self.assertIn(f"argument {option}:", result.stderr)
+                        self.assertIn(repr(name), result.stderr)
+                        self.assertEqual(existing.read_bytes(), b"keep")
+                        self.assertFalse(absent.exists())
+
     def test_run_metric_paths_distinguish_links_and_nonregular_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

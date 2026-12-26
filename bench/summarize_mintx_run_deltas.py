@@ -15,6 +15,7 @@ from typing import Union
 if __package__:
     from .mintx_metrics import (
         _file_path,
+        _file_path_string,
         expand_pattern,
         format_threshold,
         output_conflict,
@@ -26,6 +27,7 @@ if __package__:
 else:
     from mintx_metrics import (
         _file_path,
+        _file_path_string,
         expand_pattern,
         format_threshold,
         output_conflict,
@@ -231,8 +233,18 @@ def main() -> int:
         "--seed", dest="seeds", metavar="SEED", action="append", help="seed to compare, repeatable"
     )
     runs.add_argument("--variant", default="memory", help="run subdirectory (use '.' for root)")
-    runs.add_argument("--eval-name", default="mintx.eval.tsv", help="run evaluation TSV (default: %(default)s)")
-    runs.add_argument("--report-name", default="mintx.report.tsv", help="run report TSV (default: %(default)s)")
+    runs.add_argument(
+        "--eval-name",
+        type=_file_path_string,
+        default="mintx.eval.tsv",
+        help="run evaluation TSV (default: %(default)s)",
+    )
+    runs.add_argument(
+        "--report-name",
+        type=_file_path_string,
+        default="mintx.report.tsv",
+        help="run report TSV (default: %(default)s)",
+    )
     summaries = parser.add_argument_group(
         "Summary mode",
         "Use --base-summary and --new-summary. Files pair in order by default. "

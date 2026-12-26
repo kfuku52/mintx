@@ -14,6 +14,7 @@ from pathlib import Path
 if __package__:
     from .mintx_metrics import (
         _file_path,
+        _file_path_string,
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
@@ -24,6 +25,7 @@ if __package__:
 else:
     from mintx_metrics import (
         _file_path,
+        _file_path_string,
         expand_pattern,
         optional_input_mode as principal_mode,
         output_conflict,
@@ -105,6 +107,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--report-name",
+        type=_file_path_string,
         default="mintx.report.tsv",
         help=(
             "report TSV (default: %(default)s). Two-column reports may be headerless or use "
@@ -116,6 +119,7 @@ def main() -> int:
     parser.add_argument(
         "--principal-file",
         action="append",
+        type=_file_path_string,
         default=[],
         help=(
             "file to compare by SHA-256 (defaults to common MinTx outputs). "
