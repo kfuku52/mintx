@@ -259,6 +259,17 @@ class RenderTests(MatchedTSV):
         canvas.draw()
         self.check_panel(ax, runs)
 
+    def test_archived_panels(self):
+        evidence = Path(__file__).parents[1] / "docs" / "evidence"
+        for name in ("completeness_pairs", "completeness_v3_pairs"):
+            with self.subTest(name=name):
+                groups = plot.read_runs(evidence / f"{name}.tsv")
+                fig = plot.render(groups, self.path.parent / name)
+                fig.canvas.draw()
+                self.assertEqual(len(fig.axes), len(groups))
+                for ax, runs in zip(fig.axes, groups.values()):
+                    self.check_panel(ax, runs)
+
     def check_panel(self, ax, runs):
         self.assertEqual(ax.get_xlim(), ax.get_ylim())
         self.assertAlmostEqual(ax.bbox.width, ax.bbox.height)

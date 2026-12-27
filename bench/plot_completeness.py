@@ -110,11 +110,11 @@ def draw_runs(ax, runs):
     """Place symbols and labels at 72 dpi, where one display unit is a point."""
     import numpy as np
 
-    pad, margin_x, margin_y = 0.7, 3, 2
+    margin_x, margin_y = 3, 2
 
     def crosses(px, py, dx, dy, x, y, w, h):
-        # Test the visible text background inside the label spacing.
-        w, h = w - margin_x + pad, h - margin_y + pad
+        # Leave one point around the patch for its border and the leader stroke.
+        w, h = w - margin_x + 1, h - margin_y + 1
         # A segment and label must overlap on both axes and the segment normal.
         u, v = x - px, y - py
         return (
@@ -143,21 +143,24 @@ def draw_runs(ax, runs):
     leaders = []
     for (px, py), name in zip(points, labels(runs)):
         text = ax.text(
-            0, 0, name, bbox={"color": "white", "pad": pad}, zorder=4, **label_style
+            0, 0, name, bbox={"color": "white", "pad": 0.7}, zorder=4, **label_style
         )
-        box = text.get_window_extent(renderer)
+        text.update_bbox_position_size(renderer)
+        box = text.get_bbox_patch().get_window_extent()
         w, h = box.width / 2 + margin_x, box.height / 2 + margin_y
         x, y = np.meshgrid(
             np.arange(x0 + w + 2, x1 - w, 3), np.arange(y0 + h + 2, y1 - h, 3)
         )
         # Fan labels out from clusters. Leaders end at the nearest text edge.
-        nearby = np.count_nonzero(np.hypot(*(points - [px, py]).T) < 18)
+        nearby = np.count_nonzero(np.hypot(*(points - [px, py]).T) < max(18, w))
         dx = np.clip(px, x - w, x + w) - px
         dy = np.clip(py, y - h, y + h) - py
         gap = np.hypot(dx, dy)
         cost = abs(gap - min(6 * nearby, 40)) + 0.1 * np.hypot(x - px, y - py)
+        # Favor side placements so wide labels leave routes out of a cluster.
+        cost += (nearby - 1) * np.maximum(0, 2 * w + abs(dy) - abs(x - px))
         cost += 9 * (abs(x - x0 - y + y0) < w + h)
-        # Exclude overlaps. Prefer the label's own point and a clear leader.
+        # Exclude overlaps and blocked leaders. Prefer the label's own point.
         for j, (ox, oy, ow, oh) in enumerate(occupied):
             u, v = abs(x - ox) - w, abs(y - oy) - h
             cost[(u < ow) & (v < oh)] = np.inf
@@ -165,10 +168,10 @@ def draw_runs(ax, runs):
                 distance = np.hypot(np.maximum(u, 0), np.maximum(v, 0))
                 cost += np.maximum(gap - distance, 0)
             else:
-                cost[crosses(px, py, dx, dy, ox, oy, ow, oh)] += ax.bbox.width
+                cost[crosses(px, py, dx, dy, ox, oy, ow, oh)] = np.inf
         # Also avoid covering an earlier leader with a new label.
         for leader in leaders:
-            cost[crosses(*leader, x, y, w, h)] += ax.bbox.width
+            cost[crosses(*leader, x, y, w, h)] = np.inf
         if not np.isfinite(cost).any():
             raise ValueError(f"no room for label {name}")
         i = cost.argmin()
@@ -239,7 +242,6 @@ def render(groups, prefix):
             "pdf.fonttype": 42,
             "svg.fonttype": "none",
             "svg.hashsalt": "mintx-completeness",
-            "text.hinting": "none",
             "font.family": "DejaVu Sans",
             "text.color": INK,
             "axes.labelcolor": INK,
