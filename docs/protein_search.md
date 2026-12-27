@@ -73,7 +73,7 @@ The full [Swiss-Prot FASTA](https://ftp.uniprot.org/pub/databases/uniprot/curren
 
 For native search to become the default, the **top accession had to agree for at least 95% of clear DIAMOND hits in each challenge**. A clear hit scored at least 80 bits with E ≤ `1e-10`. The next distinct reported accession had to be absent or at least 10 bits lower. A missing native hit counted as a disagreement.
 
-- **Plant** used 29,644 representatives from all 12,516,488 pairs of *Arabidopsis thaliana* [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). The reads came from SRA Lite. The [README trial](../README.md#sra-accession-workflow) used ENA FASTQ and produced 29,511 representatives.
+- **Plant** used 29,644 representatives from all 12,516,488 pairs of *Arabidopsis thaliana* [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). The reads came from SRA Lite. A historical run at commit `a2cc1e75` used all pairs from the ENA FASTQ files and produced 29,511 representatives.
 - **Fly** used 12,043 representatives from the first 1,000,000 pairs of *Drosophila melanogaster* [SRR27930027](https://www.ebi.ac.uk/ena/browser/view/SRR27930027).
 - **Distant** reused the same fly queries, so the two comparisons are dependent. Both searches used the 572,161 Swiss-Prot records left after removing all 3,912 with `OX=7227`.
 - **[SRR12141748](https://www.ebi.ac.uk/ena/browser/view/SRR12141748)** was an additional plant check using 951,813 ENA read pairs and 1,685 representatives.

@@ -48,19 +48,21 @@ MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and s
 
 ## SRA accession workflow
 
-Only MinTx is needed for the full paired-end *Arabidopsis thaliana* RNA-seq run [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). Start in an empty directory. On first use, MinTx needs internet access to cache both ENA FASTQ files (about 2.0 GB compressed), the BUSCO lineage and Swiss-Prot.
+Only MinTx is needed. Start in an empty directory. This trial uses the first million paired fragments from *Arabidopsis thaliana* RNA-seq run [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). On first use, MinTx still downloads both complete ENA FASTQs (about 2.0 GB compressed) and caches them along with BUSCO lineage data and Swiss-Prot.
 
 ```bash
-mintx assemble -i DRR016127 --read-source ena -t 4 \
+mintx assemble -i DRR016127 --read-source ena -t 4 --max-reads 2000000 \
   -o transcripts.fa --representatives reps.fa --representative-map groups.tsv \
   --lineage embryophyta_odb12.2 --completeness-out completeness.tsv \
   --quant-out counts.tsv --representative-quant group-counts.tsv \
   --annotation-out swissprot.tsv --annotation-mode native
 ```
 
-`groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports marker completeness for both sets. `counts.tsv` gives fragment counts and TPM per transcript and `group-counts.tsv` sums them by group. `swissprot.tsv` lists matches for representatives only. See [native search and the DIAMOND default](docs/protein_search.md).
+Remove `--max-reads 2000000` to use all reads.
 
-With cached FASTQs and Swiss-Prot, one run took 195.75 s (about 3 min 16 s) including fresh index builds (MinTx `a2cc1e75`, Apple M2 Max, four threads). After a BUSCO download timeout, the run used the [path to a verified local `.tar.gz` archive](docs/completeness.md#run-an-estimate) dated 2026-05-13 in place of `embryophyta_odb12.2`. Of 47,743 transcripts, 29,511 were representatives and 22,368 of those had Swiss-Prot matches.
+`groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports [marker completeness](docs/completeness.md) for both sets. `counts.tsv` gives fragment counts and TPM per transcript. `group-counts.tsv` sums both by group. `swissprot.tsv` lists [Swiss-Prot hits](docs/protein_search.md) for representatives only.
+
+With warm caches, this command took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
 
 ## Comparison on real RNA-seq data
 

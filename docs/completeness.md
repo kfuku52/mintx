@@ -44,7 +44,7 @@ python3 -B bench/audit_codon_rescue.py \
 
 Add `--per-marker` for details. For `--set representatives`, keep the subset fixed across both scans and use `--fasta representatives.fa.gz`. Optionally add `--busco full_table.tsv` from a BUSCO 6 transcriptome run on the same FASTA and lineage release.
 
-If a BUSCO download times out, replace the lineage name after `--lineage` with the path to a verified local `.tar.gz` archive or lineage directory. This works offline with an empty cache for both `assemble` and `completeness`. The [timed accession example](../README.md#sra-accession-workflow) used the archive below.
+If a BUSCO download times out, replace the lineage name after `--lineage` with the path to a verified local `.tar.gz` archive or lineage directory. This works offline with an empty cache for both `assemble` and `completeness`. An earlier DRR016127 run at commit `a2cc1e75` used the archive below after a timeout.
 
 ```bash
 mintx completeness -i transcripts.fa.gz --lineage ./embryophyta_odb12.2.2026-05-13.tar.gz \
@@ -76,9 +76,9 @@ Short and hybrid assemblies can report both sets. Hybrid estimates cover `-o` on
 
 For public runs the [ENA nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) applies even with ORF passes disabled. Supply `--genetic-code ID` to override it or resolve conflicting run codes. Marker scoring does not require an ORF start.
 
-**Shorter trial.** Run the [DRR016127 all-in-one command](../README.md#sra-accession-workflow) in its own empty directory. Add only `--max-reads 2000000`, keeping `--lineage embryophyta_odb12.2`, `-t 4` and native Swiss-Prot. MinTx still caches the full download. Assembly and quantification use the [same read prefix](quantification.md#choosing-the-read-prefix) of 1,000,000 paired fragments.
+**DRR016127 trial.** The [README command](../README.md#sra-accession-workflow) caches both complete ENA FASTQs. With `--max-reads 2000000`, assembly and quantification use the [same read prefix](quantification.md#choosing-the-read-prefix) of 1,000,000 paired fragments. The command ran once with the cap and once without it. [Both runs](evidence/completeness_v4_integrated.tsv) used the same MinTx build (`40d6c50e`), four threads (`-t 4`), `--lineage embryophyta_odb12.2` and native Swiss-Prot search. They ran without external executables on the same M2 Max under concurrent load with warm ENA, lineage and Swiss-Prot caches.
 
-One run on this partial dataset (commit `02496a13`) took about 3 min 46 s on an M2 Max Mac with other jobs running and warm ENA, lineage and Swiss-Prot caches. It produced 15,253 transcripts, including 13,264 representatives. Of those, 10,437 had Swiss-Prot hits.
+The capped run took 2 min 45 s and produced 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits. The full run processed all 12,516,488 pairs in 13 min 03 s and produced 47,291 transcripts. Of the 29,445 representatives, 22,325 had Swiss-Prot hits.
 
 ### Adding Swiss-Prot annotation
 
