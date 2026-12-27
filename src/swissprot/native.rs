@@ -13,19 +13,27 @@ use super::{
     FRAMES,
 };
 
+mod alignment;
+mod index;
+mod ungapped;
+
+use alignment::align;
+use index::build_index;
+use ungapped::{extend, rescue_scores, BATCH};
+
 pub(super) fn search(
     inputs: &[AnnotationInput],
     fasta: &Path,
     code: GeneticCode,
     threads: usize,
 ) -> Result<()> {
-    let db = Database::load(fasta)?;
     let available = thread::available_parallelism().map_or(1, usize::from);
     let budget = if threads == 0 {
         available
     } else {
         threads.min(available)
     };
+    let db = Database::load(fasta, budget)?;
     for input in inputs {
         let mut queries = Vec::new();
         for_each_fasta_record(&input.query_fasta, |record| {
@@ -119,11 +127,29 @@ fn score(a: u8, b: u8) -> i32 {
     i32::from(BLOSUM62[a as usize][b as usize])
 }
 
+const X_DROP: i32 = 18;
+type ScoreRow = [i8; 256];
+
+// Index a row with a subject byte directly. END costs a full X-drop, so
+// extension stops at a separator without a separate test for every pair.
+static SCORES: [ScoreRow; 24] = {
+    let mut rows = [[-X_DROP as i8; 256]; 24];
+    let mut i = 0;
+    while i < BLOSUM62.len() {
+        let mut j = 0;
+        while j < BLOSUM62[i].len() {
+            rows[i][j] = BLOSUM62[i][j];
+            j += 1;
+        }
+        i += 1;
+    }
+    rows
+};
+
 // Spaced seed 110110101. Conservative pairs RK, NQ, DE, IV, LM, FY
 // and ST share a letter. A dense directory avoids hashing each posting.
 const SPAN: usize = 9;
 const WORDS: usize = 13usize.pow(6);
-const MAX_POSTINGS: usize = 1024;
 const GROUP: [usize; 20] = [
     0, 1, 2, 3, 4, 2, 3, 5, 6, 7, 8, 1, 8, 9, 10, 11, 11, 12, 9, 7,
 ];
@@ -153,7 +179,7 @@ struct Database {
 }
 
 impl Database {
-    fn load(fasta: &Path) -> Result<Self> {
+    fn load(fasta: &Path, budget: usize) -> Result<Self> {
         let mut proteins = Vec::new();
         let mut residues = Vec::new();
         for_each_fasta_record(fasta, |record| {
@@ -179,30 +205,10 @@ impl Database {
             fasta.display()
         );
 
-        // Count, prefix sum, then fill contiguous lists of 4-byte positions.
-        // Keep only a bounded prefix even for pathological repeated words.
-        let mut offsets = vec![0u32; WORDS + 1];
-        let words = || {
-            residues
-                .windows(SPAN)
-                .enumerate()
-                .filter(|(_, w)| w.iter().all(|&a| a < 20))
-                .map(|(pos, w)| (pos as u32, key(w)))
-        };
-        for (_, k) in words() {
-            offsets[k + 1] += 1;
-        }
-        for k in 0..WORDS {
-            offsets[k + 1] = offsets[k] + offsets[k + 1].min(MAX_POSTINGS as u32);
-        }
-        let mut positions = vec![0; offsets[WORDS] as usize];
-        let mut next = offsets.clone();
-        for (pos, k) in words() {
-            if next[k] < offsets[k + 1] {
-                positions[next[k] as usize] = pos;
-                next[k] += 1;
-            }
-        }
+        // Each chunk needs a 9.2 MiB count table. Bound scratch space even
+        // with many search threads and keep small databases in one chunk.
+        let chunk_size = residues.len().div_ceil(budget.min(4)).max(WORDS);
+        let (offsets, positions) = build_index(&residues, chunk_size)?;
         Ok(Self {
             proteins,
             residues,
@@ -461,7 +467,7 @@ struct Candidate {
 
 struct Scratch {
     diagonals: Diagonals,
-    trace: Vec<u8>,
+    trace: Vec<i32>,
 }
 
 impl Scratch {
@@ -551,48 +557,37 @@ impl Scratch {
             let postings = db.postings(word, sensitive);
             let common = postings.len() > 128;
             let rescue = postings.len() > 16 && (sensitive || !common);
-            // Issue independent residue loads together. Only the first eight
-            // bytes are needed for support. Consume votes in posting order,
-            // including collisions within the batch.
-            const BATCH: usize = 32;
+            let required = if common { 6 } else { 4 };
+            let rows = [2, 4, 5, 7].map(|i| &SCORES[word[i] as usize]);
+            let center = q + SPAN / 2;
+            let (before, after) = query.split_at(center);
+            // Small lists accept isolated seeds unconditionally. For common
+            // words in short runs only a second vote can qualify a seed.
+            let mut scores = [if postings.len() <= 16 { required } else { 0 }; BATCH];
             let mut words = [[0; 8]; BATCH];
             for chunk in postings.chunks(BATCH) {
                 if rescue {
+                    // Issue the independent residue loads together, then
+                    // score whole vectors. Unused lanes never cast votes.
                     for (&pos, w) in chunk.iter().zip(&mut words) {
                         let start = pos as usize;
                         w.copy_from_slice(&db.residues[start..start + 8]);
                     }
+                    let len = chunk.len().next_multiple_of(16);
+                    rescue_scores(rows, &words[..len], &mut scores[..len]);
                 }
-                for (&position, w) in chunk.iter().zip(&words) {
+                // Votes and extensions remain in posting order, including
+                // collisions between positions in the very same batch.
+                for (&position, &support) in chunk.iter().zip(&scores) {
                     let s = position as usize;
-                    let support = self.diagonals.visit(q, s);
-                    if matches!(support, Support::Covered) {
-                        continue;
+                    match self.diagonals.visit(q, s) {
+                        Support::Covered => continue,
+                        Support::Isolated if support < required => continue,
+                        _ => {}
                     }
-                    // Rescue isolated seeds with support at the other positions.
-                    // In short stretches require a second hit for common words.
-                    if matches!(support, Support::Isolated) && postings.len() > 16 {
-                        if !rescue {
-                            continue;
-                        }
-                        let support = score(word[2], w[2])
-                            + score(word[4], w[4])
-                            + score(word[5], w[5])
-                            + score(word[7], w[7]);
-                        let required = if common { 6 } else { 4 };
-                        if support < required {
-                            continue;
-                        }
-                    }
-                    let center = q + SPAN / 2;
                     let anchor = s + SPAN / 2;
-                    let (left, _) = extend(
-                        query[..center]
-                            .iter()
-                            .rev()
-                            .zip(db.residues[..anchor].iter().rev()),
-                    );
-                    let (right, span) = extend(query[center..].iter().zip(&db.residues[anchor..]));
+                    let (left, _) = extend::<true>(before, &db.residues[..anchor]);
+                    let (right, span) = extend::<false>(after, &db.residues[anchor..]);
                     self.diagonals.cover(q, s, center + span);
                     let raw = left + right;
                     if raw < minimum.min(42)
@@ -634,25 +629,11 @@ fn insert_candidate(best: &mut Vec<Candidate>, candidate: Candidate, db: &Databa
     best.truncate(SHORTLIST);
 }
 
-// Ungapped X-drop in one direction. Cap work even on a huge exact match.
-fn extend<'a>(pairs: impl Iterator<Item = (&'a u8, &'a u8)>) -> (i32, usize) {
-    let (mut sum, mut best, mut span) = (0, 0, 0);
-    for (i, (&q, &s)) in pairs.take(512).enumerate() {
-        if s == END {
-            break;
-        }
-        sum += score(q, s);
-        if sum > best {
-            best = sum;
-            span = i + 1;
-        } else if best - sum >= 18 {
-            break;
-        }
-    }
-    (best, span)
-}
+const OPEN: i32 = 11;
+const EXTEND: i32 = 1;
 
 #[derive(Default, Debug)]
+#[cfg_attr(test, derive(Clone, PartialEq, Eq))]
 struct Alignment {
     score: i32,
     masked_score: i32,
@@ -681,121 +662,6 @@ impl Alignment {
         let adjusted = f64::from(self.score + cost) * scale - pairs as f64 * penalty;
         adjusted.floor() as i32 - cost
     }
-}
-
-const RADIUS: usize = 48;
-const WIDTH: usize = 2 * RADIUS + 1;
-const REACH: usize = 4096;
-const OPEN: i32 = 11;
-const EXTEND: i32 = 1;
-const PAIR: u8 = 1;
-const UP: u8 = 2;
-const LEFT: u8 = 3;
-const POSITIVE: u8 = 4;
-const CONTINUE_UP: u8 = 8;
-const CONTINUE_LEFT: u8 = 16;
-
-// One rolling score row and one byte of traceback per visited band cell.
-// At column k the old row holds the diagonal predecessor, k+1 the cell
-// above, and the updated k-1 the cell to the left.
-fn align(
-    query: &[u8],
-    mask: &[bool],
-    subject: &[u8],
-    q: usize,
-    s: usize,
-    trace: &mut Vec<u8>,
-) -> Alignment {
-    let lo = q.saturating_sub(REACH.min(s + RADIUS));
-    let hi = query.len().min(q + REACH.min(subject.len() - s + RADIUS));
-    let mut row = [(0i32, 0i32); WIDTH + 1];
-    trace.resize((hi - lo) * WIDTH, 0);
-    let mut aln = Alignment::default();
-    let mut column = 0;
-    for (i, &aa) in query.iter().enumerate().take(hi).skip(lo) {
-        let first = s as isize + i as isize - q as isize - RADIUS as isize;
-        let start = (-first).max(0) as usize;
-        let end = (subject.len() as isize - first).min(WIDTH as isize) as usize;
-        let dirs = &mut trace[(i - lo) * WIDTH..][..WIDTH];
-        let (mut previous, mut horizontal) = (0i32, 0i32);
-        for k in start..end {
-            let j = (first + k as isize) as usize;
-            let pair = row[k].0 + score(aa, subject[j]);
-            let (above, gap) = row[k + 1];
-            let vertical = gap.max(above - OPEN) - EXTEND;
-            let continue_left = horizontal > previous - OPEN;
-            horizontal = horizontal.max(previous - OPEN) - EXTEND;
-            let h = 0.max(pair).max(vertical).max(horizontal);
-            // Record comparisons without branching on the winning direction
-            // in every cell. Resolve ties only along the traceback path.
-            dirs[k] = u8::from(h == pair)
-                | (u8::from(h == vertical) * UP)
-                | (u8::from(h > 0) * POSITIVE)
-                | (u8::from(gap > above - OPEN) * CONTINUE_UP)
-                | (u8::from(continue_left) * CONTINUE_LEFT);
-            row[k] = (h, vertical);
-            previous = h;
-            if h > aln.score {
-                aln.score = h;
-                aln.q_end = i + 1;
-                aln.s_end = j + 1;
-                column = k;
-            }
-        }
-    }
-
-    let (mut i, mut j) = (aln.q_end, aln.s_end);
-    let mut state = 0;
-    while i > lo && j > 0 {
-        let flags = trace[(i - 1 - lo) * WIDTH + column];
-        if state == 0 {
-            if flags & POSITIVE == 0 {
-                break;
-            }
-            state = if flags & PAIR != 0 {
-                PAIR
-            } else if flags & UP != 0 {
-                UP
-            } else {
-                LEFT
-            };
-        }
-        match state {
-            PAIR => {
-                i -= 1;
-                j -= 1;
-                if query[i] == subject[j] && query[i] < 20 {
-                    aln.identities += 1;
-                } else {
-                    aln.mismatches += 1;
-                }
-                if mask[i] {
-                    aln.masked_score += score(query[i], subject[j]).max(0);
-                }
-                state = 0;
-            }
-            UP | LEFT => {
-                let continuation = if state == UP {
-                    i -= 1;
-                    column += 1;
-                    CONTINUE_UP
-                } else {
-                    j -= 1;
-                    column -= 1;
-                    CONTINUE_LEFT
-                };
-                if flags & continuation == 0 {
-                    aln.gap_opens += 1;
-                    state = 0;
-                }
-            }
-            _ => break,
-        }
-        aln.length += 1;
-    }
-    aln.q_start = i;
-    aln.s_start = j;
-    aln
 }
 
 struct Hit {
@@ -841,12 +707,13 @@ impl Hit {
 }
 
 #[cfg(test)]
+fn encode(peptide: &[u8]) -> Vec<u8> {
+    peptide.iter().map(|&aa| ENCODE[aa as usize]).collect()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    fn encode(peptide: &[u8]) -> Vec<u8> {
-        peptide.iter().map(|&aa| ENCODE[aa as usize]).collect()
-    }
 
     #[test]
     fn diagonal_votes_preserve_bin_boundaries_and_full_signed_distances() {
@@ -895,49 +762,6 @@ mod tests {
             d.next_frame();
         }
         assert_eq!(d.visit(16, 0), Support::Isolated);
-    }
-
-    #[test]
-    fn traceback_stops_at_zero_and_prefers_a_pair_to_an_equally_good_gap() {
-        // A/C scores zero. Either central A can be skipped for the same
-        // score, but taking the pair first in traceback aligns the masked A.
-        let q = encode(b"AWWWAAWWW");
-        let s = encode(b"CWWWAWWW");
-        let mut mask = vec![false; q.len()];
-        mask[5] = true;
-        let a = align(&q, &mask, &s, 4, 4, &mut Vec::new());
-        assert_eq!((a.score, a.masked_score, a.gap_opens), (58, 4, 1));
-        assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (1, 9, 1, 8));
-    }
-
-    #[test]
-    fn traceback_follows_affine_gaps_in_both_directions() {
-        let q = encode(b"ACDEFGHIKGGGLMNPQRSTVWYACDEFGHIK");
-        let s = encode(b"ACDEFGHIKLMNPQRSTVWYAAAACDEFGHIK");
-        let a = align(&q, &low_complexity(&q), &s, 12, 9, &mut Vec::new());
-        assert_eq!(a.score, 116 + 53 - 2 * (11 + 3));
-        assert_eq!(
-            (a.identities, a.mismatches, a.gap_opens, a.length),
-            (29, 0, 2, 35)
-        );
-        assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (0, 32, 0, 32));
-    }
-
-    #[test]
-    fn long_ambiguous_flanks_preserve_offsets_and_bound_trace_storage() {
-        let mut q = vec![X; 100_000];
-        let mut s = vec![X; 150_000];
-        let core = encode(b"ACDEFGHIKLMNPQRSTVWY");
-        q[80_000..80_020].copy_from_slice(&core);
-        s[130_000..130_020].copy_from_slice(&core);
-        let mask = low_complexity(&q);
-        assert!(!mask[80_000..80_020].contains(&true));
-        let mut trace = Vec::new();
-        let a = align(&q, &mask, &s, 80_005, 130_005, &mut trace);
-        assert_eq!(a.score, 116);
-        assert_eq!((a.q_start, a.q_end), (80_000, 80_020));
-        assert_eq!((a.s_start, a.s_end), (130_000, 130_020));
-        assert!(trace.len() <= WIDTH * 2 * REACH);
     }
 
     #[test]

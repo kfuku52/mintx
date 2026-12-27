@@ -2,7 +2,7 @@
 //! in vertex ID order. For 2^p slots an unoriented vertex index fits in p bits.
 //! Keep a fingerprint in the remaining high bits and verify every match
 //! against the full key. The 75% load limit leaves the all-ones index free.
-use super::{Graph, Handle, Vertex};
+use super::{prefetch, Graph, Handle, Vertex, HAS_PREFETCH, PREFETCH_AHEAD};
 use crate::scratch::Array;
 
 const EMPTY: u32 = u32::MAX;
@@ -45,16 +45,24 @@ impl Index {
         const GROUP: usize = 64;
         let mut previous = 0;
         for seeds in batch.seeds.chunks_mut(GROUP) {
-            let mut hints = [0; GROUP];
-            let mask = self.slots.len() - 1;
+            let mut hints = [0u32; GROUP];
+            let mask = (self.slots.len() - 1) as u32;
+            // Reuse the same buffer for the fingerprints and candidate IDs.
+            // Give each scattered load a group's worth of independent work.
             for (seed, hint) in seeds.iter().zip(&mut hints) {
+                *hint = Self::fingerprint(seed.key());
+                prefetch(&self.slots, (*hint & mask) as usize);
+            }
+            for hint in &mut hints[..seeds.len()] {
                 // XOR away the expected tag. A match leaves just the ID.
                 // Mismatches usually fail the bounds check without an
                 // unrelated key load. Always verify the full key below.
-                let hash = Self::fingerprint(seed.key()) as usize;
-                *hint = self.slots[hash & mask] as usize ^ (hash & !mask);
+                let hash = *hint;
+                *hint = self.slots[(hash & mask) as usize] ^ (hash & !mask);
+                prefetch(keys, *hint as usize);
             }
             for (seed, hint) in seeds.iter_mut().zip(hints) {
+                let hint = hint as usize;
                 let key = seed.key();
                 // Consecutive IDs are common in both directions. Neither
                 // a hint nor a neighbor match implies an edge.
@@ -146,7 +154,14 @@ impl Index {
             self.slots = Array::default();
             self.slots = Array::resident_slots(n, EMPTY);
         }
+        let resident = HAS_PREFETCH && !self.budgeted;
         for (index, &key) in keys.iter().enumerate() {
+            if resident {
+                if let Some(&next) = keys.get(index + PREFETCH_AHEAD) {
+                    let home = Self::fingerprint(next) as usize & (n - 1);
+                    prefetch(&self.slots, home);
+                }
+            }
             self.insert(index, key);
         }
     }
@@ -224,6 +239,29 @@ mod tests {
         let a = Handle::new(767);
         let c = Handle::new(768);
         let expected = [a, a.rev(), c, c.rev()].into_iter().cycle().take(131);
+        assert!(resolved.batch.seeds.iter().map(|s| s.handle()).eq(expected));
+        Ok(())
+    }
+
+    #[test]
+    fn next_group_uses_the_live_table_after_retiring_a_large_index() -> anyhow::Result<()> {
+        let mut index = Index::for_writer(1 << 17);
+        let mut keys = Array::default();
+        let slots = index.slots.len();
+        let full = slots / 4 * 3;
+        for key in 1..=full {
+            index.intern_key(&mut keys, key as u64);
+        }
+        // Looking ahead sees the old table. The very first missing key
+        // retires it, then the next group needs the new ID in reverse.
+        let mut batch = crate::graph::Prepared::default();
+        batch.push(&[b'A'; 84], 21, false);
+        batch.push(&[b'T'; 85], 21, true);
+        let resolved = index.resolve(&mut keys, batch)?;
+        assert_eq!(index.slots.len(), slots * 2);
+        assert_eq!(resolved.vertices, full + 1);
+        let a = Handle::new(full);
+        let expected = [a; 64].into_iter().chain([a.rev(); 65]);
         assert!(resolved.batch.seeds.iter().map(|s| s.handle()).eq(expected));
         Ok(())
     }
