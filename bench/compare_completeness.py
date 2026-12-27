@@ -41,18 +41,55 @@ def open_report(path):
 
 def table(path, required):
     """Keep empty annotations, but never lose fields to duplicate or short rows."""
+
+    def fields(line, line_num):
+        # MinTx TSV is unquoted. Hit lists can exceed csv's field size limit.
+        if "\0" in line:
+            raise ValueError(f"{path}:{line_num}: NUL in TSV")
+        line = line.rstrip("\r\n")
+        return line.split("\t") if line else []
+
     with open_report(path) as stream:
-        rows = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
-        header = next(rows, [])
+        header = fields(next(stream, ""), 1)
         if len(header) != len(set(header)) or any(not k.strip() for k in header):
             raise ValueError(f"{path}: duplicate or empty column")
         for name in required.split():
             if name not in header:
                 raise ValueError(f"{path}: missing {name} column")
-        for row in rows:
+        for line_num, line in enumerate(stream, 2):
+            row = fields(line, line_num)
             if len(row) != len(header):
-                raise ValueError(f"{path}:{rows.line_num}: wrong number of fields")
+                raise ValueError(f"{path}:{line_num}: wrong number of fields")
             yield dict(zip(header, row))
+
+
+def read_fasta_ids(path):
+    """Keep the first token of each header, without storing the sequences."""
+    ids = set()
+    current = None
+    has_sequence = False
+    with open_report(path) as stream:
+        for i, line in enumerate(stream, 1):
+            if line.startswith(">"):
+                if current is not None and not has_sequence:
+                    raise ValueError(f"{path}: empty FASTA entry {current!r}")
+                fields = line[1:].split(None, 1)
+                if not fields:
+                    raise ValueError(f"{path}:{i}: blank FASTA ID")
+                current = fields[0]
+                if current in ids:
+                    raise ValueError(f"{path}:{i}: duplicate FASTA ID {current!r}")
+                ids.add(current)
+                has_sequence = False
+            elif not line.isspace():
+                if current is None:
+                    raise ValueError(f"{path}:{i}: FASTA data before first header")
+                has_sequence = True
+    if current is None:
+        raise ValueError(f"{path}: no FASTA records")
+    if not has_sequence:
+        raise ValueError(f"{path}: empty FASTA entry {current!r}")
+    return ids
 
 
 def check_metadata(reference, row, where):
@@ -101,7 +138,7 @@ def annotations(value):
     return value.split(";") if value else []
 
 
-def read_markers(path, summary):
+def read_markers(path, summary, fasta_ids=None):
     selection = summary["set"].strip()
     status_key = f"{selection}_status"
     ids_key = f"{selection}_hit_ids"
@@ -125,6 +162,10 @@ def read_markers(path, summary):
             raise ValueError(f"{where}: invalid {status_key} {status!r} for {n} hits")
         if len(set(ids)) != n or any(not re.fullmatch(r"\S+", s) for s in ids):
             raise ValueError(f"{where}: invalid or duplicate hit IDs")
+        if fasta_ids is not None:
+            for hit in ids:
+                if hit not in fasta_ids:
+                    raise ValueError(f"{where}: MinTx hit ID {hit!r} not in FASTA")
         scores = [number(s, where) for s in annotations(row[score_key])]
         if len(scores) != n:
             raise ValueError(f"{where}: expected one score per hit")
@@ -158,7 +199,7 @@ def busco_header(stream, summary):
     return len(header.split("\t"))
 
 
-def read_busco(path, summary):
+def read_busco(path, summary, fasta_ids=None):
     groups = {}
     with open_report(path) as stream:
         width = busco_header(stream, summary)
@@ -181,6 +222,8 @@ def read_busco(path, summary):
                 if not match:
                     raise ValueError(f"{where}: invalid transcript coordinates")
                 locus = match[1], int(match[2]), int(match[3])
+                if fasta_ids is not None and locus[0] not in fasta_ids:
+                    raise ValueError(f"{where}: BUSCO hit ID {locus[0]!r} not in FASTA")
             previous, loci = groups.setdefault(marker, (status, set()))
             if status != previous or locus in loci:
                 raise ValueError(f"{where}: mixed calls or repeated locus for {marker}")
@@ -196,11 +239,31 @@ def read_busco(path, summary):
     return calls
 
 
-def compare(summary, markers, busco, selection="full"):
-    """Return aggregate counts and the contributing rows in marker ID order."""
+def compare(summary, markers, busco, selection="full", fasta=None):
+    """Return aggregate counts and the contributing rows in marker ID order.
+
+    If provided, check the BUSCO input FASTA against the selected transcript
+    count and both reports' hit IDs, including fragments.
+    """
     selected = read_summary(summary, selection)
-    mintx = read_markers(markers, selected)
-    official = read_busco(busco, selected)
+    fasta_ids = None
+    if fasta is not None:
+        if not selected.get("transcripts", "").isdecimal():
+            raise ValueError(
+                f"{summary}: missing or invalid 'transcripts' field for {selection}"
+            )
+        expected = int(selected["transcripts"])
+        try:
+            fasta_ids = read_fasta_ids(fasta)
+        except (gzip.BadGzipFile, EOFError, ZlibError, UnicodeDecodeError) as error:
+            raise ValueError(f"{fasta}: cannot read FASTA: {error}") from error
+        if len(fasta_ids) != expected:
+            raise ValueError(
+                f"{fasta}: {len(fasta_ids)} FASTA records, "
+                f"expected {expected} transcripts for {selection}"
+            )
+    mintx = read_markers(markers, selected, fasta_ids)
+    official = read_busco(busco, selected, fasta_ids)
     if mintx.keys() != official.keys():
         raise ValueError("MinTx and BUSCO marker sets differ")
 
@@ -235,6 +298,17 @@ def main():
     parser.add_argument("--markers", required=True, help="MinTx marker TSV[.gz]")
     parser.add_argument("--busco", required=True, help="BUSCO full_table.tsv[.gz]")
     parser.add_argument(
+        "--fasta",
+        metavar="FILE[.gz]",
+        help=(
+            "FASTA supplied to BUSCO. Check its record count against the selected "
+            "MinTx set's transcripts field and require all MinTx and BUSCO hit IDs "
+            "(including fragments) to occur in it. IDs are the first whitespace-"
+            "delimited words in the headers and are case-sensitive. Matching counts "
+            "and IDs cannot verify sequences or distinguish all reused IDs."
+        ),
+    )
+    parser.add_argument(
         "--set",
         dest="selection",
         choices=SELECTIONS,
@@ -248,7 +322,9 @@ def main():
     )
     args = parser.parse_args()
     try:
-        totals, rows = compare(args.summary, args.markers, args.busco, args.selection)
+        totals, rows = compare(
+            args.summary, args.markers, args.busco, args.selection, fasta=args.fasta
+        )
     except (OSError, EOFError, ZlibError, ValueError, csv.Error) as error:
         parser.error(str(error))
     output = rows if args.per_marker else [totals]

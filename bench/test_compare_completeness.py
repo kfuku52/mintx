@@ -53,6 +53,8 @@ m\tDuplicated\tz:1-2\t4\t42
 m\tDuplicated\tz:3-4\t4\t42
 """
 REPORTS = {"summary": SUMMARY, "markers": MARKERS, "busco": BUSCO}
+REP_IDS = ("name;%%3B%25:iso:1-2", "x", "y", "z", "lo", "same", "u", "v", "X", "Txα")
+FULL_IDS = REP_IDS + ("other", "p", "q", "r", "s", "t", "w", "one", "two", "three")
 HEADER = (
     "n\tcomplete_missed\tcomplete_extra\tduplicate_missed\tduplicate_extra\t"
     "exact_calls\tshared_ids\tmissed_ids\textra_ids\tboth_D\texact_D_sets\textra_top_ids"
@@ -103,6 +105,12 @@ class ComparisonTests(unittest.TestCase):
         path = self.paths[name]
         self.paths[name] = path.with_suffix(".tsv.gz")
         self.paths[name].write_bytes(gzip.compress(path.read_bytes()))
+
+    def write_fasta(self, ids):
+        path = self.paths["summary"].with_name("input.fa")
+        text = "".join(f">{hit}\tdescription with spaces\nAcG\ntNn\n" for hit in ids)
+        path.write_text(text, encoding="utf-8")
+        return path
 
     def cli(self, *flags):
         cmd = [sys.executable, "-B", compare.__file__]
@@ -207,6 +215,111 @@ class ComparisonTests(unittest.TestCase):
         help_text = " ".join(result.stdout.split())
         self.assertIn("--set {full,representatives}", help_text)
         self.assertIn("matching FASTA", help_text)
+        self.assertIn("--fasta FILE[.gz]", help_text)
+        self.assertIn("cannot verify sequences", help_text)
+        self.assertIn("reused IDs", help_text)
+
+    def test_fasta_preserves_results_for_each_set(self):
+        self.use_joint_reports()
+        self.paths["busco"].write_text(
+            BUSCO.replace("x:6-7", "Txα:6-7"), encoding="utf-8"
+        )
+        for selection, ids, flags in (
+            ("full", FULL_IDS, ()),
+            ("representatives", REP_IDS, ("--set", "representatives", "--per-marker")),
+        ):
+            with self.subTest(selection=selection):
+                fasta = self.write_fasta(ids)
+                expected = compare.compare(**self.paths, selection=selection)
+                self.assertEqual(
+                    compare.compare(**self.paths, selection=selection, fasta=fasta),
+                    expected,
+                )
+                compressed = fasta.with_suffix(".fa.gz")
+                compressed.write_bytes(gzip.compress(fasta.read_bytes()))
+                baseline = self.cli(*flags)
+                result = self.cli(*flags, "--fasta", compressed)
+                self.assertEqual(baseline.returncode, 0, baseline.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, baseline.stdout)
+
+    def test_fasta_requires_selected_transcript_count(self):
+        fasta = self.write_fasta(REP_IDS)
+        self.assert_cli_error("--fasta", fasta, message="transcripts")
+        self.use_joint_reports()
+        self.assert_cli_error("--fasta", fasta, message="20 transcripts")
+        self.reject(
+            "summary",
+            {"\t10\tabc": ["\t\tabc", "\t10.0\tabc", "\t-10\tabc"]},
+            selection="representatives",
+            fasta=fasta,
+        )
+        # All representative hits are present in the full input.
+        fasta = self.write_fasta(FULL_IDS)
+        self.assert_cli_error(
+            "--set", "representatives", "--fasta", fasta, message="10 transcripts"
+        )
+
+    def test_full_fasta_wrong_id_with_matching_count(self):
+        self.use_joint_reports()
+        # Only the unselected representatives share BUSCO's ID for marker a.
+        for source, hit in (("MinTx", "other"), ("BUSCO", REP_IDS[0])):
+            with self.subTest(source=source):
+                fasta = self.write_fasta(s.upper() if s == hit else s for s in FULL_IDS)
+                self.assert_cli_error(
+                    "--fasta", fasta, message=f"{source} hit ID {hit!r}"
+                )
+
+    def test_fasta_checks_each_report_including_fragments(self):
+        self.use_joint_reports()
+        fasta = self.write_fasta(REP_IDS)
+        for name, old, new, missing in (
+            ("markers", "x;y;z;lo", "x;y;z;other", "other"),
+            ("markers", "F\tu;v", "F\tu;frag%3B%25", "frag;%"),
+            ("busco", "x:+7--8", "other:+7--8", "other"),
+            ("busco", "v:0-4", "frag:1-2:0-4", "frag:1-2"),
+        ):
+            with self.subTest(report=name, missing=missing):
+                path = self.paths[name]
+                original = path.read_text(encoding="utf-8")
+                self.assertIn(old, original)
+                path.write_text(original.replace(old, new), encoding="utf-8")
+                self.assert_cli_error(
+                    "--set", "representatives", "--fasta", fasta, message=repr(missing)
+                )
+                path.write_text(original, encoding="utf-8")
+
+    def test_invalid_fasta(self):
+        self.use_joint_reports()
+        fasta = self.paths["summary"].with_name("input.fa")
+        for text, message in (
+            ("", "no FASTA records"),
+            (" \n\t\n", "no FASTA records"),
+            ("ACG\n>x\nA\n", "before first header"),
+            (">  \t\nA\n", "blank FASTA ID"),
+            (">x first\nA\n>x second\nC\n", "duplicate FASTA ID"),
+            (">x\n \t\n>y\nA\n", "empty FASTA entry"),
+            (">x\nA\n>y\n", "empty FASTA entry"),
+        ):
+            with self.subTest(text=text):
+                fasta.write_text(text, encoding="utf-8")
+                self.assert_cli_error("--fasta", fasta, message=message)
+
+    def test_unreadable_fasta(self):
+        self.use_joint_reports()
+        fasta = self.write_fasta(FULL_IDS)
+        content = fasta.read_bytes()
+        for suffix, data in (
+            (".fa", content + b">\xff\nA\n"),
+            (".fa.gz", b"not gzip"),
+            (".fa.gz", gzip.compress(content)[:-4]),
+        ):
+            path = fasta.with_suffix(suffix)
+            with self.subTest(suffix=suffix, size=len(data)):
+                path.write_bytes(data)
+                self.assert_cli_error(
+                    "--fasta", path, message=f"{path}: cannot read FASTA"
+                )
 
     def test_cli_representatives_gzip(self):
         expected = self.cli("--set", "full", "--per-marker")
@@ -313,6 +426,21 @@ class ComparisonTests(unittest.TestCase):
                 "6;5": ["6", "6;5;", "6;inf", "6;-5", "1e999;5", "6;;5", "6\t5"],
             },
         )
+
+    def test_large_unquoted_marker_field(self):
+        limit = csv.field_size_limit()
+        hits = ";".join(f"tx{i:05d}" for i in range(25000))
+        self.assertGreater(len(hits), 131072)
+        values = ";".join(["1.0000"] * 25000)
+        markers = MARKERS.replace("x;y\t1;1\t6;5", f"{hits}\t{values}\t{values}")
+        self.paths["markers"].write_text(markers, encoding="utf-8")
+        _, rows = compare.compare(**self.paths)
+        self.assertEqual(rows[1]["extra_ids"], 25000)
+        self.assertEqual(rows[1]["extra_top_ids"], 25000)
+        self.reject(
+            "markers", {"tx24999": ["tx00000", "tx24999\textra", "tx24999\0"]}
+        )
+        self.assertEqual(csv.field_size_limit(), limit)
 
     def test_busco_annotations_and_identity(self):
         self.reject(
