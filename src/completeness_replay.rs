@@ -74,11 +74,18 @@ impl Catalog {
                 length.parse::<usize>()? == self.lengths[i],
                 "map length mismatch for {id}"
             );
+            let representative = lookup(anchor)?;
+            let orf_aa = orf
+                .parse::<usize>()
+                .with_context(|| format!("invalid orf_aa in representative map for {id}"))?;
+            let max_orf_aa = self.lengths[i] / 3;
+            ensure!(
+                orf_aa <= max_orf_aa,
+                "invalid orf_aa in representative map for {id} ({orf_aa} exceeds {max_orf_aa})"
+            );
             choices[i] = Choice {
-                representative: lookup(anchor)?,
-                orf_aa: orf
-                    .parse()
-                    .context("invalid orf_aa in representative map")?,
+                representative,
+                orf_aa,
             };
         }
         for (i, choice) in choices.iter().enumerate() {
@@ -124,8 +131,7 @@ impl Catalog {
         Ok((fasta, map))
     }
 
-    // Stream the source again only to copy records verbatim, including case,
-    // description and wrapping. Check the scored IDs and sequence digests.
+    // Verify every scored record while copying selected records verbatim.
     fn copy_selected(
         &self,
         input: &Path,
@@ -143,11 +149,12 @@ impl Catalog {
             line.clear();
             let eof = reader.read_line(&mut line)? == 0;
             if eof || line.starts_with('>') {
-                if selected {
+                if count > 0 {
                     let hash: [u8; 32] = digest.finalize_reset().into();
                     ensure!(
                         hash == self.digests[count - 1],
-                        "FASTA sequence changed during replay"
+                        "FASTA sequence changed during replay for {}",
+                        self.ids[count - 1]
                     );
                 }
                 if eof {
@@ -166,7 +173,7 @@ impl Catalog {
                 if count.is_multiple_of(1024) {
                     check_memory(memory, "copying representatives")?;
                 }
-            } else if selected {
+            } else if count > 0 {
                 bases.clear();
                 bases.extend_from_slice(line.trim().as_bytes());
                 mintx_io::normalize_sequence(&mut bases);
@@ -177,6 +184,87 @@ impl Catalog {
             }
         }
         ensure!(count == self.ids.len(), "FASTA truncated during replay");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn catalog() -> Catalog {
+        let mut catalog = Catalog::default();
+        for (id, seq) in [
+            ("a", "ACTGTA"),
+            ("member", "TTACG"),
+            ("b", "GGT"),
+            ("end", "TT"),
+        ] {
+            catalog.push(&Record {
+                id: id.into(),
+                seq: seq.as_bytes().to_vec(),
+                qual: None,
+            });
+        }
+        catalog
+    }
+
+    #[test]
+    fn replay_checks_all_sequences_and_copies_selected_bytes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let input = dir.path().join("input.fa");
+        let output = dir.path().join("selected.fa");
+        let catalog = catalog();
+        let choices = [0, 0, 2, 2].map(|representative| Choice {
+            representative,
+            orf_aa: 0,
+        });
+        let replay = |text: &str| {
+            fs::write(&input, text)?;
+            mintx_io::output::atomic(&output, |out| {
+                catalog.copy_selected(&input, &choices, out, MemoryLimit::default())
+            })
+        };
+
+        let first = ">a description\r\n aCU \r\ngTa\r\n";
+        let second = ">b\tmore text\ngGu\n";
+        let text = format!(" \t\r\n{first}>member\nuUa\n cG \n{second}>end\nuT");
+        replay(&text)?;
+        assert_eq!(fs::read_to_string(&output)?, format!("{first}{second}"));
+
+        fs::write(&output, "previous")?;
+        for changed in [
+            text.replace("uUa", "uCa"),
+            text.trim_end_matches('T').to_owned(),
+            text.replace("gGu", "gAu"),
+        ] {
+            let err = replay(&changed).unwrap_err();
+            assert!(err.to_string().contains("FASTA sequence changed"), "{err}");
+            assert_eq!(fs::read_to_string(&output)?, "previous");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn map_bounds_orf_aa_by_each_transcript_length() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("groups.tsv");
+        let catalog = catalog();
+        let read = |orf: &str| {
+            let rows = format!("member\ta\t5\t{orf}\na\ta\t6\t2\nb\tb\t3\t0\nend\tb\t2\t0\n");
+            fs::write(&path, format!("{MAP_HEADER}\n{rows}"))?;
+            catalog.groups(&path, MemoryLimit::default())
+        };
+        let choices = read("1")?;
+        assert_eq!(
+            choices.iter().map(|c| c.orf_aa).collect::<Vec<_>>(),
+            [2, 1, 0, 0]
+        );
+        for orf in ["2", &usize::MAX.to_string(), "x"] {
+            let err = read(orf).err().expect("invalid orf_aa").to_string();
+            assert!(err.contains("orf_aa") && err.contains("member"), "{err}");
+        }
         Ok(())
     }
 }
