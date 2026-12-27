@@ -18,6 +18,8 @@ Times and peak RSS are medians, baseline → changed. CPU change compares median
 
 The largest median RSS increase was 1.65 MiB. Summed wall medians fell from 37.44 to 33.94 s. Host load was high and variable (one-minute load average 305–395 at launch), so elapsed times are less reliable than CPU.
 
+An [independent repeat on the merged tree](completeness_v4_reuse.tsv) compared frozen revisions `26e7e5a8` and `40d6c50e` (Apple M2 Max, rustc 1.100.1, four threads, concurrent load). Only `completeness_scan.rs` differed among 109 Cargo, source and test files. The same seven inputs spanned three named lineages. Each input had one warmup per binary and four timed pairs, with each binary first twice. All 35 pairs (70 fresh invocations) produced byte-identical summaries and marker tables. For this repeat’s 28 timed pairs, the sum of per-input CPU medians fell 8.4% (25.751 → 23.593 s). The highest median peak RSS across inputs rose 0.5 MiB (141.8 → 142.3 MiB).
+
 ## Scope and tradeoffs
 
 A 64-entry prototype saved only 3.8% CPU on SRR24874357. A separate diagnostic run showed its 3,072-byte cutoff bypassed 413 codon queries on DRR191208. The final layout gives each worker 16 FIFO buckets per batch, each capped at 32 results and 12 KiB of query bytes (192 KiB total plus metadata). Longer queries bypass reuse. The rolling word iterator also drives seed lookup directly, preserving vote order.
