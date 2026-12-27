@@ -20,7 +20,7 @@ use std::{
 };
 
 // Scanning can change independently of the on-disk profile index.
-const ESTIMATOR: &str = "mintx-completeness-v3-estimate";
+const ESTIMATOR: &str = "mintx-completeness-v4-estimate";
 
 #[derive(clap::Args, Debug)]
 #[command(

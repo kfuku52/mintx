@@ -237,9 +237,9 @@ fn fragment_floors_are_profile_specific_and_survive_cache_reload() {
     assert!(after.lines().skip(3).eq(before.lines().skip(3)));
     assert!(rows
         .iter()
-        .all(|row| row.ends_with("mintx-completeness-v3-estimate")));
-    assert!(summary.contains("full\tmintx-completeness-v3-estimate\t"));
-    assert!(summary.contains("representatives\tmintx-completeness-v3-estimate\t"));
+        .all(|row| row.ends_with("mintx-completeness-v4-estimate")));
+    assert!(summary.contains("full\tmintx-completeness-v4-estimate\t"));
+    assert!(summary.contains("representatives\tmintx-completeness-v4-estimate\t"));
     assert_eq!(mintx_v3::completeness::FORMAT, "mintx-completeness-v2");
     assert!(!run(dir, &args, true).contains("installed"));
     assert_eq!(read(dir, "hits"), after);
@@ -1041,6 +1041,65 @@ fn genetic_code_and_frameshift_alignment() {
     let hits = read(dir, "hits");
     assert!(hits.contains("0at99\tS\trecode\t1.00000"), "{hits}");
     assert!(hits.contains("1at99\tS\tshift\t"), "{hits}");
+}
+
+#[test]
+fn long_insertion_requires_ordered_flanks_in_one_orf() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = dir.join("source");
+    fs::create_dir_all(src.join("hmms")).unwrap();
+    let profile = format!("{A}{B}{C}");
+    fs::write(
+        src.join("dataset.cfg"),
+        "name=single_odb12.2\ncreation_date=2026-05-01\nnumber_of_BUSCOs=1\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("lengths_cutoff"),
+        format!("m {} 1\n", profile.len()),
+    )
+    .unwrap();
+    fs::write(src.join("scores_cutoff"), "m 90\n").unwrap();
+    fs::write(src.join("hmms/m.hmm"), hmm("m", &profile)).unwrap();
+    fs::write(src.join("ancestral"), format!(">m\n{profile}\n")).unwrap();
+
+    let left = dna(&format!("{A}{B}"));
+    let right = dna(C);
+    let gap = dna(&"G".repeat(300));
+    let negatives = format!(
+        ">stop\n{left}TAA{gap}{right}\n>reverse_order\n{right}{gap}{left}\n\
+         >unrelated\n{left}{gap}{}\n>left\n{left}\n>right\n{right}\n\
+         >two_insertions\n{}{gap}{}{gap}{right}\n>too_far\n{left}{gap}{gap}{gap}{right}\n",
+        dna(D),
+        dna(A),
+        dna(B)
+    );
+    fs::write(dir.join("reps"), &negatives).unwrap();
+    fs::write(
+        dir.join("full"),
+        format!("{negatives}>intact\n{left}{gap}{right}\n"),
+    )
+    .unwrap();
+    let args = [
+        "completeness",
+        "-i",
+        "full",
+        "--representatives",
+        "reps",
+        "--lineage",
+        "source",
+        "--marker-out",
+        "hits",
+        "-o",
+        "sum",
+    ];
+    assert!(run(dir, &args, true).contains("installed"));
+    let hits = read(dir, "hits");
+    assert!(hits.contains("m\tS\tintact\t1.00000\t"), "{hits}");
+    assert!(hits.contains("\tF\t"), "{hits}");
+    assert!(!run(dir, &args, true).contains("installed"));
+    assert_eq!(read(dir, "hits"), hits);
 }
 
 #[test]

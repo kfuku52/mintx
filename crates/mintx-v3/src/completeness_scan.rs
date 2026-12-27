@@ -12,7 +12,7 @@ pub(super) struct Scratch {
 
 #[derive(Default)]
 struct Search {
-    votes: Vec<(u16, i32)>,
+    votes: Vec<(u16, i32, u16)>,
     shortlist: Vec<(Reverse<usize>, u16, i32)>,
     rows: Rows,
 }
@@ -64,7 +64,7 @@ impl Scratch {
             candidates.dedup_by_key(|(h, _)| h.marker);
             for (mut h, diag) in candidates.drain(..) {
                 let marker = &index.markers[h.marker];
-                if h.coverage < 0.93 && dna.len() >= 3 * marker.minimum {
+                if h.coverage < FULL_COVERAGE && dna.len() >= 3 * marker.minimum {
                     let band = (marker.matrix.len() as i32 / 5).clamp(48, 192) * 3;
                     let lo = (diag - band).max(0) as usize;
                     let hi = (diag + band + marker.matrix.len() as i32 * 3 + 3)
@@ -97,10 +97,75 @@ impl Scratch {
 
 const MAX_BAND: i32 = 384;
 const VOTE_SPAN: i32 = 32;
+const FULL_COVERAGE: f64 = 0.93;
+const MIN_PAIRS: usize = 20;
+const MIN_SCORE: i32 = 224;
 
 impl Marker {
+    // An isolated ancestral word can be informative if both neighboring
+    // words independently support its placement on the profile. Refine
+    // the projected position by at most one vote span and still require
+    // the ordinary ordered probes and a complete, floor-clearing path.
+    fn reproject(&self, aa: &[u8], query: usize, position: usize) -> Option<i32> {
+        use index::K;
+        // Short profiles offer too little independent evidence outside
+        // the context. Keep their existing clustered-vote requirement.
+        if self.matrix.len() <= 2 * VOTE_SPAN as usize
+            || aa.len() < self.required_pairs()
+            || query < K
+        {
+            return None;
+        }
+        let context = aa.get(query - K..query + 2 * K)?;
+        if context.iter().any(|&a| a >= 20) {
+            return None;
+        }
+        let start = position.saturating_sub(VOTE_SPAN as usize + K);
+        let end = (position + VOTE_SPAN as usize + 2 * K).min(self.matrix.len());
+        let mut best = None;
+        for (offset, profile) in self.matrix[start..end].windows(3 * K).enumerate() {
+            if profile[K][context[K] as usize] <= 0
+                || profile[2 * K - 1][context[2 * K - 1] as usize] <= 0
+            {
+                continue;
+            }
+            let score = |i| {
+                profile[i..i + K]
+                    .iter()
+                    .zip(&context[i..])
+                    .map(|(row, &a)| i32::from(row[a as usize]))
+                    .sum::<i32>()
+            };
+            // Require one bit per residue on the seed and separately
+            // across its flanks. Neither flank can have a net penalty.
+            let seed = score(K);
+            if seed < 8 * K as i32 {
+                continue;
+            }
+            let left = score(0);
+            let right = score(2 * K);
+            if left > 0 && right > 0 && left + right >= 16 * K as i32 {
+                best = best.max(Some((
+                    seed + left + right,
+                    query as i32 - (start + offset + K) as i32,
+                )));
+            }
+        }
+        best.map(|(_, d)| d)
+    }
+
     fn required_pairs(&self) -> usize {
         self.minimum.min((self.matrix.len() * 4).div_ceil(5))
+    }
+
+    // On a complete path the diagonal cannot exceed the number of
+    // unpaired residues on either side.
+    fn limits(&self, query: usize, diagonal: i32, band: i32) -> (i32, i32) {
+        let required = self.required_pairs() as i32;
+        (
+            (diagonal - band).max(required - self.matrix.len() as i32),
+            (diagonal + band).min(query as i32 - required),
+        )
     }
 
     // The index projects ancestral positions linearly into match columns.
@@ -116,10 +181,7 @@ impl Marker {
         if length < 2 * WIDTH || aa.len() < required.max(2 * WIDTH) {
             return None;
         }
-        // On any complete path, query minus profile position cannot
-        // exceed the number of unpaired residues on either side.
-        let low = (diagonal - band).max(required as i32 - length as i32);
-        let high = (diagonal + band).min((aa.len() - required) as i32);
+        let (low, high) = self.limits(aa.len(), diagonal, band);
         if low > high || searched.is_some_and(|b| low >= diagonal - b && high <= diagonal + b) {
             return None;
         }
@@ -198,11 +260,14 @@ impl Search {
             // per marker. Use their median projected profile position.
             for group in index.lookup(key).chunk_by(|a, b| a.marker == b.marker) {
                 let seed = &group[group.len() / 2];
-                self.votes
-                    .push((seed.marker, pos as i32 - i32::from(seed.position)));
+                self.votes.push((
+                    seed.marker,
+                    pos as i32 - i32::from(seed.position),
+                    seed.position,
+                ));
             }
         }
-        if self.votes.len() < 2 || (self.votes.len() == 2 && self.votes[0].0 != self.votes[1].0) {
+        if self.votes.is_empty() {
             return;
         }
         self.votes.sort_unstable();
@@ -211,7 +276,7 @@ impl Search {
         let mut votes = &self.votes[..];
         let shortlist = &mut self.shortlist;
         shortlist.clear();
-        while let Some(&(marker, _)) = votes.first() {
+        while let Some(&(marker, diagonal, position)) = votes.first() {
             let n = votes.partition_point(|v| v.0 == marker);
             if n >= 2 {
                 let (mut left, mut best, mut diagonal) = (0, 0, 0);
@@ -236,6 +301,14 @@ impl Search {
                 {
                     shortlist.push((Reverse(best), marker, diagonal));
                 }
+            } else if let Some(center) = index.markers[marker as usize].reproject(
+                aa,
+                (diagonal + i32::from(position)) as usize,
+                usize::from(position),
+            ) {
+                // Behind even split votes. Only the two-probe retry
+                // can admit this candidate, never the initial alignment.
+                shortlist.push((Reverse(0), marker, center));
             }
             votes = &votes[n..];
         }
@@ -281,12 +354,17 @@ impl Search {
                     .as_ref()
                     .is_none_or(|(b, _): &(Hit, i32)| h.score > b.score)
                 {
-                    best = Some((h, origin as i32 + 3 * diag));
+                    best = Some((h, diag));
                 }
             }
         }
-        if let Some(h) = best {
-            hits.push(h);
+        if let Some((mut h, diag)) = best {
+            // Retry only the winning partial in this stop-free peptide.
+            // The original diagonal remains available for codon rescue.
+            if let Some(rescue) = self.rows.insertion(aa, &index.markers[h.marker], &h, diag) {
+                h = rescue;
+            }
+            hits.push((h, origin as i32 + 3 * diag));
         }
     }
 }
@@ -328,6 +406,26 @@ impl Cell {
         Self(self.0 - 56).better(Self(extend.0 - 7))
     }
 
+    // Only the peptide retry uses these high bits, otherwise reserved
+    // for frame shifts. A nonzero prefix prevents a second long gap.
+    fn prefix_pairs(self) -> u16 {
+        (self.0 >> 48) as u16
+    }
+
+    fn insertion(self, extend: Self) -> Self {
+        let mut next = Self::ZERO.better(Self(extend.0 - 1));
+        if self.prefix_pairs() == 0
+            && usize::from(self.matches()) >= MIN_PAIRS
+            && self.score() > MIN_SCORE
+        {
+            // Check before subtracting the open cost, which exceeds
+            // the bias used for ordinary gaps and emissions.
+            let prefix = i64::from(self.matches()) << 48;
+            next = next.better(Self((self.0 - i64::from(MIN_SCORE)) | prefix));
+        }
+        next
+    }
+
     fn try_shift(self, other: Self) -> Self {
         let candidate = Self(other.0 - 96 + Self::SHIFT);
         if (other.shifts() < 2) & (candidate.score() > self.score()) {
@@ -353,13 +451,14 @@ impl Rows {
     // Banded Smith-Waterman with affine gaps. STRIDE=1 walks residues.
     // STRIDE=3 walks overlapping codons, normally advancing three bases.
     // Only residue pairs on one local path count toward completeness.
-    fn best<const STRIDE: usize>(
+    fn best<const STRIDE: usize, const LONG: bool>(
         &mut self,
         aa: &[u8],
         matrix: &[[i8; 20]],
         diagonal: i32,
         band: i32,
     ) -> Cell {
+        debug_assert!(!LONG || STRIDE == 1);
         let zero = Cell::ZERO;
         // Only rows whose band intersects the query can score.
         let first = ((-band - diagonal).max(0) as usize).div_ceil(STRIDE);
@@ -392,6 +491,7 @@ impl Rows {
             let out = &mut self.current[4..];
             out[width..width + STRIDE].fill((zero, zero));
             let mut gaps = [zero; STRIDE];
+            let mut insertion = zero;
             for (offset, ((&residue, window), dest)) in
                 aa[start..end].iter().zip(above).zip(out).enumerate()
             {
@@ -405,7 +505,11 @@ impl Rows {
                 let vertical = above.gap(vertical);
                 let local = zero.better(prev.pair(&scores, residue)).better(vertical);
                 let gap = &mut gaps[offset % STRIDE];
-                let cell = local.better(*gap);
+                let mut cell = local.better(*gap);
+                if LONG {
+                    cell = cell.better(insertion);
+                    insertion = local.insertion(insertion);
+                }
                 // Reopening a winning horizontal gap always loses to
                 // extending it, so the open candidate only needs local.
                 *gap = local.gap(*gap);
@@ -427,13 +531,45 @@ impl Rows {
         diagonal: i32,
         band: i32,
     ) -> Option<Hit> {
-        let best = self.best::<STRIDE>(aa, &marker.matrix, diagonal, band);
+        let best = self.best::<STRIDE, false>(aa, &marker.matrix, diagonal, band);
+        Self::hit(best, marker, id)
+    }
+
+    fn insertion(&mut self, aa: &[u8], marker: &Marker, old: &Hit, diag: i32) -> Option<Hit> {
+        // The second affine cost (224 + n-1) beats 56 + 7*(n-1)
+        // only from 30 inserted residues. Both costs use eighth-bits.
+        const MIN_GAP: usize = 30;
+        let need = marker.required_pairs();
+        if old.aligned >= need || old.aligned * 2 < marker.matrix.len() || aa.len() < need + MIN_GAP
+        {
+            return None;
+        }
+        let (low, high) = marker.limits(aa.len(), diag, MAX_BAND);
+        if high - low < MIN_GAP as i32 {
+            return None;
+        }
+        let best = self.best::<1, true>(aa, &marker.matrix, (low + high) / 2, (high - low + 1) / 2);
+        let prefix = usize::from(best.prefix_pairs());
+        if prefix == 0 || usize::from(best.matches()) < prefix + MIN_PAIRS {
+            return None;
+        }
+        // Require near-full support on this one path. A retry cannot
+        // create a new fragment or seed another round of codon rescue.
+        Self::hit(best, marker, old.marker).filter(|h| {
+            h.complete
+                && h.coverage >= FULL_COVERAGE
+                && h.score >= marker.fragment_floor
+                && h.score > old.score
+        })
+    }
+
+    fn hit(best: Cell, marker: &Marker, id: usize) -> Option<Hit> {
         let length = marker.matrix.len();
         let aligned = usize::from(best.matches());
         let score = best.score();
         // Calibrate against the score attainable on this profile, with
         // an absolute 28-unit floor for short local alignments.
-        if aligned < 20 || score < 224 || score * 100 < marker.maximum * 18 {
+        if aligned < MIN_PAIRS || score < MIN_SCORE || score * 100 < marker.maximum * 18 {
             return None;
         }
         Some(Hit {
@@ -449,6 +585,50 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insertion_cost_counts_only_pairs_and_keeps_the_floor() {
+        let mut matrix = vec![[-32; 20]; 120];
+        for (i, row) in matrix.iter_mut().enumerate() {
+            row[usize::from(i >= 60)] = 16;
+        }
+        let mut rows = Rows::default();
+        for gap in [29, 30, 140] {
+            let aa = [vec![0; 60], vec![2; gap], vec![1; 60]].concat();
+            let path = rows.best::<1, true>(&aa, &matrix, 0, 160);
+            let cost = (56 + 7 * (gap as i32 - 1)).min(224 + gap as i32 - 1);
+            assert_eq!((path.matches(), path.score()), (120, 120 * 16 - cost));
+            // Prefer the ordinary path on a tie.
+            assert_eq!(path.prefix_pairs(), if gap == 29 { 0 } else { 60 });
+        }
+
+        let aa = [vec![0; 60], vec![2; 140], vec![1; 60]].concat();
+        let score = 120 * 16 - 224 - 139;
+        let mut marker = Marker::new("m".into(), matrix, 120, score);
+        let old = rows.align::<1>(&aa, &marker, 0, 0, 160).unwrap();
+        assert!(!old.complete);
+        let hit = rows.insertion(&aa, &marker, &old, 0).unwrap();
+        assert_eq!((hit.aligned, hit.score), (120, score));
+        marker.fragment_floor += 1;
+        assert!(rows.insertion(&aa, &marker, &old, 0).is_none());
+    }
+
+    #[test]
+    fn short_conserved_tail_cannot_complete_an_insertion() {
+        let mut matrix = vec![[-32; 20]; 100];
+        for (i, row) in matrix.iter_mut().enumerate() {
+            row[usize::from(i >= 74)] = 32;
+        }
+        let marker = Marker::new("m".into(), matrix, 100, 1);
+        let mut rows = Rows::default();
+        for tail in [19, 20] {
+            let aa = [vec![0; 74], vec![2; 120], vec![1; tail]].concat();
+            let old = rows.align::<1>(&aa, &marker, 0, 0, 140).unwrap();
+            let path = rows.best::<1, true>(&aa, &marker.matrix, 0, 140);
+            assert_eq!(usize::from(path.matches()), 74 + tail);
+            assert_eq!(rows.insertion(&aa, &marker, &old, 0).is_some(), tail >= 20);
+        }
+    }
 
     #[test]
     fn displaced_seeds_require_independent_profile_support_and_a_complete_path() {
@@ -493,7 +673,10 @@ mod tests {
         let dense = [(0, 48)];
         let sparse = [(0, 6), (72, 78)];
         let maximum = 16 * aa.len() as i32;
-        for words in [&dense[..], &sparse[..]] {
+        // This single word projects to row 146. Its neighbors support
+        // row 120, within one vote span of the approximate placement.
+        let isolated = [(120, 126)];
+        for words in [&dense[..], &sparse[..], &isolated[..]] {
             let hits = scan(words, &aa, maximum);
             assert_eq!(hits.len(), 1);
             assert!(hits[0].complete);
@@ -508,6 +691,14 @@ mod tests {
         }
         assert!(scan(&[(0, 6)], &aa, 1).is_empty());
         assert!(scan(&[(0, 7)], &aa, 1).is_empty());
+        // Too far from the projected position, or an unrelated flank.
+        assert!(scan(&[(72, 78)], &aa, 1).is_empty());
+        let mut broken = aa.clone();
+        broken[114..120].fill(20);
+        assert!(scan(&isolated, &broken, 1).is_empty());
+        let mut motif = vec![0; aa.len()];
+        motif[114..132].copy_from_slice(&aa[114..132]);
+        assert!(scan(&isolated, &motif, 1).is_empty());
     }
 
     #[test]
@@ -645,9 +836,9 @@ mod tests {
             let band = next(50) as i32;
             for stride in [1, 3] {
                 let cell = if stride == 1 {
-                    rows.best::<1>(&aa, &matrix, diag, band)
+                    rows.best::<1, false>(&aa, &matrix, diag, band)
                 } else {
-                    rows.best::<3>(&aa, &matrix, diag, band)
+                    rows.best::<3, false>(&aa, &matrix, diag, band)
                 };
                 let expected = reference(&aa, &matrix, diag, band, stride);
                 assert_eq!(
@@ -670,7 +861,7 @@ mod tests {
 
         let len = u16::MAX as usize;
         let mut rows = Rows::default();
-        let best = rows.best::<1>(&vec![0; len], &vec![[127; 20]; len], 0, 1);
+        let best = rows.best::<1, false>(&vec![0; len], &vec![[127; 20]; len], 0, 1);
         assert_eq!(best.score(), 127 * len as i32);
         assert_eq!((best.matches(), best.shifts()), (u16::MAX, 0));
         assert!(rows.previous.len() < 16);
