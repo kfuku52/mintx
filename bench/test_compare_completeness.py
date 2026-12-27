@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 if __package__:
@@ -60,6 +61,7 @@ HEADER = (
     "exact_calls\tshared_ids\tmissed_ids\textra_ids\tboth_D\texact_D_sets\textra_top_ids"
 )
 TOTAL = "13\t3\t2\t3\t2\t6\t6\t5\t8\t2\t1\t6"
+TIE_HEADER = "extra_tied_ids\tC_both_disjoint\textra_D_tied"
 
 
 class ComparisonTests(unittest.TestCase):
@@ -162,6 +164,95 @@ class ComparisonTests(unittest.TestCase):
         _, rows = compare.compare(**self.paths)
         self.assertEqual(rows[2]["extra_top_ids"], 1)
 
+    def test_support_ties_require_one_exact_mintx_pair_at_any_rank(self):
+        # Only top and low match. Count low once despite both x and z matching
+        # it and BUSCO reporting two loci for x.
+        hits = [
+            ("x", "0.50", "9"),
+            ("y", "0.75", "11"),
+            ("z", "0.5", "9.0"),
+            ("top", "0.750", "11.0"),
+            ("low", "5e-1", "9.00"),
+            ("mixed", "0.75", "9"),
+            ("near_score", "0.5", "9.00000000000000000000000000001"),
+            ("near_coverage", "0.50000000000000000000000000001", "9"),
+            ("busco_score", "0.5", "10"),
+        ]
+        fields = "\t".join(";".join(column) for column in zip(*hits))
+        markers = MARKERS.replace("x;y;z;lo\t1;1;1;1\t9;10;10;8", fields)
+        self.paths["markers"].write_text(markers, encoding="utf-8")
+        busco = BUSCO + "c\tDuplicated\ty:1-5\t8\t42\nc\tDuplicated\tz:1-5\t7\t42\n"
+        self.paths["busco"].write_text(busco, encoding="utf-8")
+        totals, rows = compare.compare(**self.paths, support_ties=True)
+        c = rows[2]
+        self.assertEqual((c["shared_ids"], c["extra_ids"]), (3, 6))
+        self.assertEqual(c["extra_top_ids"], 1)
+        self.assertEqual(c["extra_tied_ids"], 2)
+        self.assertEqual(totals["extra_tied_ids"], 2)
+
+    def test_support_ties_count_complete_ids_once_per_marker(self):
+        # c is D in both reports despite its two BUSCO loci sharing one ID.
+        # g's BUSCO fragment v cannot support u even though their values match.
+        base = MARKERS.replace("9;10;10;8", "9;9;9;9")
+        for scores, tied, all_tied in (("10;10;10", 2, 1), ("10;10;9", 1, 0)):
+            with self.subTest(scores=scores):
+                markers = base.replace("x;lo\t1;1\t10;9", f"x;lo;y\t1;1;1\t{scores}")
+                self.paths["markers"].write_text(markers, encoding="utf-8")
+                totals, rows = compare.compare(**self.paths, support_ties=True)
+                keys = TIE_HEADER.split()
+                evidence = {r["marker_id"]: tuple(r[k] for k in keys) for r in rows}
+                expected = dict.fromkeys("abcdefghijklm", (0, 0, 0))
+                expected.update(c=(3, 0, 0), e=(tied, 0, all_tied), l=(0, 1, 0))
+                self.assertEqual(evidence, expected)
+                self.assertEqual(
+                    tuple(totals[k] for k in keys), (3 + tied, 1, all_tied)
+                )
+
+    def test_disjoint_complete_calls_include_duplicates(self):
+        markers = MARKERS.replace("x;y\t1;1\t6;5", "p;q\t1;1\t6;6")
+        markers = markers.replace("S\tsame", "S\tq")
+        markers = markers.replace("x;lo\t1;1\t10;9", "p;q\t1;1\t9;9")
+        self.paths["markers"].write_text(markers, encoding="utf-8")
+        totals, rows = compare.compare(**self.paths, support_ties=True)
+        # D/D, S/D, D/S, and S/S respectively. Extras cannot support each other.
+        disjoint = [r["marker_id"] for r in rows if r["C_both_disjoint"]]
+        self.assertEqual(disjoint, ["b", "d", "e", "l"])
+        self.assertEqual(totals["C_both_disjoint"], 4)
+        self.assertEqual(totals["extra_tied_ids"], 0)
+        self.assertEqual(totals["extra_D_tied"], 0)
+
+    def test_support_ties_require_only_selected_coverage(self):
+        expected = compare.compare(**self.paths)
+        self.use_joint_reports()
+        path = self.paths["markers"]
+        markers = path.read_text(encoding="utf-8")
+        path.write_text(
+            markers.replace("representatives_coverage", "other"), encoding="utf-8"
+        )
+        options = dict(self.paths, selection="representatives")
+        self.assertEqual(compare.compare(**options, support_ties=False), expected)
+        summary = compare.read_summary(self.paths["summary"], "representatives")
+        calls = compare.read_markers(path, summary)
+        self.assertEqual(calls["e"], ("D", {"x": Decimal("10"), "lo": Decimal("9")}))
+        self.assertEqual(calls["f"], ("F", {}))
+        self.assert_cli_error(
+            "--set",
+            "representatives",
+            "--support-ties",
+            message="missing representatives_coverage column",
+        )
+        path.write_text(markers, encoding="utf-8")
+        self.reject(
+            "markers",
+            {
+                "0.5;0.4": ["0.5", "nan;0.4", "0.5;1.1"],
+                "9;10;10;8": ["9;10;10", "9;10;inf;8"],
+                "x;y;z;lo": ["x;y;z;z"],
+            },
+            selection="representatives",
+            support_ties=True,
+        )
+
     def test_busco_with_orthodb_annotations(self):
         expected = compare.compare(**self.paths)
         lines = BUSCO.splitlines()
@@ -214,6 +305,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         help_text = " ".join(result.stdout.split())
         self.assertIn("--set {full,representatives}", help_text)
+        self.assertIn("--support-ties", help_text)
         self.assertIn("matching FASTA", help_text)
         self.assertIn("--fasta FILE[.gz]", help_text)
         self.assertIn("cannot verify sequences", help_text)
@@ -333,6 +425,30 @@ class ComparisonTests(unittest.TestCase):
         result = self.cli("--set", "representatives", "--per-marker")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, expected.stdout)
+
+    def test_cli_support_ties_append_to_gzipped_representative_results(self):
+        baseline = self.cli("--per-marker")
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        self.use_joint_reports()
+        path = self.paths["markers"]
+        # Tie lo to x below the top score in the selected set only.
+        markers = path.read_text(encoding="utf-8").replace("9;10;10;8", "9;10;10;9")
+        path.write_text(markers.replace("full_coverage", "unused"), encoding="utf-8")
+        self.paths["fasta"] = self.write_fasta(REP_IDS)
+        for name in self.paths:
+            self.compress(name)
+        flags = ("--set", "representatives", "--support-ties")
+        result = self.cli(*flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{HEADER}\t{TIE_HEADER}\n{TOTAL}\t1\t1\t0\n")
+        result = self.cli(*flags, "--per-marker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        suffixes = {"marker_id": TIE_HEADER, "c": "1\t0\t0", "l": "0\t1\t0"}
+        expected = []
+        for line in baseline.stdout.splitlines():
+            suffix = suffixes.get(line.split("\t")[0], "0\t0\t0")
+            expected.append(f"{line}\t{suffix}\n")
+        self.assertEqual(result.stdout, "".join(expected))
 
     def test_invalid_or_unavailable_selection(self):
         for selection in ("selected", "", None):

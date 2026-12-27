@@ -139,13 +139,22 @@ def annotations(value):
 
 
 def read_markers(path, summary, fasta_ids=None):
+    calls, _ = _read_markers(path, summary, fasta_ids, support_ties=False)
+    return calls
+
+
+def _read_markers(path, summary, fasta_ids, support_ties):
     selection = summary["set"].strip()
     status_key = f"{selection}_status"
     ids_key = f"{selection}_hit_ids"
     score_key = f"{selection}_score"
     coverage_key = f"{selection}_coverage"
+    required = f"marker_id {status_key} {ids_key} {score_key} estimator"
+    if support_ties:
+        required += f" {coverage_key}"
     calls = {}
-    for row in table(path, f"marker_id {status_key} {ids_key} {score_key} estimator"):
+    coverages = {}
+    for row in table(path, required):
         marker, status = row["marker_id"], row[status_key]
         where = f"{path}:{marker} ({selection})"
         if not re.fullmatch(r"\S+", marker) or marker in calls:
@@ -169,15 +178,25 @@ def read_markers(path, summary, fasta_ids=None):
         scores = [number(s, where) for s in annotations(row[score_key])]
         if len(scores) != n:
             raise ValueError(f"{where}: expected one score per hit")
+        complete = status in "SD"
         if coverage_key in row:
-            coverage = annotations(row[coverage_key])
-            if len(coverage) != n or any(number(c, where) > 1 for c in coverage):
+            values = annotations(row[coverage_key])
+            if len(values) != n:
                 raise ValueError(f"{where}: invalid {coverage_key}")
-        calls[marker] = status, dict(zip(ids, scores)) if status in "SD" else {}
+            coverage = {}
+            for hit, raw in zip(ids, values):
+                value = number(raw, where)
+                if value > 1:
+                    raise ValueError(f"{where}: invalid {coverage_key}")
+                if support_ties and complete:
+                    coverage[hit] = value
+            if coverage:
+                coverages[marker] = coverage
+        calls[marker] = status, dict(zip(ids, scores)) if complete else {}
     counts = Counter(status for status, _ in calls.values())
     if any(counts[k] != int(summary[k]) for k in "SDFM"):
         raise ValueError(f"{path}: {selection} status counts differ from summary")
-    return calls
+    return calls, coverages
 
 
 def busco_header(stream, summary):
@@ -239,11 +258,16 @@ def read_busco(path, summary, fasta_ids=None):
     return calls
 
 
-def compare(summary, markers, busco, selection="full", fasta=None):
+def compare(summary, markers, busco, selection="full", fasta=None, support_ties=False):
     """Return aggregate counts and the contributing rows in marker ID order.
 
     If provided, check the BUSCO input FASTA against the selected transcript
     count and both reports' hit IDs, including fragments.
+
+    With support_ties, match extra IDs to shared IDs by the reported MinTx
+    score and coverage at any rank. Also count disjoint complete calls and
+    MinTx-only D calls with one or more extras, all tied. Matching reported
+    values does not imply sequence identity.
     """
     selected = read_summary(summary, selection)
     fasta_ids = None
@@ -262,7 +286,7 @@ def compare(summary, markers, busco, selection="full", fasta=None):
                 f"{fasta}: {len(fasta_ids)} FASTA records, "
                 f"expected {expected} transcripts for {selection}"
             )
-    mintx = read_markers(markers, selected, fasta_ids)
+    mintx, coverages = _read_markers(markers, selected, fasta_ids, support_ties)
     official = read_busco(busco, selected, fasta_ids)
     if mintx.keys() != official.keys():
         raise ValueError("MinTx and BUSCO marker sets differ")
@@ -272,6 +296,7 @@ def compare(summary, markers, busco, selection="full", fasta=None):
     for marker in sorted(mintx):
         m, scores = mintx[marker]
         b, ids = official[marker]
+        shared = scores.keys() & ids
         extra = scores.keys() - ids
         top = max(scores.values(), default=None)
         counts = {
@@ -280,13 +305,26 @@ def compare(summary, markers, busco, selection="full", fasta=None):
             "duplicate_missed": int(b == "D" and m != "D"),
             "duplicate_extra": int(m == "D" and b != "D"),
             "exact_calls": int(m == b),
-            "shared_ids": len(scores.keys() & ids),
+            "shared_ids": len(shared),
             "missed_ids": len(ids - scores.keys()),
             "extra_ids": len(extra),
             "both_D": int(m == b == "D"),
             "exact_D_sets": int(m == b == "D" and scores.keys() == ids),
             "extra_top_ids": sum(scores[hit] == top for hit in extra),
         }
+        if support_ties:
+            tied = 0
+            if shared and extra:
+                coverage = coverages[marker]
+                shared_pairs = {(scores[hit], coverage[hit]) for hit in shared}
+                tied = sum(
+                    (scores[hit], coverage[hit]) in shared_pairs for hit in extra
+                )
+            counts.update(
+                extra_tied_ids=tied,
+                C_both_disjoint=int(m in "SD" and b in "SD" and not shared),
+                extra_D_tied=int(counts["duplicate_extra"] and 0 < tied == len(extra)),
+            )
         totals.update(counts)
         rows.append(dict(marker_id=marker, mintx_status=m, busco_status=b, **counts))
     return dict(totals), rows
@@ -316,6 +354,12 @@ def main():
         help="MinTx set to compare (defaults to %(default)s)",
     )
     parser.add_argument(
+        "--support-ties",
+        action="store_true",
+        help="Append counts for exact MinTx score/coverage ties to shared IDs "
+        "and disjoint complete calls",
+    )
+    parser.add_argument(
         "--per-marker",
         action="store_true",
         help="Print per-marker rows instead of totals",
@@ -323,7 +367,12 @@ def main():
     args = parser.parse_args()
     try:
         totals, rows = compare(
-            args.summary, args.markers, args.busco, args.selection, fasta=args.fasta
+            args.summary,
+            args.markers,
+            args.busco,
+            args.selection,
+            fasta=args.fasta,
+            support_ties=args.support_ties,
         )
     except (OSError, EOFError, ZlibError, ValueError, csv.Error) as error:
         parser.error(str(error))
