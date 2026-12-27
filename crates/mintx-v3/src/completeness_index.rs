@@ -503,11 +503,11 @@ mod tests {
         }
         for len in (0..=K).chain([sequence.len()]) {
             let input = &sequence[..len];
-            let expected = input.windows(K).enumerate().filter_map(|(i, word)| {
-                word.iter()
-                    .all(|&a| a < 20)
-                    .then(|| (i, word.iter().fold(0, |key, &a| key * 20 + u32::from(a))))
-            });
+            let expected = input
+                .windows(K)
+                .enumerate()
+                .filter(|(_, word)| word.iter().all(|&a| a < 20))
+                .map(|(i, word)| (i, word.iter().fold(0, |key, &a| key * 20 + u32::from(a))));
             assert!(words(input).eq(expected));
         }
     }
