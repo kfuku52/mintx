@@ -280,14 +280,42 @@ F1またはCDS復元率と実行時間の関係図、BUSCO遷移表、失敗一�
 
 ## 次回の真核生物パネル
 
-次回のMinTx比較では、[パネル表](../bench/eukaryote_panel.tsv)の旧6種（`legacy`）から
-*Salpingoeca* と *Emiliania* をマウスとキイロショウジョウバエに入れ替える。
-新しい `core` 6種のうち多細胞生物はイネ、マウス、ハエの3種とする。
-`extended` は[Phase 1の真核8種](evidence/phase1_lock.json)に動物3種を加えた11種とする。
+[パネル表](../bench/eukaryote_panel.tsv)の `core` は旧6種（`legacy`）の *Salpingoeca* と *Emiliania* を
+マウスとキイロショウジョウバエに入れ替えた6種で、多細胞生物はイネ、マウス、ハエの3種。
 過去の試料構成と集計は変更せず、[選別評価のhold](selection_recovery.md#prospective-eukaryote-panel)のハエは別のRun（SRR27930027）として区別する。
+`extended` の500万ペアでは、[Phase 1の真核8種](evidence/phase1_lock.json)の[全出力32件](evidence/phase1_completeness.tsv)と、
+別に実施した動物3種の追加試験12件を合わせて11種を比較した。
 
-動物の追加試験（`animals`）はマウス SRR32903297、ハエ DRR351377、ゼブラフィッシュ SRR2029856 を予定する。
-各Runで検査に合格したペアからシード `20261221` で500万組とその部分集合100万組を抽出し、
-[Phase 1](phase1.md)と同じMinTx v3、rnaSPAdes、TransLiG、RNA-Bloomで各深度1回ずつ比較する。
-`python3 -B bench/eukaryote_panel.py animals --json` でENAの候補情報と参照候補のGCFを取得できる。
-追加試験の公開FASTQと参照は実行前に検証する。測定結果はまだない。
+追加試験（`animals`）ではマウス SRR32903297、ハエ DRR351377、ゼブラフィッシュ SRR2029856 の公開FASTQと参照を検証した。
+各Runで検査に合格したペアからシード `20261221` で抽出した[500万組とその部分集合100万組](evidence/animal_extension_status.tsv)を4手法で共用し、
+[両深度で各12件の測定](evidence/animal_assemblies.tsv)を完了した。
+先行8種の100万ペア試験ではMinTxのビルドが異なるため、100万ペアの集計は `animals` に限る。
+
+両試験とも[Phase 1の設定](phase1.md)で4スロットを使い、各Run・手法・深度につき1回測定した。
+イネだけウォームアップ後の試行1を採用し、ほかはウォームアップなしの試行3を採用した。
+この測定から高速化や現行版の性能は判断できない。
+
+| 手法（500万ペア、11種） | 出力数 | 一致数 | 適合率 | 再現率 | F1_90 | F1_95 |
+|---|---:|---:|---:|---:|---:|---:|
+| MinTx 0.3.11 | 474,866 | 45,242 | 9.13% | 22.62% | 12.91% | 7.74% |
+| rnaSPAdes 4.3.0 | 463,385 | 36,143 | 8.52% | 18.36% | 11.50% | 6.75% |
+| TransLiG 1.3 | 243,960 | 30,896 | 12.36% | 15.73% | 13.74% | 8.23% |
+| RNA-Bloom 2.0.1 | 456,944 | 37,243 | 8.20% | 19.58% | 11.46% | 7.07% |
+
+MinTxはTransLiGより一対一の一致が14,346件多く、出力も230,906件多かった。
+F1の分母には全出力が入る。平均F1_90が最も高かったのはTransLiGだった。
+動物3種に限ると、MinTxとTransLiGの平均F1_90は順に500万ペアで16.96%と17.72%、100万ペアで11.58%と12.22%だった。
+
+件数は合計、割合は各Runを等しく重み付けした平均。
+[一対一対応](#真核生物の転写産物)は各深度でSalmon TPM ≥ 1の核転写産物を対象とし、出力・参照の両側被覆率を90%以上、F1_95では95%以上とした。
+株差や注釈の不足で正しい転写産物も未一致になり得る。*Chlamydomonas*、*Salpingoeca*、*Emiliania* の参照との比較は引き続き探索的に扱う。
+TSVのアセンブル経過秒数と実行時に記録した単一プロセスのピークRSS（MiB）はそれぞれ種間の中央値。
+
+プロジェクト直下で以下を実行すると集計を再現できる。500万ペアでは `core` と `legacy` も指定できる。
+`--summary` とペア数を省くとRun一覧を、代わりに `--json` を付けるとENAの情報と参照のGCFを取得できる。
+
+```sh
+python3 -B bench/eukaryote_panel.py extended --summary 5000000
+python3 -B bench/eukaryote_panel.py animals --summary 5000000
+python3 -B bench/eukaryote_panel.py animals --summary 1000000
+```

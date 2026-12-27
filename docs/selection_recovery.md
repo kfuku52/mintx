@@ -113,12 +113,39 @@ For each base run and mode we rotated the three choices over five timed repetiti
 
 ## Prospective eukaryote panel
 
-The [next MinTx comparison](v3_multispecies_plan.md#次回の真核生物パネル) leaves the results above unchanged.
+The [panel comparison](v3_multispecies_plan.md#次回の真核生物パネル) leaves the selection results above unchanged.
 `legacy` lists the original six used for `base` and `nested`. The four [hold runs](#inputs-and-scoring) stay separate, including fly SRR27930027.
 For `core`, mouse and fly replace *Salpingoeca* and *Emiliania*. The six include three multicellular species (rice, mouse and fly).
-`extended` keeps all eight [Phase 1 eukaryotes](evidence/phase1_lock.json) and adds the three animals.
+`extended` combines the [32 full assemblies](evidence/phase1_completeness.tsv) from eight [Phase 1 eukaryotes](evidence/phase1_lock.json) with 12 at 5M from a separate animal campaign.
 
-Run `python3 -B bench/eukaryote_panel.py animals` to list mouse SRR32903297, fly DRR351377 and zebrafish SRR2029856.
-Use `core`, `extended` or `legacy` for the other lists. Add `--json` for [panel](../bench/eukaryote_panel.tsv) metadata, candidate GCFs and [ENA fields](v3_multispecies_candidates.tsv).
-For the animal extension, we plan a single trial per run and depth with each [Phase 1](phase1.md) tool (MinTx v3, rnaSPAdes, TransLiG and RNA-Bloom).
-All four will use the same 5M passing pairs and nested 1M per run (seed `20261221`). Public FASTQ and reference checks are pending for this extension. There are no extension results yet.
+We verified the public FASTQs and references for mouse SRR32903297, fly DRR351377 and zebrafish SRR2029856.
+For each run, all four tools used the [same 5M passing pairs and nested 1M subset](evidence/animal_extension_status.tsv) (seed `20261221`).
+The [animal assembly results](evidence/animal_assemblies.tsv) cover all 12 conditions at each depth.
+Only `animals` supports a 1M summary because the earlier eight-species 1M experiment used a different MinTx build.
+
+Both campaigns used [Phase 1 settings](phase1.md) with four slots and one observation per run, tool and depth.
+Only rice had a warmup before trial 1. All other observations used trial 3 without a warmup.
+These historical timings cannot establish a speedup or describe current releases.
+
+| Tool at 5M, 11 species | Records | Matches | Precision | Recall | F1_90 | F1_95 |
+|---|---:|---:|---:|---:|---:|---:|
+| MinTx 0.3.11 | 474,866 | 45,242 | 9.13% | 22.62% | 12.91% | 7.74% |
+| rnaSPAdes 4.3.0 | 463,385 | 36,143 | 8.52% | 18.36% | 11.50% | 6.75% |
+| TransLiG 1.3 | 243,960 | 30,896 | 12.36% | 15.73% | 13.74% | 8.23% |
+| RNA-Bloom 2.0.1 | 456,944 | 37,243 | 8.20% | 19.58% | 11.46% | 7.07% |
+
+MinTx recovered 14,346 more one-to-one RNA matches than TransLiG and emitted 230,906 more records.
+All outputs enter the F1 denominator. TransLiG had the highest mean F1_90.
+On the three animals alone, mean F1_90 for MinTx and TransLiG was 16.96% and 17.72% at 5M, respectively, and 11.58% and 12.22% at 1M.
+
+Counts sum over runs. Percentages weight runs equally. [RNA matching](#rna-matches-and-markers) uses 90% coverage on both sides, raised to 95% for F1_95, against nuclear targets with Salmon TPM ≥1 at each depth.
+Strain differences and incomplete annotation can leave valid transcripts unmatched. The *Chlamydomonas*, *Salpingoeca* and *Emiliania* comparisons remain exploratory.
+The TSV reports medians across species for assembler wall time and the runner's per-process peak RSS in MiB.
+
+Run from the project root. At 5M, `core` and `legacy` also work. Omit `--summary` and its value to list runs or use `--json` for [panel](../bench/eukaryote_panel.tsv) metadata, GCFs and [ENA fields](v3_multispecies_candidates.tsv).
+
+```sh
+python3 -B bench/eukaryote_panel.py extended --summary 5000000
+python3 -B bench/eukaryote_panel.py animals --summary 5000000
+python3 -B bench/eukaryote_panel.py animals --summary 1000000
+```
