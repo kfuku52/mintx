@@ -7,6 +7,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from importlib.util import find_spec
 from itertools import combinations
+from math import dist
 from pathlib import Path
 
 if __package__:
@@ -259,25 +260,89 @@ class RenderTests(MatchedTSV):
         canvas.draw()
         self.check_panel(ax, runs)
 
+    def test_crossing_leaders(self):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        # The first and last leaders can cross well clear of all three points.
+        for counts in (
+            [(69, 15), (58, 23), (64, 19)],
+            [(104, 27), (89, 16), (95, 24)],
+        ):
+            with self.subTest(counts=counts):
+                fig = Figure(figsize=(2.5, 2.5), dpi=72)
+                canvas = FigureCanvasAgg(fig)
+                ax = fig.add_axes([0, 0, 1, 1], xlim=(0, 100), ylim=(0, 100))
+                runs = [
+                    plot.Run(name, name, "phase1", 125, mintx, busco)
+                    for name, (mintx, busco) in zip(("Alpha", "Gamma", "Delta"), counts)
+                ]
+                plot.draw_runs(ax, runs)
+                canvas.draw()
+                self.check_panel(ax, runs, check_clearance=True)
+
     def test_archived_panels(self):
         evidence = Path(__file__).parents[1] / "docs" / "evidence"
-        for name in ("completeness_pairs", "completeness_v3_pairs"):
+        for name in (
+            "completeness_pairs",
+            "completeness_v3_pairs",
+            "completeness_v4_pairs",
+        ):
             with self.subTest(name=name):
                 groups = plot.read_runs(evidence / f"{name}.tsv")
-                fig = plot.render(groups, self.path.parent / name)
+                if name == "completeness_v4_pairs":
+                    self.assertEqual((len(groups[EUK]), len(groups[BAC])), (15, 4))
+                prefix = self.path.parent / name
+                fig = plot.render(groups, prefix)
+                self.check_formats(prefix)
                 fig.canvas.draw()
                 self.assertEqual(len(fig.axes), len(groups))
                 for ax, runs in zip(fig.axes, groups.values()):
-                    self.check_panel(ax, runs)
+                    self.check_panel(ax, runs, check_clearance=True)
 
-    def check_panel(self, ax, runs):
+    def check_leaders(self, ax, runs, labels, leaders):
+        # At 72 dpi the rendered coordinates are in points.
+        centers = ax.transData.transform([run.xy for run in runs])
+        for run, center, box in zip(runs, centers, labels):
+            links = [p for p in leaders if dist(center, p.vertices[0]) < 1e-6]
+            if links or any(0 < dist(center, other) < 18 for other in centers):
+                self.assertTrue(
+                    any(box.padded(4).contains(*p.vertices[1]) for p in links),
+                    run.species,
+                )
+
+        def distance(point, line):
+            start, end = line.vertices
+            delta = end - start
+            t = (point - start) @ delta / (delta @ delta)
+            return dist(point, start + max(0, min(1, t)) * delta)
+
+        # The v4 Tetrahymena and Mus leaders used to cut through Naegleria
+        # and Salpingoeca. Some older runs start less than 4.5 pt apart.
+        for line in leaders:
+            start, end = line.vertices
+            self.assertGreater(dist(start, end), 0)
+            self.assertTrue(any(dist(start, c) < 1e-6 for c in centers))
+            for run, center in zip(runs, centers):
+                separation = dist(start, center)
+                if separation > 1e-6:
+                    with self.subTest(near=run.species, start=start):
+                        self.assertGreaterEqual(
+                            distance(center, line) + 1e-6, min(4.5, separation)
+                        )
+
+        for a, b in combinations(leaders, 2):
+            if dist(a.vertices[0], b.vertices[0]) > 1e-6:
+                self.assertFalse(a.intersects_path(b, filled=False))
+                self.assertGreaterEqual(distance(a.vertices[1], b), 4.5)
+                self.assertGreaterEqual(distance(b.vertices[1], a), 4.5)
+
+    def check_panel(self, ax, runs, *, check_clearance=False):
         self.assertEqual(ax.get_xlim(), ax.get_ylim())
         self.assertAlmostEqual(ax.bbox.width, ax.bbox.height)
-        labels = [
-            t.get_bbox_patch().get_window_extent()
-            for t in ax.texts
-            if t.get_fontstyle() == "italic"
-        ]
+        texts = [t for t in ax.texts if t.get_fontstyle() == "italic"]
+        self.assertEqual([t.get_text() for t in texts], list(plot.labels(runs)))
+        labels = [t.get_bbox_patch().get_window_extent() for t in texts]
         leaders = [
             line.get_path().transformed(line.get_transform())
             for line in ax.lines
@@ -298,6 +363,8 @@ class RenderTests(MatchedTSV):
                 any(line.intersects_bbox(box, filled=False) for line in leaders)
             )
         self.assertFalse(any(a.overlaps(b) for a, b in combinations(labels, 2)))
+        if check_clearance:
+            self.check_leaders(ax, runs, labels, leaders)
 
 
 if __name__ == "__main__":

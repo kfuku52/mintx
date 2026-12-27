@@ -108,9 +108,54 @@ def labels(runs):
 
 def draw_runs(ax, runs):
     """Place symbols and labels at 72 dpi, where one display unit is a point."""
+    label_style = {"fontsize": 9, "fontstyle": "italic", "ha": "center", "va": "center"}
+    # Nest coincident symbols without moving the measured coordinates.
+    remaining = Counter(r.xy for r in runs)
+    annotations = []
+    for r, name in zip(runs, labels(runs)):
+        _, marker, color = COHORTS[r.cohort]
+        remaining[r.xy] -= 1
+        size = 8 + 3 * min(remaining[r.xy], 2)
+        ax.plot(
+            *r.xy, marker=marker, color=color, ms=size, mec="white", mew=0.9, zorder=3
+        )
+        text = ax.text(
+            0, 0, name, bbox={"color": "white", "pad": 0.7}, zorder=4, **label_style
+        )
+        x, y = ax.transData.transform(r.xy)
+        annotations.append((x, y, size * 0.75, text))
+
+    # A greedy placement can box in later labels. Try each starting point
+    # before spreading labels farther out and allowing tight routes.
+    for start in range(len(annotations)):
+        order = annotations[start:] + annotations[:start]
+        leaders = _place_labels(ax, order, spread=False)
+        if leaders is not None:
+            break
+    else:
+        leaders = _place_labels(ax, annotations, spread=True)
+    for px, py, dx, dy in leaders:
+        line = ax.transData.inverted().transform([(px, py), (px + dx, py + dy)])
+        ax.plot(*line.T, color=RULE, linewidth=0.65, zorder=2)
+
+
+def _place_labels(ax, annotations, spread):
+    """Place labels in display coordinates, returning the leaders if all fit."""
     import numpy as np
 
     margin_x, margin_y = 3, 2
+
+    def segment_distance(px, py, dx, dy, x, y):
+        # Clamp the projection to the segment. Candidates shorter than one
+        # point, including zero-length ones, are inside the source marker.
+        u, v = x - px, y - py
+        t = np.clip((u * dx + v * dy) / np.maximum(dx * dx + dy * dy, 1), 0, 1)
+        return np.hypot(u - t * dx, v - t * dy)
+
+    def straddles(px, py, dx, dy, x, y, ex, ey):
+        # The second segment has endpoints on opposite sides of the first line.
+        side = (x - px) * dy - (y - py) * dx
+        return side * (side + ex * dy - ey * dx) < 0
 
     def crosses(px, py, dx, dy, x, y, w, h):
         # Leave one point around the patch for its border and the leader stroke.
@@ -124,65 +169,80 @@ def draw_runs(ax, runs):
         )
 
     renderer = ax.figure.canvas.get_renderer()
-    transform = ax.transData
-    points = transform.transform([r.xy for r in runs])
-    # Nest coincident symbols without moving the measured coordinates.
-    remaining = Counter(r.xy for r in runs)
-    occupied = []
-    for r, (x, y) in zip(runs, points):
-        _, marker, color = COHORTS[r.cohort]
-        remaining[r.xy] -= 1
-        size = 8 + 3 * min(remaining[r.xy], 2)
-        ax.plot(
-            *r.xy, marker=marker, color=color, ms=size, mec="white", mew=0.9, zorder=3
-        )
-        occupied.append((x, y, size * 0.75, size * 0.75))
-
+    points = np.array([(x, y) for x, y, _, _ in annotations])
+    occupied = [(x, y, r, r) for x, y, r, _ in annotations]
     x0, y0, x1, y1 = ax.bbox.extents
-    label_style = {"fontsize": 9, "fontstyle": "italic", "ha": "center", "va": "center"}
     leaders = []
-    for (px, py), name in zip(points, labels(runs)):
-        text = ax.text(
-            0, 0, name, bbox={"color": "white", "pad": 0.7}, zorder=4, **label_style
-        )
+    for px, py, _, text in annotations:
         text.update_bbox_position_size(renderer)
         box = text.get_bbox_patch().get_window_extent()
         w, h = box.width / 2 + margin_x, box.height / 2 + margin_y
         x, y = np.meshgrid(
             np.arange(x0 + w + 2, x1 - w, 3), np.arange(y0 + h + 2, y1 - h, 3)
         )
-        # Fan labels out from clusters. Leaders end at the nearest text edge.
+        # Aim at the middle of a label's side when possible. In a crowded
+        # layout use the nearest edge to leave room for other leaders.
         nearby = np.count_nonzero(np.hypot(*(points - [px, py]).T) < max(18, w))
         dx = np.clip(px, x - w, x + w) - px
         dy = np.clip(py, y - h, y + h) - py
+        if not spread:
+            dy = np.where(dx == 0, dy, y - py)
+        candidate = px, py, dx, dy
         gap = np.hypot(dx, dy)
-        cost = abs(gap - min(6 * nearby, 40)) + 0.1 * np.hypot(x - px, y - py)
-        # Favor side placements so wide labels leave routes out of a cluster.
-        cost += (nearby - 1) * np.maximum(0, 2 * w + abs(dy) - abs(x - px))
+        draw_leader = (gap > 9) | (nearby > 1)
+        # Prefer short sideways leaders without forcing wide labels far away.
+        target = min(6 * nearby, 40 if spread else 18)
+        cost = abs(gap - target) + 0.1 * np.hypot(x - px, y - py)
+        if nearby > 1:
+            cost += (nearby - 1 if spread else 1) * np.maximum(0, target - abs(dx))
         cost += 9 * (abs(x - x0 - y + y0) < w + h)
         # Exclude overlaps and blocked leaders. Prefer the label's own point.
+        penalty = np.zeros_like(gap)
         for j, (ox, oy, ow, oh) in enumerate(occupied):
             u, v = abs(x - ox) - w, abs(y - oy) - h
             cost[(u < ow) & (v < oh)] = np.inf
             if j < len(points):
                 distance = np.hypot(np.maximum(u, 0), np.maximum(v, 0))
                 cost += np.maximum(gap - distance, 0)
+                # A leader cannot clear a marker by more than its start does.
+                if (ox, oy) != (px, py):
+                    radius = min(ow, np.hypot(ox - px, oy - py))
+                    clearance = segment_distance(*candidate, ox, oy)
+                    penalty += 5 * np.maximum(0, radius - clearance)
             else:
-                cost[crosses(px, py, dx, dy, ox, oy, ow, oh)] = np.inf
+                cost[crosses(*candidate, ox, oy, ow, oh)] = np.inf
         # Also avoid covering an earlier leader with a new label.
         for leader in leaders:
             cost[crosses(*leader, x, y, w, h)] = np.inf
+            # For disjoint segments the closest pair includes an endpoint.
+            # Starts are already protected by the marker checks above.
+            lx, ly, ex, ey = leader
+            separation = np.minimum(
+                segment_distance(*candidate, lx + ex, ly + ey),
+                segment_distance(*leader, px + dx, py + dy),
+            )
+            crossing = straddles(*candidate, *leader) & straddles(*leader, *candidate)
+            separation[crossing] = 0
+            penalty += np.maximum(0, 4.5 - separation)
+        if spread:
+            # In dense clusters keep the label constraints, but allow the
+            # least costly conflict, weighting markers above line spacing.
+            cost += 20 * draw_leader * penalty
+        else:
+            cost[draw_leader & (penalty > 0)] = np.inf
         if not np.isfinite(cost).any():
-            raise ValueError(f"no room for label {name}")
+            if not spread:
+                return None
+            raise ValueError(f"no room for label {text.get_text()}")
         i = cost.argmin()
         cx, cy = x.flat[i], y.flat[i]
         occupied.append((cx, cy, w, h))
-        text.set_position(transform.inverted().transform((cx, cy)))
-        if gap.flat[i] > 9 or nearby > 1:
-            end = px + dx.flat[i], py + dy.flat[i]
+        if draw_leader.flat[i]:
             leaders.append((px, py, dx.flat[i], dy.flat[i]))
-            line = transform.inverted().transform([(px, py), end])
-            ax.plot(*line.T, color=RULE, linewidth=0.65, zorder=2)
+    # Commit positions only once every label fits.
+    for (_, _, _, text), (x, y, _, _) in zip(annotations, occupied[len(points) :]):
+        text.set_position(ax.transData.inverted().transform((x, y)))
+    return leaders
 
 
 def panel(ax, lineage, runs):
