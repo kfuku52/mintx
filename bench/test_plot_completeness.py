@@ -43,6 +43,23 @@ def sample(run, mintx, busco, lineage=EUK):
     return row
 
 
+def animal_rows():
+    # The second fly shares both coordinates and the last four run digits.
+    return [
+        dict(
+            sample(run, mintx, busco),
+            cohort="animals",
+            species=species,
+            run=f"SRR{run}",
+        )
+        for run, species, mintx, busco in (
+            (99040027, "Drosophila melanogaster", 83, 81),
+            (99045551, "Danio rerio", 106, 110),
+            (99045552, "Mus musculus", 108, 109),
+        )
+    ]
+
+
 class MatchedTSV(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -142,25 +159,88 @@ class RenderTests(MatchedTSV):
             {p.name for p in self.path.parent.iterdir()},
             {"matched.tsv", "fig.1.png", "fig.1.pdf", "fig.1.svg"},
         )
+        text = self.check_formats(prefix)
+        self.assertNotIn("Animals", text)
+        self.assertEqual(text.count("Arabidopsis"), 3)
+
+    def check_formats(self, prefix):
         png = Path(f"{prefix}.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         self.assertGreaterEqual(struct.unpack(">I", png[16:20])[0], 2300)
         pdf = Path(f"{prefix}.pdf").read_bytes()
         self.assertTrue(pdf.startswith(b"%PDF-"))
         self.assertIn(b"/ToUnicode", pdf)
-        svg = ET.parse(f"{prefix}.svg")
+        source = Path(f"{prefix}.svg").read_text(encoding="utf-8")
+        self.assertTrue(all(line == line.rstrip() for line in source.splitlines()))
+        svg = ET.fromstring(source)
+        self.assertIsNone(svg.find(".//{*}date"))
         self.assertIsNone(svg.find(".//{*}image"))
-        text = " ".join(svg.getroot().itertext())
+        text = " ".join(svg.itertext())
         for name in (
             "Eukaryota",
             "Bacteria",
             "Synechocystis",
             "Phase 1",
             "Hold",
+            "Equal scores",
             "MAE",
         ):
             self.assertIn(name, text)
-        self.assertEqual(text.count("Arabidopsis"), 3)
+        return text
+
+    def test_animals_and_reproducible_svg(self):
+        # The two high-scoring animals also coincide with earlier runs.
+        prior = [
+            dict(sample(run, mintx, busco), species=name)
+            for run, name, mintx, busco in (
+                (1, "Chlamydomonas", 41, 44),
+                (27930027, "Drosophila melanogaster", 83, 81),
+                (3, "Naegleria", 106, 110),
+                (4, "Oryza", 120, 121),
+                (5, "Salpingoeca", 108, 109),
+                (6, "Tetrahymena", 109, 114),
+            )
+        ]
+        groups = plot.read_runs(self.write(self.rows + prior + animal_rows()))
+        runs = groups[EUK]
+        labels = list(plot.labels(runs))
+        self.assertEqual(
+            [s.split() for s in labels if s.startswith("Drosophila")],
+            [["Drosophila", "30027"], ["Drosophila", "40027"]],
+        )
+        self.assertEqual(labels[-2:], ["Danio", "Mus"])
+        prefix = self.path.parent / "animals"
+        fig = plot.render(groups, prefix)
+        fig.canvas.draw()
+        self.assertEqual(len(fig.axes), 2)
+        self.check_panel(fig.axes[0], runs)
+        self.check_panel(fig.axes[1], groups[BAC])
+        legend = fig.legends[0]
+        self.assertEqual(
+            [t.get_text() for t in legend.get_texts()],
+            ["Phase 1", "Hold", "Animals", "Equal scores"],
+        )
+        self.assertLess(
+            fig.texts[0].get_window_extent().x1, legend.get_window_extent().x0
+        )
+        self.assertEqual([m for _, m, _ in plot.COHORTS.values()], ["o", "D", "^"])
+        self.assertEqual(len({c for _, _, c in plot.COHORTS.values()}), 3)
+        text = self.check_formats(prefix)
+        self.assertEqual(text.count("Animals"), 1)
+        for label in labels:
+            self.assertIn(label, text)
+
+        other = self.path.parent / "again"
+        stdout = subprocess.check_output(
+            [sys.executable, "-B", plot.__file__, "--input", self.path, "--out", other],
+            text=True,
+        )
+        self.assertIn(f"{EUK}\t12\t125\t-0.8667\t1.8000", stdout)
+        self.assertIn(f"{BAC}\t1\t116\t-1.7241\t1.7241", stdout)
+        self.assertEqual(
+            prefix.with_suffix(".svg").read_bytes(),
+            other.with_suffix(".svg").read_bytes(),
+        )
 
     def test_crowded_panel(self):
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -177,19 +257,35 @@ class RenderTests(MatchedTSV):
         ]
         plot.panel(ax, EUK, runs)
         canvas.draw()
+        self.check_panel(ax, runs)
+
+    def check_panel(self, ax, runs):
         self.assertEqual(ax.get_xlim(), ax.get_ylim())
         self.assertAlmostEqual(ax.bbox.width, ax.bbox.height)
         labels = [
-            t.get_window_extent() for t in ax.texts if t.get_fontstyle() == "italic"
+            t.get_bbox_patch().get_window_extent()
+            for t in ax.texts
+            if t.get_fontstyle() == "italic"
         ]
-        markers = [
-            line.get_window_extent() for line in ax.lines if line.get_marker() == "D"
+        leaders = [
+            line.get_path().transformed(line.get_transform())
+            for line in ax.lines
+            if line.get_marker() == "None" and line.get_linestyle() == "-"
         ]
+        points = [line for line in ax.lines if line.get_marker() != "None"]
+        markers = [line.get_window_extent() for line in points]
         self.assertEqual(len(labels), len(runs))
         self.assertEqual(len(markers), len(runs))
+        for line, run in zip(points, runs):
+            _, marker, color = plot.COHORTS[run.cohort]
+            self.assertEqual((line.get_marker(), line.get_color()), (marker, color))
+            self.assertEqual(line.get_xydata().tolist(), [list(run.xy)])
         for box in labels:
             self.assertTrue(ax.bbox.contains(*box.min) and ax.bbox.contains(*box.max))
             self.assertFalse(any(box.overlaps(marker) for marker in markers))
+            self.assertFalse(
+                any(line.intersects_bbox(box, filled=False) for line in leaders)
+            )
         self.assertFalse(any(a.overlaps(b) for a, b in combinations(labels, 2)))
 
 

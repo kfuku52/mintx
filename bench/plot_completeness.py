@@ -8,6 +8,7 @@ percentage points. Each run has equal weight within its panel.
 import argparse
 import csv
 from collections import Counter
+from io import StringIO
 from pathlib import Path
 from statistics import mean
 from typing import NamedTuple
@@ -16,7 +17,11 @@ LINEAGES = {
     "eukaryota_odb12.2": ("Eukaryota", 125),
     "bacteria_odb12": ("Bacteria", 116),
 }
-COHORTS = {"phase1": ("Phase 1", "o", "#006DA8"), "hold": ("Hold", "D", "#C54C08")}
+COHORTS = {
+    "phase1": ("Phase 1", "o", "#006DA8"),
+    "hold": ("Hold", "D", "#C54C08"),
+    "animals": ("Animals", "^", "#007A61"),
+}
 TOOLS = ("mintx", "busco")
 REQUIRED = {"run", "species", "cohort", "lineage", "n", "fasta_sha256"} | {
     f"{tool}_{key}" for tool in TOOLS for key in "CSDFM"
@@ -105,6 +110,19 @@ def draw_runs(ax, runs):
     """Place symbols and labels at 72 dpi, where one display unit is a point."""
     import numpy as np
 
+    pad, margin_x, margin_y = 0.7, 3, 2
+
+    def crosses(px, py, dx, dy, x, y, w, h):
+        # Test the visible text background inside the label spacing.
+        w, h = w - margin_x + pad, h - margin_y + pad
+        # A segment and label must overlap on both axes and the segment normal.
+        u, v = x - px, y - py
+        return (
+            (abs(u - dx / 2) < w + abs(dx) / 2)
+            & (abs(v - dy / 2) < h + abs(dy) / 2)
+            & (abs(u * dy - v * dx) < w * abs(dy) + h * abs(dx))
+        )
+
     renderer = ax.figure.canvas.get_renderer()
     transform = ax.transData
     points = transform.transform([r.xy for r in runs])
@@ -122,12 +140,13 @@ def draw_runs(ax, runs):
 
     x0, y0, x1, y1 = ax.bbox.extents
     label_style = {"fontsize": 9, "fontstyle": "italic", "ha": "center", "va": "center"}
+    leaders = []
     for (px, py), name in zip(points, labels(runs)):
         text = ax.text(
-            0, 0, name, bbox={"color": "white", "pad": 0.7}, zorder=4, **label_style
+            0, 0, name, bbox={"color": "white", "pad": pad}, zorder=4, **label_style
         )
         box = text.get_window_extent(renderer)
-        w, h = box.width / 2 + 3, box.height / 2 + 2
+        w, h = box.width / 2 + margin_x, box.height / 2 + margin_y
         x, y = np.meshgrid(
             np.arange(x0 + w + 2, x1 - w, 3), np.arange(y0 + h + 2, y1 - h, 3)
         )
@@ -146,10 +165,10 @@ def draw_runs(ax, runs):
                 distance = np.hypot(np.maximum(u, 0), np.maximum(v, 0))
                 cost += np.maximum(gap - distance, 0)
             else:
-                for t in (0.25, 0.5, 0.75):
-                    cost[
-                        (abs(px + t * dx - ox) < ow) & (abs(py + t * dy - oy) < oh)
-                    ] += 40
+                cost[crosses(px, py, dx, dy, ox, oy, ow, oh)] += ax.bbox.width
+        # Also avoid covering an earlier leader with a new label.
+        for leader in leaders:
+            cost[crosses(*leader, x, y, w, h)] += ax.bbox.width
         if not np.isfinite(cost).any():
             raise ValueError(f"no room for label {name}")
         i = cost.argmin()
@@ -158,6 +177,7 @@ def draw_runs(ax, runs):
         text.set_position(transform.inverted().transform((cx, cy)))
         if gap.flat[i] > 9 or nearby > 1:
             end = px + dx.flat[i], py + dy.flat[i]
+            leaders.append((px, py, dx.flat[i], dy.flat[i]))
             line = transform.inverted().transform([(px, py), end])
             ax.plot(*line.T, color=RULE, linewidth=0.65, zorder=2)
 
@@ -218,6 +238,7 @@ def render(groups, prefix):
         {
             "pdf.fonttype": 42,
             "svg.fonttype": "none",
+            "svg.hashsalt": "mintx-completeness",
             "text.hinting": "none",
             "font.family": "DejaVu Sans",
             "text.color": INK,
@@ -228,16 +249,18 @@ def render(groups, prefix):
         fig = Figure(figsize=(10.5, 6.5), dpi=72)
         FigureCanvasAgg(fig)
         fig.text(0.075, 0.93, "Marker completeness by run", fontsize=18, weight="bold")
+        represented = {r.cohort for runs in groups.values() for r in runs}
         keys = [
             Line2D([], [], marker=m, color=c, ls="", ms=7, label=name)
-            for name, m, c in COHORTS.values()
+            for cohort, (name, m, c) in COHORTS.items()
+            if cohort in represented
         ]
         keys.append(
             Line2D([], [], color=RULE, linestyle="--", lw=1.2, label="Equal scores")
         )
         fig.legend(
             handles=keys,
-            ncol=3,
+            ncol=len(keys),
             loc="center right",
             bbox_to_anchor=(0.97, 0.944),
             frameon=False,
@@ -253,8 +276,16 @@ def render(groups, prefix):
             if i == 0:
                 ax.set_ylabel("MinTx complete (%)")
             panel(ax, lineage, groups[lineage])
-        for extension in ("png", "pdf", "svg"):
+        for extension in ("png", "pdf"):
             fig.savefig(f"{prefix}.{extension}", dpi=300)
+        # Matplotlib leaves trailing spaces on lines of SVG path coordinates.
+        svg = StringIO()
+        fig.savefig(svg, format="svg", metadata={"Date": None})
+        Path(f"{prefix}.svg").write_text(
+            "".join(line.rstrip() + "\n" for line in svg.getvalue().splitlines()),
+            encoding="utf-8",
+        )
+        return fig
 
 
 def main():
