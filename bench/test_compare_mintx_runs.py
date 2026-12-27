@@ -664,10 +664,31 @@ class CompareMinTxRunsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "data"
             path.touch()
+            link = path.with_name("link")
+            link.symlink_to(path.name)
+            real_stat = Path.stat
+
+            def fail_follow(entry, *, follow_symlinks=True):
+                # Path.lstat() may delegate to stat(follow_symlinks=False).
+                if not follow_symlinks:
+                    return real_stat(entry, follow_symlinks=False)
+                raise PermissionError("stat failed")
+
+            for selected, operation, failure in (
+                (path, "lstat", PermissionError("lstat failed")),
+                (link, "stat", fail_follow),
+            ):
+                with self.subTest(operation=operation), mock.patch.object(
+                    Path, operation, autospec=True, side_effect=failure
+                ) as lookup:
+                    with self.assertRaises(SystemExit) as error:
+                        compare.principal_sha256(selected)
+                    lookup.assert_called_with(selected)
+                    self.assertEqual(str(error.exception), f"{selected}: {operation} failed")
+
             reader = mock.mock_open()
             reader.return_value.read.side_effect = OSError("read failed")
             for operation, failure in (
-                ("stat", mock.patch.object(Path, "stat", side_effect=PermissionError("stat failed"))),
                 ("open", mock.patch.object(compare, "open", side_effect=FileNotFoundError("open failed"))),
                 ("read", mock.patch.object(compare, "open", reader)),
             ):
