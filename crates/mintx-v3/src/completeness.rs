@@ -91,9 +91,11 @@ pub struct Index {
     date: String,
     markers: Vec<Marker>,
     seeds: Vec<index::Seed>,
+    alternatives: Vec<index::Seed>,
     offsets: Vec<u32>,
     present: Vec<u64>,
     shift: u32,
+    presence_shift: u32,
 }
 
 impl Index {

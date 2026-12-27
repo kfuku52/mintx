@@ -23,6 +23,7 @@ const _: () = assert!(size_of::<Seed>() == 8 && SEED_BLOCK.is_power_of_two());
 
 struct LookupLayout {
     shift: u32,
+    presence_shift: u32,
     offsets: usize,
     present: usize,
 }
@@ -33,14 +34,14 @@ impl LookupLayout {
             .next_power_of_two()
             .trailing_zeros()
             .clamp(4, 16);
+        // Small tables can share a 64-bit filter within each prefix.
+        // Always check the full key before accepting either kind of seed.
+        let presence_shift = if seeds >= 100_000 { 6 } else { shift };
         Self {
             shift,
+            presence_shift,
             offsets: (SPACE >> shift) as usize + 2,
-            present: if seeds >= 100_000 {
-                (SPACE as usize).div_ceil(64)
-            } else {
-                0
-            },
+            present: ((SPACE - 1) >> presence_shift) as usize + 1,
         }
     }
 }
@@ -55,6 +56,11 @@ fn streamed_bytes(bytes: u64) -> Option<u64> {
     let layout = LookupLayout::new(seeds as usize);
     let lookup = (layout.offsets as u64 * size_of::<u32>() as u64)
         .checked_add(layout.present as u64 * size_of::<u64>() as u64)?;
+    // At most one alternative per matrix row. Only one profile's
+    // consensus is live, before constructing the lookup tables.
+    let rows = bytes / 20;
+    let consensus = rows.min(u64::from(u16::MAX)) * size_of::<(i8, u8)>() as u64;
+    let derived = rows * size_of::<Seed>() as u64 + consensus.max(lookup);
     // A moving reallocation can overlap the previous power-of-two
     // reservation with the new one. Lookup tables are built only afterwards.
     let previous = if seeds > SEED_BLOCK as u64 {
@@ -64,7 +70,7 @@ fn streamed_bytes(bytes: u64) -> Option<u64> {
     };
     bytes
         .checked_add(markers * size_of::<Marker>() as u64)?
-        .checked_add(lookup.max(previous * size_of::<Seed>() as u64))?
+        .checked_add(derived.max(previous * size_of::<Seed>() as u64))?
         .checked_add((CACHE_BUFFER_BYTES + SEED_BLOCK * 8 + size_of::<Index>()) as u64)
 }
 
@@ -91,12 +97,16 @@ pub(super) fn words(sequence: &[u8]) -> impl Iterator<Item = (usize, u32)> + '_ 
 }
 
 impl Seed {
+    fn diverse(word: &[u8]) -> bool {
+        word.iter()
+            .fold(0u32, |set, &aa| set | (1 << aa))
+            .count_ones()
+            >= 3
+    }
+
     pub fn append(seeds: &mut Vec<Self>, marker: usize, length: usize, sequence: &[u8]) {
         for (i, key) in words(sequence) {
-            let mask = sequence[i..i + K]
-                .iter()
-                .fold(0u32, |set, &aa| set | (1 << aa));
-            if mask.count_ones() >= 3 {
+            if Self::diverse(&sequence[i..i + K]) {
                 seeds.push(Self {
                     key,
                     marker: marker as u16,
@@ -105,6 +115,69 @@ impl Seed {
             }
         }
     }
+}
+
+// Try a favorable runner-up only in the strongest consensus word
+// containing that column. Leave a word on either side for independent
+// support. This table is derived from the matrices, never serialized.
+fn alternatives(markers: &[Marker]) -> Vec<Seed> {
+    let mut seeds = Vec::with_capacity(markers.iter().map(|m| m.matrix.len()).sum());
+    for (id, m) in markers.iter().enumerate() {
+        let n = m.matrix.len();
+        if n <= 2 * super::scan::VOTE_SPAN as usize {
+            continue;
+        }
+        let peaks: Vec<_> = m
+            .matrix
+            .iter()
+            .map(|row| row.iter().copied().zip(0u8..).max().unwrap())
+            .collect();
+        for i in K..n - K {
+            let (value, residue) = m.matrix[i]
+                .iter()
+                .copied()
+                .zip(0u8..)
+                .filter(|&(_, a)| a != peaks[i].1)
+                .max()
+                .unwrap();
+            if value < 8 {
+                continue;
+            }
+            let (score, start) = ((i + 1 - K).max(K)..=i.min(n - 2 * K))
+                .map(|p| {
+                    (
+                        peaks[p..p + K]
+                            .iter()
+                            .map(|&(v, _)| i32::from(v))
+                            .sum::<i32>(),
+                        p,
+                    )
+                })
+                .max()
+                .unwrap();
+            // At least one bit on the substitution and two per residue
+            // on average across the resulting word.
+            if score - i32::from(peaks[i].0) + i32::from(value) < 16 * K as i32 {
+                continue;
+            }
+            let mut word: [u8; K] = std::array::from_fn(|j| peaks[start + j].1);
+            word[i - start] = residue;
+            if Seed::diverse(&word) {
+                seeds.push(Seed {
+                    key: words(&word).next().unwrap().1,
+                    marker: id as u16,
+                    position: start as u16,
+                });
+            }
+        }
+    }
+    seeds.sort_unstable();
+    seeds
+}
+
+pub(super) enum Match<'a> {
+    Exact(&'a [Seed]),
+    Alternative(&'a Seed),
 }
 
 impl Index {
@@ -120,14 +193,15 @@ impl Index {
         );
         let layout = LookupLayout::new(seeds.len());
         let shift = layout.shift;
+        let presence_shift = layout.presence_shift;
+        let alternatives = alternatives(&markers);
         let mut offsets = vec![0; layout.offsets];
-        // Most six-mers are absent. A small exact membership bitmap
-        // avoids two random accesses into the much larger posting list.
+        // Share a single membership test on the hot path.
         let mut present = vec![0; layout.present];
+        for s in seeds.iter().chain(&alternatives) {
+            present[(s.key >> presence_shift) as usize] |= 1 << (s.key & 63);
+        }
         for s in &seeds {
-            if !present.is_empty() {
-                present[(s.key >> 6) as usize] |= 1 << (s.key & 63);
-            }
             offsets[(s.key >> shift) as usize + 1] += 1;
         }
         for i in 1..offsets.len() {
@@ -138,27 +212,33 @@ impl Index {
             date,
             markers,
             seeds,
+            alternatives,
             offsets,
             present,
             shift,
+            presence_shift,
         })
     }
 
     #[inline]
-    pub(super) fn lookup(&self, key: u32) -> &[Seed] {
-        if !self.present.is_empty() && self.present[(key >> 6) as usize] & (1 << (key & 63)) == 0 {
-            return &[];
+    pub(super) fn lookup(&self, key: u32) -> Option<Match<'_>> {
+        if self.present[(key >> self.presence_shift) as usize] & (1 << (key & 63)) == 0 {
+            return None;
         }
         let b = (key >> self.shift) as usize;
         let group = &self.seeds[self.offsets[b] as usize..self.offsets[b + 1] as usize];
         let start = group.partition_point(|s| s.key < key);
         let found = &group[start..];
         let n = found.iter().take(33).take_while(|s| s.key == key).count();
-        if n > 32 {
-            &[]
-        } else {
-            &found[..n]
+        if n != 0 {
+            return (n <= 32).then(|| Match::Exact(&found[..n]));
         }
+        // Only a unique alternative with no exact posting can qualify.
+        let alt = &self.alternatives;
+        let i = alt.partition_point(|s| s.key < key);
+        let seed = alt.get(i)?;
+        (seed.key == key && alt.get(i + 1).is_none_or(|s| s.key != key))
+            .then_some(Match::Alternative(seed))
     }
 
     /// Length-delimited, little-endian. The cache also covers the source
@@ -303,20 +383,21 @@ mod tests {
 
     #[test]
     fn streamed_budget_covers_lookup_and_seed_growth() {
-        // The file bounds the possible number of seeds. Immediately below
-        // the bitmap threshold the previous reservation dominates. At the
-        // threshold both the bitmap and the prefix directory must fit.
-        for (seeds, extra) in [
-            (99_999u64, 65_536 * 8),
-            (100_000, 8_000_000 + 62_502 * 4),
-            (1 << 22, 8_000_000 + 4_000_002 * 4),
-            ((1 << 22) + 1, 1 << 25),
+        // The file bounds both posting and matrix counts. Account for
+        // the small filter, exact bitmap, and the point where the old
+        // seed reservation dominates even with the alternative table.
+        for (seeds, lookup, previous) in [
+            (99_999u64, 62_500 * 8 + 62_502 * 4, 65_536 * 8),
+            (100_000, 8_000_000 + 62_502 * 4, 65_536 * 8),
+            (1 << 22, 8_000_000 + 4_000_002 * 4, 1 << 24),
+            ((1 << 22) + 1, 8_000_000 + 4_000_002 * 4, 1 << 25),
+            ((1 << 23) + 1, 8_000_000 + 4_000_002 * 4, 1 << 26),
         ] {
             let bytes = seeds * 8;
             let markers = (bytes / 31).min(u64::from(u16::MAX));
             let needed = bytes
                 + markers * size_of::<Marker>() as u64
-                + extra
+                + previous.max(lookup + bytes / 20 * 8)
                 + (64 << 10)
                 + 8192
                 + size_of::<Index>() as u64;
