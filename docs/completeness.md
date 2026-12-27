@@ -1,8 +1,10 @@
 # Native transcriptome marker completeness
 
+By default, `mintx completeness` and assembly scans write `mintx-completeness-v4-estimate` in the `estimator` column of both the summary and marker reports. The cache format remains `mintx-completeness-v2`. Valid v2 indexes need no rebuild.
+
 `mintx completeness` estimates how many conserved markers a transcript FASTA contains and how representative selection changes the result. You can also request the same estimates during assembly. The estimates use BUSCO lineage data and a MinTx alignment model. Use the official BUSCO workflow when a comparison requires BUSCO scores.
 
-Assembly and standalone scans write `mintx-completeness-v3-estimate` to both the summary and marker reports. V3 reuses the unchanged `mintx-completeness-v2` index. Recovered complete hits can change [marker-aware selection](#marker-aware-selection-and-replay). The default `standard` selection is independent of completeness.
+Recovered complete hits can change [marker-aware selection](#marker-aware-selection-and-replay). The default `standard` selection is independent of completeness.
 
 ## Run an estimate
 
@@ -16,10 +18,25 @@ mintx completeness -i transcripts.fa.gz --representatives representatives.fa.gz 
   -o summary.tsv --marker-out markers.tsv.gz
 ```
 
+The assembly example also writes `markers.tsv.gz`. Save the reports together before reusing that path.
+
+For a **sensitivity check**, repeat the scan with `--no-codon-rescue` and separate outputs.
+
+```bash
+mintx completeness -i transcripts.fa.gz --representatives representatives.fa.gz \
+  --lineage embryophyta_odb12.2 --db-dir db --no-auto-download-db \
+  --genetic-code 1 -t 4 --max-memory 2G --no-codon-rescue \
+  -o orf.summary.tsv --marker-out orf.markers.tsv.gz
+```
+
+Only standalone `mintx completeness` accepts this flag. It skips overlapping-codon realignment and records `mintx-completeness-v4-orf-estimate` in both reports. All six reading frames, open reading frame (ORF) retries and fragment handling remain active, including during map replay. Assembly keeps codon rescue enabled.
+
+Interrupted coding sequences can lose support, and marker-aware replay can change winners. A difference alone cannot confirm a frameshift or establish which call is correct.
+
 If a BUSCO download times out, replace the lineage name after `--lineage` with the path to a verified local `.tar.gz` archive or lineage directory. This works offline with an empty cache for both `assemble` and `completeness`. The [timed accession example](../README.md#sra-accession-workflow) used the archive below.
 
 ```bash
-mintx completeness -i transcripts.fa --lineage ./embryophyta_odb12.2.2026-05-13.tar.gz \
+mintx completeness -i transcripts.fa.gz --lineage ./embryophyta_odb12.2.2026-05-13.tar.gz \
   --db-dir db --no-auto-download-db -t 4 -o summary.tsv.gz
 ```
 
@@ -68,11 +85,16 @@ mintx completeness -i full.fa.gz --lineage embryophyta_odb12.2 \
 
 * Replay takes a regular FASTA file and a four-column MinTx map in place of a subset FASTA. Each ID must occur once with its correct length, and every representative must map to itself. Rows may be shuffled. Replay keeps the saved `orf_aa` values. Use the original translation table and lineage release for comparable scores.
 * MinTx scans the catalog once for evidence, then streams it again to copy the chosen records in FASTA order with their original headers, bases and wrapping. It retains IDs, lengths, sequence digests and group assignments in memory. Use `standard` in the replay command to reproduce the saved choices.
-* Both paths keep exactly one original transcript per group. In original representative FASTA order, MinTx looks for the largest gain in previously uncovered complete markers. A gain requires a complete hit scoring at least 80% of the full catalog's best complete hit for that marker. Fragments cannot win a switch. Zero gain keeps the original choice. Equal positive gains favor earlier FASTA records.
-* Each switch must preserve every previously covered complete marker. MinTx updates copy counts immediately, counts even weaker complete hits for protection and rejects extra copies of markers already covered by other groups. This greedy rule can miss gains that need several coordinated changes.
+* Keep the map header. MinTx checks each saved longest ORF length (`orf_aa`) without recomputing it. Valid integers range from zero through `floor(transcript length in bases / 3)`. On the second pass, MinTx checks record count, ID order and the SHA-256 of every normalized sequence, including unselected records. A mismatch stops replay before MinTx replaces any output.
+* Assembly and replay keep one original transcript per group. MinTx visits groups in the FASTA order of their original representatives. A marker counts as a gain only if no current representative has a complete hit and the candidate's complete hit passes the [copy rule](#which-copies-count) against the full catalog's best complete hit for that marker.
+* Fragments never earn gains. They can block a gain only if the candidate's longest ORF is **strictly shorter** than the current representative's. For that marker, the outgoing representative's fragment must tie or beat the incoming raw score to block the gain. A fragment on another selected representative blocks it at 80% or more of that score. Other gains can still justify a switch.
+* MinTx protects the last complete hit for each marker, counting even weak copies. If the sole hit passes the full catalog's copy rule, its replacement must also pass. A candidate cannot add a complete hit for a marker covered by another representative unless the outgoing representative also had one. MinTx rejects switches that create a new D call by dropping or replacing a hit and exposing weaker copies.
+* The largest safe gain wins. Zero keeps the original choice and equal positive gains favor the earliest FASTA record. MinTx updates complete and fragment support immediately. This greedy rule can miss gains that need several coordinated changes.
 * The full catalog, full abundance fit and group totals stay fixed. The representative FASTA, map, group name, representative's TPM share and subset report follow the final winner. To quantify after replay, pass the new map with the **full** FASTA to `mintx quant`.
 
 To update the protein matches after replay, [annotate the new representatives](guide.md#optional-swiss-prot-annotation) with the original Swiss-Prot release and genetic code. For DIAMOND, replace `--mode native` with `--mode annotate` (the standalone default).
+
+The offline command requires [Swiss-Prot cached in `db`](#adding-swiss-prot-annotation).
 
 ```bash
 mintx swissprot annotate --query reranked.fa.gz --mode native \
@@ -108,7 +130,10 @@ A valid cached named lineage is reused without a network check. To evaluate a ne
 
 If a named lineage is missing, MinTx uses its built-in HTTPS client to fetch [file_versions.tsv](https://busco-data.ezlab.org/v5/data/file_versions.tsv) and the corresponding `lineages/NAME.DATE.tar.gz` under the same base URL. It verifies the published MD5, name and date. `--no-auto-download-db` prevents both requests. Marker evaluation requires no BUSCO, HMMER or DIAMOND executable.
 
-To resume an interrupted HTTPS transfer, rerun the command with the same cache and lineage. MinTx checks the version table again. It can reuse a saved prefix when the archive URL, date and MD5 still match and the server supplied the total size. Keep the hidden `.part` file and its `.part.resume` checkpoint together. MinTx verifies the saved bytes before continuing and checks the complete archive before installing the index. A partial archive cannot serve as an offline index.
+After an interrupted transfer, rerun online with the same lineage and cache. Keep the hidden `.part` file and its `.part.resume` checkpoint if present. MinTx fetches the current version table again. Even a complete `.part` cannot serve as an offline index.
+
+* If the whole `.part` is within the download size limit and matches the current MD5, MinTx skips the archive request even if the checkpoint is stale or missing. It still validates the archive, lineage name and date.
+* Otherwise MinTx can reuse only a verified prefix. The checkpoint must match the lineage, dated URL and MD5 and include the server's total size. MinTx verifies the SHA-256 of the saved prefix and checkpoint fields. MinTx discards any unchecked tail and starts over if no prefix qualifies. If the server refuses to resume or the resumed archive fails its MD5 check, MinTx can restart once.
 
 A directory contains `dataset.cfg`, `scores_cutoff`, `ancestral`, optional `ancestral_variants` and `hmms/*.hmm`. The `lengths_cutoff` table is optional for `_odb12` and required for `_odb12.2`. MinTx validates it whenever present. An archive may contain these files directly or beneath one root. MinTx streams selected entries without extracting paths and rejects links and unsafe names. It checks the marker inventory, model lengths, amino acid order, cutoff formats and profile identities. The HMM filename supplies the marker ID, since the internal NAME may omit the taxon suffix.
 
@@ -126,26 +151,79 @@ Before reading a cached index, MinTx compares the remaining `--max-memory` budge
 
 ## How MinTx estimates a hit
 
-1. Index six-residue words from ancestral proteins, available variants and profile consensus. Exclude low-diversity words and ignore very frequent postings. Vote for marker and diagonal using at most one vote per marker per query position.
+1. Consider stop-delimited peptides with at least 20 residues and five distinct known amino acids. Match exact six-residue words from ancestral proteins, variants and profile consensus. Ignore words with fewer than three distinct residues or over 32 indexed occurrences. Each query position votes at most once per marker for an offset (query position minus projected profile position).
 2. Shortlist up to six markers per stop-delimited peptide. Candidates with at least three votes within 32 residues rank first and undergo banded affine-gap Smith–Waterman alignment. Match emissions come from the profile's negative log probabilities and background amino acid frequencies. MinTx scores alignments in eighths of a log2 unit and reports the score divided by eight.
-3. The index maps ancestral positions linearly to profile columns. Extensions and insertions can split the votes or shift the true alignment outside the voted band. V3 screens failed or incomplete alignments for a wider search. Split votes (at least two spanning 6–64 residues) can qualify a marker for a remaining shortlist slot if the peptide is long enough for a complete hit.
+3. Three to nine clustered votes give a band of ±36 residues. With ten or more, the half-width is a quarter of the profile length, bounded by 64 and 384 residues. Projecting ancestral positions linearly onto profile columns can misplace the band. V4 can retry failed, partial or insertion-supported alignments in a wider band.
+
+    Remaining shortlist slots go first to split votes (at least two spanning 6–64 residues), then to single votes supported by both flanking words on profiles over 64 columns. Both routes require enough residues for a complete hit and use only the wider search. For a single vote, MinTx can adjust the position by up to 32 columns. The word and both flanks must be unambiguous. Each flank must score positively. The word and the combined flanks must each average at least one bit per residue.
+
 4. MinTx probes up to eight evenly spaced 12-residue profile segments. Two ordered, nonoverlapping matches must each start with a positive emission and average at least one bit per residue. At least one must fall outside any previously searched band. The probes contribute no score or coverage. The retry spans at most one profile length on either side of the vote, capped at ±384 residues and restricted to diagonals that allow enough paired residues. MinTx skips widening if the original band covers that range. A retry must yield a single complete ORF alignment that outscores any prior hit and clears the [fragment floor](#fragment-calibration).
-5. Keep the strongest candidate per peptide. A partial hit on a long enough transcript can trigger a single banded codon alignment on the same strand. The path can pay for up to two one-base frame changes. Gap positions, ambiguous residues and stop codons do not contribute to aligned length. Separate fragments are never pooled.
-6. Require at least 20 paired residues, a score of 28 and 18% of the profile's maximum emission sum. Complete calls require at least 36% of that sum and sufficient length. For odb12 without a length table, use 80% of the HMM length rounded up for both aligned pairs and the DNA length check before codon rescue (three bases per residue). For legacy four-column odb12 tables, use the mean minus twice the standard deviation. The custom MinTx estimate for three-column odb12.2 tables uses the central length minus three times the reported spread. For either table, floor the result at 60% of the central length and round up. Use this minimum for the rescue length check and cap required aligned pairs at 80% of the model length rounded up.
+5. Two other ORF retries require every profile column paired, at least 50% normalized score and the fragment floor.
+    * On profiles of at most 64 columns, at least three clustered votes with no accepted hit allow a retry at ±384 residues.
+    * For longer profiles, if no shortlisted hit wins, MinTx can try one consensus word with a favorable substitution and support on both sides. This alternative must have a unique placement and no exact index entry. It must average at least two bits per residue, including at least one bit at the substitution. The marker must lack exact votes. Each of seven overlapping quarter-length windows of the profile must contribute at least half a bit per column in one unambiguous ORF.
+6. Keep the highest-scoring hit per ORF and check for a long insertion. For each marker on each strand, prefer complete hits, then higher scores. Below 93% coverage, the default scan can retry once on that strand if the transcript has at least three bases per residue of the uncapped length minimum. This **codon rescue** aligns overlapping codons in a band and allows up to two one-base frame changes at 12 bits each. It must improve the score and preserve any complete call. Separate fragments are never pooled.
 7. After codon rescue and deduplication across strands, keep at most one hit per marker per transcript, preferring complete hits. Discard surviving fragments below the floor. A weak partial match from the original band can still seed a complete rescue.
-8. Within each set, prefer complete evidence and retain hits scoring at least 80% of the best in that class. Removing a stronger hit can expose a weaker one in a subset. The fragment floor applies equally to both sets.
+
+**Score and coverage.** Divide the penalized score by the sum of the best emissions across **all** profile columns to get the **normalized score**. Use the same units for both. Ordinary gaps cost 7 bits to open and ⅞ bit per additional residue. Gaps, ambiguous residues and stops add no pairs. Ordinary hits need at least 20 paired residues, 28 bits and 18% normalized score. Complete hits normally need sufficient pairs and 36% normalized score. They must also meet the fragment floor unless the normalized score reaches 50% or coverage reaches 93%.
+
+**Length.** For four-column `odb12` tables, subtract two standard deviations from the mean. For three-column `odb12.2` tables, subtract three times the spread from the median. Use at least 60% of the mean or median and round up. Cap the required pair count at 80% of profile length rounded up. Without an `odb12` length table, use this cap for both the pair count and the codon rescue length check.
+
+**Insertions.** A partial alignment meeting the floor with ≥75% coverage and ≥30% normalized score can qualify as complete by span. The unambiguous ORF must be at least as long as both the profile and the uncapped length minimum. Leaving room for both unaligned ends must reproduce the score and pair count. Pairs plus insertions must span ≥93% of the profile and meet the length test. Adding back ⅞ bit per inserted residue must bring the normalized score to at least 36%. Reports and copy comparisons keep the penalized score and actual pairs.
+
+MinTx can retry the winning ORF hit with one long insertion if the hit lacks pairs or fails only the floor. This requires ≥50% coverage and room for 30 extra residues beyond the required pairs. The insertion costs 28 bits to open and ⅛ bit per additional residue. The new path must improve the score, meet the floor and be complete with ≥93% coverage and ≥20 pairs on each side of the insertion.
+
+### Which copies count
+
+MinTx compares hits per marker independently in each set. Complete hits take priority. Let `s` be the reported score and `best` the highest score in the same class and set.
+
+* For complete hits, set `b` to the smaller of 28 bits and the fragment floor. Keep hits with `s − b ≥ 0.8 × (best − b)`.
+* With fragments alone, keep hits with `s ≥ 0.8 × best`.
+
+Removing a stronger transcript can expose weaker copies in a subset. The fragment floor applies equally to both sets.
 
 ### Fragment calibration
 
-V2 introduced the profile-specific fragment floor. Relative to v1 it could change weak fragments to missing while preserving complete evidence and representative choices. V3 keeps the v2 score, length and copy thresholds.
+V2 introduced the profile-specific fragment floor. Relative to v1 it could change weak fragments to missing while preserving complete evidence and representative choices. V3 kept the v2 score, length and copy thresholds. V4 also uses the floor to check marginal complete hits.
 
 For a marker with published `scores_cutoff` value `c`, a fragment must score **at least 1.10 × c** in native log2 units. The integer threshold is `ceil(44 × c / 5)` eighths. For example, a cutoff of 95 admits a score of 104.500 and excludes 104.375. Each profile must have one positive, finite cutoff whose scaled threshold fits a positive signed 32-bit integer.
 
 The factor is an empirical approximation. It assumes that a profile's published cutoff helps distinguish weak local matches from real fragments. Native alignment scores and HMMER bit scores use different models and are not interchangeable. Four public Arabidopsis transcriptomes informed the factor. It may exclude genuine short fragments, and its accuracy on other lineages is uncertain.
 
+**Weak fragment fallback.** If no hit survives on either strand after rescue and filtering, MinTx can retain one rejected initial alignment as a fragment. This fallback cannot seed rescue. The unambiguous ORF must be too short for the required pairs and have at least ten clustered votes. The path needs ≥20 pairs, ≥1 bit per pair on average and ≥56 bits above the floor. It may miss the 18% threshold by at most 56 bits. Each ORF third must contribute ≥28 bits after subtracting the best flanking scores in the same band.
+
+Across both strands, a tie for best fallback score between markers yields no hit. For the same marker, a tie favors more pairs. In [six development runs](evidence/completeness_v4_fragments.md) before the tie fix, four M calls changed to F, each on the transcript BUSCO identified. Missed fragments fell from 17 to 13. Four extra F calls remained. This test covered two lineages with no held-out data.
+
 Sparse seeds, divergence, short domains, stops, large indels and repetitive sequence can still hide matches. The [development diagnosis](evidence/completeness_diagnosis.md) traces two bacterial misses. The initial band was already wider than the 27-column profile for `9805455at2`. For `9809052at2`, neither of two separated matches supplied enough aligned pairs on one path. Homologous domains or close paralogs may yield extra hits. Assess changes with the same lineage release, translation table and estimator version.
 
 ## Completeness across full assemblies
+
+On [19 full MinTx assemblies from 16 species](evidence/completeness_v4_pairs.tsv), **v4 reduced C disagreements with BUSCO from 99 to 65 and D disagreements from 60 to 43**. The comparison used the same FASTAs and official BUSCO 6.0.0 transcriptome calls for v3 and v4. Disagreements count misses plus extras across 2,339 run–marker pairs. Mean absolute error (MAE) in C% fell from **1.87 to 1.24 percentage points**, weighting each assembly equally.
+
+![Complete markers per full assembly, MinTx v4 versus official BUSCO by lineage](assets/completeness_v4.svg)
+
+Four bacterial runs accounted for most of the MAE improvement. The absolute C% gap widened on five runs as misses and extras offset each other less. The **MinTx D total** rose from 912 to 921, moving farther from BUSCO's 914. Supporting transcript IDs differed on 326 of 896 shared D calls.
+
+Six runs guided development. Earlier results were known for the ten reserved runs. The v3 and BUSCO outcomes for three additional animal assemblies were known when scoring rules were fixed. V4 calls for those three were evaluated afterward. These comparisons cannot establish accuracy on independent data. The [v4 validation](evidence/completeness_v4_validation.md) also covers related inputs, including two with more C disagreements in v4 (rice SRR34539098 baseline and DRR186133 full).
+
+### Compare a representative set with BUSCO
+
+Use the reports from the [first standalone scan](#run-an-estimate). Run BUSCO 6 in transcriptome mode on `representatives.fa.gz` with the same lineage release and genetic code. From the repository root, supply its `full_table.tsv` and that same FASTA.
+
+```sh
+python3 -B bench/compare_completeness.py --summary summary.tsv --markers markers.tsv.gz \
+  --busco full_table.tsv --set representatives --fasta representatives.fa.gz \
+  --support-ties --per-marker
+```
+
+For the default full set, use `--set full --fasta transcripts.fa.gz` and the BUSCO table for that FASTA. `--fasta` checks the selected transcript count and both tools' hit IDs, including fragments.
+
+`--support-ties` counts extra complete IDs matching a shared ID's reported MinTx score and coverage at any rank on the same marker. It also flags shared complete calls with no common ID and MinTx-only D calls where every extra ID ties (at least one required). Matching IDs or scores cannot verify sequence identity.
+
+`--per-marker` prints one TSV row per marker. Omit it for totals. For C disagreements add `complete_missed` and `complete_extra`. For D add `duplicate_missed` and `duplicate_extra`.
+
+### Historical v3 comparison
+
+The v3 reports used `mintx-completeness-v3-estimate`.
 
 The [v3 pairs](evidence/completeness_v3_pairs.tsv) cover 16 full MinTx transcript assemblies from 14 species. [Phase 1](phase1_completeness.md) contributed 12 runs (8 eukaryotic species and 4 bacteria, 5 million read pairs each, assembler 0.3.11). Four existing [hold runs](selection_recovery.md#four-hold-runs) used assembler 0.7.0 (3 Arabidopsis, 1 Drosophila).
 
@@ -186,6 +264,8 @@ python3 -B bench/plot_completeness.py --input docs/evidence/completeness_v3_pair
 ```
 
 ## The v2 marker estimator and BUSCO on DRR186133
+
+These historical counts and timings apply to the cited v2 builds.
 
 MinTx `98cca69e` assembled 100,000,000 reads from Arabidopsis run DRR186133 (50 million pairs, 2 × 150 bp). The table compares the v2 marker estimator in MinTx 0.4.4 (v3 assembler, commit `93f0630b`) with official BUSCO 6.0.0 in transcriptome mode. Both used `embryophyta_odb12.2` dated 2026-05-13 and translation table 1. Exact agreement counts identical S/D/F/M calls by marker ID across all 1,658 markers.
 
@@ -233,6 +313,7 @@ Wall time was 16 min 38.05 s, excluding 4.10 s for index preparation. GNU `time 
 | Area | Files |
 | --- | --- |
 | Assembly options and run translation tables | `src/assembler.rs`, `src/main.rs`, `src/accession.rs` |
+| Download recovery | `src/http/download.rs` |
 | Lineage cache, reports and map replay | `src/db.rs`, `src/completeness.rs`, `src/completeness_replay.rs` |
 | Sequence normalization for replay | `crates/mintx-io/src/lib.rs` |
 | Profile import and index format | `crates/mintx-v3/src/completeness_profile.rs`, `crates/mintx-v3/src/completeness_index.rs` |
@@ -240,4 +321,5 @@ Wall time was 16 min 38.05 s, excluding 4.10 s for index preparation. GNU `time 
 | Short and hybrid assembly and representative choices | `crates/mintx-v3/src/lib.rs`, `crates/mintx-v3/src/representatives.rs` |
 | Long-only consensus | `crates/mintx-v3/src/long.rs`, `crates/mintx-v3/src/long/denovo.rs` |
 | Integration tests | `tests/cli_completeness.rs`, `tests/cli_reads.rs` |
+| BUSCO comparison and plots | `bench/compare_completeness.py`, `bench/plot_completeness.py` |
 | Documentation | `docs/completeness.md`, `docs/read_inputs.md`, `docs/guide.md`, `docs/v3.md` |
