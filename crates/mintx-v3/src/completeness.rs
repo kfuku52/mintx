@@ -10,7 +10,7 @@ mod scan;
 use crate::representatives::Choice;
 use crate::{genetic_code::GeneticCode, parallel, MemoryLimit};
 use anyhow::{ensure, Result};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -301,6 +301,29 @@ pub fn check_index_size(memory: MemoryLimit, bytes: u64) -> Result<()> {
     index::check_budget(memory.available()?, bytes)
 }
 
+// With the group removed, only the two highest remaining complete hits
+// can affect whether adding back the old or proposed hit reports a D.
+fn creates_duplicate(
+    marker: &Marker,
+    others: &BTreeMap<(i32, usize), &Hit>,
+    old: &Hit,
+    new: Option<&Hit>,
+) -> bool {
+    let mut top = others.values().rev().copied();
+    let Some(best) = top.next() else {
+        return false;
+    };
+    let second = top.next();
+    let duplicated = |hit: Option<&Hit>| match hit {
+        Some(h) if h.score > best.score => best.competitive(h.score, marker),
+        _ => second
+            .into_iter()
+            .chain(hit)
+            .any(|h| h.competitive(best.score, marker)),
+    };
+    !duplicated(Some(old)) && duplicated(new)
+}
+
 impl Evidence<'_> {
     /// Keep the original groups. Visit their anchors in catalog order, updating
     /// support immediately so two groups cannot both abandon the last copy.
@@ -317,7 +340,8 @@ impl Evidence<'_> {
             "catalog and representative map differ"
         );
         let mut best = vec![0; self.index.marker_count()];
-        let mut copies = vec![0usize; best.len()];
+        // Keep tied scores distinct by group, including currently filtered copies.
+        let mut copies = vec![BTreeMap::new(); best.len()];
         let mut candidates = Vec::new();
         let mut winners: Vec<_> = (0..ids.len()).collect();
         for (i, id) in ids.iter().enumerate() {
@@ -336,7 +360,7 @@ impl Evidence<'_> {
                 complete = true;
                 best[h.marker] = best[h.marker].max(h.score);
                 if anchor == i {
-                    copies[h.marker] += 1;
+                    copies[h.marker].insert((h.score, anchor), h);
                 }
             }
             if complete && anchor != i {
@@ -350,36 +374,45 @@ impl Evidence<'_> {
         for group in candidates.chunk_by(|a, b| a.0 == b.0) {
             let anchor = group[0].0;
             for h in hits(anchor) {
-                copies[h.marker] -= 1;
+                copies[h.marker].remove(&(h.score, anchor));
             }
             let mut gain = 0;
             for &(_, i) in group {
                 // No new duplicate support. Don't swap a unique, credible
                 // complete hit for a weak one, even on a multi-marker path.
-                if hits(i)
-                    .any(|h| copies[h.marker] > 0 && !hits(anchor).any(|a| a.marker == h.marker))
-                    || hits(anchor).any(|a| {
-                        copies[a.marker] == 0
-                            && !hits(i)
-                                .any(|h| h.marker == a.marker && (!credible(a) || credible(h)))
-                    })
-                {
+                if hits(i).any(|h| {
+                    !copies[h.marker].is_empty() && !hits(anchor).any(|a| a.marker == h.marker)
+                }) || hits(anchor).any(|a| {
+                    copies[a.marker].is_empty()
+                        && !hits(i).any(|h| h.marker == a.marker && (!credible(a) || credible(h)))
+                }) {
                     continue;
                 }
                 let added = hits(i)
                     .filter(|h| {
-                        copies[h.marker] == 0
+                        copies[h.marker].is_empty()
                             && credible(h)
                             && !hits(anchor).any(|a| a.marker == h.marker)
                     })
                     .count();
-                if added > gain {
+                // The raw-copy check above already excludes duplicates on
+                // incoming-only markers. A lost or replaced hit can unmask one.
+                if added > gain
+                    && !hits(anchor).any(|a| {
+                        creates_duplicate(
+                            &self.index.markers[a.marker],
+                            &copies[a.marker],
+                            a,
+                            hits(i).find(|h| h.marker == a.marker),
+                        )
+                    })
+                {
                     winners[anchor] = i;
                     gain = added;
                 }
             }
             for h in hits(winners[anchor]) {
-                copies[h.marker] += 1;
+                copies[h.marker].insert((h.score, anchor), h);
             }
         }
         for (i, (id, choice)) in ids.iter().zip(choices).enumerate() {

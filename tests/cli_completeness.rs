@@ -189,16 +189,20 @@ fn six_frames_distinct_copies_and_independent_subset() {
     }
 }
 
+fn weak_a() -> String {
+    let mut variant = A.as_bytes().to_vec();
+    for i in [6, 12, 29] {
+        variant[i] = b'G';
+    }
+    dna(std::str::from_utf8(&variant).unwrap())
+}
+
 #[test]
 fn copy_competition_uses_the_marker_floor_and_the_selected_set() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let src = lineage(dir, true);
-    let mut variant = A.as_bytes().to_vec();
-    for i in [6, 12, 29] {
-        variant[i] = b'G';
-    }
-    let variant = dna(std::str::from_utf8(&variant).unwrap());
+    let variant = weak_a();
     let subset = format!(">b\n{variant}\n>a\n{variant}\n");
     fs::write(dir.join("subset"), &subset).unwrap();
     fs::write(dir.join("full"), format!(">best\n{}\n{subset}", dna(A))).unwrap();
@@ -1574,6 +1578,118 @@ fn replay_protects_last_copies_and_requires_new_credible_complete_support() {
             "SSMM"
         );
     }
+}
+
+fn check_competition(records: &[(&str, &str, &str)], winners: &[&str], statuses: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    score_cutoffs(&lineage(dir, true), ["90"; 4]);
+    let mut fasta = String::new();
+    let mut map = format!("{}\n", mintx_v3::representatives::MAP_HEADER);
+    for &(id, anchor, seq) in records {
+        fasta.push_str(&format!(">{id}\n{seq}\n"));
+        map.push_str(&format!("{id}\t{anchor}\t{}\t0\n", seq.len()));
+    }
+    gzip(&dir.join("full.fa.gz"), &fasta);
+    gzip(&dir.join("groups.gz"), &map);
+    run(dir, REPLAY, true);
+    let calls = read(dir, "replay-markers.gz");
+    let selected = read(dir, "reranked.fa.gz");
+    assert_eq!(
+        selected
+            .lines()
+            .filter_map(|l| l.strip_prefix('>'))
+            .collect::<Vec<_>>(),
+        winners,
+        "{calls}"
+    );
+    assert_eq!(
+        calls
+            .lines()
+            .skip(1)
+            .map(|l| l.split('\t').nth(5).unwrap())
+            .collect::<String>(),
+        statuses,
+        "{calls}"
+    );
+}
+
+#[test]
+fn replay_rejects_unmasking_or_replacing_a_filtered_copy() {
+    let (a, weak, b) = (dna(A), weak_a(), dna(B));
+    // Dropping the best A would expose two tied weak copies.
+    check_competition(
+        &[
+            ("best", "best", &a),
+            ("b", "best", &b),
+            ("lo1", "lo1", &weak),
+            ("lo2", "lo2", &weak),
+        ],
+        &["best", "lo1", "lo2"],
+        "SMMM",
+    );
+    // Replacing either partner can create a tie without adding a raw copy.
+    for (anchor, replacement) in [("best", &weak), ("lo", &a)] {
+        check_competition(
+            &[
+                ("best", "best", &a),
+                ("lo", "lo", &weak),
+                ("ab", anchor, &format!("{replacement}TAA{b}")),
+            ],
+            &["best", "lo"],
+            "SMMM",
+        );
+    }
+}
+
+#[test]
+fn replay_allows_later_safe_equal_or_smaller_gains() {
+    let (a, weak) = (dna(A), weak_a());
+    let safe = format!("{a}TAA{}", dna(C));
+    for unsafe_gain in [dna(B), format!("{}TAA{}", dna(B), dna(D))] {
+        check_competition(
+            &[
+                ("best", "best", &a),
+                ("unsafe", "best", &unsafe_gain),
+                ("lo1", "lo1", &weak),
+                ("lo2", "lo2", &weak),
+                ("safe", "best", &safe),
+            ],
+            &["lo1", "lo2", "safe"],
+            "SMSM",
+        );
+    }
+}
+
+#[test]
+fn replay_updates_copy_competition_after_each_switch() {
+    let (a, weak) = (dna(A), weak_a());
+    // Gaining B turns A from D into S. Gaining C must not turn it back into D.
+    check_competition(
+        &[
+            ("first", "first", &a),
+            ("b", "first", &dna(B)),
+            ("second", "second", &a),
+            ("c", "second", &dna(C)),
+            ("lo1", "lo1", &weak),
+            ("lo2", "lo2", &weak),
+        ],
+        &["b", "second", "lo1", "lo2"],
+        "SSMM",
+    );
+    // The same transition can happen with no change in raw A counts.
+    // The new best masks the other weak A, but a near-full A would compete.
+    let near = dna(&A[..A.len() - 1]);
+    check_competition(
+        &[
+            ("lo1", "lo1", &weak),
+            ("ab", "lo1", &format!("{a}TAA{}", dna(B))),
+            ("lo2", "lo2", &weak),
+            ("ac", "lo2", &format!("{near}TAA{}", dna(C))),
+        ],
+        &["ab", "lo2"],
+        "SSMM",
+    );
 }
 
 #[test]
