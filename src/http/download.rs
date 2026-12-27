@@ -86,7 +86,8 @@ struct Partial {
 }
 
 impl Partial {
-    fn open(path: &Path, spec: &Download) -> Result<Self> {
+    // The flag is set only when the entire file matched the current MD5.
+    fn open(path: &Path, spec: &Download) -> Result<(Self, bool)> {
         let marker = path.with_extension("part.resume");
         let saved = regular_size(&marker)?;
         let length = regular_size(path)?;
@@ -113,22 +114,66 @@ impl Partial {
         if spec.size == Some(len) || (saved.is_none() && spec.size.is_some_and(|size| len < size)) {
             // Legacy reads have no checkpoint. A complete read may also have
             // reached disk just before a crash. Always verify its MD5 below.
-            partial.hash_prefix(len)?;
+            partial.hash_prefix(len, None)?;
             partial.prefix.total = spec.size;
-        } else if !partial.restore(saved, len, spec)? {
-            partial.reset()?;
+            return Ok((partial, false));
         }
-        Ok(partial)
+        let restored = match (spec.size, spec.md5, len) {
+            (None, Some(expected), 1..=MAX_DATABASE_BYTES) => {
+                let mut md5 = md5::Context::new();
+                let restored = partial.restore(saved, len, spec, Some(&mut md5))?;
+                // The last write can reach disk before the checkpoint. Continue
+                // both hashes from its offset, retaining the prefix for a miss.
+                let resume = partial.prefix.clone();
+                partial.hash_prefix(len, Some(&mut md5))?;
+                partial.check_complete(path, None)?;
+                if format!("{:x}", md5.finalize()).eq_ignore_ascii_case(expected) {
+                    return Ok((partial, true));
+                }
+                partial.prefix = resume;
+                restored
+            }
+            _ => partial.restore(saved, len, spec, None)?,
+        };
+        if !restored {
+            partial.reset()?;
+        } else if len != partial.prefix.offset {
+            partial.file.set_len(partial.prefix.offset)?;
+        }
+        Ok((partial, false))
     }
 
-    fn hash_prefix(&mut self, len: u64) -> Result<()> {
-        let n = io::copy(&mut (&self.file).take(len), &mut self.prefix.hash)?;
-        ensure!(n == len, "partial shortened while checking prefix");
+    fn hash_prefix(&mut self, len: u64, md5: Option<&mut md5::Context>) -> Result<()> {
+        let mut bytes = (&self.file).take(len - self.prefix.offset);
+        if let Some(md5) = md5 {
+            let mut buffer = [0; 32 << 10];
+            loop {
+                let n = match bytes.read(&mut buffer) {
+                    Ok(0) => break,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    result => result?,
+                };
+                self.prefix.hash.update(&buffer[..n]);
+                md5.consume(&buffer[..n]);
+            }
+        } else {
+            io::copy(&mut bytes, &mut self.prefix.hash)?;
+        }
+        ensure!(
+            bytes.limit() == 0,
+            "partial shortened while checking prefix"
+        );
         self.prefix.offset = len;
         Ok(())
     }
 
-    fn restore(&mut self, saved: Option<u64>, len: u64, spec: &Download) -> Result<bool> {
+    fn restore(
+        &mut self,
+        saved: Option<u64>,
+        len: u64,
+        spec: &Download,
+        md5: Option<&mut md5::Context>,
+    ) -> Result<bool> {
         if !matches!(saved, Some(33..=8192)) || len == 0 {
             return Ok(false);
         }
@@ -152,17 +197,13 @@ impl Partial {
         {
             return Ok(false);
         }
-        self.hash_prefix(offset)?;
+        self.hash_prefix(offset, md5)?;
         if self.prefix.hash.clone().chain_update(fields).finalize()[..] != *checksum {
             return Ok(false);
         }
         self.prefix.source = source;
         self.prefix.tag = tag;
         self.prefix.total = Some(total);
-        // Process exit between writing data and committing its checkpoint.
-        if len != offset {
-            self.file.set_len(offset)?;
-        }
         Ok(true)
     }
 
@@ -206,6 +247,14 @@ impl Partial {
             );
         }
         Ok(())
+    }
+
+    fn finish(self, path: &Path, expected: Option<u64>) -> Result<String> {
+        self.file.sync_all()?;
+        // The directory entry can change while hashing or syncing the open file.
+        self.check_complete(path, expected)?;
+        self.forget()?;
+        Ok(format!("{:x}", self.prefix.hash.finalize()))
     }
 
     fn forget(&self) -> Result<()> {
@@ -375,7 +424,10 @@ impl Download<'_> {
     ) -> Result<String> {
         let deadline = Instant::now() + FILE_TIMEOUT;
         ensure!(!self.urls.is_empty(), "no HTTPS download location");
-        let mut part = Partial::open(path, self)?;
+        let (mut part, verified) = Partial::open(path, self)?;
+        if verified {
+            return part.finish(path, self.size);
+        }
         let mut buffer = Vec::with_capacity(BUFFER);
         let mut high_water = part.prefix.offset;
         let mut window = WINDOW;
@@ -436,11 +488,7 @@ impl Download<'_> {
                         None => true,
                     };
                     if valid {
-                        part.file.sync_all()?;
-                        // The directory entry can change while hashing or syncing the open file.
-                        part.check_complete(path, self.size)?;
-                        part.forget()?;
-                        return Ok(format!("{:x}", part.prefix.hash.finalize()));
+                        return part.finish(path, self.size);
                     }
                     part.reset()?;
                     ensure!(
@@ -541,7 +589,7 @@ mod tests {
         let disconnect = |kind: io::ErrorKind| Err(ureq::Error::Io(kind.into()).into());
         for before_headers in [true, false] {
             fs::write(&path, b"abc")?;
-            Partial::open(&path, &spec)?.save()?;
+            Partial::open(&path, &spec)?.0.save()?;
             let mut calls = 0;
             let mut delays = Vec::new();
             spec.fetch_with(
@@ -608,7 +656,7 @@ mod tests {
             ..reads(6)
         };
         fs::write(&path, b"abc")?;
-        Partial::open(&path, &spec)?.save()?;
+        Partial::open(&path, &spec)?.0.save()?;
         let mut calls = 0;
         let mut delays = Vec::new();
         spec.fetch_with(
@@ -933,6 +981,88 @@ mod tests {
             |_| {},
         )?;
         assert_eq!(fs::read(path)?, b"abcdef");
+        Ok(())
+    }
+
+    fn save_database_prefix(path: &Path, spec: &Download, bytes: &[u8], total: u64) -> Result<()> {
+        let (mut part, verified) = Partial::open(path, spec)?;
+        assert!(!verified);
+        part.file.write_all(bytes)?;
+        part.prefix.hash.update(bytes);
+        part.prefix.offset = bytes.len() as u64;
+        part.prefix.total = Some(total);
+        part.prefix.source = source_key(&spec.urls[0]);
+        part.save()
+    }
+
+    #[test]
+    fn complete_database_left_by_a_crash_needs_only_the_current_md5() -> Result<()> {
+        let bytes: Vec<_> = (0..=u8::MAX).cycle().take(BUFFER + 17).collect();
+        let len = bytes.len() as u64;
+        let md5 = format!("{:x}", md5::compute(&bytes)).to_ascii_uppercase();
+        let sha = format!("{:x}", Sha256::digest(&bytes));
+        let spec = Download {
+            name: "db",
+            urls: &["source".into()],
+            size: None,
+            md5: Some(&md5),
+        };
+        for saved in [
+            None,
+            Some((&bytes[..BUFFER / 2 + 7], len)),
+            Some((b"old", len)),
+            Some((bytes.as_slice(), len + 1)), // An intact checkpoint can have a stale total.
+        ] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("db.part");
+            if let Some((prefix, total)) = saved {
+                save_database_prefix(&path, &spec, prefix, total)?;
+            }
+            fs::write(&path, &bytes)?;
+            let hash = spec.fetch_with(
+                &path,
+                |_, _, _| panic!("refetched complete bytes"),
+                |_| panic!("unexpected retry"),
+            )?;
+            assert_eq!(hash, sha);
+            assert_eq!(fs::read(&path)?, bytes);
+            assert!(!path.with_extension("part.resume").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_database_reuses_only_a_verified_prefix() -> Result<()> {
+        let spec = Download {
+            name: "db",
+            urls: &["source".into()],
+            size: None,
+            md5: Some("e80b5017098950fc58aad83c8c14978e"),
+        };
+        for (saved, start) in [(None, None), (Some(b"abc"), Some(3)), (Some(b"old"), None)] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("db.part");
+            if let Some(prefix) = saved {
+                save_database_prefix(&path, &spec, prefix, 6)?;
+            }
+            fs::write(&path, b"abcBAD")?;
+            let mut calls = 0;
+            let hash = spec.fetch_with(
+                &path,
+                |_, range, _| {
+                    calls += 1;
+                    assert_eq!(range.map(|r| r.start), start);
+                    let offset = start.unwrap_or(0) as usize;
+                    assert_eq!(fs::read(&path)?, &b"abcdef"[..offset]);
+                    reply(range, &b"abcdef"[offset..])
+                },
+                |_| panic!("unexpected retry"),
+            )?;
+            assert_eq!(calls, 1);
+            assert_eq!(hash, format!("{:x}", Sha256::digest(b"abcdef")));
+            assert_eq!(fs::read(&path)?, b"abcdef");
+            assert!(!path.with_extension("part.resume").exists());
+        }
         Ok(())
     }
 
