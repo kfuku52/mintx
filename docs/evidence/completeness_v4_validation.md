@@ -61,6 +61,21 @@ Four disjoint categories cover 3,312 observations called complete anywhere. The 
 
 V4 lost 12 BUSCO matches and gained four. It added one extra and removed 34. Of those 34, 18 had a 90% reciprocal alignment but none passed the domain cutoff. No shuffled control passed. This check differs from BUSCO, can miss interrupted coding sequences and cannot establish ground truth.
 
+## Follow-up on externally assembled animal FASTAs
+
+The 19 primary assemblies already include the three historical MinTx 0.3.11 FASTAs. For each species, rnaSPAdes 4.3.0, TransLiG 1.3 and RNA-Bloom 2.0.1 assembled the [same five million read pairs](animal_assemblies.tsv). After the native scoring rules were fixed, official BUSCO 6.0.0 scored the nine additional FASTAs on SHIROKANE (job `137451068`, offline transcriptome mode, genetic code 1, `eukaryota_odb12.2` dated 2026-05-13).
+
+The [animal results](completeness_v4_animals.tsv) compare MinTx estimators v3 (`3d632e72`) → v4 (`40d6c50e`). Mean absolute error (MAE) in C gives each FASTA equal weight. The [reuse benchmark](completeness_v4_reuse.md) reports timings separately.
+
+| FASTAs | Observations | C disagreements | D disagreements | Exact S/D/F/M matches | C MAE (pp) |
+|---|---:|---:|---:|---:|---:|
+| 9 additional | 1,125 | 19 → 14 | 13 → 11 | 1,054 → 1,061 | 0.80 → 0.36 |
+| All 12 | 1,500 | 25 → 18 | 20 → 17 | 1,406 → 1,415 | 0.87 → 0.40 |
+
+Across all 12, **the D total moved farther from BUSCO’s 324 (328 → 329)** despite fewer D disagreements.
+
+V4 matched BUSCO on all [nine changed calls](completeness_v4_animal_changes.tsv). Six involved just two markers. On DRR351377, `4940884at2759` went from S to M in the MinTx, rnaSPAdes and RNA-Bloom assemblies. On SRR32903297, `4986044at2759` went from F to D in MinTx and RNA-Bloom, and from F to S in rnaSPAdes. Reads, runs and marker IDs recur. Agreement with BUSCO on these correlated inputs cannot establish a general biological gain or rank assemblers.
+
 ## Recompute one row
 
 Raw FASTAs and BUSCO tables are outside Git. Match `fa`, `archive` and `table` to the row’s FASTA, lineage and BUSCO table hashes. Set `code` from the row and `cache` to a local directory. From the repository root, score the fixed FASTA alone. Set `mintx` to each binary in turn with distinct `out` prefixes.
