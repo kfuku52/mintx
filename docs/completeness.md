@@ -33,6 +33,17 @@ Only standalone `mintx completeness` accepts this flag. It skips overlapping-cod
 
 Interrupted coding sequences can lose support, and marker-aware replay can change winners. A difference alone cannot confirm a frameshift or establish which call is correct.
 
+Run the [codon rescue audit](evidence/completeness_v4_codon.md) from the repository root to compare both scans of the full catalog.
+
+```sh
+python3 -B bench/audit_codon_rescue.py \
+  --summary summary.tsv --markers markers.tsv.gz \
+  --orf-summary orf.summary.tsv --orf-markers orf.markers.tsv.gz \
+  --fasta transcripts.fa.gz
+```
+
+Add `--per-marker` for details. For `--set representatives`, keep the subset fixed across both scans and use `--fasta representatives.fa.gz`. Optionally add `--busco full_table.tsv` from a BUSCO 6 transcriptome run on the same FASTA and lineage release.
+
 If a BUSCO download times out, replace the lineage name after `--lineage` with the path to a verified local `.tar.gz` archive or lineage directory. This works offline with an empty cache for both `assemble` and `completeness`. The [timed accession example](../README.md#sra-accession-workflow) used the archive below.
 
 ```bash
@@ -64,6 +75,10 @@ After checking for output conflicts, `assemble` checks `--lineage` metadata befo
 Short and hybrid assemblies can report both sets. Hybrid estimates cover `-o` only, excluding the separate `--long-resolved` and `--long-combined` catalogs. Long-only assembly estimates the final consensus after any polishing and has no graph representatives. An empty catalog cannot be assessed.
 
 For public runs the [ENA nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) applies even with ORF passes disabled. Supply `--genetic-code ID` to override it or resolve conflicting run codes. Marker scoring does not require an ORF start.
+
+**Shorter trial.** Run the [DRR016127 all-in-one command](../README.md#sra-accession-workflow) in its own empty directory. Add only `--max-reads 2000000`, keeping `--lineage embryophyta_odb12.2`, `-t 4` and native Swiss-Prot. MinTx still caches the full download. Assembly and quantification use the [same read prefix](quantification.md#choosing-the-read-prefix) of 1,000,000 paired fragments.
+
+One run on this partial dataset (commit `02496a13`) took about 3 min 46 s on an M2 Max Mac with other jobs running and warm ENA, lineage and Swiss-Prot caches. It produced 15,253 transcripts, including 13,264 representatives. Of those, 10,437 had Swiss-Prot hits.
 
 ### Adding Swiss-Prot annotation
 
