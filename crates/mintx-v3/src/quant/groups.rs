@@ -31,21 +31,16 @@ impl Membership<'_> {
             }
             Self::File(path) => path,
         };
-        Self::read_map(
-            path,
-            names.len(),
-            |i| (&names[i], targets[i].len()),
-            |_, _| {},
-        )
+        Self::read_map(path, names.len(), |i| (&names[i], targets[i].len()), None)
     }
 
-    /// Resolve a saved map in FASTA order. Quantification only needs the
-    /// representative indices, while selection also uses the ORF lengths.
+    /// Resolve a saved map in FASTA order. Selection collects ORF lengths
+    /// for its own checks, including exact translation in protein mode.
     pub(crate) fn read_map<'a>(
         path: &Path,
         count: usize,
         transcript: impl Fn(usize) -> (&'a str, usize),
-        mut record_orf: impl FnMut(usize, usize),
+        mut orfs: Option<&mut [usize]>,
     ) -> Result<Vec<usize>> {
         let mut lines = mintx_io::open_text(path)?.lines();
         ensure!(
@@ -74,10 +69,18 @@ impl Membership<'_> {
                 fields[2].parse::<usize>()? == length,
                 "map length mismatch for {id}"
             );
-            let orf = fields[3]
-                .parse::<usize>()
-                .context("invalid orf_aa in representative map")?;
-            record_orf(i, orf);
+            let orf = fields[3].parse::<usize>();
+            if let Some(orfs) = &mut orfs {
+                orfs[i] = orf.context("invalid orf_aa in representative map")?;
+            } else {
+                let orf =
+                    orf.with_context(|| format!("invalid orf_aa in representative map for {id}"))?;
+                let max = length / 3;
+                ensure!(
+                    orf <= max,
+                    "invalid orf_aa in representative map for {id} ({orf} exceeds {max})"
+                );
+            }
             members[i] = lookup(fields[1])?;
         }
         for (i, &rep) in members.iter().enumerate() {

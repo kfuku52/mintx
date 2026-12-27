@@ -692,6 +692,88 @@ fn integrated_fit_replays_with_all_options_and_does_not_change_the_graph() {
 }
 
 #[test]
+fn saved_map_orf_boundaries_and_row_order_leave_quant_outputs_unchanged() {
+    let fit = |rows: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        let out = quant_with_saved_map(d, rows);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        ["fit.tsv", "groups.tsv", "boot.tsv"].map(|name| fs::read(d.join(name)).unwrap())
+    };
+    assert_eq!(
+        fit("anchor\tanchor\t300\t0\nmember\tanchor\t203\t0\n"),
+        fit("member\tanchor\t203\t67\nanchor\tanchor\t300\t100\n")
+    );
+}
+
+#[test]
+fn invalid_map_orf_preserves_all_quant_outputs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let outputs = ["fit.tsv", "groups.tsv", "boot.tsv"];
+    for name in outputs {
+        fs::write(d.join(name), name).unwrap();
+    }
+    for (member, anchor, id) in [
+        ("68", "100", "member"),
+        (&usize::MAX.to_string(), "100", "member"),
+        ("-1", "100", "member"),
+        ("x", "100", "member"),
+        ("67", "101", "anchor"),
+    ] {
+        let rows = format!("member\tanchor\t203\t{member}\nanchor\tanchor\t300\t{anchor}\n");
+        let out = quant_with_saved_map(d, &rows);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("orf_aa") && err.contains(id),
+            "{rows}{err}"
+        );
+        for name in outputs {
+            assert_eq!(table(d, name), name);
+        }
+    }
+}
+
+fn quant_with_saved_map(d: &Path, rows: &str) -> Output {
+    let member = dna(36, 50, 203);
+    fs::write(
+        d.join("cat.fa"),
+        format!(">anchor\n{}\n>member\n{member}\n", dna(7, 50, 300)),
+    )
+    .unwrap();
+    fs::write(d.join("reads.fa"), format!(">read\n{}\n", &member[..90])).unwrap();
+    fs::write(
+        d.join("map.tsv"),
+        format!("transcript\trepresentative\tlength\torf_aa\n{rows}"),
+    )
+    .unwrap();
+    run(
+        d,
+        &[
+            "quant",
+            "--transcripts",
+            "cat.fa",
+            "-1",
+            "reads.fa",
+            "-o",
+            "fit.tsv",
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "groups.tsv",
+            "--bootstraps",
+            "2",
+            "--bootstrap-out",
+            "boot.tsv",
+        ],
+    )
+}
+
+#[test]
 fn blank_transcript_ids_preserve_previous_quantification() {
     let seq = dna(36, 50, 1000);
     for (command, reads) in [("quant", "-1"), ("long-quant", "--long")] {

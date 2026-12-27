@@ -222,10 +222,12 @@ and FASTA IDs unchanged.
 
 `quant` reads the saved map. Supply both group options together and keep the
 full FASTA and map paired across libraries. Map rows can be reordered. Every
-transcript must occur exactly once with the matching length and each
-representative must map to itself. ID and length checks cannot detect a
-different sequence with the same ID and length. Quantifying `reps.fa` alone
-changes the available targets and can lose reads unique to other isoforms.
+transcript must occur exactly once with its FASTA length, and each
+representative must map to itself. Before writing output, `quant` checks that
+`orf_aa` in every row is an integer from zero through `floor(length / 3)`.
+It does not translate sequences or detect sequence changes that preserve IDs
+and lengths. Quantifying `reps.fa` alone changes the available targets and can
+lose reads unique to other isoforms.
 
 The table lists one row per representative in full FASTA order, including
 groups with zero support.

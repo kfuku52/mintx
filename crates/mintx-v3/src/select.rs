@@ -148,7 +148,7 @@ fn apply_coding_map(
         path,
         candidates.len(),
         |i| (&candidates[i].id, candidates[i].sequence.len()),
-        |i, aa| orfs[i] = aa,
+        Some(&mut orfs),
     )?;
     for (i, &rep) in members.iter().enumerate() {
         let tx = &candidates[i];
