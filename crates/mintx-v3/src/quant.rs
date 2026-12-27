@@ -3,12 +3,15 @@
 //! EM splits ambiguous fragments across candidate transcripts.
 mod bias;
 mod bootstrap;
+mod catalog;
+#[cfg(test)]
+mod differential;
 mod groups;
 mod quality;
 
+use catalog::{Bucket, Sites};
 pub(crate) use groups::Membership;
-use std::borrow::Cow;
-use std::collections::{hash_map::Entry, BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -60,54 +63,6 @@ struct Site {
     forward: bool,
 }
 
-// Most keys occur once. A single probe also identifies repeats and seeds
-// above the occurrence limit, without another lookup for unique seeds.
-enum Sites {
-    One(Site),
-    Repeated(usize),
-    Ignored,
-}
-
-#[derive(Default)]
-struct Bucket {
-    keys: HashMap<u64, Sites>,
-    repeats: Vec<Vec<Site>>,
-}
-
-impl Bucket {
-    fn add(&mut self, key: u64, site: Site) {
-        match self.keys.entry(key) {
-            Entry::Vacant(entry) => {
-                entry.insert(Sites::One(site));
-            }
-            Entry::Occupied(mut entry) => match *entry.get() {
-                Sites::One(first) => {
-                    entry.insert(Sites::Repeated(self.repeats.len()));
-                    self.repeats.push(vec![first, site]);
-                }
-                Sites::Repeated(i) => {
-                    let sites = &mut self.repeats[i];
-                    if sites.len() == MAX_OCCURRENCES {
-                        *sites = Vec::new();
-                        entry.insert(Sites::Ignored);
-                    } else {
-                        sites.push(site);
-                    }
-                }
-                Sites::Ignored => {}
-            },
-        }
-    }
-
-    fn get(&self, key: u64) -> Option<&[Site]> {
-        match self.keys.get(&key)? {
-            Sites::One(site) => Some(std::slice::from_ref(site)),
-            Sites::Repeated(i) => Some(&self.repeats[*i]),
-            Sites::Ignored => None,
-        }
-    }
-}
-
 // Each table can grow independently. Only a fraction of the catalog is
 // duplicated during resizing. Full keys are checked within each table.
 const BUCKETS: usize = 256;
@@ -122,7 +77,7 @@ struct Index<'a> {
     disk: Option<Sorted<u128>>,
 }
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 struct Placement {
     target: usize,
     reverse: bool,
@@ -130,6 +85,8 @@ struct Placement {
     errors: usize,
     penalty: u32,
 }
+
+type Anchor<T> = (usize, bool, T);
 
 impl<'a> Index<'a> {
     fn new(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
@@ -202,42 +159,42 @@ impl<'a> Index<'a> {
         })
     }
 
-    fn get(&self, key: u64) -> Option<Cow<'_, [Site]>> {
-        if let Some(disk) = &self.disk {
-            let mut page = [0; Sorted::<u128>::WIDTH + MAX_OCCURRENCES + 1];
-            let sites = disk.probe(u128::from(key) << 65, &mut page);
-            let n = sites
-                .iter()
-                .take(MAX_OCCURRENCES + 1)
-                .take_while(|&&v| v >> 65 == u128::from(key))
-                .count();
-            if n == 0 || n > MAX_OCCURRENCES {
-                return None;
-            }
-            // Retain target/position order within each full 50-bit seed.
-            Some(Cow::Owned(
-                sites[..n]
-                    .iter()
-                    .map(|&v| Site {
-                        target: (v >> 33) as u32,
-                        position: (v >> 1) as u32,
-                        forward: v & 1 != 0,
-                    })
-                    .collect(),
-            ))
-        } else {
-            self.catalog[bucket(key)].get(key).map(Cow::Borrowed)
+    fn disk_sites(disk: &Sorted<u128>, key: u64) -> Option<Vec<Site>> {
+        let mut page = [0; Sorted::<u128>::WIDTH + MAX_OCCURRENCES + 1];
+        let sites = disk.probe(u128::from(key) << 65, &mut page);
+        let n = sites
+            .iter()
+            .take(MAX_OCCURRENCES + 1)
+            .take_while(|&&v| v >> 65 == u128::from(key))
+            .count();
+        if n == 0 || n > MAX_OCCURRENCES {
+            return None;
         }
+        // Retain target/position order within each full 50-bit seed.
+        Some(
+            sites[..n]
+                .iter()
+                .map(|&v| Site {
+                    target: (v >> 33) as u32,
+                    position: (v >> 1) as u32,
+                    forward: v & 1 != 0,
+                })
+                .collect(),
+        )
     }
 
-    fn place(&self, read: &[u8], qual: Option<&[u8]>, hits: &mut Vec<Placement>) {
-        hits.clear();
+    // Select by occurrence count in both backends. For the in-memory
+    // index this leaves shared lists untouched until their anchor wins.
+    fn anchors<const QUALITY: bool, T>(
+        read: &[u8],
+        get: impl Fn(u64) -> Option<T>,
+        count: impl Fn(&T) -> usize,
+    ) -> impl Iterator<Item = Anchor<T>> {
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
-        type Anchor<'a> = (usize, bool, Cow<'a, [Site]>);
         // In quality mode, an exact hit can hide a plausible alternative
         // at a low-quality base. Keep a rare shared seed per half as well.
-        let mut anchors: [Option<Anchor>; 4] = [None, None, None, None];
+        let mut anchors: [Option<Anchor<T>>; 4] = [None, None, None, None];
         // A closed syncmer depends only on its k bases. Once the first
         // half has the smallest possible lists, resume at the first k-mer
         // centered in the other half, including ones crossing the midpoint.
@@ -247,23 +204,23 @@ impl<'a> Index<'a> {
             visit_closed_syncmers_until(&read[offset..], SEEDS, |seed, forward| {
                 let pos = offset + seed.position;
                 let side = usize::from(pos >= middle);
-                let Some(sites) = self.get(seed.key.bits() as u64) else {
+                let Some(sites) = get(seed.key.bits() as u64) else {
                     return false;
                 };
-                let slot = if qual.is_some() && sites.len() > 1 {
+                let slot = if QUALITY && count(&sites) > 1 {
                     side + 2
                 } else {
                     side
                 };
                 if anchors[slot]
                     .as_ref()
-                    .is_some_and(|a| a.2.len() <= sites.len())
+                    .is_some_and(|a| count(&a.2) <= count(&sites))
                 {
                     return false;
                 }
                 anchors[slot] = Some((pos, forward, sites));
-                let size = |i: usize| anchors[i].as_ref().map_or(0, |a| a.2.len());
-                let complete = size(side) == 1 && (qual.is_none() || size(side + 2) == 2);
+                let size = |i: usize| anchors[i].as_ref().map_or(0, |a| count(&a.2));
+                let complete = size(side) == 1 && (!QUALITY || size(side + 2) == 2);
                 resume = complete && side == 0;
                 complete
             });
@@ -272,30 +229,66 @@ impl<'a> Index<'a> {
         if scan(0) {
             scan(middle);
         }
-        for (pos, forward, sites) in anchors.into_iter().flatten() {
-            for site in sites.iter() {
-                let reverse = site.forward != forward;
-                let offset = if reverse {
-                    read.len() - SEEDS.k - pos
-                } else {
-                    pos
-                };
-                let Some(start) = (site.position as usize).checked_sub(offset) else {
-                    continue;
-                };
-                let target = site.target as usize;
-                hits.push(Placement {
-                    target,
-                    reverse,
-                    start,
-                    errors: 0,
-                    penalty: 0,
-                });
+        anchors.into_iter().flatten()
+    }
+
+    fn add_sites(
+        hits: &mut Vec<Placement>,
+        len: usize,
+        pos: usize,
+        forward: bool,
+        sites: impl IntoIterator<Item = Site>,
+    ) {
+        for (i, site) in sites.into_iter().enumerate() {
+            let reverse = site.forward != forward;
+            let offset = if reverse { len - SEEDS.k - pos } else { pos };
+            let Some(start) = (site.position as usize).checked_sub(offset) else {
+                continue;
+            };
+            let target = site.target as usize;
+            // Shared anchors often list the same loci in the same order.
+            // The final sort catches duplicates at different offsets.
+            if hits
+                .get(i)
+                .is_some_and(|p| p.target == target && p.start == start && p.reverse == reverse)
+            {
+                continue;
+            }
+            hits.push(Placement {
+                target,
+                reverse,
+                start,
+                errors: 0,
+                penalty: 0,
+            });
+        }
+    }
+
+    fn collect_candidates<const QUALITY: bool>(&self, read: &[u8], hits: &mut Vec<Placement>) {
+        if let Some(disk) = &self.disk {
+            let get = |key| Self::disk_sites(disk, key);
+            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(read, get, Vec::len) {
+                Self::add_sites(hits, read.len(), pos, forward, sites);
+            }
+        } else {
+            let get = |key| self.catalog[bucket(key)].get(key);
+            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(read, get, Sites::len) {
+                Self::add_sites(hits, read.len(), pos, forward, sites.iter());
             }
         }
-        // Both halves often nominate the same alignment. Verify it once.
-        hits.sort_unstable();
-        hits.dedup();
+    }
+    fn place(&self, read: &[u8], qual: Option<&[u8]>, hits: &mut Vec<Placement>) {
+        hits.clear();
+        // Choose the anchor policy once per read, outside the seed scan.
+        if qual.is_some() {
+            self.collect_candidates::<true>(read, hits);
+        } else {
+            self.collect_candidates::<false>(read, hits);
+        }
+        // Errors and penalties are still zero. Score each locus once.
+        let locus = |p: &Placement| (p.target, p.reverse, p.start);
+        hits.sort_unstable_by_key(locus);
+        hits.dedup_by_key(|hit| locus(hit));
         // Shared exons often give consecutive loci identical sequence.
         // Reuse the score only, keeping every placement and its coordinates.
         let mut previous = None;
@@ -310,20 +303,7 @@ impl<'a> Index<'a> {
                     return true;
                 }
             }
-            hit.errors = if hit.reverse {
-                seq.iter()
-                    .zip(read.iter().rev())
-                    .map(|(&base, &call)| {
-                        let call = complement_base(call);
-                        usize::from(base != call || call == b'N')
-                    })
-                    .sum()
-            } else {
-                seq.iter()
-                    .zip(read)
-                    .map(|(&base, &call)| usize::from(base != call || call == b'N'))
-                    .sum()
-            };
+            hit.errors = mismatches(seq, read, hit.reverse);
             if hit.errors > read.len() / 20 {
                 return false;
             }
@@ -334,6 +314,48 @@ impl<'a> Index<'a> {
             true
         });
     }
+}
+
+// A block sum fits in u8, so comparisons can stay in byte lanes. Keep
+// the scalar complement table for the short tail.
+fn mismatches(seq: &[u8], read: &[u8], reverse: bool) -> usize {
+    let (targets, tail) = seq.as_chunks::<16>();
+    let mut errors = 0;
+    if reverse {
+        let (rest, calls) = read.as_rchunks::<16>();
+        for (target, call) in targets.iter().zip(calls.iter().rev()) {
+            let mut count = 0u8;
+            for i in 0..16 {
+                let base = target[i];
+                // Ignore ASCII case on the call, just like complement_base.
+                // Only these pairs match. N always counts as an error.
+                let q = call[15 - i] & !0x20;
+                let same = ((q == b'A') & (base == b'T'))
+                    | ((q == b'C') & (base == b'G'))
+                    | ((q == b'G') & (base == b'C'))
+                    | (matches!(q, b'T' | b'U') & (base == b'A'));
+                count += u8::from(!same);
+            }
+            errors += usize::from(count);
+        }
+        for (&base, &q) in tail.iter().zip(rest.iter().rev()) {
+            let q = complement_base(q);
+            errors += usize::from(base != q || q == b'N');
+        }
+    } else {
+        let (calls, rest) = read.as_chunks::<16>();
+        for (target, call) in targets.iter().zip(calls) {
+            let mut count = 0u8;
+            for i in 0..16 {
+                count += u8::from(target[i] != call[i] || call[i] == b'N');
+            }
+            errors += usize::from(count);
+        }
+        for (&base, &q) in tail.iter().zip(rest) {
+            errors += usize::from(base != q || q == b'N');
+        }
+    }
+    errors
 }
 
 #[derive(Clone, Copy)]
