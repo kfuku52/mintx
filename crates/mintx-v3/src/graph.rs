@@ -24,6 +24,38 @@ const SATURATED_OFFSET: u16 = u16::MAX >> 2;
 const LINKS_PER_BLOCK: usize = 128;
 const NO_ROW: u8 = u8::MAX;
 
+// Overlap dependent loads in the resident writer. The distance counts
+// entries in the current pass (seeds, keys or links).
+const PREFETCH_AHEAD: usize = 32;
+const HAS_PREFETCH: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
+
+// Missing edges and mismatched tags can give out-of-range indices. Only
+// hint at live elements and never keep an address across a resize.
+#[inline]
+fn prefetch<T>(items: &[T], index: usize) {
+    let Some(value) = items.get(index) else {
+        return;
+    };
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: PRFM only hints at a live address. It changes no registers,
+    // flags, stack or memory. The AArch64 intrinsic is still unstable.
+    unsafe {
+        std::arch::asm!(
+            "prfm pldl1keep, [{addr}]",
+            addr = in(reg) value,
+            options(readonly, nostack, preserves_flags)
+        );
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
+        // SAFETY: SSE is part of x86-64 and the reference is live.
+        unsafe { _mm_prefetch(std::ptr::from_ref(value).cast(), _MM_HINT_T0) };
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    let _ = value;
+}
+
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct Handle(u32);
@@ -441,7 +473,10 @@ impl Builder {
                         bases: read.prefix,
                     });
                 }
-                for pair in seeds.windows(2) {
+                for (i, pair) in seeds.windows(2).enumerate() {
+                    if RESOLVED && HAS_PREFETCH {
+                        self.graph.prefetch_transition(&batch.seeds, start + i);
+                    }
                     let seed = &pair[1];
                     // Once IDs are resolved, every source is available
                     // independently of the preceding edge lookup. The
@@ -510,9 +545,17 @@ impl Builder {
             self.graph.vertices[i..end].fill(Vertex::EMPTY);
             self.graph.checkpoint()?;
         }
+        let resident = HAS_PREFETCH && !self.graph.budgeted();
         for i in 0..self.graph.edges() {
             if i % 16384 == 0 {
                 self.graph.checkpoint()?;
+            }
+            if resident {
+                if let Some(link) = self.graph.links.get(i + PREFETCH_AHEAD) {
+                    for v in link.dest {
+                        prefetch(&self.graph.vertices, v.index());
+                    }
+                }
             }
             self.graph.attach(Handle::new(i), true);
         }
@@ -522,6 +565,20 @@ impl Builder {
 }
 
 impl Graph {
+    // Once the whole batch has IDs, we can overlap two dependent loads
+    // with earlier transitions. A future vertex may have no edge yet, or
+    // its head may change. The writer always checks the live head again.
+    #[inline]
+    fn prefetch_transition(&self, seeds: &[prepare::Seed], i: usize) {
+        if let Some(seed) = seeds.get(i + 2 * PREFETCH_AHEAD) {
+            prefetch(&self.vertices, seed.handle().index());
+        }
+        if let Some(seed) = seeds.get(i + PREFETCH_AHEAD) {
+            let edge = self.first(seed.handle());
+            prefetch(&self.links, edge.index());
+        }
+    }
+
     pub fn budgeted(&self) -> bool {
         self.memory.bytes().is_some()
     }
@@ -934,6 +991,49 @@ mod tests {
             assert!(runs.next().unwrap().eq([(a, 1), (a, 1), (a.rev(), 1)]));
             assert!(runs.next().unwrap().eq([(a, 1)]));
             assert!(runs.next().unwrap().eq([(c, 1)]));
+            assert!(runs.next().is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn lookahead_across_reads_keeps_insertions_and_promotions_in_order() -> Result<()> {
+        for threads in [4, 8] {
+            let mut writer = Builder::new(21);
+            let pool = PreparedPool::new(MemoryLimit::default());
+            writer.write(threads, &pool, |_, consume| {
+                let mut initial = pool.take();
+                initial.push(&[b'A'; 22], 21, true);
+                consume(initial)?;
+
+                // The first 32 seeds see the reverse self-loop. Looking
+                // ahead from here sees the old A head, before A forks
+                // toward C and the next A loop promotes it again.
+                let mut batch = pool.take();
+                batch.push(&[b'T'; 52], 21, false);
+                batch.push(&[[b'A'; 21], [b'C'; 21]].concat(), 21, true);
+                batch.push(b"NNN", 21, true);
+                batch.push(&[b'A'; 22], 21, true);
+                batch.push(&[b'T'; 52], 21, true);
+                consume(batch)
+            })?;
+            let a = Handle::new(0);
+            let branch = Handle::new(1);
+            assert_eq!(writer.graph.count(a), 64);
+            assert_eq!(writer.graph.count(branch), 1);
+            assert!(writer.graph.outgoing(a).eq([a, branch]));
+            assert!(writer.graph.outgoing(a.rev()).eq([a.rev()]));
+            let (graph, fragments) = writer.try_finish()?;
+            assert!(graph.outgoing(a).eq([branch, a]));
+            assert!(graph.fork(a));
+            assert!(!graph.fork(a.rev()));
+            let mut runs = fragments.runs();
+            assert!(runs.next().unwrap().eq([(a, 1)]));
+            let mut pair = runs.next().unwrap();
+            assert!(pair.by_ref().take(31).eq([(a.rev(), 1); 31]));
+            assert_eq!(pair.next().unwrap().0, branch);
+            assert!(runs.next().unwrap().eq([(a, 1)]));
+            assert!(runs.next().unwrap().eq([(a.rev(), 1); 31]));
             assert!(runs.next().is_none());
         }
         Ok(())
