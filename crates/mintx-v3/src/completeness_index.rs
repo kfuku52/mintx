@@ -12,7 +12,7 @@ const SEED_BLOCK: usize = 1024;
 
 /// Dense prefix directory over sorted fixed-width tuples. Keep positions
 /// for diagonal voting, including alternate positions on the same marker.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Seed {
     key: u32,
     pub marker: u16,
@@ -21,28 +21,56 @@ pub(super) struct Seed {
 
 const _: () = assert!(size_of::<Seed>() == 8 && SEED_BLOCK.is_power_of_two());
 
+fn buckets(shift: u32) -> usize {
+    ((SPACE - 1) >> shift) as usize + 1
+}
+
+// Keep the membership bits beside the starting offset of the exact
+// postings. The next bucket gives their exclusive end.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Bucket {
+    start: u32,
+    present: u32,
+}
+
 struct LookupLayout {
     shift: u32,
-    presence_shift: u32,
-    offsets: usize,
-    present: usize,
+    alternative_shift: u32,
+    v2_offsets: usize,
+    v2_present: usize,
 }
 
 impl LookupLayout {
     fn new(seeds: usize) -> Self {
-        let shift = (SPACE as usize / seeds)
+        let prefix = (SPACE as usize / seeds)
             .next_power_of_two()
             .trailing_zeros()
             .clamp(4, 16);
-        // Small tables can share a 64-bit filter within each prefix.
-        // Always check the full key before accepting either kind of seed.
-        let presence_shift = if seeds >= 100_000 { 6 } else { shift };
+        // Keep the v2 preflight, including its full bitmap on larger
+        // indexes. Fold sparse prefixes onto the 32 bits of each bucket.
+        let wide = seeds >= 100_000;
+        let shift = if !wide {
+            prefix
+        } else if prefix == 4 {
+            // Two old 16-key offsets can fund one bucket with no aliases.
+            5
+        } else {
+            (prefix - 1).clamp(6, 7)
+        };
         Self {
             shift,
-            presence_shift,
-            offsets: (SPACE >> shift) as usize + 2,
-            present: ((SPACE - 1) >> presence_shift) as usize + 1,
+            alternative_shift: (shift + 1).max(10),
+            v2_offsets: (SPACE >> prefix) as usize + 2,
+            v2_present: buckets(if wide { 6 } else { prefix }),
         }
+    }
+
+    fn exact_len(&self) -> usize {
+        buckets(self.shift) + 1
+    }
+
+    fn alternative_len(&self) -> usize {
+        buckets(self.alternative_shift) + 1
     }
 }
 
@@ -52,10 +80,13 @@ impl LookupLayout {
 fn streamed_bytes(bytes: u64) -> Option<u64> {
     let markers = (bytes / MIN_MARKER_BYTES).min(u64::from(u16::MAX));
     let seeds = (bytes / 8).clamp(1, u64::from(u32::MAX));
-    // Both lookup lengths are nondecreasing in the posting count.
+    // The directory and filter sizes are nondecreasing in the posting count.
     let layout = LookupLayout::new(seeds as usize);
-    let lookup = (layout.offsets as u64 * size_of::<u32>() as u64)
-        .checked_add(layout.present as u64 * size_of::<u64>() as u64)?;
+    let v2 = (layout.v2_offsets as u64 * size_of::<u32>() as u64)
+        .checked_add(layout.v2_present as u64 * size_of::<u64>() as u64)?;
+    let lookup = (layout.exact_len() as u64 * size_of::<Bucket>() as u64)
+        .checked_add(layout.alternative_len() as u64 * size_of::<u32>() as u64)?
+        .max(v2);
     // At most one alternative per matrix row. Only one profile's
     // consensus is live, before constructing the lookup tables.
     let rows = bytes / 20;
@@ -90,7 +121,12 @@ pub(super) fn words(sequence: &[u8]) -> impl Iterator<Item = (usize, u32)> + '_ 
             key = 0;
             return None;
         }
-        key = (key % (SPACE / 20)) * 20 + aa as u32;
+        // Roll out the oldest digit once the window is full. The
+        // intermediate seven-digit value still fits in u32.
+        key = key * 20 + u32::from(aa);
+        if run >= K {
+            key -= u32::from(sequence[i - K]) * SPACE;
+        }
         run += 1;
         (run >= K).then(|| (i + 1 - K, key))
     })
@@ -175,9 +211,17 @@ fn alternatives(markers: &[Marker]) -> Vec<Seed> {
     seeds
 }
 
+#[derive(Debug, PartialEq)]
 pub(super) enum Match<'a> {
     Exact(&'a [Seed]),
     Alternative(&'a Seed),
+}
+
+// Return the suffix starting at the first possible match in this prefix.
+#[inline]
+fn from_key(group: &[Seed], key: u32) -> &[Seed] {
+    let start = group.partition_point(|s| s.key < key);
+    &group[start..]
 }
 
 impl Index {
@@ -192,20 +236,29 @@ impl Index {
             "empty or oversized seed index"
         );
         let layout = LookupLayout::new(seeds.len());
-        let shift = layout.shift;
-        let presence_shift = layout.presence_shift;
+        // Finish the consensus scratch work before allocating lookup
+        // storage, as accounted for in streamed_bytes.
         let alternatives = alternatives(&markers);
-        let mut offsets = vec![0; layout.offsets];
-        // Share a single membership test on the hot path.
-        let mut present = vec![0; layout.present];
-        for s in seeds.iter().chain(&alternatives) {
-            present[(s.key >> presence_shift) as usize] |= 1 << (s.key & 63);
-        }
+        let mut exact = vec![Bucket::default(); layout.exact_len()];
+        let mut alt_offsets = vec![0; layout.alternative_len()];
         for s in &seeds {
-            offsets[(s.key >> shift) as usize + 1] += 1;
+            let b = &mut exact[(s.key >> layout.shift) as usize];
+            b.present |= 1 << (s.key & 31);
+            b.start += 1;
         }
-        for i in 1..offsets.len() {
-            offsets[i] += offsets[i - 1];
+        // Turn counts into exclusive prefix sums, including the sentinel.
+        let mut start = 0;
+        for b in &mut exact {
+            let count = b.start;
+            b.start = start;
+            start += count;
+        }
+        for s in &alternatives {
+            exact[(s.key >> layout.shift) as usize].present |= 1 << (s.key & 31);
+            alt_offsets[(s.key >> layout.alternative_shift) as usize + 1] += 1;
+        }
+        for i in 1..alt_offsets.len() {
+            alt_offsets[i] += alt_offsets[i - 1];
         }
         Ok(Self {
             name,
@@ -213,31 +266,34 @@ impl Index {
             markers,
             seeds,
             alternatives,
-            offsets,
-            present,
-            shift,
-            presence_shift,
+            exact,
+            alt_offsets,
+            shift: layout.shift,
+            alternative_shift: layout.alternative_shift,
         })
     }
 
     #[inline]
     pub(super) fn lookup(&self, key: u32) -> Option<Match<'_>> {
-        if self.present[(key >> self.presence_shift) as usize] & (1 << (key & 63)) == 0 {
+        let b = (key >> self.shift) as usize;
+        let bucket = self.exact[b];
+        if bucket.present & (1 << (key & 31)) == 0 {
             return None;
         }
-        let b = (key >> self.shift) as usize;
-        let group = &self.seeds[self.offsets[b] as usize..self.offsets[b + 1] as usize];
-        let start = group.partition_point(|s| s.key < key);
-        let found = &group[start..];
+        // Folded bits can collide. Require a full key match in either list.
+        let group = &self.seeds[bucket.start as usize..self.exact[b + 1].start as usize];
+        let found = from_key(group, key);
         let n = found.iter().take(33).take_while(|s| s.key == key).count();
         if n != 0 {
             return (n <= 32).then(|| Match::Exact(&found[..n]));
         }
         // Only a unique alternative with no exact posting can qualify.
-        let alt = &self.alternatives;
-        let i = alt.partition_point(|s| s.key < key);
-        let seed = alt.get(i)?;
-        (seed.key == key && alt.get(i + 1).is_none_or(|s| s.key != key))
+        let b = (key >> self.alternative_shift) as usize;
+        let group =
+            &self.alternatives[self.alt_offsets[b] as usize..self.alt_offsets[b + 1] as usize];
+        let alt = from_key(group, key);
+        let seed = alt.first()?;
+        (seed.key == key && alt.get(1).is_none_or(|s| s.key != key))
             .then_some(Match::Alternative(seed))
     }
 
@@ -382,6 +438,81 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lookup_matches_full_lists_with_collisions_and_ambiguous_keys() {
+        // Two copies produce a tied alternative. The third has its own
+        // substitution. Vary the number of exact postings at the same key.
+        let make = |id: &str, variant: usize| {
+            let mut matrix = vec![[-32; 20]; 80];
+            for (i, row) in matrix.iter_mut().enumerate() {
+                row[i % 10] = 24;
+            }
+            matrix[31][variant] = 12;
+            Marker::new(id.to_owned(), matrix, 80, 1)
+        };
+        for count in [0, 1, 32, 33] {
+            let markers = vec![make("a", 18), make("b", 18), make("c", 19)];
+            let alt = alternatives(&markers);
+            assert_eq!(alt.len(), 3);
+            let unique = alt.iter().find(|s| s.marker == 2).unwrap().key;
+            let mut seeds = Vec::new();
+            for key in [0, 63, 64, 127, 128, 131_071, 131_072, 262_144, SPACE - 1] {
+                seeds.push(Seed {
+                    key,
+                    marker: 0,
+                    position: 0,
+                });
+            }
+            for position in 0..count {
+                seeds.push(Seed {
+                    key: unique,
+                    marker: 1,
+                    position,
+                });
+            }
+            seeds.sort_unstable();
+            let index = Index::new(
+                "toy_odb12".into(),
+                "2026-01-01".into(),
+                markers,
+                seeds.clone(),
+            )
+            .unwrap();
+            for s in seeds.iter().chain(&alt) {
+                for key in [s.key, s.key ^ 1, s.key ^ 32, s.key ^ 64, s.key ^ 128] {
+                    let exact: Vec<_> = seeds.iter().filter(|s| s.key == key).copied().collect();
+                    let variants: Vec<_> = alt.iter().filter(|s| s.key == key).collect();
+                    let expected = match (exact.len(), variants.as_slice()) {
+                        (1..=32, _) => Some(Match::Exact(&exact)),
+                        (0, [only]) => Some(Match::Alternative(only)),
+                        _ => None,
+                    };
+                    assert_eq!(index.lookup(key), expected, "key={key}, count={count}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rolling_words_match_independent_windows() {
+        let mut sequence = vec![19; 3 * K];
+        sequence.extend([20, 0, 1, 2, 3, 4, 5, 21, 255]);
+        let mut state = 42u32;
+        for _ in 0..4096 {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            sequence.push(((state >> 8) % 23) as u8);
+        }
+        for len in (0..=K).chain([sequence.len()]) {
+            let input = &sequence[..len];
+            let expected = input.windows(K).enumerate().filter_map(|(i, word)| {
+                word.iter()
+                    .all(|&a| a < 20)
+                    .then(|| (i, word.iter().fold(0, |key, &a| key * 20 + u32::from(a))))
+            });
+            assert!(words(input).eq(expected));
+        }
+    }
+
+    #[test]
     fn streamed_budget_covers_lookup_and_seed_growth() {
         // The file bounds both posting and matrix counts. Account for
         // the small filter, exact bitmap, and the point where the old
@@ -389,10 +520,17 @@ mod tests {
         for (seeds, lookup, previous) in [
             (99_999u64, 62_500 * 8 + 62_502 * 4, 65_536 * 8),
             (100_000, 8_000_000 + 62_502 * 4, 65_536 * 8),
+            (1 << 18, 8_000_000 + 250_002 * 4, 1 << 20),
+            (1 << 19, 8_000_000 + 500_002 * 4, 1 << 21),
+            (1 << 21, 8_000_000 + 2_000_002 * 4, 1 << 23),
             (1 << 22, 8_000_000 + 4_000_002 * 4, 1 << 24),
             ((1 << 22) + 1, 8_000_000 + 4_000_002 * 4, 1 << 25),
             ((1 << 23) + 1, 8_000_000 + 4_000_002 * 4, 1 << 26),
         ] {
+            let layout = LookupLayout::new(seeds as usize);
+            let requested = layout.exact_len() * size_of::<Bucket>()
+                + layout.alternative_len() * size_of::<u32>();
+            assert!(requested as u64 <= lookup);
             let bytes = seeds * 8;
             let markers = (bytes / 31).min(u64::from(u16::MAX));
             let needed = bytes

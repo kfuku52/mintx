@@ -92,10 +92,10 @@ pub struct Index {
     markers: Vec<Marker>,
     seeds: Vec<index::Seed>,
     alternatives: Vec<index::Seed>,
-    offsets: Vec<u32>,
-    present: Vec<u64>,
+    exact: Vec<index::Bucket>,
+    alt_offsets: Vec<u32>,
     shift: u32,
-    presence_shift: u32,
+    alternative_shift: u32,
 }
 
 impl Index {

@@ -98,7 +98,7 @@ impl Scratch {
                         .min(dna.len() as i32) as usize;
                     self.protein.clear();
                     self.protein.extend(dna[lo..hi].windows(3).map(translate));
-                    if let Some(rescue) = self.search.rows.align::<3>(
+                    if let Ok(rescue) = self.search.rows.align::<3>(
                         &self.protein,
                         marker,
                         h.marker,
@@ -342,11 +342,11 @@ impl Search {
         self.votes.sort_unstable();
         // Vote on query minus profile position. Allow indels and the
         // approximate mapping of ancestral coordinates to model columns.
-        let mut votes = &self.votes[..];
         let shortlist = &mut self.shortlist;
         shortlist.clear();
-        while let Some(&(marker, diagonal, position)) = votes.first() {
-            let n = votes.partition_point(|v| v.0 == marker);
+        for votes in self.votes.chunk_by(|a, b| a.0 == b.0) {
+            let (marker, diagonal, position) = votes[0];
+            let n = votes.len();
             if n >= 2 {
                 let (mut left, mut best, mut diagonal) = (0, 0, 0);
                 for right in 0..n {
@@ -380,7 +380,6 @@ impl Search {
                 // can admit this candidate, never the initial alignment.
                 shortlist.push((Reverse(0), marker, center));
             }
-            votes = &votes[n..];
         }
         shortlist.sort_unstable();
         let mut best = None;
@@ -391,14 +390,18 @@ impl Search {
             } else {
                 36
             };
-            let mut hit = if votes >= 3 {
-                self.rows.align::<1>(aa, marker, i as usize, diag, band)
-            } else {
-                None
-            };
-            if hit.is_none() && votes >= DENSE_VOTES && aa.len() < marker.required_pairs() {
-                if let Some(h) = self.rows.fragment(aa, marker, i as usize, diag, band) {
-                    self.fallback.consider(h);
+            let mut hit = None;
+            if votes >= 3 {
+                match self.rows.align::<1>(aa, marker, i as usize, diag, band) {
+                    Ok(h) => hit = Some(h),
+                    Err(path) if votes >= DENSE_VOTES && aa.len() < marker.required_pairs() => {
+                        if let Some(h) =
+                            self.rows.fragment(aa, marker, i as usize, diag, band, path)
+                        {
+                            self.fallback.consider(h);
+                        }
+                    }
+                    Err(_) => {}
                 }
             }
             // A span-supported match must not block a stronger alignment
@@ -412,7 +415,8 @@ impl Search {
                     .and_then(|(center, width)| {
                         let h = self
                             .rows
-                            .align::<1>(aa, marker, i as usize, center, width)?;
+                            .align::<1>(aa, marker, i as usize, center, width)
+                            .ok()?;
                         (h.complete
                             && h.score >= marker.fragment_floor
                             && hit.as_ref().is_none_or(|old| h.score > old.score))
@@ -432,6 +436,7 @@ impl Search {
                 hit = self
                     .rows
                     .align::<1>(aa, marker, i as usize, diag, MAX_BAND)
+                    .ok()
                     .filter(|h| {
                         h.aligned == length
                             && h.score * 2 >= marker.maximum
@@ -473,7 +478,7 @@ impl Search {
 
 // Compare the low word alone and select the whole path, so neither
 // match count nor frame changes can break a score tie.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Cell(i64);
 
 impl Cell {
@@ -529,17 +534,14 @@ impl Cell {
     }
 
     fn try_shift(self, other: Self) -> Self {
+        // The 96-point penalty is smaller than the score bias, so the
+        // low word can be compared directly, just as in better().
         let candidate = Self(other.0 - 96 + Self::SHIFT);
-        if (other.shifts() < 2) & (candidate.score() > self.score()) {
+        if (other.shifts() < 2) & (candidate.0 as u32 > self.0 as u32) {
             candidate
         } else {
             self
         }
-    }
-
-    fn pair(self, scores: &[i8; 22], residue: u8) -> Self {
-        let emission = i64::from(scores[residue as usize]);
-        Self(self.0 + emission + if residue < 20 { Self::MATCH } else { 0 })
     }
 }
 
@@ -560,11 +562,11 @@ impl Rows {
         id: usize,
         diag: i32,
         band: i32,
+        best: Cell,
     ) -> Option<Hit> {
         if aa.contains(&20) {
             return None;
         }
-        let best = self.best::<1, false>(aa, &marker.matrix, diag, band);
         let aligned = usize::from(best.matches());
         let score = best.score();
         if aligned < MIN_PAIRS
@@ -673,20 +675,24 @@ impl Rows {
         scores[20] = -32;
         scores[21] = -96;
         for row in &matrix[first..end_row] {
-            scores[..20].copy_from_slice(row);
+            // Known residues increment the pair count, X and stops do not.
+            scores[..20].copy_from_slice(&row.map(|v| Cell::MATCH + i64::from(v)));
             let start = (center - left).max(0) as usize;
             let end = ((center + right + 1) as usize).min(aa.len());
             let width = end - start;
             let delta = start - previous_start;
-            let above = self.previous[delta..delta + width + 4].windows(5);
-            let out = &mut self.current[4..];
-            out[width..width + STRIDE].fill((zero, zero));
-            let mut gaps = [zero; STRIDE];
+            let above = self.previous[delta..delta + width + 4].array_windows::<5>();
+            let (out, pad) = self.current[4..].split_at_mut(width);
+            pad[..STRIDE].copy_from_slice(&[(zero, zero); STRIDE]);
+            // A codon gap extends in the same frame three bases later.
+            let (mut gap, mut next_gap, mut last_gap) = (zero, zero, zero);
             let mut insertion = zero;
-            for (offset, ((&residue, window), dest)) in
-                aa[start..end].iter().zip(above).zip(out).enumerate()
-            {
-                let mut prev = window[4 - STRIDE].0;
+            // Consecutive windows overlap. Carry the next unshifted
+            // predecessor forward from the current window.
+            let mut predecessor = self.previous[delta + 4 - STRIDE].0;
+            for ((&residue, window), dest) in aa[start..end].iter().zip(above).zip(out) {
+                let mut prev = predecessor;
+                predecessor = window[5 - STRIDE].0;
                 if STRIDE == 3 {
                     for skip in [2, 4] {
                         prev = prev.try_shift(window[4 - skip].0);
@@ -694,23 +700,29 @@ impl Rows {
                 }
                 let (above, vertical) = window[4];
                 let vertical = above.gap(vertical);
-                let local = zero.better(prev.pair(&scores, residue)).better(vertical);
-                let gap = &mut gaps[offset % STRIDE];
-                let mut cell = local.better(*gap);
+                let pair = Cell(prev.0 + scores[residue as usize]);
+                let local = zero.better(pair).better(vertical);
+                let mut cell = local.better(gap);
                 if LONG {
                     cell = cell.better(insertion);
                     insertion = local.insertion(insertion);
                 }
                 // Reopening a winning horizontal gap always loses to
                 // extending it, so the open candidate only needs local.
-                *gap = local.gap(*gap);
+                gap = local.gap(gap);
                 if SPAN && gap.peptide_count() < i16::MAX as u16 {
                     // Saturate well above any eligible path. With >= 3/4
                     // of at most 65535 columns paired, at most 16383 +
                     // 2 * MAX_BAND query positions can be insertions.
                     gap.0 += Cell::SHIFT;
                 }
-                best = best.better(cell);
+                if STRIDE == 3 {
+                    (gap, next_gap, last_gap) = (next_gap, last_gap, gap);
+                }
+                // Only a pair can improve the running maximum. Gaps
+                // lose points from an earlier cell, and ties keep the
+                // first path in scan order.
+                best = best.better(pair);
                 *dest = (cell, vertical);
             }
             std::mem::swap(&mut self.previous, &mut self.current);
@@ -720,6 +732,8 @@ impl Rows {
         best
     }
 
+    // Return the rejected path too. The fragment fallback tests it in
+    // exactly the same band, before checking the independent flanks.
     fn align<const STRIDE: usize>(
         &mut self,
         aa: &[u8],
@@ -727,13 +741,13 @@ impl Rows {
         id: usize,
         diagonal: i32,
         band: i32,
-    ) -> Option<Hit> {
+    ) -> Result<Hit, Cell> {
         let best = self.best::<STRIDE, false>(aa, &marker.matrix, diagonal, band);
-        let mut hit = Self::hit(best, marker, id)?;
+        let mut hit = Self::hit(best, marker, id).ok_or(best)?;
         if STRIDE == 1 && !hit.complete {
             hit.complete = self.supported_span(aa, marker, &hit, diagonal, band);
         }
-        Some(hit)
+        Ok(hit)
     }
 
     // Insertions can shorten the paired fraction and reduce the score
@@ -832,6 +846,41 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_band_still_supplies_the_fragment_and_its_flank_checks() {
+        let mut matrix = vec![[-32; 20]; 600];
+        for row in &mut matrix {
+            row[0] = 16;
+        }
+        let marker = Marker::new("m".into(), matrix, 500, 832);
+        let mut rows = Rows::default();
+        let diag = -300;
+        let band = 150;
+        let mut aa = vec![0; 100];
+        // The first third needs 14 pairs. At 13, the whole path
+        // still meets both fragment score bounds exactly.
+        for weak in [0, 19, 20] {
+            aa[..weak].fill(1);
+            let path = rows.align::<1>(&aa, &marker, 7, diag, band).unwrap_err();
+            let expected = reference(&aa, &marker.matrix, diag, band, 1);
+            assert_eq!(
+                (path.score(), path.matches()),
+                (expected.score, expected.matches)
+            );
+            let hit = rows.fragment(&aa, &marker, 7, diag, band, path);
+            if weak < 20 {
+                let h = hit.unwrap();
+                assert!(!h.complete);
+                assert_eq!(
+                    (h.marker, h.aligned, h.score),
+                    (7, 100 - weak, expected.score)
+                );
+            } else {
+                assert!(hit.is_none());
+            }
+        }
+    }
 
     #[test]
     fn seedless_retry_needs_a_unique_word_and_support_throughout_one_path() {
@@ -1347,6 +1396,12 @@ mod tests {
         assert_eq!(second.better(first).0, second.0);
         let extend = Cell(second.0 - 49);
         assert_eq!(first.gap(extend).0, first.0 - 56);
+        assert_eq!(Cell::ZERO.try_shift(Cell::ZERO).0, Cell::ZERO.0);
+        let tied = Cell(second.0 + 96);
+        assert_eq!(first.try_shift(tied).0, first.0);
+        let winning = Cell(tied.0 + 1);
+        assert_eq!(first.try_shift(winning).0, second.0 + 1 + Cell::SHIFT);
+        assert_eq!(first.try_shift(Cell(winning.0 + Cell::SHIFT)).0, first.0);
 
         let len = u16::MAX as usize;
         let mut rows = Rows::default();
