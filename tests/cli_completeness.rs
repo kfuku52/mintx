@@ -1802,14 +1802,27 @@ fn replay_protects_last_copies_and_requires_new_credible_complete_support() {
 }
 
 fn check_competition(records: &[(&str, &str, &str)], winners: &[&str], statuses: &str) {
+    let rows: Vec<_> = records
+        .iter()
+        .map(|&(id, anchor, seq)| (id, anchor, seq, 0))
+        .collect();
+    check_selection(&rows, "90", winners, statuses);
+}
+
+fn check_selection(
+    records: &[(&str, &str, &str, usize)],
+    cutoff: &str,
+    winners: &[&str],
+    statuses: &str,
+) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    score_cutoffs(&lineage(dir, true), ["90"; 4]);
+    score_cutoffs(&lineage(dir, true), [cutoff; 4]);
     let mut fasta = String::new();
     let mut map = format!("{}\n", mintx_v3::representatives::MAP_HEADER);
-    for &(id, anchor, seq) in records {
+    for &(id, anchor, seq, orf) in records {
         fasta.push_str(&format!(">{id}\n{seq}\n"));
-        map.push_str(&format!("{id}\t{anchor}\t{}\t0\n", seq.len()));
+        map.push_str(&format!("{id}\t{anchor}\t{}\t{orf}\n", seq.len()));
     }
     gzip(&dir.join("full.fa.gz"), &fasta);
     gzip(&dir.join("groups.gz"), &map);
@@ -1832,6 +1845,144 @@ fn check_competition(records: &[(&str, &str, &str)], winners: &[&str], statuses:
             .collect::<String>(),
         statuses,
         "{calls}"
+    );
+}
+
+#[test]
+fn replay_protects_only_a_strictly_longer_saved_orf_on_a_fragment_tie() {
+    // Both hits score 1271 eighth-bits. Only the 37-residue hit is complete.
+    let fragment = dna(&B[2..38]);
+    let complete = dna(&B[7..44]);
+    for (old, new, winner, statuses) in [
+        (30, 29, "old", "MFMM"),
+        (1, 0, "old", "MFMM"),
+        (30, 30, "new", "MSMM"),
+        (29, 30, "new", "MSMM"),
+        (0, 0, "new", "MSMM"),
+        (0, 1, "new", "MSMM"),
+    ] {
+        check_selection(
+            &[
+                ("old", "old", &fragment, old),
+                ("new", "old", &complete, new),
+            ],
+            "90",
+            &[winner],
+            statuses,
+        );
+    }
+    // A two-unit improvement still counts even though the old fragment
+    // would easily compete at another locus. Reverse the scores to block it.
+    check_selection(
+        &[
+            ("old", "old", &dna(&B[4..40]), 30),
+            ("new", "old", &complete, 29),
+        ],
+        "90",
+        &["new"],
+        "MSMM",
+    );
+    check_selection(
+        &[
+            ("old", "old", &fragment, 30),
+            ("new", "old", &dna(&B[9..]), 29),
+        ],
+        "90",
+        &["old"],
+        "MFMM",
+    );
+}
+
+#[test]
+fn replay_compares_surviving_external_fragments_to_the_incoming_raw_score() {
+    // The anchor has the strongest fragment (1271), but improves to 1350.
+    // The next fragment must be checked against the external threshold.
+    let old = dna(&B[2..38]);
+    let complete = dna(&B[6..45]); // 1350 eighth-bits
+    let boundary = dna(&B[..31]); // 1080, exactly 80% of 1350
+    let weak = dna(&B[..30]);
+    // The two close cutoffs set the fragment floor to 1080 and 1081.
+    for (other, cutoff, orf, winner, statuses) in [
+        (&boundary, "122.72", 29, "old", "MFMM"),
+        (&boundary, "122.73", 29, "new", "MSMM"),
+        (&weak, "90", 29, "new", "MSMM"),
+        (&boundary, "90", 30, "new", "MSMM"),
+        (&boundary, "90", 31, "new", "MSMM"),
+    ] {
+        check_selection(
+            &[
+                ("old", "old", &old, 30),
+                ("new", "old", &complete, orf),
+                ("other", "other", other, 0),
+                ("unused", "other", &old, 0),
+            ],
+            cutoff,
+            &[winner, "other"],
+            statuses,
+        );
+    }
+}
+
+#[test]
+fn replay_updates_fragment_competition_after_each_switch_and_preserves_ties() {
+    let empty = "ACGT".repeat(30);
+    let fragment = dna(&B[..32]);
+    let complete = dna(&B[6..45]);
+    let a = dna(A);
+    let best_b = dna(B);
+    let a_fragment = format!("{a}TAA{fragment}");
+    // Switching to A can remove the only competing fragment, introduce
+    // one, or remove one of two tied fragments from distinct groups.
+    for (first, replacement, third, winner, statuses) in [
+        (&fragment, &a, &empty, "b", "SSMM"),
+        (&empty, &a_fragment, &empty, "second", "SFMM"),
+        (&fragment, &a, &fragment, "second", "SFMM"),
+    ] {
+        check_selection(
+            &[
+                ("first", "first", first, 0),
+                ("a", "first", replacement, 0),
+                // Loses the gain tie to a. Its score sets credibility, but
+                // the external fragment competes against b's own score.
+                ("best_b", "first", &best_b, 0),
+                ("second", "second", &empty, 30),
+                ("b", "second", &complete, 29),
+                ("third", "third", third, 0),
+            ],
+            "90",
+            &["a", winner, "third"],
+            statuses,
+        );
+    }
+}
+
+#[test]
+fn replay_counts_only_unambiguous_gains_and_keeps_catalog_tie_order() {
+    let fragment = dna(&B[2..38]);
+    let a = dna(A);
+    let bc = format!("{}TAA{}", dna(&B[7..44]), dna(C));
+    // C alone justifies switching to bc. The ambiguous B adds no advantage
+    // over a, so either candidate wins when it appears first.
+    let mut records = [
+        ("old", "old", fragment.as_str(), 30),
+        ("bc", "old", &bc, 0),
+        ("a", "old", &a, 0),
+    ];
+    check_selection(&records, "90", &["bc"], "MSSM");
+    records.swap(1, 2);
+    check_selection(&records, "90", &["a"], "SMMM");
+
+    // A provisional winner's fragment cannot discount a later candidate.
+    // With no fragment on the anchor, both B and C count.
+    check_selection(
+        &[
+            ("old", "old", &"ACGT".repeat(30), 30),
+            ("a", "old", &format!("{a}TAA{fragment}"), 0),
+            ("bc", "old", &bc, 0),
+        ],
+        "90",
+        &["bc"],
+        "MSSM",
     );
 }
 

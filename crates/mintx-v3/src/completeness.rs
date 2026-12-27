@@ -326,6 +326,27 @@ fn creates_duplicate(
     !duplicated(Some(old)) && duplicated(new)
 }
 
+// With one surviving fragment per group, the top two include the strongest
+// external hit. Its 80% threshold makes any lower-ranked anchor irrelevant.
+fn ambiguous_gain(
+    marker: &Marker,
+    fragments: &BTreeMap<(i32, usize), &Hit>,
+    anchor: usize,
+    incoming: &Hit,
+) -> bool {
+    fragments
+        .iter()
+        .rev()
+        .take(2)
+        .any(|(&(_, group), fragment)| {
+            if group == anchor {
+                fragment.score >= incoming.score
+            } else {
+                fragment.competitive(incoming.score, marker)
+            }
+        })
+}
+
 impl Evidence<'_> {
     /// Keep the original groups. Visit their anchors in catalog order, updating
     /// support immediately so two groups cannot both abandon the last copy.
@@ -344,6 +365,15 @@ impl Evidence<'_> {
         let mut best = vec![0; self.index.marker_count()];
         // Keep tied scores distinct by group, including currently filtered copies.
         let mut copies = vec![BTreeMap::new(); best.len()];
+        // Skip fragment bookkeeping when no saved ORF can get shorter.
+        let mut fragments = Vec::new();
+        if choices.iter().any(|c| {
+            choices
+                .get(c.representative)
+                .is_some_and(|anchor| c.orf_aa < anchor.orf_aa)
+        }) {
+            fragments.resize_with(best.len(), BTreeMap::new);
+        }
         let mut candidates = Vec::new();
         let mut winners: Vec<_> = (0..ids.len()).collect();
         for (i, id) in ids.iter().enumerate() {
@@ -358,11 +388,15 @@ impl Evidence<'_> {
                 anyhow::bail!("unknown transcript {id}")
             };
             let mut complete = false;
-            for h in record.hits.iter().filter(|h| h.complete) {
-                complete = true;
-                best[h.marker] = best[h.marker].max(h.score);
-                if anchor == i {
-                    copies[h.marker].insert((h.score, anchor), h);
+            for h in &record.hits {
+                if h.complete {
+                    complete = true;
+                    best[h.marker] = best[h.marker].max(h.score);
+                    if anchor == i {
+                        copies[h.marker].insert((h.score, anchor), h);
+                    }
+                } else if anchor == i && !fragments.is_empty() {
+                    fragments[h.marker].insert((h.score, anchor), h);
                 }
             }
             if complete && anchor != i {
@@ -371,7 +405,8 @@ impl Evidence<'_> {
         }
         memory.check("ranking representatives")?;
         candidates.sort_unstable();
-        let hits = |i: usize| self.records[&ids[i]].hits.iter().filter(|h| h.complete);
+        let all_hits = |i: usize| &self.records[&ids[i]].hits;
+        let hits = |i| all_hits(i).iter().filter(|h| h.complete);
         let credible = |h: &Hit| h.competitive(best[h.marker], &self.index.markers[h.marker]);
         for group in candidates.chunk_by(|a, b| a.0 == b.0) {
             let anchor = group[0].0;
@@ -390,11 +425,21 @@ impl Evidence<'_> {
                 }) {
                     continue;
                 }
+                let shorter = choices[i].orf_aa < choices[anchor].orf_aa;
                 let added = hits(i)
                     .filter(|h| {
                         copies[h.marker].is_empty()
                             && credible(h)
                             && !hits(anchor).any(|a| a.marker == h.marker)
+                    })
+                    .filter(|h| {
+                        !shorter
+                            || !ambiguous_gain(
+                                &self.index.markers[h.marker],
+                                &fragments[h.marker],
+                                anchor,
+                                h,
+                            )
                     })
                     .count();
                 // The raw-copy check above already excludes duplicates on
@@ -413,10 +458,23 @@ impl Evidence<'_> {
                     gain = added;
                 }
             }
-            for h in hits(winners[anchor]) {
-                copies[h.marker].insert((h.score, anchor), h);
+            // Keep the original anchor's fragments until the group is settled.
+            let winner = winners[anchor];
+            let update_fragments = winner != anchor && !fragments.is_empty();
+            if update_fragments {
+                for h in all_hits(anchor).iter().filter(|h| !h.complete) {
+                    fragments[h.marker].remove(&(h.score, anchor));
+                }
+            }
+            for h in all_hits(winner) {
+                if h.complete {
+                    copies[h.marker].insert((h.score, anchor), h);
+                } else if update_fragments {
+                    fragments[h.marker].insert((h.score, anchor), h);
+                }
             }
         }
+        memory.check("ranking representatives")?;
         for (i, (id, choice)) in ids.iter().zip(choices).enumerate() {
             choice.representative = winners[choice.representative];
             self.label(id, i == choice.representative)?;
