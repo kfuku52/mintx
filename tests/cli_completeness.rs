@@ -295,6 +295,227 @@ fn fragment_floors_are_profile_specific_and_survive_cache_reload() {
 }
 
 #[test]
+fn short_orf_support_is_fragment_only_and_local_to_each_transcript() {
+    use mintx_v3::completeness::{Builder, Evidence, Transcript};
+    let protein = format!("{A}{}", std::str::from_utf8(ALPHABET).unwrap().repeat(12));
+    let build = |cutoff: &str| {
+        let mut builder = Builder::default();
+        for (path, text) in [
+            (
+                "dataset.cfg",
+                "name=single_odb12.2\ncreation_date=2026-05-01\nnumber_of_BUSCOs=1\n".to_owned(),
+            ),
+            ("lengths_cutoff", format!("m {} 1\n", protein.len())),
+            ("scores_cutoff", format!("m {cutoff}\n")),
+            ("hmms/m.hmm", hmm("m", &protein)),
+            ("ancestral", format!(">m\n{protein}\n")),
+        ] {
+            builder.add(path, text).unwrap();
+        }
+        builder.build(Default::default()).unwrap()
+    };
+    // A scores 1599 eighth-bits, below 18% of the profile maximum.
+    // The two cutoffs give floors of 1151 and 1152, bracketing 1599 - 448.
+    let index = build("130.79");
+    let part = dna(A);
+    let full = dna(&protein);
+    let both = format!("{part}TAA{full}");
+    let padded = format!("{}{part}", "TGG".repeat(40));
+    let split = format!("{}TAA{}", &part[..69], &part[69..]);
+    let ambiguous = format!("NNN{part}");
+    // Both ends are exact. The path still scores 210.125 bits, but
+    // the middle third adds only 14.75 beyond the two best flanks.
+    let mut weak = protein.as_bytes()[..66].to_vec();
+    for i in (22..40).step_by(2) {
+        weak[i] = b'W';
+    }
+    let weak = dna(std::str::from_utf8(&weak).unwrap());
+    let tx = [
+        ("part", &part),
+        ("both", &both),
+        ("full", &full),
+        ("padded", &padded),
+        ("split", &split),
+        ("ambiguous", &ambiguous),
+        ("weak", &weak),
+    ]
+    .map(|(id, seq)| Transcript {
+        id,
+        sequence: seq.as_bytes(),
+        representative: id == "part",
+    });
+    let mut evidence = Evidence::new(&index, GeneticCode::Standard);
+    evidence.extend(&tx, 1, Default::default()).unwrap();
+    for id in ["padded", "split", "ambiguous", "weak"] {
+        assert!(evidence.record(id).unwrap().hits.is_empty(), "{id}");
+    }
+    let subset = evidence.calls(true);
+    assert_eq!(subset[0].status, 'F');
+    let (id, hit) = subset[0].hits[0];
+    assert_eq!((id, hit.score, hit.aligned), ("part", 1599, A.len()));
+    assert_eq!(hit.coverage, A.len() as f64 / protein.len() as f64);
+    assert_eq!(evidence.calls(false)[0].status, 'D');
+    let full_hits = &evidence.record("full").unwrap().hits;
+    assert_eq!(&evidence.record("both").unwrap().hits, full_hits);
+    evidence.label("both", true).unwrap();
+    assert_eq!(evidence.calls(true)[0].status, 'S');
+    evidence.label("full", true).unwrap();
+    assert_eq!(evidence.calls(true)[0].status, 'D');
+
+    let stricter = build("130.80");
+    let mut rescored = Evidence::new(&stricter, GeneticCode::Standard);
+    rescored.extend(&tx, 4, Default::default()).unwrap();
+    assert_eq!(rescored.calls(true)[0].status, 'M');
+    assert_eq!(rescored.calls(false)[0].hits, evidence.calls(false)[0].hits);
+}
+
+fn short_orf_tie_profiles() -> (mintx_v3::completeness::Index, Vec<String>) {
+    use mintx_v3::completeness::Builder;
+
+    // Rotations and their reversals have the same composition and score.
+    let mut prefixes = Vec::new();
+    for split in [0, 12, 24, 36] {
+        let prefix = format!("{}{}", &A[split..], &A[..split]);
+        let reversed = prefix.chars().rev().collect();
+        prefixes.extend([prefix, reversed]);
+    }
+    let tail = std::str::from_utf8(ALPHABET).unwrap().repeat(12);
+    let mut builder = Builder::default();
+    let mut lengths = String::new();
+    let mut scores = String::new();
+    let mut ancestors = String::new();
+    for (i, prefix) in prefixes.iter().enumerate() {
+        let id = format!("m{i}");
+        let protein = format!("{prefix}{tail}");
+        builder
+            .add(&format!("hmms/{id}.hmm"), hmm(&id, &protein))
+            .unwrap();
+        lengths.push_str(&format!("{id} {} 1\n", protein.len()));
+        scores.push_str(&format!("{id} 100\n"));
+        ancestors.push_str(&format!(">{id}\n{protein}\n"));
+    }
+    for (path, text) in [
+        (
+            "dataset.cfg",
+            "name=ties_odb12.2\ncreation_date=2026-05-01\nnumber_of_BUSCOs=8\n".to_owned(),
+        ),
+        ("lengths_cutoff", lengths),
+        ("scores_cutoff", scores),
+        ("ancestral", ancestors),
+    ] {
+        builder.add(path, text).unwrap();
+    }
+    let index = builder.build(Default::default()).unwrap();
+    (index, prefixes.iter().map(|prefix| dna(prefix)).collect())
+}
+
+#[test]
+fn short_orf_ties_between_markers_are_empty_on_both_strands() {
+    use mintx_v3::completeness::{Evidence, Transcript};
+    let (index, orfs) = short_orf_tie_profiles();
+    let scan = |sequence: &str| {
+        let mut evidence = Evidence::new(&index, GeneticCode::Standard);
+        let tx = Transcript {
+            id: "tx",
+            sequence: sequence.as_bytes(),
+            representative: true,
+        };
+        evidence.extend(&[tx], 1, Default::default()).unwrap();
+        evidence.record("tx").unwrap().hits.clone()
+    };
+    let reverse = |seq: &str| {
+        String::from_utf8(mintx_kmer::reverse_complement_sequence(seq.as_bytes())).unwrap()
+    };
+    for (i, orf) in orfs.iter().enumerate() {
+        let hits = scan(orf);
+        assert_eq!(hits.len(), 1);
+        let hit = &hits[0];
+        assert!(!hit.complete);
+        assert_eq!((hit.marker, hit.score, hit.aligned), (i, 1599, A.len()));
+    }
+    // TAATTA stops both ORFs and is its own reverse complement.
+    for (i, left) in orfs.iter().enumerate() {
+        for (j, right) in orfs.iter().enumerate().skip(i + 1) {
+            let pair = format!("{left}TAATTA{}", reverse(right));
+            assert!(scan(&pair).is_empty(), "markers {i}, {j}");
+            assert!(scan(&reverse(&pair)).is_empty(), "markers {j}, {i}");
+        }
+    }
+}
+
+#[test]
+fn short_orf_ties_survive_repeats_until_a_strictly_better_score() {
+    use mintx_v3::completeness::{Evidence, Hit, Transcript};
+    let (index, orfs) = short_orf_tie_profiles();
+    let (a, b) = (&orfs[0], &orfs[1]);
+    // L -> F costs exactly the 77 eighth-bits earned from two more pairs (AC).
+    let longer = dna(&format!("{}AC", A.replacen('L', "F", 1)));
+    let stronger = format!("{a}{}", dna("A"));
+    let stronger_b = format!("{b}{}", dna("A"));
+    let weaker = dna(&A[..A.len() - 1]);
+    // Eight extra pairs take marker 2 above the ordinary 18% gate.
+    let ordinary = format!("{}{}", orfs[2], dna("ACDEFGHI"));
+    let tie = format!("{a}TAA{b}");
+
+    // Expected marker, score in eighth-bits and paired length.
+    let stronger_hit = Some((0, 1628, 47));
+    let longer_hit = Some((0, 1599, 48));
+    let ordinary_hit = Some((2, 1885, 54));
+    let cases = [
+        ("repeat_first", format!("{tie}TAA{a}"), None),
+        ("repeat_second", format!("{tie}TAA{b}"), None),
+        ("more_pairs", format!("{tie}TAA{longer}"), None),
+        ("unequal_lengths", format!("{b}TAA{longer}"), None),
+        ("unequal_reversed", format!("{longer}TAA{b}"), None),
+        (
+            "tied_again",
+            format!("{tie}TAA{stronger}TAA{stronger_b}"),
+            None,
+        ),
+        ("weaker", format!("{tie}TAA{weaker}"), None),
+        ("fresh", weaker, Some((0, 1568, 45))),
+        ("stronger_last", format!("{tie}TAA{stronger}"), stronger_hit),
+        (
+            "stronger_first",
+            format!("{stronger}TAA{b}TAA{a}"),
+            stronger_hit,
+        ),
+        ("stronger", stronger, stronger_hit),
+        (
+            "ordinary_and_tie",
+            format!("{tie}TAA{ordinary}"),
+            ordinary_hit,
+        ),
+        ("ordinary", ordinary, ordinary_hit),
+        ("longer_last", format!("{a}TAA{longer}"), longer_hit),
+        ("longer_first", format!("{longer}TAA{a}"), longer_hit),
+        ("longer", longer, longer_hit),
+    ];
+    let tx = cases.each_ref().map(|(id, seq, _)| Transcript {
+        id,
+        sequence: seq.as_bytes(),
+        representative: true,
+    });
+    // Reuse one worker's scratch across tied and unambiguous transcripts.
+    let mut evidence = Evidence::new(&index, GeneticCode::Standard);
+    evidence.extend(&tx, 1, Default::default()).unwrap();
+    for (id, _, expected) in cases {
+        let expected = expected.map(|(marker, score, aligned)| Hit {
+            marker,
+            complete: false,
+            score,
+            aligned,
+            coverage: aligned as f64 / (A.len() + 12 * ALPHABET.len()) as f64,
+        });
+        assert_eq!(
+            evidence.record(id).unwrap().hits,
+            expected.as_slice(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn reject_invalid_fragment_cutoffs_before_installing_index() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -15,6 +15,33 @@ struct Search {
     votes: Vec<(u16, i32, u16)>,
     shortlist: Vec<(Reverse<usize>, u16, i32)>,
     rows: Rows,
+    fallback: FragmentFallback,
+}
+
+#[derive(Default)]
+enum FragmentFallback {
+    #[default]
+    Empty,
+    Unique(Hit),
+    Tied(i32),
+}
+
+impl FragmentFallback {
+    fn consider(&mut self, hit: Hit) {
+        match self {
+            // Only a strictly higher score can resolve a cross-marker tie.
+            Self::Tied(score) if hit.score <= *score => {}
+            Self::Unique(best) if hit.score < best.score => {}
+            Self::Unique(best) if hit.score == best.score => {
+                if hit.marker != best.marker {
+                    *self = Self::Tied(hit.score);
+                } else if hit.aligned > best.aligned {
+                    *best = hit;
+                }
+            }
+            _ => *self = Self::Unique(hit),
+        }
+    }
 }
 
 impl Scratch {
@@ -91,11 +118,19 @@ impl Scratch {
         // Even a weak partial can seed a complete codon rescue. Apply the
         // calibrated floor only to fragments that survive both strands.
         hits.retain(|h| h.complete || h.score >= index.markers[h.marker].fragment_floor);
+        // Keep the fallback out of ORF competition and both rescue passes.
+        // It can only fill an otherwise empty transcript, in any subset.
+        if let FragmentFallback::Unique(fragment) = std::mem::take(&mut self.search.fallback) {
+            if hits.is_empty() {
+                hits.push(fragment);
+            }
+        }
         hits
     }
 }
 
 const MAX_BAND: i32 = 384;
+const DENSE_VOTES: usize = 10;
 pub(super) const VOTE_SPAN: i32 = 32;
 const FULL_COVERAGE: f64 = 0.93;
 const MIN_PAIRS: usize = 20;
@@ -351,7 +386,7 @@ impl Search {
         let mut best = None;
         for &(Reverse(votes), i, mut diag) in shortlist.iter().take(6) {
             let marker = &index.markers[i as usize];
-            let band = if votes >= 10 {
+            let band = if votes >= DENSE_VOTES {
                 (marker.matrix.len() as i32 / 4).clamp(64, MAX_BAND)
             } else {
                 36
@@ -361,6 +396,11 @@ impl Search {
             } else {
                 None
             };
+            if hit.is_none() && votes >= DENSE_VOTES && aa.len() < marker.required_pairs() {
+                if let Some(h) = self.rows.fragment(aa, marker, i as usize, diag, band) {
+                    self.fallback.consider(h);
+                }
+            }
             // A span-supported match must not block a stronger alignment
             // outside the original band. A retry cannot seed new fragments.
             if marker.matrix.len() > band as usize
@@ -510,6 +550,50 @@ struct Rows {
 }
 
 impl Rows {
+    // A short ORF can fall just below 18% of a long profile's maximum.
+    // Allow at most two local thresholds of shortfall and require at least
+    // that much headroom above the marker floor, even on a dense cluster.
+    fn fragment(
+        &mut self,
+        aa: &[u8],
+        marker: &Marker,
+        id: usize,
+        diag: i32,
+        band: i32,
+    ) -> Option<Hit> {
+        if aa.contains(&20) {
+            return None;
+        }
+        let best = self.best::<1, false>(aa, &marker.matrix, diag, band);
+        let aligned = usize::from(best.matches());
+        let score = best.score();
+        if aligned < MIN_PAIRS
+            || score < 8 * aligned as i32
+            || score - 2 * MIN_SCORE < marker.fragment_floor
+            || (score + 2 * MIN_SCORE) * 100 < marker.maximum * 18
+        {
+            return None;
+        }
+        // Bound each third's contribution to this same path by subtracting
+        // independently optimal flanks. Keep their original band coordinates.
+        let third = aa.len() / 3;
+        let end = aa.len() - third;
+        for (lo, hi) in [(0, third), (third, end), (end, aa.len())] {
+            let left = self.best::<1, false>(&aa[..lo], &marker.matrix, diag, band);
+            let right = self.best::<1, false>(&aa[hi..], &marker.matrix, diag - hi as i32, band);
+            if score - left.score() - right.score() < MIN_SCORE {
+                return None;
+            }
+        }
+        Some(Hit {
+            marker: id,
+            complete: false,
+            score,
+            aligned,
+            coverage: aligned as f64 / marker.matrix.len() as f64,
+        })
+    }
+
     fn seedless(&mut self, aa: &[u8], marker: &Marker, id: usize, diag: i32) -> Option<Hit> {
         let matrix = &marker.matrix;
         let n = matrix.len();
