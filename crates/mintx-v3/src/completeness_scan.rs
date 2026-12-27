@@ -1,20 +1,21 @@
 use super::{amino, index, Hit, Index, Marker};
 use crate::genetic_code::{self, GeneticCode};
 use std::cmp::Reverse;
+use std::collections::VecDeque;
 
-pub(super) struct Scratch {
+pub(super) struct Scratch<'a> {
     translation: [u8; 64],
     reverse: Vec<u8>,
     protein: Vec<u8>,
     candidates: Vec<(Hit, i32)>,
-    search: Search,
+    search: Search<'a>,
 }
 
 #[derive(Default)]
-struct Search {
+struct Search<'a> {
     votes: Vec<(u16, i32, u16)>,
     shortlist: Vec<(Reverse<usize>, u16, i32)>,
-    rows: Rows,
+    rows: Rows<'a>,
     fallback: FragmentFallback,
 }
 
@@ -44,7 +45,7 @@ impl FragmentFallback {
     }
 }
 
-impl Scratch {
+impl<'a> Scratch<'a> {
     pub fn new(code: GeneticCode) -> Self {
         // Use the internal translation (including dual-use codons), just
         // as GeneticCode::translate does. Encode stops separately from X.
@@ -60,7 +61,7 @@ impl Scratch {
         }
     }
 
-    pub fn scan<const CODON_RESCUE: bool>(&mut self, index: &Index, dna: &[u8]) -> Vec<Hit> {
+    pub fn scan<const CODON_RESCUE: bool>(&mut self, index: &'a Index, dna: &[u8]) -> Vec<Hit> {
         let mut hits = Vec::new();
         self.reverse.clear();
         self.reverse
@@ -102,7 +103,7 @@ impl Scratch {
                         .min(dna.len() as i32) as usize;
                     self.protein.clear();
                     self.protein.extend(dna[lo..hi].windows(3).map(translate));
-                    if let Ok(rescue) = self.search.rows.align::<3>(
+                    if let Ok(rescue) = self.search.rows.cached_align::<3>(
                         &self.protein,
                         marker,
                         h.marker,
@@ -289,8 +290,8 @@ impl Marker {
     }
 }
 
-impl Search {
-    fn orf(&mut self, index: &Index, aa: &[u8], origin: usize, hits: &mut Vec<(Hit, i32)>) {
+impl<'a> Search<'a> {
+    fn orf(&mut self, index: &'a Index, aa: &[u8], origin: usize, hits: &mut Vec<(Hit, i32)>) {
         if aa.len() < 20 {
             return;
         }
@@ -310,9 +311,10 @@ impl Search {
         }
         self.votes.clear();
         let mut alternative = None;
-        for (pos, key) in index::words(aa) {
+        // Keep failed probes inside the rolling word iterator's loop.
+        index::words(aa).for_each(|(pos, key)| {
             let seeds = match index.lookup(key) {
-                None => continue,
+                None => return,
                 Some(index::Match::Exact(seeds)) => seeds,
                 Some(index::Match::Alternative(s)) => {
                     let id = usize::from(s.marker);
@@ -326,7 +328,7 @@ impl Search {
                             alternative = alternative.max(Some((score, id, diag)));
                         }
                     }
-                    continue;
+                    return;
                 }
             };
             // Variants sharing one query word must cast only one vote
@@ -339,7 +341,7 @@ impl Search {
                     seed.position,
                 ));
             }
-        }
+        });
         if self.votes.is_empty() && alternative.is_none() {
             return;
         }
@@ -396,7 +398,10 @@ impl Search {
             };
             let mut hit = None;
             if votes >= 3 {
-                match self.rows.align::<1>(aa, marker, i as usize, diag, band) {
+                match self
+                    .rows
+                    .cached_align::<1>(aa, marker, i as usize, diag, band)
+                {
                     Ok(h) => hit = Some(h),
                     Err(path) if votes >= DENSE_VOTES && aa.len() < marker.required_pairs() => {
                         if let Some(h) =
@@ -419,7 +424,7 @@ impl Search {
                     .and_then(|(center, width)| {
                         let h = self
                             .rows
-                            .align::<1>(aa, marker, i as usize, center, width)
+                            .cached_align::<1>(aa, marker, i as usize, center, width)
                             .ok()?;
                         (h.complete
                             && h.score >= marker.fragment_floor
@@ -439,7 +444,7 @@ impl Search {
             {
                 hit = self
                     .rows
-                    .align::<1>(aa, marker, i as usize, diag, MAX_BAND)
+                    .cached_align::<1>(aa, marker, i as usize, diag, MAX_BAND)
                     .ok()
                     .filter(|h| {
                         h.aligned == length
@@ -549,13 +554,21 @@ impl Cell {
     }
 }
 
-#[derive(Default)]
-struct Rows {
-    previous: Vec<(Cell, Cell)>,
-    current: Vec<(Cell, Cell)>,
+struct Alignment<'a> {
+    marker: &'a Marker,
+    params: (usize, usize, i32, i32),
+    aa: Box<[u8]>,
+    result: Result<Hit, Cell>,
 }
 
-impl Rows {
+#[derive(Default)]
+struct Rows<'a> {
+    previous: Vec<(Cell, Cell)>,
+    current: Vec<(Cell, Cell)>,
+    recent: [VecDeque<Alignment<'a>>; 16],
+}
+
+impl<'a> Rows<'a> {
     // A short ORF can fall just below 18% of a long profile's maximum.
     // Allow at most two local thresholds of shortfall and require at least
     // that much headroom above the marker floor, even on a dense cluster.
@@ -736,6 +749,47 @@ impl Rows {
         best
     }
 
+    // Each worker retains at most 16 * 12 KiB of queries for one batch.
+    // The bucket only narrows the search. Borrowing the immutable marker
+    // keeps its identity (matrix and cutoffs) stable for the full comparison.
+    fn cached_align<const STRIDE: usize>(
+        &mut self,
+        aa: &[u8],
+        marker: &'a Marker,
+        id: usize,
+        diagonal: i32,
+        band: i32,
+    ) -> Result<Hit, Cell> {
+        const BUCKET_BYTES: usize = 12 << 10;
+        if aa.len() > BUCKET_BYTES {
+            return self.align::<STRIDE>(aa, marker, id, diagonal, band);
+        }
+        let slot = (id ^ aa.len()) % self.recent.len();
+        let params = (id, STRIDE, diagonal, band);
+        let mut bytes = aa.len();
+        for entry in self.recent[slot].iter().rev() {
+            if std::ptr::eq(entry.marker, marker)
+                && entry.params == params
+                && entry.aa.as_ref() == aa
+            {
+                return entry.result.clone();
+            }
+            bytes += entry.aa.len();
+        }
+        let result = self.align::<STRIDE>(aa, marker, id, diagonal, band);
+        let bucket = &mut self.recent[slot];
+        while bucket.len() == 32 || bytes > BUCKET_BYTES {
+            bytes -= bucket.pop_front().unwrap().aa.len();
+        }
+        bucket.push_back(Alignment {
+            marker,
+            params,
+            aa: aa.into(),
+            result: result.clone(),
+        });
+        result
+    }
+
     // Return the rejected path too. The fragment fallback tests it in
     // exactly the same band, before checking the independent flanks.
     fn align<const STRIDE: usize>(
@@ -850,6 +904,72 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuse_requires_the_whole_query_and_alignment_context() {
+        let mut row = [-32; 20];
+        row[0] = 16;
+        let marker = Marker::new("m".into(), vec![row; 48], 48, 1);
+        let other = Marker::new("n".into(), vec![row; 48], 24, 1);
+        let mut rows = Rows::default();
+        let mut aa = [0; 30];
+        let slot = aa.len() % rows.recent.len();
+        let hit = rows.cached_align::<1>(&aa, &marker, 0, 0, 0).unwrap();
+        assert!(!hit.complete);
+        assert_eq!(hit.aligned, 30);
+        assert_eq!(rows.cached_align::<1>(&aa, &marker, 0, 0, 0).unwrap(), hit);
+        assert_eq!(rows.recent[slot].len(), 1);
+
+        // Identical length and prefix, but a different last residue.
+        aa[29] = 20;
+        let tail = rows.cached_align::<1>(&aa, &marker, 0, 0, 0).unwrap();
+        assert_eq!(tail.aligned, 29);
+        assert!(
+            rows.cached_align::<1>(&aa, &other, 0, 0, 0)
+                .unwrap()
+                .complete
+        );
+        assert_eq!(
+            rows.cached_align::<1>(&aa, &marker, 16, 0, 0)
+                .unwrap()
+                .marker,
+            16
+        );
+
+        let rejected = rows.cached_align::<1>(&aa, &marker, 0, 15, 0).unwrap_err();
+        assert_eq!(rejected.matches(), 14);
+        let again = rows.cached_align::<1>(&aa, &marker, 0, 15, 0).unwrap_err();
+        assert_eq!(again.0, rejected.0);
+        assert_eq!(
+            rows.cached_align::<1>(&aa, &marker, 0, 15, 15).unwrap(),
+            tail
+        );
+        let codons = rows.cached_align::<3>(&aa, &marker, 0, 0, 0).unwrap_err();
+        assert_eq!(codons.matches(), 10);
+        assert_eq!(rows.recent[slot].len(), 7);
+    }
+
+    #[test]
+    fn reuse_is_bounded_and_long_queries_still_align() {
+        let marker = Marker::new("m".into(), vec![[16; 20]; 32], 32, 1);
+        let mut rows = Rows::default();
+        // Equal scores in the same bucket still need distinct queries.
+        for i in 0..40 {
+            let mut aa = [0; 32];
+            aa[0] = i % 20;
+            aa[1] = i / 20;
+            let h = rows.cached_align::<1>(&aa, &marker, 0, 0, 0).unwrap();
+            assert_eq!(h.aligned, 32);
+        }
+        assert_eq!(rows.recent[0].len(), 32);
+        for len in [6144, 6160, 12304] {
+            let aa = vec![0; len];
+            let h = rows.cached_align::<1>(&aa, &marker, 0, 0, 0).unwrap();
+            assert!(h.complete);
+        }
+        assert_eq!(rows.recent[0].len(), 1);
+        assert_eq!(rows.recent[0][0].aa.len(), 6160);
+    }
 
     #[test]
     fn rejected_band_still_supplies_the_fragment_and_its_flank_checks() {
