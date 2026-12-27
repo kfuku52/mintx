@@ -119,6 +119,8 @@ mintx swissprot annotate --query reranked.fa.gz --mode native \
 
 **Selection bias.** Scoring the same markers used to select representatives is circular. A higher estimate shows retention of that evidence. Use independent evidence to assess biological accuracy and report the selection mode alongside the lineage.
 
+The [v4 replay results](evidence/completeness_v4_selection.md) compare marker gains with independent cDNA and protein checks.
+
 ## Reading the reports
 
 The summary contains a `full` row and, when requested, a `representatives` row. Counts and `_pct` percentages use the entire lineage inventory `n` as the denominator.
