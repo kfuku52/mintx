@@ -190,6 +190,50 @@ fn six_frames_distinct_copies_and_independent_subset() {
 }
 
 #[test]
+fn copy_competition_uses_the_marker_floor_and_the_selected_set() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let src = lineage(dir, true);
+    let mut variant = A.as_bytes().to_vec();
+    for i in [6, 12, 29] {
+        variant[i] = b'G';
+    }
+    let variant = dna(std::str::from_utf8(&variant).unwrap());
+    let subset = format!(">b\n{variant}\n>a\n{variant}\n");
+    fs::write(dir.join("subset"), &subset).unwrap();
+    fs::write(dir.join("full"), format!(">best\n{}\n{subset}", dna(A))).unwrap();
+    let args = [
+        "completeness",
+        "-i",
+        "full",
+        "--lineage",
+        "source",
+        "--representatives",
+        "subset",
+        "--marker-out",
+        "hits",
+        "-o",
+        "summary",
+    ];
+    // The variants exceed 80% of the raw score but fall below 80% of
+    // the signal above 28 bits. Both must survive in their own subset.
+    score_cutoffs(&src, ["90"; 4]);
+    run(dir, &args, true);
+    let hits = read(dir, "hits");
+    assert!(
+        hits.contains(
+            "0at99\tS\tbest\t1.00000\t199.875\tD\ta;b\t1.00000;1.00000\t164.625;164.625\t"
+        ),
+        "{hits}"
+    );
+    // A low marker floor limits the allowance for a common local match.
+    score_cutoffs(&src, ["10"; 4]);
+    run(dir, &args, true);
+    let hits = read(dir, "hits");
+    assert!(hits.contains("0at99\tD\tbest;a;b\t"), "{hits}");
+}
+
+#[test]
 fn fragment_floors_are_profile_specific_and_survive_cache_reload() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

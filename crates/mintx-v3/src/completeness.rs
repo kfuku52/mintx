@@ -129,8 +129,16 @@ pub struct Hit {
 }
 
 impl Hit {
-    fn competitive(&self, best_score: i32) -> bool {
-        self.score * 100 >= best_score * 80
+    fn competitive(&self, best_score: i32, marker: &Marker) -> bool {
+        // Compare complete copies on the score above a common local hit.
+        // Cap that allowance at the marker floor for short profiles. An
+        // equal score always qualifies, including in a one-ID subset.
+        let base = if self.complete {
+            marker.fragment_floor.min(scan::MIN_SCORE)
+        } else {
+            0
+        };
+        self.score * 5 >= best_score * 4 + base
     }
 }
 
@@ -265,8 +273,10 @@ impl<'a> Evidence<'a> {
             call.hits
                 .sort_unstable_by_key(|(id, h)| (!h.complete, -h.score, *id));
             if let Some(&(_, best)) = call.hits.first() {
-                call.hits
-                    .retain(|(_, h)| h.complete == best.complete && h.competitive(best.score));
+                let marker = &self.index.markers[best.marker];
+                call.hits.retain(|(_, h)| {
+                    h.complete == best.complete && h.competitive(best.score, marker)
+                });
                 call.status = if !best.complete {
                     'F'
                 } else if call.hits.len() > 1 {
@@ -336,7 +346,7 @@ impl Evidence<'_> {
         memory.check("ranking representatives")?;
         candidates.sort_unstable();
         let hits = |i: usize| self.records[&ids[i]].hits.iter().filter(|h| h.complete);
-        let credible = |h: &Hit| h.competitive(best[h.marker]);
+        let credible = |h: &Hit| h.competitive(best[h.marker], &self.index.markers[h.marker]);
         for group in candidates.chunk_by(|a, b| a.0 == b.0) {
             let anchor = group[0].0;
             for h in hits(anchor) {
