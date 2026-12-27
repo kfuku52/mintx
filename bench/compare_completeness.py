@@ -1,9 +1,10 @@
-"""Compare MinTx full-set calls with an official transcriptome BUSCO 6 table.
+"""Compare MinTx calls with an official transcriptome BUSCO 6 table.
 
 Missed means BUSCO only and extra means MinTx only. ID counts include only
 complete (S/D) hits, once per transcript per marker. extra_top_ids counts
-all extra IDs tied for the highest MinTx score on their marker. Callers must
-verify that both reports used the same source FASTA and lineage release.
+all extra IDs tied for the highest MinTx score on their marker. Run BUSCO on
+the matching FASTA (the representative FASTA for --set representatives)
+and verify that both reports used the same lineage release.
 """
 
 import argparse
@@ -18,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from zlib import error as ZlibError
 
+SELECTIONS = ("full", "representatives")
 BUSCO_STATUS = {"Complete": "S", "Duplicated": "D", "Fragmented": "F", "Missing": "M"}
 BUSCO_COLUMNS = "# Busco id\tStatus\tSequence\tScore\tLength"
 METADATA = (
@@ -53,30 +55,35 @@ def table(path, required):
             yield dict(zip(header, row))
 
 
-def check_metadata(full, row, where):
+def check_metadata(reference, row, where):
     for key in METADATA:
         if (
-            key in full
+            key in reference
             and key in row
-            and (not row[key].strip() or row[key] != full[key])
+            and (not row[key].strip() or row[key] != reference[key])
         ):
             raise ValueError(f"{where}: missing or mixed {key}")
 
 
-def read_summary(path):
+def read_summary(path, selection="full"):
+    if selection not in SELECTIONS:
+        choices = " or ".join(SELECTIONS)
+        raise ValueError(f"invalid selection {selection!r} (expected {choices})")
     rows = list(table(path, "set estimator lineage creation_date n C S D F M"))
     sets = [row["set"].strip() for row in rows]
+    if selection not in sets:
+        raise ValueError(f"{path}: missing {selection} set")
     if sets.count("full") != 1 or len(sets) > 2 or "" in sets:
         raise ValueError(f"{path}: expected one full set and at most one other set")
-    full = rows[sets.index("full")]
+    selected = rows[sets.index(selection)]
     for row in rows:
-        check_metadata(full, row, path)
+        check_metadata(selected, row, path)
         if not all(row[k].isdecimal() for k in "nCSDFM"):
-            raise ValueError(f"{path}: invalid counts")
+            raise ValueError(f"{path}: invalid counts for {row['set']}")
         n, c, s, d, f, m = (int(row[k]) for k in "nCSDFM")
         if not n or c != s + d or n != c + f + m:
-            raise ValueError(f"{path}: inconsistent counts")
-    return full
+            raise ValueError(f"{path}: inconsistent counts for {row['set']}")
+    return selected
 
 
 def number(value, where):
@@ -95,35 +102,40 @@ def annotations(value):
 
 
 def read_markers(path, summary):
+    selection = summary["set"].strip()
+    status_key = f"{selection}_status"
+    ids_key = f"{selection}_hit_ids"
+    score_key = f"{selection}_score"
+    coverage_key = f"{selection}_coverage"
     calls = {}
-    for row in table(path, "marker_id full_status full_hit_ids full_score estimator"):
-        marker, status = row["marker_id"], row["full_status"]
-        where = f"{path}:{marker}"
+    for row in table(path, f"marker_id {status_key} {ids_key} {score_key} estimator"):
+        marker, status = row["marker_id"], row[status_key]
+        where = f"{path}:{marker} ({selection})"
         if not re.fullmatch(r"\S+", marker) or marker in calls:
             raise ValueError(f"{where}: invalid or duplicate marker")
         check_metadata(summary, row, where)
         # Split before decoding, and decode %25 last so %253B stays literal %3B.
         ids = [
             s.replace("%3B", ";").replace("%25", "%")
-            for s in annotations(row["full_hit_ids"])
+            for s in annotations(row[ids_key])
         ]
         n = len(ids)
         valid = {"S": n == 1, "D": n >= 2, "F": n >= 1, "M": n == 0}
         if not valid.get(status):
-            raise ValueError(f"{where}: invalid full_status {status!r} for {n} hits")
+            raise ValueError(f"{where}: invalid {status_key} {status!r} for {n} hits")
         if len(set(ids)) != n or any(not re.fullmatch(r"\S+", s) for s in ids):
             raise ValueError(f"{where}: invalid or duplicate hit IDs")
-        scores = [number(s, where) for s in annotations(row["full_score"])]
+        scores = [number(s, where) for s in annotations(row[score_key])]
         if len(scores) != n:
             raise ValueError(f"{where}: expected one score per hit")
-        if "full_coverage" in row:
-            coverage = annotations(row["full_coverage"])
+        if coverage_key in row:
+            coverage = annotations(row[coverage_key])
             if len(coverage) != n or any(number(c, where) > 1 for c in coverage):
-                raise ValueError(f"{where}: invalid full_coverage")
+                raise ValueError(f"{where}: invalid {coverage_key}")
         calls[marker] = status, dict(zip(ids, scores)) if status in "SD" else {}
     counts = Counter(status for status, _ in calls.values())
     if any(counts[k] != int(summary[k]) for k in "SDFM"):
-        raise ValueError(f"{path}: full status counts differ from summary")
+        raise ValueError(f"{path}: {selection} status counts differ from summary")
     return calls
 
 
@@ -184,11 +196,11 @@ def read_busco(path, summary):
     return calls
 
 
-def compare(summary, markers, busco):
+def compare(summary, markers, busco, selection="full"):
     """Return aggregate counts and the contributing rows in marker ID order."""
-    full = read_summary(summary)
-    mintx = read_markers(markers, full)
-    official = read_busco(busco, full)
+    selected = read_summary(summary, selection)
+    mintx = read_markers(markers, selected)
+    official = read_busco(busco, selected)
     if mintx.keys() != official.keys():
         raise ValueError("MinTx and BUSCO marker sets differ")
 
@@ -223,13 +235,20 @@ def main():
     parser.add_argument("--markers", required=True, help="MinTx marker TSV[.gz]")
     parser.add_argument("--busco", required=True, help="BUSCO full_table.tsv[.gz]")
     parser.add_argument(
+        "--set",
+        dest="selection",
+        choices=SELECTIONS,
+        default="full",
+        help="MinTx set to compare (defaults to %(default)s)",
+    )
+    parser.add_argument(
         "--per-marker",
         action="store_true",
         help="Print per-marker rows instead of totals",
     )
     args = parser.parse_args()
     try:
-        totals, rows = compare(args.summary, args.markers, args.busco)
+        totals, rows = compare(args.summary, args.markers, args.busco, args.selection)
     except (OSError, EOFError, ZlibError, ValueError, csv.Error) as error:
         parser.error(str(error))
     output = rows if args.per_marker else [totals]

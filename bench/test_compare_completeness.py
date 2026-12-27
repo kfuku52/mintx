@@ -70,6 +70,40 @@ class ComparisonTests(unittest.TestCase):
             path.write_text(text, encoding="utf-8")
             self.paths[name] = path
 
+    def use_joint_reports(self):
+        # REPORTS represents a separate MinTx and BUSCO run on the subset.
+        header, subset = SUMMARY.splitlines()
+        summary = (
+            f"{header}\ttranscripts\tsource_sha256\tgenetic_code\n"
+            "full\tmodel\ttest_odb12\t2026-05-13\t13\t10\t5\t5\t1\t2\t0.7.2"
+            "\t20\tabc\t1\n"
+            f"{subset.replace('full', 'representatives')}\t10\tabc\t1\n"
+        )
+        self.paths["summary"].write_text(summary, encoding="utf-8")
+
+        # Competition in the full run changes the winning IDs and top scores.
+        full_calls = {
+            "a": ("S", "other", "1", "9"),
+            "c": ("D", "x;p;q;r", "1;1;1;1", "9;8;7;6"),
+            "f": ("D", "s;t", "1;1", "7;6"),
+            "i": ("S", "w", "1", "7"),
+        }
+        markers = [
+            "marker_id\tfull_status\tfull_hit_ids\tfull_coverage\tfull_score\t"
+            "representatives_status\trepresentatives_hit_ids\t"
+            "representatives_coverage\trepresentatives_score\testimator"
+        ]
+        for line in reversed(MARKERS.splitlines()[1:]):
+            marker, *hits, estimator = line.split("\t")
+            full = full_calls.get(marker, hits)
+            markers.append("\t".join([marker, *full, *hits, estimator]))
+        self.paths["markers"].write_text("\n".join(markers) + "\n", encoding="utf-8")
+
+    def compress(self, name):
+        path = self.paths[name]
+        self.paths[name] = path.with_suffix(".tsv.gz")
+        self.paths[name].write_bytes(gzip.compress(path.read_bytes()))
+
     def cli(self, *flags):
         cmd = [sys.executable, "-B", compare.__file__]
         for name, path in self.paths.items():
@@ -84,9 +118,7 @@ class ComparisonTests(unittest.TestCase):
                 result = self.cli()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, f"{HEADER}\n{TOTAL}\n")
-            path = self.paths[name]
-            self.paths[name] = path.with_suffix(".tsv.gz")
-            self.paths[name].write_bytes(gzip.compress(path.read_bytes()))
+            self.compress(name)
         result = self.cli("--per-marker")
         self.assertEqual(result.returncode, 0, result.stderr)
         rows = list(csv.DictReader(result.stdout.splitlines(), delimiter="\t"))
@@ -146,21 +178,97 @@ class ComparisonTests(unittest.TestCase):
         rows[1:] = ["M\t\t\t\t" + row for row in rows[1:]]
         self.paths["markers"].write_text("\n".join(rows), encoding="utf-8")
         self.assertEqual(compare.compare(**self.paths), expected)
+        with self.assertRaisesRegex(ValueError, "missing representatives set"):
+            compare.compare(**self.paths, selection="representatives")
         for key in ("model", "test_odb12", "0.7.2"):
             mixed = summary.replace(key, "other", 1)
             self.paths["summary"].write_text(mixed, encoding="utf-8")
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "mixed"):
                 compare.compare(**self.paths)
 
-    def reject(self, name, changes):
+    def test_representatives_match_separate_subset_report(self):
+        expected = compare.compare(**self.paths)
+        self.use_joint_reports()
+        full = compare.compare(**self.paths)
+        self.assertEqual(compare.compare(**self.paths, selection="full"), full)
+        self.assertNotEqual(full, expected)
+        summary = self.paths["summary"]
+        header, original, subset = summary.read_text(encoding="utf-8").splitlines()
+        for first, second in ((original, subset), (subset, original)):
+            with self.subTest(first=first.split("\t")[0]):
+                summary.write_text(f"{header}\n{first}\n{second}\n", encoding="utf-8")
+                self.assertEqual(
+                    compare.compare(**self.paths, selection="representatives"), expected
+                )
+
+    def test_cli_set_help(self):
+        result = self.cli("--help")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        help_text = " ".join(result.stdout.split())
+        self.assertIn("--set {full,representatives}", help_text)
+        self.assertIn("matching FASTA", help_text)
+
+    def test_cli_representatives_gzip(self):
+        expected = self.cli("--set", "full", "--per-marker")
+        self.assertEqual(expected.returncode, 0, expected.stderr)
+        self.use_joint_reports()
+        for name in self.paths:
+            self.compress(name)
+        result = self.cli("--set", "representatives")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, f"{HEADER}\n{TOTAL}\n")
+        result = self.cli("--set", "representatives", "--per-marker")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, expected.stdout)
+
+    def test_invalid_or_unavailable_selection(self):
+        for selection in ("selected", "", None):
+            with self.subTest(selection=selection), self.assertRaisesRegex(
+                ValueError, "invalid selection"
+            ):
+                compare.compare(**self.paths, selection=selection)
+        with self.assertRaisesRegex(ValueError, "missing representatives set"):
+            compare.compare(**self.paths, selection="representatives")
+        self.use_joint_reports()
+        self.paths["markers"].write_text(MARKERS, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing representatives_status"):
+            compare.compare(**self.paths, selection="representatives")
+
+    def test_representative_evidence_and_counts(self):
+        self.use_joint_reports()
+        self.reject(
+            "summary",
+            {
+                "\t8\t4\t4\t2\t3\t": ["\t8\t3\t5\t2\t3\t", "\t9\t4\t4\t2\t3\t"],
+                "\t10\tabc\t1": ["\t10\tother\t1", "\t10\tabc\t2"],
+            },
+            selection="representatives",
+        )
+        self.reject(
+            "markers",
+            {
+                "representatives_score": ["full_score", "selected_score"],
+                "representatives_hit_ids": ["selected_hit_ids"],
+                "model": ["other", ""],
+                "F\tu;v": ["S\tu;v", "M\tu;v"],
+                "x;y;z;lo": ["x;y;z;z", "x;y;;lo", "x;y;z%25;z%"],
+                "0.5;0.4": ["1.1;0.4", "0.5", "nan;0.4"],
+                "9;10;10;8": ["9;10;10", "9;10;-1;8", "9;10;inf;8"],
+            },
+            selection="representatives",
+        )
+
+    def reject(self, name, changes, **options):
+        path = self.paths[name]
+        original = path.read_text(encoding="utf-8")
         for old, replacements in changes.items():
-            self.assertIn(old, REPORTS[name])
+            self.assertIn(old, original)
             for new in replacements:
                 with self.subTest(old=old, new=new):
-                    text = REPORTS[name].replace(old, new, 1)
-                    self.paths[name].write_text(text, encoding="utf-8")
+                    path.write_text(original.replace(old, new, 1), encoding="utf-8")
                     with self.assertRaises(ValueError):
-                        compare.compare(**self.paths)
+                        compare.compare(**self.paths, **options)
+        path.write_text(original, encoding="utf-8")
 
     def test_summary_consistency(self):
         self.reject(
@@ -229,6 +337,28 @@ class ComparisonTests(unittest.TestCase):
             },
         )
 
+    def assert_cli_error(self, *flags, message=None):
+        result = self.cli("--per-marker", *flags)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("error:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        if message is not None:
+            self.assertIn(message, result.stderr)
+
+    def test_cli_set_errors(self):
+        self.assert_cli_error("--set", "selected", message="invalid choice")
+        self.assert_cli_error(
+            "--set", "representatives", message="missing representatives set"
+        )
+        self.use_joint_reports()
+        path = self.paths["markers"]
+        broken = path.read_text(encoding="utf-8").replace("0.5;0.4", "0.5;1.1")
+        path.write_text(broken, encoding="utf-8")
+        self.assert_cli_error(
+            "--set", "representatives", message="invalid representatives_coverage"
+        )
+
     def test_cli_error_has_no_partial_output(self):
         for suffix, data in (
             (".tsv", (BUSCO + BUSCO).encode()),
@@ -238,11 +368,7 @@ class ComparisonTests(unittest.TestCase):
             self.paths["busco"] = path
             path.write_bytes(data)
             with self.subTest(suffix=suffix):
-                result = self.cli("--per-marker")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(result.stdout, "")
-                self.assertIn("error:", result.stderr)
-                self.assertNotIn("Traceback", result.stderr)
+                self.assert_cli_error()
 
 
 if __name__ == "__main__":
