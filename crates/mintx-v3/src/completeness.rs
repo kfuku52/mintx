@@ -153,6 +153,7 @@ pub struct Record {
 pub struct Evidence<'a> {
     index: &'a Index,
     code: GeneticCode,
+    codon_rescue: bool,
     records: HashMap<String, Record>,
 }
 
@@ -163,10 +164,26 @@ pub struct Call<'a> {
 
 impl<'a> Evidence<'a> {
     pub fn new(index: &'a Index, code: GeneticCode) -> Self {
+        Self::with_codon_rescue(index, code, true)
+    }
+
+    /// Choose once for all batches whether to retry partial ORF hits
+    /// with an alignment across overlapping codons.
+    pub fn with_codon_rescue(index: &'a Index, code: GeneticCode, codon_rescue: bool) -> Self {
         Self {
             index,
             code,
+            codon_rescue,
             records: HashMap::new(),
+        }
+    }
+
+    /// Identify the scan used for these calls independently of the cached index format.
+    pub fn estimator(&self) -> &'static str {
+        if self.codon_rescue {
+            "mintx-completeness-v4-estimate"
+        } else {
+            "mintx-completeness-v4-orf-estimate"
         }
     }
 
@@ -193,6 +210,20 @@ impl<'a> Evidence<'a> {
     /// Scan independently per ID. Parallel workers have private scratch
     /// space, and only the filtered per-transcript evidence survives.
     pub fn extend(
+        &mut self,
+        transcripts: &[Transcript<'_>],
+        threads: usize,
+        memory: MemoryLimit,
+    ) -> Result<()> {
+        // Dispatch once per batch, outside the worker and candidate loops.
+        if self.codon_rescue {
+            self.extend_inner::<true>(transcripts, threads, memory)
+        } else {
+            self.extend_inner::<false>(transcripts, threads, memory)
+        }
+    }
+
+    fn extend_inner<const CODON_RESCUE: bool>(
         &mut self,
         transcripts: &[Transcript<'_>],
         threads: usize,
@@ -226,7 +257,7 @@ impl<'a> Evidence<'a> {
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let Some(tx) = chunk.get(i) else { break };
-                    part.push((i, scratch.scan(index, tx.sequence)));
+                    part.push((i, scratch.scan::<CODON_RESCUE>(index, tx.sequence)));
                 }
                 part
             })?

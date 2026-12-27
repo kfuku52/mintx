@@ -60,7 +60,7 @@ impl Scratch {
         }
     }
 
-    pub fn scan(&mut self, index: &Index, dna: &[u8]) -> Vec<Hit> {
+    pub fn scan<const CODON_RESCUE: bool>(&mut self, index: &Index, dna: &[u8]) -> Vec<Hit> {
         let mut hits = Vec::new();
         self.reverse.clear();
         self.reverse
@@ -85,10 +85,14 @@ impl Scratch {
                 }
                 self.search.orf(index, &self.protein, origin, candidates);
             }
-            // Retry a partial, high-scoring match in a single continuous
-            // nucleotide alignment. No hits or spans are added together.
             candidates.sort_unstable_by_key(|(h, _)| (h.marker, !h.complete, -h.score));
             candidates.dedup_by_key(|(h, _)| h.marker);
+            if !CODON_RESCUE {
+                hits.extend(candidates.drain(..).map(|(hit, _)| hit));
+                continue;
+            }
+            // Retry a partial, high-scoring match in a single continuous
+            // nucleotide alignment. No hits or spans are added together.
             for (mut h, diag) in candidates.drain(..) {
                 let marker = &index.markers[h.marker];
                 if h.coverage < FULL_COVERAGE && dna.len() >= 3 * marker.minimum {

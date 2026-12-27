@@ -1259,6 +1259,12 @@ fn index_publication_rechecks_held_lock_before_repair() {
     assert_eq!(read(dir, "db/locks/completeness_toy_odb12.flock"), "keep");
 }
 
+fn shifted_b() -> String {
+    let mut shifted = dna(B);
+    shifted.insert(66, 'A');
+    shifted
+}
+
 #[test]
 fn genetic_code_and_frameshift_alignment() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1279,11 +1285,9 @@ fn genetic_code_and_frameshift_alignment() {
             }
         })
         .collect::<String>();
-    let mut shifted = dna(B);
-    shifted.insert(66, 'A');
     fs::write(
         dir.join("input"),
-        format!(">recode\n{seq}\n>shift\n{shifted}\n"),
+        format!(">recode\n{seq}\n>shift\n{}\n", shifted_b()),
     )
     .unwrap();
     let mut args = [
@@ -1310,6 +1314,70 @@ fn genetic_code_and_frameshift_alignment() {
     let hits = read(dir, "hits");
     assert!(hits.contains("0at99\tS\trecode\t1.00000"), "{hits}");
     assert!(hits.contains("1at99\tS\tshift\t"), "{hits}");
+
+    let mut orf = args.to_vec();
+    orf.push("--no-codon-rescue");
+    run(dir, &orf, true);
+    let hits = read(dir, "hits");
+    assert!(hits.contains("0at99\tS\trecode\t1.00000"), "{hits}");
+    assert!(hits.contains("1at99\tM\t"), "{hits}");
+    orf[10] = "1";
+    run(dir, &orf, true);
+    assert!(read(dir, "hits").contains("0at99\tM\t"));
+}
+
+#[test]
+fn no_codon_rescue_preserves_plain_copies_and_subset_fragments() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    score_cutoffs(&lineage(dir, true), ["99999", "80", "99999", "99999"]);
+    let reverse =
+        String::from_utf8(mintx_kmer::reverse_complement_sequence(dna(B).as_bytes())).unwrap();
+    let subset = format!(">shift\n{}\n", shifted_b());
+    fs::write(dir.join("full"), format!(">plain\nC{reverse}CC\n{subset}")).unwrap();
+    fs::write(dir.join("subset"), subset).unwrap();
+    let mut args = vec![
+        "completeness",
+        "-i",
+        "full",
+        "--lineage",
+        "source",
+        "--representatives",
+        "subset",
+        "--marker-out",
+        "hits",
+        "-o",
+        "sum",
+    ];
+    run(dir, &args, true);
+    let rescued = read(dir, "hits");
+    let original_summary = read(dir, "sum");
+    assert!(rescued.contains(
+        "1at99\tD\tplain;shift\t1.00000;1.00000\t199.875;187.875\tS\tshift\t1.00000\t187.875\t"
+    ));
+
+    args.extend(["--no-codon-rescue", "-t", "1"]);
+    assert!(!run(dir, &args, true).contains("installed"));
+    let calls = read(dir, "hits");
+    let summary = read(dir, "sum");
+    assert!(calls.contains("1at99\tS\tplain\t1.00000\t199.875\tF\tshift\t0.52174\t103.500\t"));
+    assert_eq!(calls.lines().next(), rescued.lines().next());
+    assert_eq!(summary.lines().next(), original_summary.lines().next());
+    let estimator = "mintx-completeness-v4-orf-estimate";
+    assert!(calls
+        .lines()
+        .skip(1)
+        .all(|row| row.split('\t').next_back() == Some(estimator)));
+    let rows: Vec<Vec<_>> = summary.lines().map(|s| s.split('\t').collect()).collect();
+    assert_eq!(&rows[1][..2], ["full", estimator]);
+    assert_eq!(&rows[2][..2], ["representatives", estimator]);
+    assert_eq!(&rows[1][8..13], ["1", "1", "0", "0", "3"]);
+    assert_eq!(&rows[2][8..13], ["0", "0", "0", "1", "3"]);
+    assert_eq!(rows[2][18], "1");
+    *args.last_mut().unwrap() = "4";
+    run(dir, &args, true);
+    assert_eq!(read(dir, "hits"), calls);
+    assert_eq!(read(dir, "sum"), summary);
 }
 
 #[test]
@@ -1369,6 +1437,12 @@ fn long_insertion_requires_ordered_flanks_in_one_orf() {
     assert!(hits.contains("\tF\t"), "{hits}");
     assert!(!run(dir, &args, true).contains("installed"));
     assert_eq!(read(dir, "hits"), hits);
+
+    // The long-insertion retry is entirely within one peptide.
+    let mut orf = args.to_vec();
+    orf.push("--no-codon-rescue");
+    run(dir, &orf, true);
+    assert!(read(dir, "hits").contains("m\tS\tintact\t1.00000\t"));
 }
 
 #[test]
@@ -1564,6 +1638,56 @@ const REPLAY: &[&str] = &[
     "--marker-out",
     "replay-markers.gz",
 ];
+
+#[test]
+fn no_codon_rescue_uses_orf_evidence_for_replay_and_marker_aware_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    score_cutoffs(&lineage(dir, true), ["99999", "80", "99999", "99999"]);
+    let records = [
+        ("old", "ACGT".repeat(10)),
+        ("shift", shifted_b()),
+        ("plain", dna(A)),
+    ];
+    let map = |winner: &str| {
+        let mut text = format!("{}\n", mintx_v3::representatives::MAP_HEADER);
+        for (id, seq) in &records {
+            text.push_str(&format!("{id}\t{winner}\t{}\t0\n", seq.len()));
+        }
+        text
+    };
+    let fasta = records
+        .each_ref()
+        .map(|(id, seq)| format!(">{id}\n{seq}\n"));
+    gzip(&dir.join("full.fa.gz"), &fasta.concat());
+    gzip(&dir.join("groups.gz"), &map("old"));
+
+    // With rescue both candidates gain one marker, so the first wins.
+    // Without it only the intact candidate can gain a complete marker.
+    for (selection, orf_only, winner, full, reps) in [
+        ("marker-aware", false, 1, "SSMM", "MSMM"),
+        ("marker-aware", true, 2, "SFMM", "SMMM"),
+        ("standard", true, 0, "SFMM", "MMMM"),
+    ] {
+        let mut args = REPLAY.to_vec();
+        args[8] = selection;
+        if orf_only {
+            args.push("--no-codon-rescue");
+        }
+        run(dir, &args, true);
+        assert_eq!(read(dir, "reranked.fa.gz"), fasta[winner]);
+        assert_eq!(read(dir, "reranked.tsv.gz"), map(records[winner].0));
+        let calls = read(dir, "replay-markers.gz");
+        for (column, expected) in [(1, full), (5, reps)] {
+            let states: String = calls
+                .lines()
+                .skip(1)
+                .map(|row| row.split('\t').nth(column).unwrap())
+                .collect();
+            assert_eq!(states, expected, "{calls}");
+        }
+    }
+}
 
 #[test]
 fn assembly_reranks_before_publication_and_quantification() {
@@ -2232,6 +2356,10 @@ fn assembly_validates_completeness_options_and_all_destinations() {
         fail(&args, message);
     };
     check(&["--orf-starts", "table"], "--orf-starts");
+    check(
+        &["--no-codon-rescue"],
+        "unexpected argument '--no-codon-rescue'",
+    );
     check(&["--marker-out", "reads"], "aliases");
     check(&["--marker-out", "source/dataset.cfg"], "overlaps");
     check(

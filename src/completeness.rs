@@ -19,9 +19,6 @@ use std::{
     time::Duration,
 };
 
-// Scanning can change independently of the on-disk profile index.
-const ESTIMATOR: &str = "mintx-completeness-v4-estimate";
-
 #[derive(clap::Args, Debug)]
 #[command(
     after_help = "Native marker estimates, not official BUSCO results. Output paths ending in .gz are gzip-compressed."
@@ -39,6 +36,10 @@ pub struct Args {
     /// NCBI translation table.
     #[arg(long, default_value = "1", value_name = "ID")]
     genetic_code: GeneticCode,
+    /// Skip overlapping-codon realignment across interrupted reading frames.
+    /// Keep six-frame ORF searches, retries and fragments, including for marker-aware selection.
+    #[arg(long)]
+    no_codon_rescue: bool,
     #[command(flatten)]
     database: Database,
     /// Saved MinTx group TSV[.gz] for replay.
@@ -309,7 +310,8 @@ pub fn run(args: Args) -> Result<()> {
         ensure!(!subset.is_empty(), "empty representative FASTA");
     }
     let db = plan.load()?;
-    let mut evidence = Evidence::new(&db.index, args.genetic_code);
+    let mut evidence =
+        Evidence::with_codon_rescue(&db.index, args.genetic_code, !args.no_codon_rescue);
     loop {
         let mut batch = Vec::new();
         let mut bases = 0;
@@ -368,6 +370,7 @@ pub fn run(args: Args) -> Result<()> {
 
 impl Plan<'_> {
     fn report(&self, db: &db::Resource, evidence: &Evidence<'_>, subset: bool) -> Result<()> {
+        let estimator = evidence.estimator();
         let count = evidence.transcript_count(false);
         let full = evidence.calls(false);
         let reps = subset.then(|| evidence.calls(true));
@@ -393,7 +396,7 @@ impl Plan<'_> {
         for (set, n, calls) in std::iter::once(("full", count, &full)).chain(subset) {
             write!(
                 summary,
-                "{set}\t{ESTIMATOR}\t{}\t{}\t{}\t{}\t{n}\t{}",
+                "{set}\t{estimator}\t{}\t{}\t{}\t{}\t{n}\t{}",
                 db.index.name(),
                 db.index.creation_date(),
                 db.source,
@@ -421,7 +424,7 @@ impl Plan<'_> {
                 if let Some(subset) = &reps {
                     marker(&mut out, &subset[i])?;
                 }
-                writeln!(out, "\t{ESTIMATOR}")?;
+                writeln!(out, "\t{estimator}")?;
             }
             out.finish().context("writing marker table")?;
         }
