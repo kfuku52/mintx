@@ -37,7 +37,8 @@ class ParallelTests(unittest.TestCase):
         return 1, 2, 3
 
     def compare(self, threads, previous=None):
-        with patch.object(parallel.perf, "timed", self.timed), redirect_stderr(io.StringIO()):
+        with patch.object(parallel.perf, "timed", self.timed), \
+                patch.object(parallel, "explicit_outputs", return_value=[]), redirect_stderr(io.StringIO()):
             return parallel.compare(dict(base="B", candidate="C"), ("left", "right"), threads,
                                     "plain", 0, self.frozen, self.history, self.root, previous)
 

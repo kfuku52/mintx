@@ -11,6 +11,11 @@ import sys
 import tempfile
 import time
 
+if __package__:
+    from .assembly_options import explicit_outputs
+else:
+    from assembly_options import explicit_outputs
+
 
 TAGS = ("base", "candidate")
 TIMERS = ("build_ms", "simplify_ms", "compact_ms", "inference_ms", "total_ms")
@@ -56,7 +61,8 @@ def measure(binary, args, threads, forced):
     with tempfile.TemporaryDirectory(dir=args.tmp) as folder:
         root = Path(folder)
         fasta, report = root / "out.fa", root / "report.tsv"
-        command = [binary, "assemble", "-1", args.left, "-2", args.right, "-t", str(threads),
+        command = [binary, "assemble", *explicit_outputs(binary),
+                   "-1", args.left, "-2", args.right, "-t", str(threads),
                    "--scratch-dir", root, "--report", report, "-o", fasta]
         if forced:
             command.extend(["--correction", "on"])

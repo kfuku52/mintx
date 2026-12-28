@@ -73,6 +73,36 @@ fn extension(path: &Path, ext: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case(ext))
 }
 
+/// Check the library layout without opening any files or consuming stdin.
+pub fn validate_layout(path: &Path, right: Option<&Path>, interleaved: bool) -> Result<()> {
+    ensure!(
+        !interleaved || right.is_none(),
+        "--interleaved cannot be combined with -2"
+    );
+    ensure!(
+        !right.is_some_and(is_archive),
+        "use -i alone for a BAM or SRA library"
+    );
+    ensure!(
+        path != Path::new("-") || right != Some(path),
+        "only one input can use stdin"
+    );
+    ensure!(
+        !is_archive(path) || (right.is_none() && !interleaved),
+        "BAM and SRA have their own layout, omit -2 and --interleaved"
+    );
+    Ok(())
+}
+
+/// SRA Lite lacks the per-base scores required for quality trimming.
+pub fn validate_trim_quality(path: &Path, trim_quality: bool) -> Result<()> {
+    ensure!(
+        !trim_quality || !extension(path, "sralite"),
+        "--trim-quality needs per-base qualities, unavailable in SRA Lite"
+    );
+    Ok(())
+}
+
 fn fastx(path: &Path) -> Result<Reader> {
     if path == Path::new("-") {
         Ok(Reader::from_bufread(Box::new(BufReader::new(io::stdin()))))
@@ -108,23 +138,8 @@ impl Reads {
         scratch: Option<&Path>,
         long: bool,
     ) -> Result<Self> {
-        ensure!(
-            !interleaved || right.is_none(),
-            "--interleaved cannot be combined with -2"
-        );
-        ensure!(
-            !right.is_some_and(is_archive),
-            "use -i alone for a BAM or SRA library"
-        );
-        ensure!(
-            path != Path::new("-") || right != Some(path),
-            "only one input can use stdin"
-        );
+        validate_layout(path, right, interleaved)?;
         let data = if is_archive(path) {
-            ensure!(
-                right.is_none() && !interleaved,
-                "BAM and SRA have their own layout, omit -2 and --interleaved"
-            );
             if extension(path, "bam") {
                 Data::Bam(Box::new(bam::Bam::open(path, scratch, long)?))
             } else {

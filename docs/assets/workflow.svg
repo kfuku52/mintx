@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 430"
   role="img" aria-labelledby="title desc" font-family="Arial, Liberation Sans, Helvetica, sans-serif"
   text-anchor="middle" stroke-linecap="round" stroke-linejoin="round">
-<!-- Regenerate with python3 scripts/draw_workflow.py > docs/assets/workflow.svg -->
-<title id="title">MinTx de novo transcriptome assembly and optional analyses</title>
+<!-- Layout from scripts/draw_workflow.py, labels updated for CLI defaults. -->
+<title id="title">MinTx de novo transcriptome assembly and transcript analyses</title>
 <desc id="desc">Horizontal arrows follow overlapping RNA-seq reads through assembly to the full transcript FASTA catalogue.
 White dots on reads and nodes in the graph represent closed syncmers. Edges join consecutive syncmers in a read.
 The three transcript tracks follow the upper, direct and lower routes, with one block per node.
-Downward arrows show independent options for the catalogue. Brackets group transcripts and ticks mark representatives.
+Short-read assembly selects representatives and quantifies transcripts and groups by default. Completeness and annotation are optional. Brackets group transcripts and ticks mark representatives.
 Gold spans mark conserved lineage markers in the full set and its representatives. MinTx estimates completeness
 without producing official BUSCO scores. In the Swiss-Prot alignment, lines join identical amino acids and shading
 marks a substitution. Short reads above each transcript and bars beside it illustrate abundance estimation
@@ -96,7 +96,7 @@ against the full catalogue.</desc>
 </g>
 <path d="M264 117 h38 m-10 -8 10 8 -10 8" fill="none" stroke="#112f43" stroke-width="3"/>
 <path d="M598 117 h38 m-10 -8 10 8 -10 8" fill="none" stroke="#112f43" stroke-width="3"/>
-<text x="450" y="190" font-size="18" font-weight="700" fill="#112f43">Optional analyses</text>
+<text x="450" y="190" font-size="18" font-weight="700" fill="#112f43">Transcript analyses</text>
 <path d="M760 167 V201 M122 222 V211 Q122 201 132 201 H768 Q778 201 778 211 V222" fill="none" stroke="#527081" stroke-width="2"/>
 <path d="M344 201 V222 M560 201 V222" fill="none" stroke="#527081" stroke-width="2"/>
 <g transform="translate(122 0)">
@@ -159,7 +159,7 @@ against the full catalogue.</desc>
 <rect x="-72" y="294" width="144" height="6" rx="2" fill="#006960"/>
 <rect x="-54" y="292" width="24" height="10" rx="2" fill="#e69937"/>
 <rect x="11" y="292" width="24" height="10" rx="2" fill="#e69937"/>
-<text x="0" y="336" font-size="17.5" font-weight="700" fill="#112f43">Completeness</text>
+<text x="0" y="336" font-size="17.5" font-weight="700" fill="#112f43">Completeness (optional)</text>
 <text x="0" y="362" font-size="16" fill="#304e60">Check the full catalogue</text>
 <text x="0" y="383" font-size="16" fill="#304e60">and representatives for</text>
 <text x="0" y="404" font-size="16" fill="#304e60">conserved lineage markers</text>
@@ -208,7 +208,7 @@ against the full catalogue.</desc>
 <g transform="translate(76 0)">
 <text x="0" y="298" font-size="17" font-weight="700" fill="#112f43">P</text>
 </g>
-<text x="0" y="336" font-size="17.5" font-weight="700" fill="#112f43">Swiss-Prot annotation</text>
+<text x="0" y="336" font-size="17.5" font-weight="700" fill="#112f43">Swiss-Prot (optional)</text>
 <text x="0" y="362" font-size="16" fill="#304e60">Match translated</text>
 <text x="0" y="383" font-size="16" fill="#304e60">transcripts to</text>
 <text x="0" y="404" font-size="16" fill="#304e60">Swiss-Prot proteins</text>

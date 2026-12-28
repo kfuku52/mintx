@@ -10,7 +10,7 @@
 **MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
 
 <p align="center">
-  <img src="docs/assets/workflow.svg" alt="MinTx assembles ENA FASTQ, SRA or local reads into transcripts. Optional steps select representatives, assess marker completeness in both sets, quantify transcripts and groups, and annotate representatives with DIAMOND or native Swiss-Prot search." width="100%">
+  <img src="docs/assets/workflow.svg" alt="MinTx assembles ENA FASTQ, SRA or local reads into transcripts. Short-read assembly selects representatives and quantifies transcripts and groups. Marker completeness and Swiss-Prot annotation are optional." width="100%">
 </p>
 
 MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
@@ -20,7 +20,7 @@ MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invari
 - **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip and bzip2 files. MinTx also accepts BAM, SRA and SRA Lite. For public short-read accessions, it can fetch ENA or DDBJ FASTQ without VDB.
 - **Automatic settings.** MinTx chooses the k-mer length, detects overlaps between mates and decides when to correct substitution errors.
 - **[Optional memory budget](docs/guide.md#memory-and-temporary-files).** Set `--max-memory` on Linux or macOS to let short-read assembly and quantification spill large tables to disk.
-- **[Assembly outputs](docs/guide.md#outputs).** Export the graph and transcript paths in GFA format and save one representative transcript per inferred isoform group.
+- **[Assembly outputs](docs/guide.md#outputs).** Keep the full assembly and one representative transcript per inferred isoform group. Optionally export the graph and transcript paths in GFA format.
 - **[Experimental long reads](docs/long_reads.md).** Use long reads to resolve branches in a hybrid assembly or assemble long reads on their own.
 - **[Short-read quantification](docs/quantification.md).** Estimate fragment counts and TPM. MinTx automatically tests for end-sequence and GC bias and applies supported corrections. Phred weighting and bootstraps are optional.
 - **[Optional Swiss-Prot annotation](docs/guide.md#optional-swiss-prot-annotation).** Search representatives or the full assembly with DIAMOND (default) or MinTx's native search. MinTx writes protein matches to a separate table.
@@ -41,10 +41,12 @@ Supply inward-facing pairs in matching order. MinTx checks mate IDs, ignoring a 
 ```bash
 mintx assemble -t 4 \
   -1 reads_1.fastq.gz -2 reads_2.fastq.gz \
-  -o transcripts.fa --report report.tsv
+  -o transcripts.fa
 ```
 
-MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and saves settings, counts and timings in `report.tsv`.
+MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and saves settings, counts and timings in `transcripts.report.tsv`. Use a fresh output prefix. Short and hybrid runs also write `transcripts.representatives.fa`, `transcripts.representative-map.tsv`, `transcripts.component-confidence.tsv`, `transcripts.quant.tsv` and `transcripts.representative-quant.tsv`.
+
+The two abundance tables share a second pass over the short reads. Use `--no-quant` to skip it or `--no-default-outputs` for the previous behavior of writing only explicitly named files. See [output names and controls](docs/guide.md#outputs) and [measured costs](docs/assemble_defaults.md).
 
 ## SRA accession workflow
 

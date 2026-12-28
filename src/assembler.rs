@@ -8,6 +8,7 @@ use crate::swissprot::{
 };
 use anyhow::{bail, ensure, Result};
 use clap::Args;
+use mintx_io::reads;
 use mintx_v3::completeness::Assessment;
 use mintx_v3::representatives::{GeneticCode, Grouping, OrfStarts};
 use mintx_v3::{
@@ -69,11 +70,16 @@ fn pass_limit(
 }
 
 #[derive(Args, Debug)]
-#[command(group(clap::ArgGroup::new("quantification").args(["quant_out", "representative_quant"]).multiple(true)))]
 #[command(
-    after_help = "Assembly and quantification both use the common short-read limit by default.\n\
+    after_help = "With -o sample.fa, short and hybrid runs also write sample.representatives.fa,\n\
+                  sample.representative-map.tsv, sample.quant.tsv, sample.representative-quant.tsv,\n\
+                  sample.component-confidence.tsv and sample.report.tsv. Long-only runs write a report\n\
+                  and sample.long-evidence.tsv. Hybrid runs also write long evidence.\n\
+                  Use .fa.gz for gzip sidecars. Explicit paths override individual defaults.\n\
+                  Choose a fresh prefix. Inferred output paths must be unused.\n\n\
+                  Assembly and quantification both use the common short-read limit by default.\n\
                   Choose one override per pass to change units, set a new limit or remove it.\n\
-                  Quantification options require --quant-out or --representative-quant.\n\
+                  Quantification options require an enabled transcript or group estimate.\n\
                   Integrated quantification buffers non-seekable FASTX in scratch for replay.\n\
                   Annotation runs after assembly and does not affect transcript selection.\n\
                   Result paths ending in .gz are gzip-compressed except --annotation-out, which requires plain TSV."
@@ -218,7 +224,7 @@ pub struct AssembleArgs {
     /// Set a read count or remove the limit for --quant-out and/or --representative-quant.
     #[arg(
         long,
-        requires_all = ["left", "quantification"],
+        requires = "left",
         conflicts_with = "quant_max_bases",
         value_name = "N|unlimited",
         help_heading = "Reads and assembly"
@@ -228,7 +234,7 @@ pub struct AssembleArgs {
     /// Set a base budget or remove the limit for --quant-out and/or --representative-quant.
     #[arg(
         long,
-        requires_all = ["left", "quantification"],
+        requires = "left",
         value_name = "N|unlimited",
         help_heading = "Reads and assembly"
     )]
@@ -237,6 +243,44 @@ pub struct AssembleArgs {
     /// Output transcript FASTA.
     #[arg(short = 'o', long, help_heading = "Reads and assembly")]
     output: PathBuf,
+
+    /// Write only -o and explicitly requested results (previous behavior).
+    #[arg(long, help_heading = "Default outputs")]
+    no_default_outputs: bool,
+
+    /// Skip the second short-read pass and both abundance tables.
+    #[arg(long, requires = "left", help_heading = "Default outputs",
+        conflicts_with_all = ["quant_out", "representative_quant", "quant_max_reads", "quant_max_bases",
+            "seq_bias", "gc_bias", "no_bias", "quality_aware", "bootstraps", "bootstrap_out", "bootstrap_seed"])]
+    no_quant: bool,
+
+    /// Skip representative FASTA, membership map and group estimates. Keep transcript quantification.
+    #[arg(long, requires = "left", help_heading = "Default outputs",
+        conflicts_with_all = ["representatives", "representative_map", "representative_quant",
+            "supported_catalog", "representative_grouping", "representative_selection"])]
+    no_representatives: bool,
+
+    /// Skip the per-transcript confidence table.
+    #[arg(
+        long,
+        requires = "left",
+        conflicts_with = "component_confidence",
+        help_heading = "Default outputs"
+    )]
+    no_component_confidence: bool,
+
+    /// Skip the assembly report.
+    #[arg(long, conflicts_with = "report", help_heading = "Default outputs")]
+    no_report: bool,
+
+    /// Skip the long-read evidence table.
+    #[arg(
+        long,
+        requires = "long",
+        conflicts_with = "long_evidence",
+        help_heading = "Default outputs"
+    )]
+    no_long_evidence: bool,
 
     /// K-mer length. Use 0 for automatic selection or an odd k from 15 to 31.
     #[arg(short, long, default_value_t = 0, requires = "left")]
@@ -308,7 +352,7 @@ pub struct AssembleArgs {
     )]
     scratch_dir: Option<PathBuf>,
 
-    /// Also write one full transcript per inferred isoform group.
+    /// One full transcript per inferred isoform group (default for short and hybrid reads).
     #[arg(
         long,
         value_name = "FASTA",
@@ -321,7 +365,7 @@ pub struct AssembleArgs {
     /// Keeps full transcript IDs. Does not change grouping or quantification.
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "FASTA",
         help_heading = "Representative transcripts"
     )]
@@ -330,7 +374,7 @@ pub struct AssembleArgs {
     /// Write group membership and ORF lengths for all transcripts.
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "TSV",
         help_heading = "Representative transcripts"
     )]
@@ -339,29 +383,25 @@ pub struct AssembleArgs {
     /// Sum full-catalog fragment counts and TPM per representative.
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "TSV",
         help_heading = "Representative transcripts"
     )]
     representative_quant: Option<PathBuf>,
 
-    /// Group by shared span (default standard). Requires --representatives.
+    /// Group by shared span (default standard). Requires enabled representatives.
     /// With distinct, keep supported paths with complete ORFs separate if both
     /// have substantial unique sequence or shared segments differ in order.
     #[arg(
         long,
-        requires = "representatives",
+        requires = "left",
         value_name = "standard|distinct",
         help_heading = "Representative transcripts"
     )]
     representative_grouping: Option<Grouping>,
 
     /// Keep standard choices or recover complete markers within groups (marker-aware requires --lineage).
-    #[arg(
-        long,
-        requires = "representatives",
-        help_heading = "Representative transcripts"
-    )]
+    #[arg(long, requires = "left", help_heading = "Representative transcripts")]
     representative_selection: Option<Selection>,
 
     /// Versioned BUSCO lineage name, local directory or tar.gz. Requires --completeness-out.
@@ -373,7 +413,7 @@ pub struct AssembleArgs {
     )]
     lineage: Option<String>,
 
-    /// Native estimates for the primary catalog and any representatives.
+    /// Assess the full catalog. Add the subset with explicit --representatives or marker-aware selection.
     #[arg(
         long,
         requires = "lineage",
@@ -386,7 +426,7 @@ pub struct AssembleArgs {
     #[arg(long, requires = "completeness_out", help_heading = "Completeness")]
     marker_out: Option<PathBuf>,
 
-    /// Write Swiss-Prot hits as plain TSV for --representatives when supplied, otherwise for --output.
+    /// Swiss-Prot hits (plain TSV) for the full assembly, or the final subset with explicit --representatives.
     #[arg(long, value_name = "PATH", help_heading = "Swiss-Prot annotation")]
     annotation_out: Option<PathBuf>,
 
@@ -472,6 +512,79 @@ pub struct AssembleArgs {
 }
 
 impl AssembleArgs {
+    // Only the CLI supplies defaults. Keep the resolved paths in the same
+    // fields used by explicit requests for validation and publication.
+    fn resolve_outputs(&mut self) -> Vec<(&'static str, PathBuf)> {
+        let mut implicit = Vec::new();
+        if self.no_default_outputs {
+            return implicit;
+        }
+        let gzip = mintx_io::is_gzip(&self.output);
+        let mut prefix = self.output.clone();
+        if gzip {
+            prefix.set_extension("");
+        }
+        if prefix.extension().is_some_and(|ext| {
+            ["fa", "fasta", "fna", "fas"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+        }) {
+            prefix.set_extension("");
+        }
+        let mut default = |slot: &mut Option<PathBuf>, flag, suffix| {
+            if slot.is_none() {
+                let mut path = mintx_io::paths::append_suffix(&prefix, suffix);
+                if gzip {
+                    path.as_mut_os_string().push(".gz");
+                }
+                implicit.push((flag, path.clone()));
+                *slot = Some(path);
+            }
+        };
+        if !self.no_report {
+            default(&mut self.report, "report", ".report.tsv");
+        }
+        if self.long.is_some() && !self.no_long_evidence {
+            default(
+                &mut self.long_evidence,
+                "long-evidence",
+                ".long-evidence.tsv",
+            );
+        }
+        if self.left.is_some() {
+            if !self.no_component_confidence {
+                default(
+                    &mut self.component_confidence,
+                    "component-confidence",
+                    ".component-confidence.tsv",
+                );
+            }
+            if !self.no_representatives {
+                default(
+                    &mut self.representatives,
+                    "representatives",
+                    ".representatives.fa",
+                );
+                default(
+                    &mut self.representative_map,
+                    "representative-map",
+                    ".representative-map.tsv",
+                );
+            }
+            if !self.no_quant {
+                default(&mut self.quant_out, "quant-out", ".quant.tsv");
+                if !self.no_representatives {
+                    default(
+                        &mut self.representative_quant,
+                        "representative-quant",
+                        ".representative-quant.tsv",
+                    );
+                }
+            }
+        }
+        implicit
+    }
+
     fn annotation(
         &self,
         genetic_code: GeneticCode,
@@ -519,7 +632,43 @@ fn check_read_path(flag: &str, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run(args: AssembleArgs) -> Result<()> {
+pub fn run(mut args: AssembleArgs) -> Result<()> {
+    // Automatic sidecars must not change which catalogs the user asked to analyze.
+    let explicit_representatives = args.representatives.clone();
+    let implicit = args.resolve_outputs();
+    // These dependencies can be satisfied by inferred paths. Preserve
+    // clap's usage-error exit status when a required output is disabled.
+    if args.representatives.is_none() {
+        for (flag, used) in [
+            ("supported-catalog", args.supported_catalog.is_some()),
+            ("representative-map", args.representative_map.is_some()),
+            ("representative-quant", args.representative_quant.is_some()),
+            (
+                "representative-grouping",
+                args.representative_grouping.is_some(),
+            ),
+            (
+                "representative-selection",
+                args.representative_selection.is_some(),
+            ),
+        ] {
+            if used {
+                clap::Error::raw(
+                    clap::error::ErrorKind::MissingRequiredArgument,
+                    format!("--{flag} requires --representatives\n"),
+                )
+                .exit();
+            }
+        }
+    }
+    let quantifying = args.quant_out.is_some() || args.representative_quant.is_some();
+    if !quantifying && (args.quant_max_reads.is_some() || args.quant_max_bases.is_some()) {
+        clap::Error::raw(
+            clap::error::ErrorKind::MissingRequiredArgument,
+            "quantification options require --quant-out or --representative-quant\n",
+        )
+        .exit();
+    }
     let annotating = args.annotation_out.is_some();
     ensure!(
         annotating
@@ -537,18 +686,25 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             "--annotation-out requires a plain TSV file path (no .gz)"
         );
     }
-    let quantifying = args.quant_out.is_some() || args.representative_quant.is_some();
     let features = args.quant.features(quantifying);
     ensure!(
         quantifying || !(features.enabled() || args.quant.no_bias),
         "quantification options require --quant-out or --representative-quant"
     );
+    ensure!(
+        args.quant.bootstrap_out.as_deref() != Some(Path::new("-")),
+        "--bootstrap-out requires a file path"
+    );
     let organism = args.organism.unwrap_or_default();
     let orf_branches = args.orf_branches
         || (!args.no_orf_branches && organism.default_orf_branches(args.long.is_some()));
-    // An implicit branch pass also consumes translation settings.
-    let uses_orfs = orf_branches || args.extend_orfs || args.representatives.is_some();
-    let uses_code = uses_orfs || args.lineage.is_some() || annotating;
+    // Terminal trimming still runs with branching off. Only the original
+    // requests for translation should activate run metadata during inference.
+    let infer_orfs = orf_branches || args.extend_orfs;
+    let infer_run_code =
+        infer_orfs || explicit_representatives.is_some() || args.lineage.is_some() || annotating;
+    let uses_orfs = infer_orfs || args.representatives.is_some();
+    let uses_code = infer_run_code || args.representatives.is_some();
     ensure!(
         uses_code || args.genetic_code.is_none(),
         "--genetic-code requires ORF scoring, --representatives, --lineage or --annotation-out"
@@ -566,6 +722,12 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let threads = args.threads.unwrap_or(mintx_v3::DEFAULT_THREADS);
     if args.left.is_some() {
         ensure!(threads > 0, "v3 thread count must be positive");
+        organism.validate_inference(
+            args.prune_shallow_fragments,
+            args.keep_short_fragments,
+            args.extend_orfs,
+            orf_branches,
+        )?;
         Config::validate_lengths(args.k, args.min_len)?;
         if let Some(dir) = &args.scratch_dir {
             ensure!(
@@ -576,6 +738,11 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             crate::validate_scratch_dir(dir)?;
         }
     } else {
+        ensure!(
+            !matches!(args.long_polish, LongSetting::On)
+                || args.long_platform == Some(mintx_v3::long::Platform::OntDrna),
+            "--long-polish requires --long-platform ont-drna"
+        );
         ensure!(
             args.min_len > 0 && threads > 0,
             "minimum length and thread count must be positive"
@@ -626,16 +793,29 @@ pub fn run(args: AssembleArgs) -> Result<()> {
     let local_short = short.as_ref().and_then(local_reads);
     let local_long = long.as_ref().and_then(local_reads);
     if public {
+        // Check local layout and replay requirements before fetching the other library.
+        // Only FASTX short reads can be buffered for a second pass.
         if let Some(long) = local_long {
             check_read_path("--long", &long.path)?;
+            ensure!(
+                args.long_combined.is_none()
+                    || (long.path != Path::new("-") && long.path.is_file()),
+                "--long-combined needs a regular file for a second long-read pass"
+            );
         }
         if let Some(short) = local_short {
+            reads::validate_trim_quality(&short.path, args.trim_quality)?;
+            reads::validate_layout(&short.path, short.right.as_deref(), args.interleaved)?;
             if let Some(right) = &short.right {
                 check_read_path("-1", &short.path)?;
                 check_read_path("-2", right)?;
             } else {
                 check_read_path("-i", &short.path)?;
             }
+            ensure!(
+                !quantifying || !reads::is_archive(&short.path) || short.path.is_file(),
+                "quantification needs a regular BAM or SRA file for a second pass"
+            );
         }
     }
     let completeness = args
@@ -657,19 +837,12 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             ("long", args.long.as_deref(), long),
         ] {
             if let (Some(path), Some(run)) = (requested, resolved) {
-                if public || annotating {
-                    inputs.push((label, Some(run.path.as_path())));
-                    inputs.push(("right", run.right.as_deref()));
-                }
+                inputs.push((label, Some(run.path.as_path())));
+                inputs.push(("right", run.right.as_deref()));
                 if let Some(cache) = crate::run_cache(path, run) {
                     inputs.push(("run cache", Some(cache)));
                 }
             }
-        }
-        // Outputs alone were checked above. For ordinary local reads the
-        // library still handles completeness conflicts in its usual order.
-        if inputs.is_empty() && !annotating && (!public || completeness.is_none()) {
-            return Ok(());
         }
         if let Some(paths) = &completeness {
             inputs.extend(paths.inputs());
@@ -680,8 +853,9 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             mintx_io::paths::validate_paths(&inputs, &outputs, None)
         }
     };
-    if public {
-        validate_outputs(local_short, local_long)?;
+    validate_outputs(local_short, local_long)?;
+    for (flag, path) in &implicit {
+        mintx_io::paths::require_absent(flag, path)?;
     }
     let long = long.map(|plan| plan.resolve(download)).transpose()?;
     let short = short.map(|plan| plan.resolve(download)).transpose()?;
@@ -699,7 +873,9 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         (short, long) => short.or(long),
     };
     // A transfer can change path aliases and reveal the actual read files.
-    validate_outputs(short.as_ref(), long.as_ref())?;
+    if public {
+        validate_outputs(short.as_ref(), long.as_ref())?;
+    }
     let genetic_code = run_code.unwrap_or(configured_code);
     let plan = completeness.map(|paths| {
         paths.plan(Settings {
@@ -707,6 +883,7 @@ pub fn run(args: AssembleArgs) -> Result<()> {
             threads,
             memory,
             aware,
+            include_representatives: explicit_representatives.is_some() || aware,
         })
     });
     if let (Some(code), Some((_, options))) = (run_code, &mut annotation) {
@@ -719,6 +896,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         }
         Ok(())
     };
+    // Publication is synchronous on this thread for all assembly modes.
+    let protected = implicit.into_iter().map(|(_, path)| path);
     let reads = long.map(|input| mintx_v3::long::LongReads {
         path: input.path,
         platform: args.long_platform.unwrap_or_default(),
@@ -751,18 +930,20 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         options.sort = args.long_sort.resolve(options.sort);
         options.ends.overlap = args.long_overlap.resolve(options.ends.overlap);
         options.ends.trim_polya = args.long_trim_polya.resolve(options.ends.trim_polya);
-        let stats = mintx_v3::long::assemble_with_assessment(
-            reads,
-            mintx_v3::long::ConsensusOutput {
-                fasta: &args.output,
-                report: args.report.as_deref(),
-                assessment: plan.as_ref().map(|p| p as &dyn Assessment),
-            },
-            args.min_len,
-            threads,
-            memory,
-            options,
-        )?;
+        let stats = mintx_io::output::with_new_outputs(protected, || {
+            mintx_v3::long::assemble_with_assessment(
+                reads,
+                mintx_v3::long::ConsensusOutput {
+                    fasta: &args.output,
+                    report: args.report.as_deref(),
+                    assessment: plan.as_ref().map(|p| p as &dyn Assessment),
+                },
+                args.min_len,
+                threads,
+                memory,
+                options,
+            )
+        })?;
         eprintln!(
             "mintx long: {} consensus transcripts ({} bases) supported by {} of {} reads",
             stats.output_records, stats.output_bases, stats.supported_reads, stats.input_records
@@ -793,28 +974,35 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         fragment_storage: args.fragment_storage.unwrap_or(defaults.fragment_storage),
         scratch_dir: args.scratch_dir,
         organism,
-        genetic_code,
+        genetic_code: if infer_run_code {
+            genetic_code
+        } else {
+            configured_code
+        },
         high_depth: args.high_depth.unwrap_or(defaults.high_depth),
         orf_starts: args.orf_starts,
         ..defaults
     };
     let common = args.prefix.limit();
-    let stats = mintx_v3::assemble_with_catalogs(
-        &config,
-        mintx_v3::AssemblyOptions {
-            memory,
-            long: reads.as_ref(),
-            interleaved: args.interleaved,
-            extend_orfs: args.extend_orfs,
-            orf_branches,
-        },
-        pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
-        pass_limit(common, args.quant_max_reads, args.quant_max_bases),
-        features,
-        plan.as_ref().map(|p| p as &dyn Assessment),
-        args.representative_grouping.unwrap_or_default(),
-        args.supported_catalog.as_deref(),
-    )?;
+    let stats = mintx_io::output::with_new_outputs(protected, || {
+        mintx_v3::assemble_with_representative_code(
+            &config,
+            mintx_v3::AssemblyOptions {
+                memory,
+                long: reads.as_ref(),
+                interleaved: args.interleaved,
+                extend_orfs: args.extend_orfs,
+                orf_branches,
+            },
+            pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
+            pass_limit(common, args.quant_max_reads, args.quant_max_bases),
+            features,
+            plan.as_ref().map(|p| p as &dyn Assessment),
+            args.representative_grouping.unwrap_or_default(),
+            args.supported_catalog.as_deref(),
+            genetic_code,
+        )
+    })?;
     eprintln!(
         "mintx v3: k={}  {} transcripts ({} bases)",
         stats.k, stats.output_records, stats.output_bases
@@ -829,9 +1017,8 @@ pub fn run(args: AssembleArgs) -> Result<()> {
         crate::report_quant(q);
     }
     annotate(
-        config
-            .representatives
-            .as_ref()
-            .map_or(&config.output, |r| &r.fasta),
+        explicit_representatives
+            .as_deref()
+            .unwrap_or(&config.output),
     )
 }

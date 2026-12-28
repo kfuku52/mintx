@@ -6,7 +6,14 @@ fn assemble(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mintx"))
         .current_dir(dir)
         .args([
-            "assemble", "-1", "short.fa", "-o", "out.fa", "--report", "report",
+            "assemble",
+            "--no-default-outputs",
+            "-1",
+            "short.fa",
+            "-o",
+            "out.fa",
+            "--report",
+            "report",
         ])
         .args(args)
         .output()
@@ -305,7 +312,14 @@ fn only(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mintx"))
         .current_dir(dir)
         .args([
-            "assemble", "--long", "long.fa", "-o", "out.fa", "--report", "report",
+            "assemble",
+            "--no-default-outputs",
+            "--long",
+            "long.fa",
+            "-o",
+            "out.fa",
+            "--report",
+            "report",
         ])
         .args(args)
         .output()
@@ -1089,6 +1103,7 @@ fn direct_rna_stdin_skips_automatic_but_rejects_forced_polishing() {
             .current_dir(d)
             .args([
                 "assemble",
+                "--no-default-outputs",
                 "--long",
                 "-",
                 "--long-platform",

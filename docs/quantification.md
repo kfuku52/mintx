@@ -1,8 +1,10 @@
 # Transcript quantification
 
 MinTx estimates fragment counts and transcripts per million (TPM) from short
-reads against a fixed transcript catalog. `mintx assemble --quant-out` uses
-the final assembly as the catalog. `mintx quant` accepts an existing FASTA
+reads against a fixed transcript catalog. Short and hybrid `mintx assemble` runs quantify
+the full final assembly by default. With `-o catalog.fa`, they write
+`catalog.quant.tsv` and `catalog.representative-quant.tsv`. See the
+[output controls](guide.md#outputs) for other names and gzip behavior. `mintx quant` accepts an existing FASTA
 from MinTx or another assembler.
 
 By default, both commands test for **fragment-end sequence bias and fragment
@@ -51,8 +53,8 @@ each end and GC separately, so results can differ from earlier flagged runs.
 | `--no-bias` | None. Conflicts with either positive flag. |
 
 These settings apply to `quant` and to the short-read pass of `assemble`.
-On `assemble`, specifying any quantification option requires `--quant-out`,
-`--representative-quant` or both. Assembly itself and long-read counts are
+On `assemble`, these options require at least one active abundance table.
+With `--no-default-outputs`, request `--quant-out`, `--representative-quant` or both. Assembly itself and long-read counts are
 unchanged. Repeat the same options on replay.
 `--quality-aware` is independent and off by default. It can be combined
 with any row above, including `--no-bias`.
@@ -200,8 +202,7 @@ without writing a decoded TSV to disk.
 The integrated command rereads regular files or replays FASTX streams after publishing the primary
 assembly and dropping its graph. The report's assembly times exclude this pass.
 If quantification fails, the published assembly remains usable. Each
-quantification table is written atomically. Omit both `--quant-out` and
-`--representative-quant` to avoid the extra pass.
+quantification table is written atomically. Use `--no-quant` to skip both tables and the extra pass.
 
 ## Representative groups
 
@@ -213,8 +214,10 @@ mintx quant --transcripts all.fa -1 B_1.fq.gz -2 B_2.fq.gz -o B.tx.tsv \
   --representative-map groups.tsv --representative-quant B.groups.tsv
 ```
 
-`assemble` requires `--representatives` for group quantification. You can omit
-`--quant-out` and the map output if you only need group totals. Both tables
+`--no-representatives` disables the group table and map while keeping
+transcript estimates. To request just group totals alongside the two FASTAs,
+use `--no-default-outputs --representatives reps.fa --representative-quant totals.tsv`.
+When both tables are enabled, they
 share one fit on **all** transcripts. A read assigned to several transcripts
 contributes only its fractional allocations. Group totals are calculated
 before rounding. Quantification leaves the [ORF-based representative choice](v3.md#representative-transcripts)

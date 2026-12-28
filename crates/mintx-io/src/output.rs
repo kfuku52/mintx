@@ -9,6 +9,28 @@ use anyhow::{ensure, Context, Result};
 use flate2::{write::GzEncoder, Compression};
 use tempfile::TempPath;
 
+thread_local! {
+    static NEW_OUTPUTS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Require new entries for the listed output names on the calling thread.
+/// This covers files staged late (e.g. after fitting) without reserving
+/// empty files or changing the replacement policy for explicit outputs.
+pub fn with_new_outputs<T>(paths: impl Iterator<Item = PathBuf>, write: impl FnOnce() -> T) -> T {
+    struct Restore(usize);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            NEW_OUTPUTS.with_borrow_mut(|list| list.truncate(self.0));
+        }
+    }
+    let _restore = NEW_OUTPUTS.with_borrow_mut(|list| {
+        let start = list.len();
+        list.extend(paths);
+        Restore(start)
+    });
+    write()
+}
+
 pub struct Output {
     path: PathBuf,
     initial_entry: Option<DestinationEntry>,
@@ -192,6 +214,7 @@ impl Output {
     /// Stage a file beside its destination. Relative paths use the working
     /// directory at creation even if it changes before [`Self::finish`].
     pub fn new(path: &Path) -> Result<Self> {
+        let require_new = NEW_OUTPUTS.with_borrow(|list| list.iter().any(|p| p == path));
         // Keep the original components for symlink/.. traversal, trailing
         // directory syntax and replacement of the final entry itself.
         let path = if path.is_absolute() {
@@ -206,6 +229,11 @@ impl Output {
         let dir = path.parent().unwrap_or(&path);
         create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let initial_entry = destination_entry(&path)?;
+        ensure!(
+            !require_new || initial_entry.is_none(),
+            "default output {} already exists",
+            path.display()
+        );
         let temp = StagedFile::new_in(dir)?;
         let stream = if crate::is_gzip(&path) {
             let encoder = GzEncoder::new(temp, Compression::fast());
@@ -268,6 +296,21 @@ mod tests {
     use super::*;
     use std::fs;
     use std::process::Command;
+
+    #[test]
+    fn new_output_policy_preserves_late_entries_and_is_scoped() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("late.tsv");
+        with_new_outputs(std::iter::once(path.clone()), || -> Result<()> {
+            fs::write(&path, "late")?;
+            assert!(Output::new(&path).is_err());
+            assert_eq!(fs::read(&path)?, b"late");
+            Ok(())
+        })?;
+        atomic(&path, |out| Ok(out.write_all(b"explicit")?))?;
+        assert_eq!(fs::read(path)?, b"explicit");
+        Ok(())
+    }
 
     fn staging_path(path: &Path) -> Result<PathBuf> {
         Ok(fs::read_dir(path.parent().unwrap())?

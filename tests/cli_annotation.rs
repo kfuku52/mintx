@@ -10,7 +10,8 @@ use std::{
 const PROTEINS: &str = ">sp|P12345|TEST Synthetic protein\nACDEFGHIKLMNPQRSTVWY\n";
 // TAA is glutamine in code 6. Both alternatives contain this coding segment.
 const CODING: &str = "GCTTGTGATGAGTTCGGCCATATTAAATTGATGAACCCTTAACGAAGCACAGTGTGGTAT";
-const SHORT: &str = "assemble -i reads.fa -o full.fa.gz -k 25 --no-orf-branches -t 2";
+const SHORT: &str =
+    "assemble --no-default-outputs -i reads.fa -o full.fa.gz -k 25 --no-orf-branches -t 2";
 const NATIVE: &str = "--annotation-out results/hits.tsv --annotation-mode native \
                       --no-auto-download-db --genetic-code 6";
 const LOCAL: &str = "--swissprot-fasta proteins.fa.gz";
@@ -85,6 +86,56 @@ fn check_hits(dir: &Path, query: &str) {
         assert_eq!(fields.len(), 14);
         assert_eq!(&fields[..4], &[id, "sp|P12345|TEST", "100.000", "20"]);
     }
+}
+
+#[test]
+fn native_search_only_narrows_for_explicit_representatives() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    run(
+        dir,
+        &[
+            "assemble -i reads.fa -o auto.fa.gz -k 25 --no-orf-branches",
+            NATIVE,
+            LOCAL,
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "auto.fa.gz").matches('>').count(), 2);
+    assert_eq!(
+        read(dir, "auto.representatives.fa.gz").matches('>').count(),
+        1
+    );
+    assert!(dir.join("auto.representative-quant.tsv.gz").is_file());
+    check_hits(dir, "auto.fa.gz");
+    run(
+        dir,
+        &[
+            "assemble -i reads.fa -o named.fa.gz -k 25 --no-orf-branches",
+            "--representatives named.representatives.fa.gz",
+            NATIVE,
+            LOCAL,
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "named.fa.gz"), read(dir, "auto.fa.gz"));
+    assert_eq!(
+        read(dir, "named.representatives.fa.gz"),
+        read(dir, "auto.representatives.fa.gz")
+    );
+    assert!(dir.join("named.representative-quant.tsv.gz").is_file());
+    check_hits(dir, "named.representatives.fa.gz");
+    run(
+        dir,
+        &[
+            "assemble -i reads.fa -o all.fa -k 25 --no-orf-branches --no-representatives",
+            NATIVE,
+            LOCAL,
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "auto.fa.gz"), read(dir, "all.fa"));
+    check_hits(dir, "all.fa");
 }
 
 #[test]
@@ -565,7 +616,7 @@ fn cached_run_supplies_the_translation_table_and_protects_resolved_reads() {
         r#"{"run_accession":"ERR42","tax_id":5911,"geneticCode":6}"#,
     )
     .unwrap();
-    let assemble = "assemble -i ERR42 --read-source ena --sra-cache sra --no-orf-branches \
+    let assemble = "assemble --no-default-outputs -i ERR42 --read-source ena --sra-cache sra --no-orf-branches \
                     --annotation-mode native --no-auto-download-db";
     let base = &format!("{assemble} -o full.fa.gz --annotation-out");
     let err = run(dir, &[base, "sra/ena/ERR42/filereport.json", LOCAL], false);
@@ -766,6 +817,21 @@ fn shared_https_override_and_local_lineage_use_the_same_database_directory() {
     );
     check_hits(dir, "rep.fa");
     assert!(read(dir, "summary").contains("representatives\t"));
+    run(
+        dir,
+        &[
+            "assemble -i reads.fa -o aware.fa -k 25 --no-orf-branches",
+            NATIVE,
+            "--db-dir shared --lineage lineage --completeness-out aware.tsv",
+            "--representative-selection marker-aware",
+        ],
+        true,
+    );
+    assert_eq!(read(dir, "aware.tsv"), read(dir, "summary"));
+    assert_eq!(read(dir, "aware.representatives.fa"), read(dir, "rep.fa"));
+    assert_eq!(read(dir, "aware.fa").matches('>').count(), 2);
+    assert_eq!(read(dir, "rep.fa").matches('>').count(), 1);
+    check_hits(dir, "aware.fa");
     assert!(dir.join("shared/completeness").is_dir());
     assert!(!dir.join("default-db").exists());
 }

@@ -89,7 +89,17 @@ struct Placement {
 type Anchor<T> = (usize, bool, T);
 
 impl<'a> Index<'a> {
+    #[cfg(test)]
     fn new(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
+        Self::build(targets, memory, dir, 1)
+    }
+
+    fn build(
+        targets: &'a [Vec<u8>],
+        memory: MemoryLimit,
+        dir: Option<&Path>,
+        threads: usize,
+    ) -> Result<Self> {
         ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
         if memory.bytes().is_some() {
             let bases = targets.iter().map(|t| t.len() as u64).sum::<u64>();
@@ -102,24 +112,85 @@ impl<'a> Index<'a> {
             disk: None,
             catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
         };
-        for (target, seq) in targets.iter().enumerate() {
-            if target % 32 == 0 && memory.pressure(2 << 20)? {
-                drop(index);
-                return Self::external(targets, memory, dir);
-            }
-            ensure!(
-                seq.len() <= u32::MAX as usize,
-                "transcript exceeds 32-bit positions"
-            );
+        ensure!(
+            targets.iter().all(|seq| seq.len() <= u32::MAX as usize),
+            "transcript exceeds 32-bit positions"
+        );
+        fn scan(seq: &[u8], target: usize, mut add: impl FnMut(u64, Site)) {
             for_each_closed_syncmer(seq, SEEDS, |seed, forward| {
-                let key = seed.key.bits() as u64;
-                let site = Site {
-                    target: target as u32,
-                    position: seed.position as u32,
-                    forward,
-                };
-                index.catalog[bucket(key)].add(key, site);
+                add(
+                    seed.key.bits() as u64,
+                    Site {
+                        target: target as u32,
+                        position: seed.position as u32,
+                        forward,
+                    },
+                );
             });
+        }
+        // Scan contiguous ranges independently. Flush one bucket at a time
+        // in FASTA order, preserving the occurrence cutoff and all ties.
+        // Bound temporary storage by bases, even on low-complexity input.
+        const BATCH: usize = 1 << 20;
+        let mut start = 0;
+        while start < targets.len() {
+            let mut end = start;
+            let mut bases = 0;
+            if threads > 1 && memory.bytes().is_none() {
+                while end < targets.len() && targets[end].len() <= BATCH - bases {
+                    bases += targets[end].len();
+                    end += 1;
+                }
+            }
+            // At least 128 KiB of input per worker. Use the serial path
+            // for the entire short tail, and for an oversized sequence.
+            end = end.max(start + 1);
+            let workers = threads.min(end - start).min(bases >> 17);
+            if workers < 2 {
+                for target in start..end {
+                    if target % 32 == 0 && memory.pressure(2 << 20)? {
+                        drop(index);
+                        return Self::external(targets, memory, dir);
+                    }
+                    scan(&targets[target], target, |key, site| {
+                        index.catalog[bucket(key)].add(key, site)
+                    });
+                }
+                start = end;
+                continue;
+            }
+            let parts = crate::parallel::ordered(workers, |i| {
+                let mut buckets = vec![Vec::new(); BUCKETS];
+                let boundary = |j| start + (end - start) * j / workers;
+                let first = boundary(i);
+                for (j, seq) in targets[first..boundary(i + 1)].iter().enumerate() {
+                    scan(seq, first + j, |key, site| {
+                        buckets[bucket(key)].push((key, site))
+                    });
+                }
+                buckets
+            })?;
+            let fill = |offset: usize, chunk: &mut [Bucket]| {
+                for (j, table) in chunk.iter_mut().enumerate() {
+                    for part in &parts {
+                        for &(key, site) in &part[offset + j] {
+                            table.add(key, site);
+                        }
+                    }
+                }
+            };
+            std::thread::scope(|scope| -> Result<()> {
+                let width = BUCKETS.div_ceil(workers);
+                let (first, rest) = index.catalog.split_at_mut(width);
+                let fill = &fill;
+                for (i, chunk) in rest.chunks_mut(width).enumerate() {
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || fill((i + 1) * width, chunk))?;
+                }
+                fill(0, first);
+                Ok(())
+            })?;
+            start = end;
         }
         Ok(index)
     }
@@ -820,7 +891,7 @@ pub(crate) fn run(
         Some((members, path)) => Some((members.resolve(&ids, &targets)?, path)),
         None => None,
     };
-    let index = Index::new(&targets, memory, library.scratch)?;
+    let index = Index::build(&targets, memory, library.scratch, threads)?;
     memory.check("quantification index")?;
     let input = Input::open(library, trim_quality, Pass { limit, replay }, false)?;
     let mut classes = Classes::new(ids.len());
@@ -938,6 +1009,37 @@ fn tpm_rates<'a>(counts: &'a [f64], effective: &'a [f64]) -> impl Fn(usize) -> f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parallel_index_keeps_site_order_and_global_counts_across_batches() -> Result<()> {
+        let read =
+            b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGAGGTAGTC";
+        let mut targets = vec![vec![b'N'; 20_000]; MAX_OCCURRENCES + 1];
+        for (i, target) in targets.iter_mut().enumerate() {
+            target[i..i + read.len()].copy_from_slice(read);
+        }
+        for n in [MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
+            let serial = Index::new(&targets[..n], MemoryLimit::default(), None)?;
+            let parallel = Index::build(&targets[..n], MemoryLimit::default(), None, 4)?;
+            let (mut a, mut b) = (Vec::new(), Vec::new());
+            serial.place(read, None, &mut a);
+            parallel.place(read, None, &mut b);
+            assert!(a == b);
+            assert_eq!(a.len(), if n == MAX_OCCURRENCES { n } else { 0 });
+            for_each_closed_syncmer(read, SEEDS, |seed, _| {
+                let key = seed.key.bits() as u64;
+                let sites = |index: &Index<'_>| {
+                    index.catalog[bucket(key)].get(key).map(|s| {
+                        s.iter()
+                            .map(|s| (s.target, s.position, s.forward))
+                            .collect::<Vec<_>>()
+                    })
+                };
+                assert_eq!(sites(&serial), sites(&parallel));
+            });
+        }
+        Ok(())
+    }
 
     #[cfg(unix)]
     #[test]

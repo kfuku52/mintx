@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::mpsc::sync_channel;
 
 use crate::Library;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use mintx_io::{
     reads::{Counts, Fragment, ReadLimit, Reads},
     Record,
@@ -170,14 +170,7 @@ impl Input {
         pass: Pass,
         record: bool,
     ) -> Result<Self> {
-        ensure!(
-            !trim_quality
-                || !library
-                    .left
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("sralite")),
-            "--trim-quality needs per-base qualities, unavailable in SRA Lite"
-        );
+        mintx_io::reads::validate_trim_quality(library.left, trim_quality)?;
         let mut reads = match pass.replay {
             Some(reads) => reads,
             None => Reads::short(
@@ -832,6 +825,7 @@ fn merge_fragments(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::ensure;
 
     #[test]
     fn quality_tail_stops_at_the_first_passing_window_and_never_discards() {

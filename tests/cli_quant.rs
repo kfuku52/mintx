@@ -565,6 +565,7 @@ fn integrated_fit_replays_with_all_options_and_does_not_change_the_graph() {
     fs::write(d.join("reads.fq"), reads).unwrap();
     let assembly = [
         "assemble",
+        "--no-default-outputs",
         "-1",
         "reads.fq",
         "-o",
@@ -869,7 +870,14 @@ fn invalid_options_and_aliases_fail_before_publication() {
         assert!(!run(d, &args).status.success(), "{path}");
     }
     let assembly = [
-        "assemble", "-1", "reads.fa", "-o", "cat.fa", "--report", "report",
+        "assemble",
+        "--no-default-outputs",
+        "-1",
+        "reads.fa",
+        "-o",
+        "cat.fa",
+        "--report",
+        "report",
     ];
     for extra in [
         &["--seq-bias"][..],
@@ -878,7 +886,14 @@ fn invalid_options_and_aliases_fail_before_publication() {
         &["--gc-bias"],
         &["--bootstraps", "2", "--bootstrap-out", "out"],
     ] {
-        assert!(!run(d, &[&assembly[..], extra].concat()).status.success());
+        let result = run(d, &[&assembly[..], extra].concat());
+        assert_eq!(result.status.code(), Some(1), "{extra:?}");
+        assert!(String::from_utf8_lossy(&result.stderr)
+            .contains("--quant-out or --representative-quant"));
+    }
+    for limit in ["--quant-max-reads", "--quant-max-bases"] {
+        let result = run(d, &[&assembly[..], &[limit, "1"]].concat());
+        assert_eq!(result.status.code(), Some(2), "{limit}");
     }
     for positive in ["--seq-bias", "--gc-bias"] {
         for args in [

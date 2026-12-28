@@ -11,9 +11,11 @@ import subprocess
 from pathlib import Path
 
 if __package__:
+    from .assembly_options import explicit_outputs
     from .evaluate_sim import revcomp
     from .simulated_end_matches import canonical, sequences
 else:
+    from assembly_options import explicit_outputs
     from evaluate_sim import revcomp
     from simulated_end_matches import canonical, sequences
 
@@ -81,7 +83,7 @@ def run(case: str, directory: Path, binaries: dict[str, Path]):
     results = {}
     for name, (binary, options) in profiles.items():
         output = directory / f"{name}.fa"
-        subprocess.run([binary, "assemble",
+        subprocess.run([binary, "assemble", *explicit_outputs(binary),
                         "-1", inputs[0], "-2", inputs[1], "-o", output, *options], check=True)
         observed = sequences(output)
         exact = len(truth.intersection(canonical(s) for s in observed.values()))

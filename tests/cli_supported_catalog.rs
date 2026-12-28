@@ -33,6 +33,7 @@ fn assemble(dir: &Path, more: &[&str]) -> Output {
         .current_dir(dir)
         .args([
             "assemble",
+            "--no-default-outputs",
             "-1",
             "reads.fa",
             "-k",

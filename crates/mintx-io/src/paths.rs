@@ -10,6 +10,24 @@ pub fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
+/// Check the final directory entry itself, including dangling links and
+/// paths made reachable by creating a missing parent before a "..".
+pub fn require_absent(flag: &str, path: &Path) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let entry = resolve(parent, None)?.join(path.file_name().context("missing output name")?);
+    match entry.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("failed to inspect {}", path.display())),
+        Ok(_) => bail!(
+            "default --{flag} path {} already exists. Choose a new prefix or specify --{flag} explicitly to replace it",
+            path.display()
+        ),
+    }
+}
+
 /// Inputs may be reused. File outputs must have distinct entries and targets
 /// and resolve to regular files if they exist. An optional directory published
 /// as a single output must contain none of the other paths.
@@ -19,13 +37,19 @@ pub fn validate_paths(
     directory: Option<(&str, &Path)>,
 ) -> Result<()> {
     let mut seen: Vec<(&str, &Path, PathBuf)> = Vec::new();
+    let mut required = Vec::new();
     for &(label, path) in inputs {
         if let Some(path) = path {
-            seen.push((label, path, resolve(path, None)?));
+            // Inputs include caches created on demand. Creating "x/../db"
+            // needs x to be a directory even though it is absent from the target.
+            let mut parents = Vec::new();
+            let track = path.components().any(|c| c == Component::ParentDir);
+            let resolved = resolve(path, track.then_some(&mut parents))?;
+            required.extend(parents.into_iter().map(|dir| (label, path, dir)));
+            seen.push((label, path, resolved));
         }
     }
     let first_output = seen.len();
-    let mut required = Vec::new();
     for &(label, path) in outputs {
         let Some(path) = path else { continue };
         let mut parents = Vec::new();
@@ -119,7 +143,7 @@ pub(crate) fn check_output<'a>(
     }
 }
 
-// For file outputs, retain the required directories that ".." removes from
+// When requested, retain the required directories that ".." removes from
 // the resolved path. Ordinary parents are covered by the final overlap check.
 fn resolve(path: &Path, parents: Option<&mut Vec<PathBuf>>) -> Result<PathBuf> {
     resolve_absolute(&std::path::absolute(path)?, 0, parents)

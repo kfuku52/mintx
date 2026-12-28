@@ -9,6 +9,9 @@ must also be regular files. Named pipes (FIFOs) are unsupported.
 report.tsv must be UTF-8 with an optional leading BOM. Each row must contain
 a unique field name and a nonempty value separated by one tab.
 
+For replay, use effective_options for each build. The options list contains
+only the flags shared by both builds.
+
 Only warmups sample RSS. Stage membership is approximate: the four report
 durations start after configuration checks, while sampling starts at launch.
 Do not attribute startup, final selection or file publishing to a stage.
@@ -29,8 +32,10 @@ import threading
 import time
 
 if __package__:
+    from .assembly_options import explicit_outputs
     from .mintx_metrics import _file_path, _regular_input_opener, print_report_stdout
 else:
+    from assembly_options import explicit_outputs
     from mintx_metrics import _file_path, _regular_input_opener, print_report_stdout
 
 STAGES = ("build", "simplify", "compact", "inference")
@@ -200,14 +205,18 @@ def compare(baseline: Path, candidate: Path, left: Path, right: Path | None, thr
         "options": options,
         "runs": [],
     }
+    _check_files(identities)
+    effective = {label: options + explicit_outputs(path) for label, path in binaries.items()}
+    result["effective_options"] = effective
     for label in "ab" + order:
         warmup = label.islower()
         _check_files(identities)
-        metrics, outputs = run(binaries[label.upper()], command + options, warmup)
+        build = label.upper()
+        metrics, outputs = run(binaries[build], command + effective[build], warmup)
         _check_files(identities)
         if outputs != result.setdefault("outputs", outputs):
             raise ValueError(f"output or non-timing report mismatch at run {len(result['runs']) + 1} ({label})")
-        result["runs"].append(dict(build=label.upper(), warmup=warmup, **metrics))
+        result["runs"].append(dict(build=build, warmup=warmup, **metrics))
         print(f"{label} {metrics['wall_s']:.3f}s {metrics['peak_kib']} KiB", file=sys.stderr, flush=True)
     return result
 

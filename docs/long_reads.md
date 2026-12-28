@@ -12,6 +12,14 @@ the long inserts unrestricted. Long-only assembly and `long-quant` reject
 those options. Use a `.gz` suffix for gzip output on any FASTA, evidence,
 report, membership or abundance file.
 
+With `-o sample.fa`, both long-only and hybrid assembly write
+`sample.long-evidence.tsv` and `sample.report.tsv`. Use `--long-evidence PATH`
+or `--report PATH` to change one name, or `--no-long-evidence` and `--no-report`
+to suppress them individually. Hybrid runs also produce the [short-read outputs](guide.md#outputs)
+for the primary catalog. Long-only runs reject short-read output options,
+including `--no-quant`, `--no-representatives` and `--no-component-confidence`.
+In either mode, `--no-default-outputs` keeps only explicitly named files.
+
 In the [initial two-cell-line comparison](long_reads_2026-12-23.md), the
 [combined PacBio catalog](#optional-combined-catalog) recovered the most
 reference transcripts among the Mintx modes tested. In [follow-up runs on

@@ -1,4 +1,5 @@
 import csv
+from contextlib import chdir
 import statistics
 import tempfile
 import unittest
@@ -9,6 +10,14 @@ from bench import v3_performance as perf
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_panel_resolves_from_the_script_outside_the_repository(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            panel = perf.panel()
+            for (sample, paths, _), (name, relative) in zip(panel, perf.libraries(), strict=True):
+                self.assertEqual(sample, name)
+                self.assertEqual(paths, tuple(root / path for path in relative))
+
     def test_panel_hashes_counts_and_raw_medians(self):
         path = perf.FROZEN.with_name("v3_performance_2026-12-23.tsv")
         with path.open() as stream:
@@ -42,6 +51,8 @@ class EvidenceTests(unittest.TestCase):
 
 class PerformanceTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(perf, "explicit_outputs",
+                                       side_effect=lambda binary: ["--no-default-outputs"] if binary == "C" else []))
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -57,6 +68,9 @@ class PerformanceTests(unittest.TestCase):
         self.calls.append(command[0])
         i = len(self.calls)
         self.assertEqual(command[1], "assemble")
+        if command[0] == "C":
+            self.assertEqual(command[2], "--no-default-outputs")
+            command = command[:2] + command[3:]
         self.assertEqual(command[2::2], ["-1", "-2", "-t", "--scratch-dir", "--report", "-o"])
         self.assertEqual(command[7], "4")
         Path(command[-1]).write_bytes(self.paths[0].read_bytes())

@@ -39,7 +39,9 @@ mintx long-quant --long SRR18961263 --long-platform pacbio --transcripts long.fa
 gzip -dc pairs.fq.gz | mintx assemble -i - --interleaved -o paired.fa
 ```
 
-Only one read stream can use stdin. For integrated short-read quantification,
+Only one read stream can use stdin. Short and hybrid assemblies quantify by
+default. Use `--no-quant` to skip the second pass and its replay storage.
+For integrated short-read quantification,
 MinTx reopens regular files and cached accessions. If a FASTA/FASTQ input is
 stdin or a pipe, MinTx records the assembly prefix in private, uncompressed
 scratch files, including both mates for separate inputs. Quantification
@@ -87,7 +89,9 @@ or `unlimited` to remove the limit.
 | Assembly | `--assembly-max-reads` | `--assembly-max-bases` |
 | Integrated quantification | `--quant-max-reads` | `--quant-max-bases` |
 
-Quantification overrides require `--quant-out` or `--representative-quant`.
+Quantification overrides apply to both default abundance tables. They require
+an enabled estimate, so with `--no-default-outputs` specify `--quant-out` or
+`--representative-quant`.
 Hybrid runs limit only the short-read library. Long-only commands reject
 these flags. The separate `select --max-bases` option limits transcript output.
 
@@ -311,7 +315,7 @@ can go undetected.
 If a check fails, wait for all users of the cache to finish, inspect the
 reported path and correct it before retrying.
 
-For `assemble`, `quant` and `long-quant`, result paths (including optional
+For `assemble`, `quant` and `long-quant`, result paths (including [inferred sidecars](guide.md#outputs) and optional
 outputs) cannot be inside any eligible run directory or name that directory
 or any of its parents. A result file cannot be a hard link to an entry
 in an eligible run cache, even when another cache supplies the reads.

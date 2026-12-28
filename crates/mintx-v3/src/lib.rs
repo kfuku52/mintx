@@ -135,6 +135,35 @@ impl Organism {
     pub fn default_orf_branches(self, has_long_reads: bool) -> bool {
         self == Self::Eukaryote && !has_long_reads
     }
+
+    /// Check inference policies before resolving a read library.
+    pub fn validate_inference(
+        self,
+        prune_shallow_fragments: bool,
+        keep_short_fragments: bool,
+        extend_orfs: bool,
+        orf_branches: bool,
+    ) -> Result<()> {
+        if prune_shallow_fragments {
+            ensure!(
+                self == Self::Eukaryote,
+                "--prune-shallow-fragments requires --organism eukaryote"
+            );
+            ensure!(
+                !keep_short_fragments,
+                "--prune-shallow-fragments is incompatible with --keep-short-fragments"
+            );
+        }
+        ensure!(
+            !extend_orfs || self == Self::Eukaryote,
+            "--extend-orfs requires --organism eukaryote"
+        );
+        ensure!(
+            !orf_branches || self == Self::Eukaryote,
+            "--orf-branches requires --organism eukaryote"
+        );
+        Ok(())
+    }
 }
 
 impl std::str::FromStr for Organism {
@@ -194,7 +223,7 @@ impl std::str::FromStr for HighDepth {
 }
 
 impl Config {
-    /// Start with the same policies as a plain `mintx assemble` command.
+    /// Start with the CLI's assembly policies and no optional output paths.
     pub fn new(left: impl Into<PathBuf>, output: impl Into<PathBuf>) -> Self {
         Self {
             left: left.into(),
@@ -248,24 +277,12 @@ impl Config {
             "--supported-catalog requires --representatives"
         );
         ensure!(self.threads > 0, "v3 thread count must be positive");
-        if self.prune_shallow_fragments {
-            ensure!(
-                self.organism == Organism::Eukaryote,
-                "--prune-shallow-fragments requires --organism eukaryote"
-            );
-            ensure!(
-                !self.keep_short_fragments,
-                "--prune-shallow-fragments is incompatible with --keep-short-fragments"
-            );
-        }
-        ensure!(
-            !options.extend_orfs || self.organism == Organism::Eukaryote,
-            "--extend-orfs requires --organism eukaryote"
-        );
-        ensure!(
-            !options.orf_branches || self.organism == Organism::Eukaryote,
-            "--orf-branches requires --organism eukaryote"
-        );
+        self.organism.validate_inference(
+            self.prune_shallow_fragments,
+            self.keep_short_fragments,
+            options.extend_orfs,
+            options.orf_branches,
+        )?;
         ensure!(
             self.orf_starts.is_none()
                 || representatives.is_some()
@@ -729,6 +746,33 @@ pub fn assemble_with_catalogs(
     grouping: representatives::Grouping,
     supported_catalog: Option<&Path>,
 ) -> Result<Stats> {
+    assemble_with_representative_code(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        features,
+        assessment,
+        grouping,
+        supported_catalog,
+        config.genetic_code,
+    )
+}
+
+/// Like [assemble_with_catalogs], but score and report representatives with
+/// their own translation table. Path inference always uses [Config::genetic_code].
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_with_representative_code(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    grouping: representatives::Grouping,
+    supported_catalog: Option<&Path>,
+    representative_code: representatives::GeneticCode,
+) -> Result<Stats> {
     ensure!(
         grouping == representatives::Grouping::Standard || config.representatives.is_some(),
         "--representative-grouping distinct requires --representatives"
@@ -763,9 +807,14 @@ pub fn assemble_with_catalogs(
         );
     }
     memory.check("startup")?;
+    let genetic_code = if config.representatives.is_some() {
+        representative_code
+    } else {
+        config.genetic_code
+    };
     let orf_starts = config
         .orf_starts
-        .unwrap_or_else(|| config.genetic_code.default_starts());
+        .unwrap_or_else(|| genetic_code.default_starts());
     let mut audit = filters::Audit::new(config.filtered.as_deref())?;
     let threads = config
         .threads
@@ -817,7 +866,7 @@ pub fn assemble_with_catalogs(
         representatives::select(
             &graph,
             &assembly.transcripts,
-            config.genetic_code,
+            genetic_code,
             orf_starts,
             grouping,
             config.organism == Organism::Prokaryote && paired_read_len.is_some() && long.is_none(),
@@ -843,7 +892,7 @@ pub fn assemble_with_catalogs(
         memory,
         quantification: None,
         organism: config.organism,
-        genetic_code: config.genetic_code,
+        genetic_code,
         orf_starts,
         high_depth: config.high_depth,
         deep_incomplete: assembly.deep_incomplete,

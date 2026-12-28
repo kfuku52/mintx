@@ -68,11 +68,11 @@ mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa.gz \
   --completeness-out summary.tsv.gz --marker-out markers.tsv.gz -t 4
 ```
 
-Supply `--lineage` and `--completeness-out` together. MinTx scores the final primary catalog in memory once and uses the same evidence for the selected subset. Without these options assembly skips marker scoring and lineage access. The index and evidence must fit alongside the assembly. They are released before optional quantification.
+Supply `--lineage` and `--completeness-out` together. MinTx scores the final primary catalog in memory once and uses the same evidence for the selected subset. Without these options assembly skips marker scoring and lineage access. The index and evidence must fit alongside the assembly. They are released before short-read quantification.
 
 After checking for output conflicts, `assemble` checks `--lineage` metadata before looking up public reads or creating a run cache. Local paths, including symlinks, must resolve to a directory or regular file. Only a valid versioned name with no local entry permits a managed lookup. Use `./embryophyta_odb12.2` to require a local path. MinTx checks lineage contents and loads the database later.
 
-Short and hybrid assemblies can report both sets. Hybrid estimates cover `-o` only, excluding the separate `--long-resolved` and `--long-combined` catalogs. Long-only assembly estimates the final consensus after any polishing and has no graph representatives. An empty catalog cannot be assessed.
+Short and hybrid assemblies assess the full `-o` catalog by default, even when they automatically write a representative FASTA. Explicit `--representatives PATH` adds the final subset to both reports. Choosing `--representative-selection marker-aware` also assesses both sets, even with an inferred representative path. Hybrid estimates exclude the separate `--long-resolved` and `--long-combined` catalogs. Long-only assembly estimates the final consensus after any polishing and has no graph representatives. An empty catalog cannot be assessed.
 
 For public runs the [ENA nuclear code](read_inputs.md#nuclear-genetic-code-for-public-runs) applies even with ORF passes disabled. Supply `--genetic-code ID` to override it or resolve conflicting run codes. Marker scoring does not require an ORF start.
 
@@ -82,13 +82,13 @@ The capped run took 2 min 45 s and produced 15,253 transcripts. Of the 13,264 re
 
 ### Adding Swiss-Prot annotation
 
-With `--annotation-out swissprot.tsv`, MinTx searches only the final representatives when requested, otherwise the full primary FASTA. Completeness still covers both sets when available. Annotation runs afterwards, uses the assembly thread budget (`-t`) and genetic code, and leaves assembly, selection and marker calls unchanged. The evidence file must be plain TSV, even when the marker reports use gzip.
+With `--annotation-out swissprot.tsv`, MinTx searches the full primary FASTA unless you explicitly supply `--representatives PATH`. With that option it searches only the final representatives. For example, marker-aware selection with an automatic representative path compares both sets for completeness and searches the full assembly for Swiss-Prot hits. Annotation runs afterwards, uses the assembly thread budget (`-t`) and genetic code, and leaves assembly, selection and marker calls unchanged. The evidence file must be plain TSV, even when the marker reports use gzip.
 
 The default `--annotation-mode diamond` requires DIAMOND. Use `--annotation-mode native` for built-in alignment with an in-memory index. Both `--db-dir` and `--no-auto-download-db` apply to the lineage and Swiss-Prot. For the offline example above, first cache Swiss-Prot with `mintx db ensure swissprot --db-dir db` or supply `--swissprot-fasta PATH`. See [search methods and limitations](protein_search.md).
 
 ## Marker-aware selection and replay
 
-The default `standard` choice uses [graph overlap, ORFs and depth](v3.md#representative-transcripts). To change winners, add `--representative-selection marker-aware` to the assembly example with `--representatives` and a lineage. To try it on an existing catalog, use the original full FASTA and its MinTx group map.
+The default `standard` choice uses [graph overlap, ORFs and depth](v3.md#representative-transcripts). To change winners, add `--representative-selection marker-aware` to an assembly with representatives enabled and a lineage. To try it on an existing catalog, use the original full FASTA and its MinTx group map.
 
 ```bash
 mintx completeness -i full.fa.gz --lineage embryophyta_odb12.2 \
@@ -123,7 +123,7 @@ The [v4 replay results](evidence/completeness_v4_selection.md) compare marker ga
 
 ## Reading the reports
 
-The summary contains a `full` row and, when requested, a `representatives` row. Counts and `_pct` percentages use the entire lineage inventory `n` as the denominator.
+The summary always includes a `full` row. During assembly, a `representatives` row appears only with explicit `--representatives PATH` or `--representative-selection marker-aware`. Automatic representative output alone leaves the summary at one row. Standalone `mintx completeness` adds the subset row for a supplied representative FASTA or a group map replay in either selection mode. Counts and `_pct` percentages use the entire lineage inventory `n` as the denominator.
 
 | Field | Meaning |
 | --- | --- |

@@ -11,9 +11,11 @@ from pathlib import Path
 
 if __package__:
     from . import v3_performance as perf, v3_spectrum_scaling as scaling
+    from .assembly_options import explicit_outputs
 else:
     import v3_performance as perf
     import v3_spectrum_scaling as scaling
+    from assembly_options import explicit_outputs
 
 
 SCALE = {"DRR016127", "SRR4733601", "SRR12141748"}
@@ -24,7 +26,8 @@ def measure(binary, mates, threads, frozen, history, tmp):
     with tempfile.TemporaryDirectory(dir=tmp) as folder:
         root = Path(folder)
         fasta, report = root / "out.fa", root / "report.tsv"
-        usage = perf.timed([binary, "assemble", "-1", mates[0], "-2", mates[1], "-t", str(threads),
+        usage = perf.timed([binary, "assemble", *explicit_outputs(binary),
+                            "-1", mates[0], "-2", mates[1], "-t", str(threads),
                             "--scratch-dir", root, "--report", report, "-o", fasta])
         sha, data, metrics = scaling.check(report, fasta, int(frozen["pairs"]), threads, False,
                                            frozen["sha256"])

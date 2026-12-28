@@ -9,6 +9,7 @@ fn assemble(dir: &Path, flags: &[&str]) -> Output {
         .current_dir(dir)
         .args([
             "assemble",
+            "--no-default-outputs",
             "-1",
             "reads.fa",
             "-o",
@@ -1909,7 +1910,7 @@ fn representative_quant_is_optional_and_replays_the_same_fit() {
     let reads = ["-1", "sim_1.fq", "-2", "sim_2.fq"];
     let build = |flags: &[&str]| {
         mintx()
-            .arg("assemble")
+            .args(["assemble", "--no-default-outputs"])
             .args(reads)
             .args(["-o", "full.fa", "--representatives", "rep.fa"])
             .args(flags)
@@ -2430,9 +2431,7 @@ fn paired_flanks_phase_ten_paths_through_a_crowded_repeat() {
     assert_eq!(totals.matches("\t1\t6.000000\t").count(), 10);
 }
 
-#[test]
-fn a_terminal_shift_keeps_the_other_transcript_and_updates_both_quant_tables() {
-    let dir = tempfile::tempdir().unwrap();
+fn terminal_shift_pairs(mut emit: impl FnMut(usize, &str, &str)) -> (String, String, String) {
     let mut cds = dna(3001, 720).into_bytes();
     for codon in cds.as_chunks_mut::<3>().0 {
         if matches!(&*codon, b"TAA" | b"TAG" | b"TGA" | b"ATG") {
@@ -2445,17 +2444,26 @@ fn a_terminal_shift_keeps_the_other_transcript_and_updates_both_quant_tables() {
     let full = body.clone() + &dna(821, 320);
     // The last syncmer of the abundant unit merges into another transcript.
     let other = dna(822, 150) + &full[body.len() - 25..];
-    let (mut left, mut right) = (String::new(), String::new());
     let mut id = 0;
     for (sequence, step) in [(&body[..810], 4), (full.as_str(), 20), (other.as_str(), 40)] {
         let end = sequence.len() - 170;
         for start in (0..end).step_by(step).chain([end]) {
             id += 1;
             let fragment = &sequence[start..start + 170];
-            left.push_str(&format!(">r{id}/1\n{}\n", &fragment[..100]));
-            right.push_str(&format!(">r{id}/2\n{}\n", reverse(&fragment[70..])));
+            emit(id, &fragment[..100], &reverse(&fragment[70..]));
         }
     }
+    (body, full, other)
+}
+
+#[test]
+fn a_terminal_shift_keeps_the_other_transcript_and_updates_both_quant_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut left, mut right) = (String::new(), String::new());
+    let (body, full, other) = terminal_shift_pairs(|id, a, b| {
+        left.push_str(&format!(">r{id}/1\n{a}\n"));
+        right.push_str(&format!(">r{id}/2\n{b}\n"));
+    });
     fs::write(dir.path().join("reads.fa"), left).unwrap();
     fs::write(dir.path().join("mates.fa"), right).unwrap();
     let keep = assemble(
@@ -2495,4 +2503,94 @@ fn a_terminal_shift_keeps_the_other_transcript_and_updates_both_quant_tables() {
         assert!(quant.contains(&format!("\t{reads}.000000\t{reads}\t0\n")));
         assert!(totals.contains(&format!("\n{name}\t{len}\t1\t{reads}.000000\t")));
     }
+}
+
+#[test]
+fn automatic_representatives_preserve_terminal_trimming_for_a_public_run() {
+    use flate2::{write::GzEncoder, Compression};
+    use std::io::Write;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let cache = dir.join("cache/ena/SRR123456");
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(&cache).unwrap();
+    let mut mates = [1, 2].map(|_| GzEncoder::new(Vec::new(), Compression::fast()));
+    let quality = "I".repeat(100);
+    let (body, full, _) = terminal_shift_pairs(|id, a, b| {
+        writeln!(mates[0], "@r{id}/1\n{a}\n+\n{quality}").unwrap();
+        writeln!(mates[1], "@r{id}/2\n{b}\n+\n{quality}").unwrap();
+    });
+    let [a, b] = mates.map(|mate| mate.finish().unwrap());
+    fs::write(cache.join("SRR123456_1.fastq.gz"), &a).unwrap();
+    fs::write(cache.join("SRR123456_2.fastq.gz"), &b).unwrap();
+    let root = "ftp.sra.ebi.ac.uk/vol1/fastq/SRR123/SRR123456/SRR123456";
+    let report = serde_json::json!([{
+        "run_accession": "SRR123456", "library_layout": "PAIRED", "tax_id": 5911,
+        "fastq_ftp": format!("{root}_1.fastq.gz;{root}_2.fastq.gz"),
+        "fastq_md5": format!("{:x};{:x}", md5::compute(&a), md5::compute(&b)),
+        "fastq_bytes": format!("{};{}", a.len(), b.len())
+    }]);
+    fs::write(cache.join("filereport.json"), report.to_string()).unwrap();
+    fs::write(
+        cache.join("ena-taxonomy.json"),
+        r#"{"run_accession":"SRR123456","tax_id":5911,"geneticCode":6}"#,
+    )
+    .unwrap();
+
+    let run = |name: &str, flags: &[&str], expected: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .env("MINTX_CURL", dir.join("no-network"))
+            .args([
+                "assemble",
+                "-1",
+                "SRR123456",
+                "--sra-cache",
+                "cache",
+                "--read-source",
+                "ena",
+                "-k",
+                "25",
+                "--no-orf-branches",
+                "-o",
+                name,
+            ])
+            .args(flags)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && stderr.contains("nuclear genetic code 6"),
+            "{stderr}"
+        );
+        let path = dir.join(name);
+        let mut reader = Reader::from_path(&path).unwrap();
+        let first = reader.next_record().unwrap().unwrap();
+        assert_eq!(first.seq.len(), expected.len(), "{name}");
+        assert_eq!(first.seq, expected.as_bytes());
+        fs::read(path).unwrap()
+    };
+    // The stop at 720 permits trimming at 960. Code 6 reads through to 1077.
+    let original = run("old.fa", &["--no-default-outputs"], &body);
+    assert_eq!(
+        original,
+        run("disabled.fa", &["--no-representatives"], &body)
+    );
+    let explicit = run("explicit.fa", &["--representatives", "chosen.fa"], &full);
+    assert_eq!(
+        explicit,
+        run("override.fa", &["--genetic-code", "6"], &full)
+    );
+    assert_eq!(original, run("auto.fa", &[], &body));
+    let report = fs::read_to_string(dir.join("auto.report.tsv")).unwrap();
+    assert!(report.contains("genetic_code\t6\n") && report.contains("orf_starts\ttable\n"));
+    let map = fs::read_to_string(dir.join("auto.representative-map.tsv")).unwrap();
+    // The trimmed transcript has a 134-aa ORF under code 6, 239 under code 1.
+    assert!(map.contains("\ntx1\ttx1\t960\t134\n"), "{map}");
 }

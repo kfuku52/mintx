@@ -186,6 +186,8 @@ class CompareStagesTests(unittest.TestCase):
             reads.write_bytes(b"test")
             program = """#!{python}
 import pathlib, sys
+if "--help" in sys.argv:
+    sys.exit(0)
 for name in ['transcripts.fa', 'graph.gfa', 'confidence.tsv']:
     pathlib.Path(name).write_text('constant')
 pathlib.Path('report.tsv').write_text('build_ms\\t{build}\\nsimplify_ms\\t0\\ncompact_ms\\t0\\ninference_ms\\t0\\noutput_records\\t1\\n')
@@ -244,7 +246,8 @@ pathlib.Path('report.tsv').write_text('build_ms\\t{build}\\nsimplify_ms\\t0\\nco
                 (2, right, right.unlink),
                 (6, final, lambda: copy.replace(final)),
             ]:
-                with self.subTest(step=step), patch.object(stages, "run") as run:
+                with (self.subTest(step=step), patch.object(stages, "run") as run,
+                      patch.object(stages, "explicit_outputs", return_value=[])):
                     # Match the two copies' mtimes and make the same-size edit observable.
                     for file in (base, final, left, right, copy):
                         file.write_bytes(b"test")
@@ -286,8 +289,13 @@ class CompareStagesCliTests(unittest.TestCase):
     def write_binary(self, label, suffix=""):
         binary = self.root / label
         binary.write_text(f"""#!{sys.executable}
-import os
+import os, sys
 from pathlib import Path
+if "--help" in sys.argv:
+    if {label!r} == "B":
+        print("--no-default-outputs")
+    sys.exit(0)
+assert ("--no-default-outputs" in sys.argv) == ({label!r} == "B")
 with open({str(self.launches)!r}, "a") as log:
     log.write({label!r})
 Path("report.tsv").write_text({REPORT!r})
@@ -317,6 +325,12 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
         with patch.object(stages, "sha256", side_effect=AssertionError("unexpected hash")):
             with self.assertRaisesRegex(ValueError, "regular file"):
                 stages.compare(self.paths["--baseline"], self.root, self.paths["-1"], None, 1, "ABBA")
+
+    def test_replacing_executable_at_same_path_refreshes_options(self):
+        binary = self.paths["--baseline"]
+        self.assertEqual(stages.explicit_outputs(binary), [])
+        self.paths["--candidate"].replace(binary)
+        self.assertEqual(stages.explicit_outputs(binary), ["--no-default-outputs"])
 
     def test_directory_syntax_in_each_file_argument_prevents_launch(self):
         aliases = {"--left": "-1", "--right": "-2"}
@@ -412,6 +426,12 @@ for name in ("transcripts.fa", "graph.gfa", "confidence.tsv"):
         self.assertEqual(data["inputs"], [hashlib.sha256(b).hexdigest() for b in (b"left", b"right")])
         self.assertEqual(data["binaries"], {
             label: hashlib.sha256((self.root / label).read_bytes()).hexdigest() for label in "AB"
+        })
+        common = ["-t", "4", "-o", "transcripts.fa", "--gfa", "graph.gfa",
+                  "--report", "report.tsv", "--component-confidence", "confidence.tsv"]
+        self.assertEqual(data["options"], common)
+        self.assertEqual(data["effective_options"], {
+            "A": common, "B": [*common, "--no-default-outputs"],
         })
         self.assertEqual(data["outputs"], {
             "sha256": {name: hashlib.sha256(b"constant").hexdigest()

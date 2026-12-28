@@ -1,6 +1,6 @@
 # MinTx guide
 
-Start with the [paired FASTQ example](../README.md#quick-start-with-paired-fastq) to produce a transcript FASTA and a run report. To try MinTx without your own reads, use the [synthetic smoke test](#synthetic-smoke-test).
+Start with the [paired FASTQ example](../README.md#quick-start-with-paired-fastq) to produce the full assembly, representatives, abundance estimates, confidence table and run report. To try MinTx without your own reads, use the [synthetic smoke test](#synthetic-smoke-test).
 
 [Assembly](#assemble-short-reads) · [Outputs](#outputs) · [Quantification](#quantification) · [Marker completeness](completeness.md) · [Annotation](#optional-swiss-prot-annotation) · [Benchmarks](#benchmarks)
 
@@ -77,9 +77,27 @@ Use [`mintx long-quant`](long_reads.md#long-read-counts-and-partial-transcripts)
 
 ## Outputs
 
+With `-o sample.fa`, MinTx keeps the full transcript catalog in `sample.fa`. It puts these files beside it unless you override or disable them.
+
+| Default file | Assembly mode | Override path | Disable |
+|---|---|---|---|
+| `sample.representatives.fa` | Short or hybrid | `--representatives` | `--no-representatives` |
+| `sample.representative-map.tsv` | Short or hybrid | `--representative-map` | `--no-representatives` |
+| `sample.quant.tsv` | Short or hybrid | `--quant-out` | `--no-quant` |
+| `sample.representative-quant.tsv` | Short or hybrid | `--representative-quant` | `--no-quant` or `--no-representatives` |
+| `sample.component-confidence.tsv` | Short or hybrid | `--component-confidence` | `--no-component-confidence` |
+| `sample.report.tsv` | All | `--report` | `--no-report` |
+| `sample.long-evidence.tsv` | Hybrid or long only | `--long-evidence` | `--no-long-evidence` |
+
+MinTx removes a final `.gz` and one FASTA suffix (`.fa`, `.fasta`, `.fas` or `.fna`, case insensitive) to derive the prefix. It keeps other suffixes. With `-o sample.fa.gz`, every inferred name above ends in an additional `.gz`. Each explicit path sets its own location and compression. Even a custom representative FASTA leaves the map and group counts under the original prefix.
+
+Use a fresh prefix. If any inferred path already exists, including a dangling symlink, MinTx stops before reading the library or fetching a run. To replace a file, give its path explicitly. A disabling flag conflicts with explicit requests for the disabled output. Use `--no-default-outputs` for the previous explicit-only behavior, including a FASTA-only run or a custom subset of files. For example, `mintx assemble -i reads.fq -o sample.fa --no-default-outputs --report stats.tsv` writes just the FASTA and report.
+
+Graph export, rejected sequences, the supported catalog, extra hybrid FASTAs, marker assessment, annotation, Phred weighting and bootstraps remain opt-in. If no transcript passes the filters, the default FASTAs are empty, the data tables contain headers and the report records zero transcripts.
+
 Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzip output for `assemble`, `completeness`, `quant`, `long-quant`, `select` and `representatives`, except that `--annotation-out` requires plain TSV. Other paths stay plain. MinTx finishes each file before replacing its destination.
 
-Choose a new path or an existing regular file for each file output. Before writing results, MinTx checks the resolved paths and rejects directories, named pipes (FIFOs), sockets and device files. If the destination is a symbolic link to a regular file, MinTx replaces the link and leaves its target unchanged. You can still use pipes and standard input (`-`) for commands that support streamed reads.
+For each explicitly named output, choose a new path or an existing regular file. Before writing results, MinTx checks the resolved paths and rejects directories, named pipes (FIFOs), sockets and device files. If the destination is a symbolic link to a regular file, MinTx replaces the link and leaves its target unchanged. You can still use pipes and standard input (`-`) for commands that support streamed reads.
 
 MinTx records the destination entry’s metadata when it starts staging a file and checks again just before replacement. For a symbolic link, it compares the link itself. If MinTx detects a creation, deletion, replacement or edit, it reports the path and discards its staged file. This best-effort check takes no lock and can miss changes that leave the metadata unchanged or occur after the final check.
 
@@ -95,18 +113,18 @@ Give each output a distinct path. MinTx checks for aliases of inputs and other o
 | `--gfa` | Compacted graph and transcript paths in GFA1 format. |
 | `--filtered` | Rejected candidates and reasons for rejection. |
 | `--representatives` | One full transcript per inferred group. |
-| `--representative-map` | Group membership and ORF lengths. Requires `--representatives`. |
-| `--completeness-out` | Native marker summary for the primary catalog and optional representatives. Requires `--lineage`. |
+| `--representative-map` | Group membership and ORF lengths. Requires enabled representatives. |
+| `--completeness-out` | Native marker summary for the primary catalog. Explicit `--representatives` or marker-aware selection adds the subset. Requires `--lineage`. |
 | `--marker-out` | Per-marker calls and hits. Requires `--completeness-out`. |
 | `--quant-out` | Fragment counts and transcripts per million (TPM) for the final assembly. |
-| `--representative-quant` | Group totals and the representative's share of TPM. Requires `--representatives`. |
-| `--annotation-out` | [Swiss-Prot matches](#optional-swiss-prot-annotation) for the representatives if requested, otherwise for the primary FASTA. Plain TSV only. |
+| `--representative-quant` | Group totals and the representative's share of TPM. Requires enabled representatives. |
+| `--annotation-out` | [Swiss-Prot matches](#optional-swiss-prot-annotation) for the primary FASTA, or for the final subset if you specify `--representatives`. Plain TSV only. |
 
-For per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
+To rename the per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
 
 ### Representatives and smaller catalogs
 
-Add `--representatives reps.fa --representative-map groups.tsv` to keep the full assembly and write one [representative transcript](v3.md#representative-transcripts) per inferred isoform group. Shared sequence can group similar genes together. If you have gene IDs, use [`mintx representatives`](v3.md#with-gene-assignments) on an existing FASTA to select one transcript per assigned gene.
+Use `--representatives reps.fa --representative-map groups.tsv` to name the subset and map explicitly. MinTx keeps the full assembly and writes one [representative transcript](v3.md#representative-transcripts) per inferred isoform group. Shared sequence can group similar genes together. If you have gene IDs, use [`mintx representatives`](v3.md#with-gene-assignments) on an existing FASTA to select one transcript per assigned gene.
 
 With paired short reads alone, `--organism prokaryote` favors longer transcripts when choosing representatives because several coding regions can share one transcript. `--keep-short-fragments` retains the previous ORF-first ranking. Use the full catalog when missing a coding region would be costly.
 
@@ -116,7 +134,7 @@ Use [`--representative-grouping distinct`](v3.md#distinct-grouping) during assem
 
 [`--coding-map` filters redundant proteins by default](v3.md#protein-filtering). Explicit `--protein-filter` gives the same result. Pass `--assembly-report report.tsv` to inherit the genetic code and ORF starts from the matching v3 `assemble --report` file. MinTx needs the explicit path. Without it, match both settings with `--genetic-code` and `--orf-starts`. The report conflicts with either flag.
 
-Counts and [recovery](v3.md#optional-recovery) are both optional and off by default. This example uses both on the same full assembly.
+For `select`, using fragment counts and enabling [recovery](v3.md#optional-recovery) are both opt-in. This example uses both on the same full assembly.
 
 ```bash
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa \
@@ -133,14 +151,14 @@ mintx select --transcripts full.fa --support confidence.tsv \
 
 ## Quantification
 
-Use the same full catalog across samples. The optional `assemble` quantification pass rereads the original library after writing the FASTA. The assembly remains available if quantification fails. Use `mintx quant` for each additional sample.
+Use the same full catalog across samples. By default, `assemble` rereads the short library after writing the FASTA. Use `--no-quant` to skip that pass. The assembly remains available if quantification fails. Use `mintx quant` for each additional sample.
 
 ```bash
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o transcripts.fa --quant-out counts.tsv
 mintx quant --transcripts transcripts.fa -1 other_1.fq.gz -2 other_2.fq.gz -o other.tsv
 ```
 
-For group totals, add `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv` to the assembly command. For the second sample, keep the full `transcripts.fa` and add `--representative-map groups.tsv --representative-quant other-totals.tsv` to `mintx quant`. The [quantification guide](quantification.md) covers input replay, group totals and method limitations.
+To rename the representative files and group totals, add `--representatives reps.fa --representative-map groups.tsv --representative-quant totals.tsv` to the assembly command. For the second sample, keep the full `transcripts.fa` and add `--representative-map groups.tsv --representative-quant other-totals.tsv` to `mintx quant`. The [quantification guide](quantification.md) covers input replay, group totals and method limitations.
 
 Both commands automatically test for [fragment-end sequence and GC bias](quantification.md#short-read-bias-correction-quality-scores-and-bootstraps) and apply only supported corrections. Use `--no-bias` to disable both. Phred weighting and bootstraps are optional.
 
@@ -166,7 +184,7 @@ mintx quant --transcripts catalog.fa.gz -1 R1.fq.gz -2 R2.fq.gz \
 
 ## Estimate transcriptome completeness
 
-For [native estimates](completeness.md), add `--lineage NAME_OR_PATH --completeness-out summary.tsv.gz` to assembly or run `mintx completeness` on an existing FASTA. Add `--representatives reps.fa` to compare sets. This path is an output for assembly and an input for standalone evaluation.
+For [native estimates](completeness.md), add `--lineage NAME_OR_PATH --completeness-out summary.tsv.gz` to assembly or run `mintx completeness` on an existing FASTA. The default assessment covers only the full catalog, even when assembly writes representatives automatically. Add `--representatives reps.fa` to compare both sets. This path is an output for assembly and an input for standalone evaluation. Choosing `--representative-selection marker-aware` during assembly also reports both sets.
 
 ```bash
 mintx assemble -1 R1.fq.gz -2 R2.fq.gz -o full.fa.gz \
@@ -179,7 +197,7 @@ Omit the last option for standard selection. [Marker-aware selection and replay]
 
 ## Optional Swiss-Prot annotation
 
-Add `--annotation-out swissprot.tsv` to `mintx assemble` to search the final `--representatives` FASTA if requested, otherwise the full `-o` FASTA. Annotation runs after assembly and quantification. It changes neither the assembly nor the choice of representatives. Both `--annotation-out` and standalone `--evidence-out` require plain, headerless TSV. A `.gz` suffix is an error.
+Add `--annotation-out swissprot.tsv` to `mintx assemble` to search the full `-o` FASTA. To search only the final representatives, explicitly supply `--representatives reps.fa`. Automatic representative files and marker-aware selection alone leave the search on the full catalog. Annotation runs after assembly and quantification and leaves transcript selection unchanged. Both `--annotation-out` and standalone `--evidence-out` require plain, headerless TSV. A `.gz` suffix is an error.
 
 | Search | During assembly | On an existing FASTA |
 |---|---|---|
@@ -244,7 +262,9 @@ python3 bench/prepare_public_spike_in.py --help
 python3 bench/run_spike_in_benchmark.py --help
 ```
 
-The real RNA-seq runner removes large intermediate files after successful runs by default. It records wall time, peak RSS, retained output size and input hashes. See [how to compare assemblies](v3.md#compare-assemblies) for tool paths and workflow examples.
+For a fair assembly-only comparison, use the minimal conditions in [`bench/assemble_defaults.py`](assemble_defaults.md). The full conditions include the extra files and second read pass.
+
+Historical studies pin `bench/run_real_rnaseq_assemblers.py`. It times the CLI defaults, including quantification and sidecars on newer binaries. It removes large intermediate files after successful runs by default and records wall time, peak RSS, retained output size and input hashes. See [how to compare assemblies](v3.md#compare-assemblies) for tool paths and workflow examples.
 
 ### Scoring and limitations
 

@@ -1690,12 +1690,123 @@ fn no_codon_rescue_uses_orf_evidence_for_replay_and_marker_aware_selection() {
 }
 
 #[test]
+fn assembly_rejects_cache_parents_before_reading_or_downloading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    lineage(dir, true);
+    fs::write(dir.join("bad"), "invalid FASTA").unwrap();
+    for (input, conflict) in [
+        (&["-i", "bad"][..], "sample.report.tsv"),
+        (&["--long", "bad"], "sample.long-evidence.tsv"),
+        (&["-i", "bad", "--long", "bad"], "sample.quant.tsv"),
+        (
+            &["-i", "ERR42", "--read-source", "ena", "--sra-cache", "runs"],
+            "sample.report.tsv",
+        ),
+    ] {
+        let cache = format!("{conflict}/../db");
+        let mut args = vec![
+            "assemble",
+            "-o",
+            "sample.fa",
+            "--db-dir",
+            &cache,
+            "--lineage",
+            "source",
+            "--completeness-out",
+            "summary",
+        ];
+        args.extend(input);
+        let err = run(dir, &args, false);
+        assert!(
+            err.contains(conflict) && err.contains("must be a directory"),
+            "{err}"
+        );
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+    }
+}
+
+#[test]
+fn assembly_completeness_preserves_catalog_scope_with_default_outputs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    alternative_reads(dir);
+    lineage(dir, true);
+    for (name, flags, subset) in [
+        ("auto", &[][..], false),
+        (
+            "standard",
+            &["--representative-selection", "standard"],
+            false,
+        ),
+        (
+            "named",
+            &["--representatives", "named.representatives.fa"],
+            true,
+        ),
+        (
+            "aware",
+            &["--representative-selection", "marker-aware"],
+            true,
+        ),
+    ] {
+        let full = format!("{name}.fa");
+        let reps = format!("{name}.representatives.fa");
+        let mut assemble = vec![
+            "assemble",
+            "-i",
+            "reads",
+            "-o",
+            &full,
+            "-k",
+            "25",
+            "--no-orf-branches",
+            "--lineage",
+            "source",
+            "--completeness-out",
+            "summary",
+            "--marker-out",
+            "markers",
+        ];
+        assemble.extend(flags);
+        run(dir, &assemble, true);
+        assert_eq!(read(dir, &full).matches('>').count(), 2);
+        assert_eq!(read(dir, &reps).matches('>').count(), 1);
+        assert!(dir
+            .join(format!("{name}.representative-quant.tsv"))
+            .is_file());
+        let mut check = vec![
+            "completeness",
+            "-i",
+            &full,
+            "--lineage",
+            "source",
+            "-o",
+            "check",
+            "--marker-out",
+            "check-markers",
+        ];
+        if subset {
+            check.extend(["--representatives", &reps]);
+        }
+        run(dir, &check, true);
+        assert_eq!(
+            read(dir, "summary").lines().count(),
+            2 + usize::from(subset)
+        );
+        assert_eq!(read(dir, "summary"), read(dir, "check"), "{name}");
+        assert_eq!(read(dir, "markers"), read(dir, "check-markers"), "{name}");
+    }
+}
+
+#[test]
 fn assembly_reranks_before_publication_and_quantification() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     alternative_reads(dir);
     let base = [
         "assemble",
+        "--no-default-outputs",
         "-i",
         "reads",
         "-k",
@@ -1759,6 +1870,36 @@ fn assembly_reranks_before_publication_and_quantification() {
     assert_eq!(read(dir, "replay-markers.gz"), read(dir, "markers.gz"));
     run(dir, REPLAY, true);
     assemble("marker-aware", "4");
+    run(
+        dir,
+        &[
+            "assemble",
+            "-i",
+            "reads",
+            "-k",
+            "25",
+            "-o",
+            "auto.fa.gz",
+            "--no-orf-branches",
+            "--lineage",
+            "source",
+            "--completeness-out",
+            "auto.sum.gz",
+            "--representative-selection",
+            "marker-aware",
+        ],
+        true,
+    );
+    for (explicit, inferred) in [
+        ("full.fa.gz", "auto.fa.gz"),
+        ("sum.gz", "auto.sum.gz"),
+        ("rep.gz", "auto.representatives.fa.gz"),
+        ("groups.gz", "auto.representative-map.tsv.gz"),
+        ("quant.gz", "auto.quant.tsv.gz"),
+        ("totals.gz", "auto.representative-quant.tsv.gz"),
+    ] {
+        assert_eq!(read(dir, explicit), read(dir, inferred), "{inferred}");
+    }
     let after = read(dir, "sum.gz");
     assert_eq!(before.lines().nth(1), after.lines().nth(1));
     assert_eq!(
@@ -2308,7 +2449,15 @@ fn assembly_validates_completeness_options_and_all_destinations() {
     alternative_reads(dir);
     lineage(dir, true);
     fs::write(dir.join("full"), "previous").unwrap();
-    let base = ["assemble", "-i", "reads", "-o", "full", "--no-orf-branches"];
+    let base = [
+        "assemble",
+        "--no-default-outputs",
+        "-i",
+        "reads",
+        "-o",
+        "full",
+        "--no-orf-branches",
+    ];
     let fail = |flags: &[&str], message: &str| {
         let out = command(dir).args(base).args(flags).output().unwrap();
         let err = String::from_utf8(out.stderr).unwrap();
@@ -2405,6 +2554,7 @@ fn short_hybrid_and_long_only_score_the_final_primary_catalog_without_orfs() {
     ] {
         let mut args = vec![
             "assemble",
+            "--no-default-outputs",
             "-o",
             "full.fa.gz",
             "--lineage",

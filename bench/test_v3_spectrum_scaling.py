@@ -59,13 +59,15 @@ class ScalingTest(unittest.TestCase):
         usage = argparse.Namespace(ru_utime=2.25, ru_stime=0.5, ru_maxrss=3072)
 
         def launch(command, **kwargs):
+            self.assertEqual(command[1:3], ["assemble", "--no-default-outputs"])
             self.assertEqual(command[-2:], ["--correction", "on"])
             self.checked(correction="true")
             command[command.index("--report") + 1].write_bytes(self.report.read_bytes())
             command[command.index("-o") + 1].write_bytes(self.fasta.read_bytes())
             return mock.MagicMock()
 
-        with mock.patch.object(subprocess, "Popen", side_effect=launch), \
+        with mock.patch.object(scaling, "explicit_outputs", return_value=["--no-default-outputs"]), \
+                mock.patch.object(subprocess, "Popen", side_effect=launch), \
                 mock.patch.object(scaling.os, "wait4", return_value=(123, 0, usage)) as wait:
             _, _, metrics = scaling.measure("base", self.args, 1, True)
             self.assertEqual(metrics["rss_mib"], 3)

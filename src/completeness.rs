@@ -105,6 +105,7 @@ pub struct Settings {
     pub threads: usize,
     pub memory: MemoryLimit,
     pub aware: bool,
+    pub include_representatives: bool,
 }
 
 impl Database {
@@ -179,6 +180,7 @@ impl Assessment for Plan<'_> {
         sequences: &mut dyn Iterator<Item = &[u8]>,
         choices: Option<&mut [Choice]>,
     ) -> Result<()> {
+        let choices = choices.filter(|_| self.settings.include_representatives);
         let mut sequences = sequences.peekable();
         ensure!(
             sequences.peek().is_some(),
@@ -216,7 +218,6 @@ impl Assessment for Plan<'_> {
                 ids.extend(batch.into_iter().map(|(id, _, _)| id));
             }
         }
-        let subset = choices.is_some();
         if let Some(ids) = ids {
             evidence.rerank(
                 &ids,
@@ -224,7 +225,7 @@ impl Assessment for Plan<'_> {
                 self.settings.memory,
             )?;
         }
-        self.report(&db, &evidence, subset)
+        self.report(&db, &evidence)
     }
 }
 
@@ -259,6 +260,8 @@ pub fn run(args: Args) -> Result<()> {
             threads: args.threads.get(),
             memory,
             aware: args.representative_selection == Some(Selection::MarkerAware),
+            include_representatives: args.representatives.is_some()
+                || args.representative_map.is_some(),
         });
     let mut inputs = plan.inputs().to_vec();
     inputs.extend([
@@ -356,11 +359,7 @@ pub fn run(args: Args) -> Result<()> {
     let staged = replay
         .map(|catalog| catalog.select(&args, &mut evidence, &plan))
         .transpose()?;
-    plan.report(
-        &db,
-        &evidence,
-        staged.is_some() || args.representatives.is_some(),
-    )?;
+    plan.report(&db, &evidence)?;
     if let Some((fasta, map)) = staged {
         fasta.finish()?;
         map.finish()?;
@@ -369,11 +368,14 @@ pub fn run(args: Args) -> Result<()> {
 }
 
 impl Plan<'_> {
-    fn report(&self, db: &db::Resource, evidence: &Evidence<'_>, subset: bool) -> Result<()> {
+    fn report(&self, db: &db::Resource, evidence: &Evidence<'_>) -> Result<()> {
         let estimator = evidence.estimator();
         let count = evidence.transcript_count(false);
         let full = evidence.calls(false);
-        let reps = subset.then(|| evidence.calls(true));
+        let reps = self
+            .settings
+            .include_representatives
+            .then(|| evidence.calls(true));
         check_memory(self.settings.memory, "summarizing completeness")?;
         let mut summary = Output::new(self.paths.output)?;
         write!(

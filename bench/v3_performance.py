@@ -9,12 +9,15 @@ import tempfile
 from pathlib import Path
 
 if __package__:
+    from .assembly_options import explicit_outputs
     from .orf_default_comparison import digest, libraries, timed
 else:
+    from assembly_options import explicit_outputs
     from orf_default_comparison import digest, libraries, timed
 
 
-FROZEN = Path("docs/evidence/v3_orf_default_comparison.tsv")
+ROOT = Path(__file__).resolve().parents[1]
+FROZEN = ROOT / "docs/evidence/v3_orf_default_comparison.tsv"
 REPEAT = {"SRR22878494", "SRR27930027", "SRR12141748"}
 PHASES = ("build_ms", "simplify_ms", "compact_ms", "inference_ms", "total_ms")
 METRICS = ("wall_s", "cpu_s", "rss_mib", *PHASES)
@@ -30,7 +33,7 @@ def panel():
     frozen = {r["sample"]: r for r in rows}
     if len(inputs) != 15 or len(rows) != 15 or len(frozen) != 15 or frozen.keys() != dict(inputs).keys():
         raise ValueError("expected exactly one frozen branch row per library")
-    return [(name, paths, frozen[name]) for name, paths in inputs]
+    return [(name, tuple(ROOT / path for path in paths), frozen[name]) for name, paths in inputs]
 
 
 def check(report, fasta, expected):
@@ -72,7 +75,8 @@ def compare(offset, paths, expected, bins, repeats, tmp, previous=None):
             with tempfile.TemporaryDirectory(dir=tmp) as folder:
                 root = Path(folder)
                 fasta, report = root / "out.fa", root / "report.tsv"
-                usage = timed([bins[tag], "assemble", "-1", left, "-2", right, "-t", "4",
+                usage = timed([bins[tag], "assemble", *explicit_outputs(bins[tag]),
+                               "-1", left, "-2", right, "-t", "4",
                                "--scratch-dir", root, "--report", report, "-o", fasta])
                 sha, data, fingerprint, times = check(report, fasta, expected)
             if reference is None:

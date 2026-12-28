@@ -215,6 +215,7 @@ fn interleaved_replays_and_checks_stdin_mates() {
         dir,
         &[
             "assemble",
+            "--no-default-outputs",
             "--input",
             "pairs.fq",
             "--interleaved",
@@ -378,7 +379,16 @@ fn paired_gzip_base_budget_matches_a_manual_prefix_before_trimming() {
         reads.push_str("@bad\n");
         gzip(dir, &format!("{side}.fq.gz"), reads.as_bytes());
     }
-    let mut assemble = mintx(dir, &["assemble", "--trim-quality", "--correction", "on"]);
+    let mut assemble = mintx(
+        dir,
+        &[
+            "assemble",
+            "--no-default-outputs",
+            "--trim-quality",
+            "--correction",
+            "on",
+        ],
+    );
     assemble.args(["--quant-out", "counts", "-o", "tx"]);
     check_fragments(
         assemble
@@ -397,11 +407,14 @@ fn paired_gzip_base_budget_matches_a_manual_prefix_before_trimming() {
             budget,
             "--trim-quality",
         ];
-        let out = mintx(dir, &["assemble", "--correction", "on"])
-            .args(args)
-            .args(["-o", "limited", "--quant-out", "integrated"])
-            .output()
-            .unwrap();
+        let out = mintx(
+            dir,
+            &["assemble", "--no-default-outputs", "--correction", "on"],
+        )
+        .args(args)
+        .args(["-o", "limited", "--quant-out", "integrated"])
+        .output()
+        .unwrap();
         check_fragments(out, n);
         let out = mintx(dir, &["quant", "--transcripts", "limited"])
             .args(args)
@@ -567,7 +580,7 @@ fn independent_limits_replay_the_prefix_and_unread_stdin_suffix() {
         (["--max-reads", "16", "--quant-max-bases", "2976"], 16, 12),
         (["--max-bases", "1985", "--quant-max-reads", "24"], 16, 12),
     ] {
-        let out = mintx(dir, &["assemble", "-i", "-"])
+        let out = mintx(dir, &["assemble", "--no-default-outputs", "-i", "-"])
             .args(["--interleaved", "--scratch-dir", "scratch"])
             .args(["-o", "tx", "--report", "report"])
             .args(["--quant-out", "counts"])
@@ -605,14 +618,17 @@ fn independent_limits_replay_the_prefix_and_unread_stdin_suffix() {
         ["--max-reads", "17", "--quant-max-reads", "9"],
         ["--max-bases", "1984", "--quant-max-bases", "992"],
     ] {
-        ok(mintx(dir, &["assemble", "-1", "1.fq", "-2", "-"])
-            .args(flags)
-            .args(["--representatives", "reps"])
-            .args(["--representative-quant", "group.gz"])
-            .args(["-o", "tx"])
-            .stdin(fs::File::open(dir.join("2.fq")).unwrap())
-            .output()
-            .unwrap());
+        ok(mintx(
+            dir,
+            &["assemble", "--no-default-outputs", "-1", "1.fq", "-2", "-"],
+        )
+        .args(flags)
+        .args(["--representatives", "reps"])
+        .args(["--representative-quant", "group.gz"])
+        .args(["-o", "tx"])
+        .stdin(fs::File::open(dir.join("2.fq")).unwrap())
+        .output()
+        .unwrap());
         same(dir, "ref.fa", "tx");
         assert!(gunzip(dir, "group.gz").contains("\t4.000000\t"));
     }
@@ -1146,7 +1162,7 @@ fn read_limits_require_positive_counts_and_applicable_phases() {
             "--quant-max-reads=unlimited",
         ],
     ] {
-        let out = mintx(dir, &["assemble", "-o", "tx"])
+        let out = mintx(dir, &["assemble", "--no-default-outputs", "-o", "tx"])
             .args(flags)
             .output()
             .unwrap();
@@ -1223,6 +1239,7 @@ mod sra {
                 dir,
                 &[
                     "assemble",
+                    "--no-default-outputs",
                     "-i",
                     "local.sra",
                     "-o",
@@ -1267,6 +1284,7 @@ mod sra {
         library(dir);
         let args = [
             "assemble",
+            "--no-default-outputs",
             "-i",
             "local.sra",
             "-o",
@@ -1308,7 +1326,7 @@ mod sra {
         }
         fs::write(dir.join("local.sralite"), "flat").unwrap();
         let mut lite = args;
-        lite[2] = "local.sralite";
+        lite[3] = "local.sralite";
         ok(mintx(dir, &lite).output().unwrap());
         same(dir, "ref.fa", "tx.fa");
         assert!(!mintx(dir, &lite)
@@ -1340,7 +1358,7 @@ mod sra {
                 ("--max-bases", "1364", 5, 1),
                 ("--max-bases", "15000000000", 5, 2),
             ] {
-                let out = mintx(dir, &["assemble", "-i", path])
+                let out = mintx(dir, &["assemble", "--no-default-outputs", "-i", path])
                     .args([flag, limit])
                     .args(["-o", "tx.gz", "--report", "report"])
                     .args(["--quant-out", "counts.gz"])
@@ -1358,7 +1376,7 @@ mod sra {
             }
             // The final spot fails even on a metadata read.
             fs::write(dir.join(path), "late").unwrap();
-            let out = mintx(dir, &["assemble", "-i", path])
+            let out = mintx(dir, &["assemble", "--no-default-outputs", "-i", path])
                 .args(["--max-reads", "8", "--quant-max-reads", "14"])
                 .args([
                     "-o",
@@ -1549,7 +1567,14 @@ mod sra {
         mintx(
             dir,
             &[
-                "assemble", "-i", input, "-o", "tx.fa", "--report", "run.tsv",
+                "assemble",
+                "--no-default-outputs",
+                "-i",
+                input,
+                "-o",
+                "tx.fa",
+                "--report",
+                "run.tsv",
             ],
         )
         .env("XDG_CACHE_HOME", dir)
@@ -1999,6 +2024,136 @@ mod sra {
             let dir = tmp.path();
             symlink(target, dir.join("ERR42")).unwrap();
             check_local_failure(dir, &[], "failed to inspect local input ERR42");
+        }
+    }
+
+    fn check_no_download(dir: &Path, args: &[&str], expected: &str) {
+        let out = mintx(dir, &["assemble", "--sra-cache", "cache", "-o", "out.fa"])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!dir.join("invoked").exists(), "{args:?}: {err}");
+        assert!(!dir.join("cache").exists(), "{args:?}: {err}");
+        assert!(!dir.join("out.fa").exists());
+        assert!(
+            !out.status.success() && err.contains(expected),
+            "{args:?}: {err}"
+        );
+    }
+
+    #[test]
+    fn incompatible_assembly_flags_precede_public_read_resolution() {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        tool(dir, "curl", "echo attempted > invoked; exit 1");
+        for flag in [
+            "--orf-branches",
+            "--extend-orfs",
+            "--prune-shallow-fragments",
+        ] {
+            check_no_download(
+                dir,
+                &[
+                    "-i",
+                    "ERR42",
+                    "--read-source",
+                    "ena",
+                    "--organism",
+                    "prokaryote",
+                    flag,
+                ],
+                &format!("{flag} requires --organism eukaryote"),
+            );
+        }
+        check_no_download(
+            dir,
+            &[
+                "-i",
+                "ERR42",
+                "--read-source",
+                "ena",
+                "--prune-shallow-fragments",
+                "--keep-short-fragments",
+            ],
+            "--prune-shallow-fragments is incompatible with --keep-short-fragments",
+        );
+        for platform in ["pacbio", "ont-cdna", "auto"] {
+            check_no_download(
+                dir,
+                &[
+                    "--long",
+                    "SRR12",
+                    "--long-platform",
+                    platform,
+                    "--long-polish",
+                    "on",
+                ],
+                "--long-polish requires --long-platform ont-drna",
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_local_layout_precedes_public_long_read_resolution() {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        tool(dir, "curl", "echo attempted > invoked; exit 1");
+        for file in ["local.bam", "local.sra", "local.SRALITE"] {
+            fs::write(dir.join(file), b"unread").unwrap();
+        }
+        for (short, expected) in [
+            (&["-i", "local.bam", "--interleaved"][..], "own layout"),
+            (&["-1", "local.sra", "-2", "2.fq"], "own layout"),
+            (&["-1", "1.fq", "-2", "local.bam"], "use -i alone"),
+            (&["-1", "-", "-2", "-"], "only one input can use stdin"),
+            (
+                &["-i", "local.SRALITE", "--trim-quality"],
+                "unavailable in SRA Lite",
+            ),
+        ] {
+            for flags in [&[][..], &["--no-default-outputs"]] {
+                let args = [short, &["--long", "SRR12"], flags].concat();
+                check_no_download(dir, &args, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn local_replay_requirements_precede_public_read_resolution() {
+        let tmp = setup();
+        let dir = tmp.path();
+        library(dir);
+        tool(dir, "curl", "echo attempted > invoked; exit 1");
+        ok(Command::new("mkfifo")
+            .current_dir(dir)
+            .args(["short.bam", "short.sra", "long.fq"])
+            .output()
+            .unwrap());
+        for archive in ["short.bam", "short.sra"] {
+            check_no_download(
+                dir,
+                &["-i", archive, "--long", "SRR12"],
+                "quantification needs a regular BAM or SRA file",
+            );
+        }
+        for long in ["-", "long.fq"] {
+            check_no_download(
+                dir,
+                &[
+                    "-i",
+                    "ERR42",
+                    "--read-source",
+                    "ena",
+                    "--long",
+                    long,
+                    "--long-combined",
+                    "combined.fa",
+                ],
+                "--long-combined needs a regular file",
+            );
         }
     }
 
@@ -3188,6 +3343,7 @@ mod sra {
         fs::write(dir.join("interrupt"), "").unwrap();
         let args = [
             "assemble",
+            "--no-default-outputs",
             "-i",
             "SRR123456",
             "--sra-cache",
