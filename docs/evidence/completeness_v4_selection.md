@@ -34,6 +34,23 @@ Across estimators, standard maps matched and six marker-aware maps differed. [Is
 * DRR016127 kept `tx22232` (599 aa). For `650992at3193`, the fragment on another retained representative, `tx6898`, scored 83.79% of the complete hit on `tx947` (502 aa), above the 80% threshold.
 * DRR186133 kept `tx13654` (417 aa). Its fragment for `325041at3193` scored 110.28% of the complete hit on `tx32416` (243 aa). The current winner’s fragment must tie or beat the candidate’s score.
 
+## Official BUSCO checks on v4 representatives
+
+Official BUSCO 6.0.0 ran offline in transcriptome mode on the same FASTAs as the native MinTx estimators. The [Arabidopsis results](completeness_v4_selection.tsv) include one row per fixed FASTA and native estimator. The v4 estimates used commit `40d6c50e`.
+
+SHIROKANE job `137456860` evaluated the guarded Arabidopsis representatives against 1,658 markers from `embryophyta_odb12.2` per run. The table shows official BUSCO counts.
+
+| Arabidopsis run | Standard C/D | Initial v4 C/D | Guarded v4 C/D |
+|---|---:|---:|---:|
+| DRR016127 | 1142/23 | 1155/24 | 1155/23 |
+| DRR186133 | 1603/51 | 1611/51 | 1611/51 |
+
+The [marker changes](completeness_v4_selection_changes.tsv) compare each selection with standard. Between initial and guarded v4, only `650992at3193` changed official status in DRR016127, from D to S. All official marker statuses stayed the same in DRR186133.
+
+For [fly DRR351377](completeness_v4_animal_selection.tsv) at five million read pairs, job `137451696` used `eukaryota_odb12.2`. In the two authenticated BUSCO tables, only `5000371at2759` changed status, from F under standard selection to S under guarded v4. Official C rose from 98 to 99 and D stayed at 0.
+
+Reusing the selection markers for evaluation limits what these counts can tell us about overall transcript recovery.
+
 ## Independent reference checks
 
 [Reference checks](completeness_v4_selection_support.tsv) covered all six inputs with changed winners under the default estimator, including the 5M fly catalog. For each, minimap2 2.30 (`-x asm5 -c --secondary=yes -N 20 -t 2`) aligned the full catalog once to the entire cDNA reference before filtering by selected IDs.
