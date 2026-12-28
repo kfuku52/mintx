@@ -1,14 +1,22 @@
 //! The caller holds the run or database lock. Commit a checksum of the
 //! contiguous prefix and its identity together, after flushing the bytes.
-//! Rehash once on reopen, never once per request.
+//! Rehash on reopen and before abandoning a read transfer, never per range.
+mod guard;
+#[cfg(test)]
+#[path = "download/tests.rs"]
+mod guard_tests;
+
+pub use guard::regular_size;
+pub(crate) use guard::{check_unchanged, regular_metadata, Receipt, RunGuard};
+
 use super::{
-    agent, checked, remaining, request, strong, transient, transport_failure, Checked, Range,
-    Reply, FILE_TIMEOUT, MAX_DATABASE_BYTES,
+    agent, checked, local_failure, remaining, request, strong, transient, transport_failure,
+    Checked, Mode, Range, Remote, Reply, FILE_TIMEOUT, MAX_DATABASE_BYTES,
 };
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     thread,
@@ -17,6 +25,7 @@ use std::{
 use tempfile::NamedTempFile;
 
 const MIB: u64 = 1 << 20;
+const MAX_DDBJ_BYTES: u64 = 1 << 40;
 const WINDOW: u64 = 16 * MIB;
 const BUFFER: usize = 256 << 10;
 const MAX_FAILURES: usize = 32;
@@ -45,27 +54,62 @@ pub struct Download<'a> {
     pub md5: Option<&'a str>,
 }
 
-pub fn regular_size(path: &Path) -> Result<Option<u64>> {
-    Ok(regular_metadata(path)?.map(|meta| meta.len()))
+pub(crate) struct Checkpoint {
+    source: String,
+    pub tag: Option<String>,
+    pub total: u64,
+    pub offset: u64,
 }
 
-pub(crate) fn regular_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
-    let meta = match path.symlink_metadata() {
-        Ok(m) => m,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    ensure!(
-        meta.is_file(),
-        "not a regular cache file: {}",
-        path.display()
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(meta.nlink() == 1, "linked cache file: {}", path.display());
+impl Download<'_> {
+    fn identity(&self) -> Result<String> {
+        // Only reads keyed by size + MD5 can continue on another mirror.
+        let url = (self.size.is_none() || self.md5.is_none()).then(|| &self.urls[0]);
+        let key = serde_json::to_vec(&(self.name, self.size, self.md5, url))?;
+        Ok(format!("{:x}", Sha256::digest(key)))
     }
-    Ok(Some(meta))
+
+    fn checkpoint(
+        &self,
+        fields: &[u8],
+        identity: &str,
+        len: u64,
+        limit: u64,
+    ) -> Option<Checkpoint> {
+        type Record = (String, String, Option<String>, u64, u64);
+        let (id, source, tag, total, offset) = serde_json::from_slice::<Record>(fields).ok()?;
+        if id != identity
+            || total > limit
+            || self.size.is_some_and(|size| total != size)
+            || offset == 0
+            || offset >= total
+            || offset > len
+            || tag.as_deref().is_some_and(|s| !strong(s))
+            || (self.md5.is_none() && (tag.is_none() || source != source_key(&self.urls[0])))
+        {
+            return None;
+        }
+        Some(Checkpoint {
+            source,
+            tag,
+            total,
+            offset,
+        })
+    }
+
+    // A ranking hint only. Apply the same structural checks as restore(),
+    // leaving the full prefix hash to the chosen transfer.
+    pub fn estimated_prefix(&self, marker: &Path, len: u64) -> Result<Option<Checkpoint>> {
+        if len == 0 || !matches!(regular_size(marker)?, Some(33..=8192)) {
+            return Ok(None);
+        }
+        let identity = self.identity()?;
+        let data = fs::read(marker)?;
+        let limit = self.size.unwrap_or(MAX_DDBJ_BYTES);
+        Ok(data
+            .get(32..)
+            .and_then(|fields| self.checkpoint(fields, &identity, len, limit)))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -77,46 +121,39 @@ struct Prefix {
     hash: Sha256,
 }
 
-struct Partial {
+struct Partial<'a> {
+    recheck: &'a dyn Fn() -> Result<()>,
     prefix: Prefix,
     file: File,
+    opened: fs::Metadata,
     marker: PathBuf,
+    checkpoint: Option<fs::Metadata>,
     identity: String,
     digest_known: bool,
+    limit: u64,
 }
 
-impl Partial {
-    // The flag is set only when the entire file matched the current MD5.
-    fn open(path: &Path, spec: &Download) -> Result<(Self, bool)> {
-        let marker = path.with_extension("part.resume");
-        let saved = regular_size(&marker)?;
-        let length = regular_size(path)?;
-        let mut options = OpenOptions::new();
-        options.read(true).append(true).create_new(length.is_none());
-        #[cfg(unix)]
+impl<'a> Partial<'a> {
+    // Return the pre-hash snapshot only when the entire file matched the current MD5.
+    fn open(
+        path: &Path,
+        spec: &Download,
+        limit: u64,
+        guard: Option<RunGuard<'a>>,
+    ) -> Result<(Self, Option<fs::Metadata>)> {
+        let (mut partial, before) = Self::open_files(path, spec, limit, guard)?;
+        let saved = partial.checkpoint.as_ref().map(fs::Metadata::len);
+        let len = before.len();
+        if spec.md5.is_some()
+            && (spec.size == Some(len)
+                || (saved.is_none() && spec.size.is_some_and(|size| len < size)))
         {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let file = options.open(path)?;
-        // Do not put signed mirror URLs in the checkpoint. Reads are already
-        // keyed by size + MD5 and can continue on another approved mirror.
-        let url = spec.size.is_none().then(|| &spec.urls[0]);
-        let key = serde_json::to_vec(&(spec.name, spec.size, spec.md5, url))?;
-        let mut partial = Self {
-            file,
-            marker,
-            identity: format!("{:x}", Sha256::digest(key)),
-            digest_known: spec.md5.is_some(),
-            prefix: Prefix::default(),
-        };
-        let len = length.unwrap_or(0);
-        if spec.size == Some(len) || (saved.is_none() && spec.size.is_some_and(|size| len < size)) {
             // Legacy reads have no checkpoint. A complete read may also have
             // reached disk just before a crash. Always verify its MD5 below.
             partial.hash_prefix(len, None)?;
+            partial.check_snapshot(path, &before)?;
             partial.prefix.total = spec.size;
-            return Ok((partial, false));
+            return Ok((partial, None));
         }
         let restored = match (spec.size, spec.md5, len) {
             (None, Some(expected), 1..=MAX_DATABASE_BYTES) => {
@@ -126,21 +163,24 @@ impl Partial {
                 // both hashes from its offset, retaining the prefix for a miss.
                 let resume = partial.prefix.clone();
                 partial.hash_prefix(len, Some(&mut md5))?;
-                partial.check_complete(path, None)?;
                 if format!("{:x}", md5.finalize()).eq_ignore_ascii_case(expected) {
-                    return Ok((partial, true));
+                    partial.check_snapshot(path, &before)?;
+                    return Ok((partial, Some(before)));
                 }
                 partial.prefix = resume;
                 restored
             }
             _ => partial.restore(saved, len, spec, None)?,
         };
+        // The on-disk length can include an uncommitted tail. Check the
+        // entire original file before discarding either it or the checkpoint.
+        partial.check_snapshot(path, &before)?;
         if !restored {
             partial.reset()?;
         } else if len != partial.prefix.offset {
             partial.file.set_len(partial.prefix.offset)?;
         }
-        Ok((partial, false))
+        Ok((partial, None))
     }
 
     fn hash_prefix(&mut self, len: u64, md5: Option<&mut md5::Context>) -> Result<()> {
@@ -181,29 +221,16 @@ impl Partial {
         let Some((checksum, fields)) = data.split_at_checked(32) else {
             return Ok(false);
         };
-        type Record = (String, String, Option<String>, u64, u64);
-        let Ok((id, source, tag, total, offset)) = serde_json::from_slice::<Record>(fields) else {
+        let Some(saved) = spec.checkpoint(fields, &self.identity, len, self.limit) else {
             return Ok(false);
         };
-        if id != self.identity
-            || total > spec.limit()
-            || spec.size.is_some_and(|size| total != size)
-            || (!self.digest_known && source != source_key(&spec.urls[0]))
-            || offset == 0
-            || offset >= total
-            || offset > len
-            || tag.as_deref().is_some_and(|s| !strong(s))
-            || (!self.digest_known && tag.is_none())
-        {
-            return Ok(false);
-        }
-        self.hash_prefix(offset, md5)?;
+        self.hash_prefix(saved.offset, md5)?;
         if self.prefix.hash.clone().chain_update(fields).finalize()[..] != *checksum {
             return Ok(false);
         }
-        self.prefix.source = source;
-        self.prefix.tag = tag;
-        self.prefix.total = Some(total);
+        self.prefix.source = saved.source;
+        self.prefix.tag = saved.tag;
+        self.prefix.total = Some(saved.total);
         Ok(true)
     }
 
@@ -229,65 +256,47 @@ impl Partial {
         self.prefix.total.is_some() && (self.digest_known || self.prefix.tag.is_some())
     }
 
-    fn check_complete(&self, path: &Path, expected: Option<u64>) -> Result<()> {
-        let len = self.prefix.offset;
-        let written = self.file.metadata()?;
-        let current = regular_metadata(path)?.context("partial size changed during download")?;
-        ensure!(
-            expected.is_none_or(|size| size == len) && written.len() == len && current.len() == len,
-            "partial size changed during download"
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            ensure!(
-                written.dev() == current.dev() && written.ino() == current.ino(),
-                "partial file replaced during download: {}",
-                path.display()
-            );
-        }
-        Ok(())
-    }
-
-    fn finish(self, path: &Path, expected: Option<u64>) -> Result<String> {
-        self.file.sync_all()?;
-        // The directory entry can change while hashing or syncing the open file.
-        self.check_complete(path, expected)?;
-        self.forget()?;
-        Ok(format!("{:x}", self.prefix.hash.finalize()))
-    }
-
-    fn forget(&self) -> Result<()> {
-        if regular_size(&self.marker)?.is_some() {
+    // Called immediately after checking both the partial and its checkpoint.
+    fn forget(&mut self) -> Result<()> {
+        if self.checkpoint.is_some() {
             fs::remove_file(&self.marker)?;
+            self.checkpoint = None;
         }
         Ok(())
     }
 
     fn reset(&mut self) -> Result<()> {
+        self.forget()?;
         self.file.set_len(0)?;
         self.prefix = Prefix::default();
-        self.forget()
+        Ok(())
     }
 
-    fn save(&self) -> Result<()> {
+    fn save(&mut self, path: &Path) -> Result<()> {
         let p = &self.prefix;
         if p.offset == 0 || !self.resumable() {
+            self.check_partial(path, None)?;
             return self.forget();
         }
         let fields = serde_json::to_vec(&(&self.identity, &p.source, &p.tag, p.total, p.offset))?;
         let checksum = p.hash.clone().chain_update(&fields).finalize();
         self.file.sync_data()?;
+        // Recheck the locked run directory before creating even a temporary
+        // file, then check again immediately before committing it.
+        self.check_partial(path, None)?;
         let mut tmp =
             NamedTempFile::new_in(self.marker.parent().context("missing cache directory")?)?;
         tmp.write_all(&checksum)?;
         tmp.write_all(&fields)?;
         tmp.as_file().sync_all()?;
-        if regular_size(&self.marker)?.is_some() {
-            tmp.persist(&self.marker)?;
+        self.check_partial(path, None)?;
+        let installed = if self.checkpoint.is_some() {
+            tmp.persist(&self.marker)?
         } else {
-            tmp.persist_noclobber(&self.marker)?;
-        }
+            tmp.persist_noclobber(&self.marker)?
+        };
+        // Snapshot our open file, not whatever might now occupy the path.
+        self.checkpoint = Some(installed.metadata()?);
         Ok(())
     }
 }
@@ -309,12 +318,13 @@ impl Outcome {
     }
 }
 
-impl Partial {
+impl Partial<'_> {
     // A header failure never reaches this point. A short read can contribute
     // bytes, but an overrun invalidates the whole response. Disk errors are
     // fatal and never treated as a disconnected server.
     fn receive(
         &mut self,
+        path: &Path,
         response: Checked,
         source: String,
         end: u64,
@@ -329,13 +339,16 @@ impl Partial {
         self.prefix.source = source;
         let mut checkpoint = before.offset;
         loop {
-            remaining(deadline)?;
+            remaining(deadline).context(Remote)?;
             // Coalesce small TLS reads and probe for one byte beyond the
             // promised range. read_to_end leaves a short prefix on error.
             let left = end - self.prefix.offset;
             let limit = (left + 1).min(BUFFER as u64);
             buffer.clear();
             let read = body.by_ref().take(limit).read_to_end(buffer);
+            if read.as_ref().is_err_and(super::curl::local_error) {
+                return Err(read.unwrap_err().into());
+            }
             let n = buffer.len() as u64;
             if n > left
                 || (read.is_err() && n == left)
@@ -346,9 +359,12 @@ impl Partial {
                     )
                 })
             {
+                body.check_local()?;
+                // A rollback would otherwise erase evidence of a concurrent write.
+                self.verify_prefix(path)?;
                 self.file.set_len(before.offset)?;
                 self.prefix = before;
-                self.save()?;
+                self.save(path)?;
                 // A body-only helper may have ignored --continue-at.
                 if response.body_only && self.prefix.offset > 0 && n > left {
                     return Ok(Outcome::Restart);
@@ -368,7 +384,7 @@ impl Partial {
                     && self.prefix.offset < end
                     && (checkpoint == 0 || self.prefix.offset - checkpoint >= WINDOW)
                 {
-                    self.save()?;
+                    self.save(path)?;
                     checkpoint = self.prefix.offset;
                 }
                 continue;
@@ -378,8 +394,9 @@ impl Partial {
                 if empty {
                     self.prefix = before;
                 } else if self.resumable() {
-                    self.save()?;
+                    self.save(path)?;
                 } else {
+                    self.verify_prefix(path)?;
                     self.reset()?;
                 }
                 return Ok(match read {
@@ -388,7 +405,7 @@ impl Partial {
                 });
             }
             if total.is_some_and(|t| end < t) {
-                self.save()?;
+                self.save(path)?;
                 return Ok(Outcome::More);
             }
             return Ok(Outcome::Complete);
@@ -397,50 +414,114 @@ impl Partial {
 }
 
 impl Download<'_> {
-    fn limit(&self) -> u64 {
-        self.size.unwrap_or(MAX_DATABASE_BYTES)
-    }
-
     // The caller owns the cache lock and validates the file format before
     // publication. Return the SHA-256 of the compressed bytes for indexing.
     pub fn fetch(&self, path: &Path) -> Result<String> {
+        Ok(self
+            .fetch_limited(path, MAX_DATABASE_BYTES, Mode::Database, None)?
+            .sha256)
+    }
+
+    pub fn fetch_read(&self, path: &Path, quick: bool, guard: RunGuard<'_>) -> Result<Receipt> {
+        // Only DDBJ reads lack a declared size. Database labels are arbitrary.
+        self.fetch_limited(
+            path,
+            self.size.unwrap_or(MAX_DDBJ_BYTES),
+            if quick { Mode::AutoFile } else { Mode::File },
+            Some(guard),
+        )
+    }
+
+    fn fetch_limited(
+        &self,
+        path: &Path,
+        limit: u64,
+        mode: Mode,
+        guard: Option<RunGuard<'_>>,
+    ) -> Result<Receipt> {
         ensure!(
             self.urls.iter().all(|url| url.starts_with("https://")),
             "expected an HTTPS URL"
         );
         let client = agent(FILE_TIMEOUT);
-        self.fetch_with(
+        self.transfer(
             path,
-            |url, range, timeout| request(&client, url, range, self.limit(), timeout, true),
+            limit,
+            mode == Mode::AutoFile,
+            guard,
+            |url, range, timeout| request(&client, url, range, limit, timeout, mode),
             thread::sleep,
         )
     }
 
+    #[cfg(test)]
     fn fetch_with(
         &self,
         path: &Path,
-        mut send: impl FnMut(&str, Option<Range>, Duration) -> Result<Reply>,
-        mut sleep: impl FnMut(Duration),
+        send: impl FnMut(&str, Option<Range>, Duration) -> Result<Reply>,
+        sleep: impl FnMut(Duration),
     ) -> Result<String> {
+        Ok(self
+            .transfer(
+                path,
+                self.size.unwrap_or(MAX_DATABASE_BYTES),
+                false,
+                None,
+                send,
+                sleep,
+            )?
+            .sha256)
+    }
+
+    fn transfer(
+        &self,
+        path: &Path,
+        limit: u64,
+        quick: bool,
+        guard: Option<RunGuard<'_>>,
+        send: impl FnMut(&str, Option<Range>, Duration) -> Result<Reply>,
+        sleep: impl FnMut(Duration),
+    ) -> Result<Receipt> {
         let deadline = Instant::now() + FILE_TIMEOUT;
         ensure!(!self.urls.is_empty(), "no HTTPS download location");
-        let (mut part, verified) = Partial::open(path, self)?;
-        if verified {
-            return part.finish(path, self.size);
-        }
+        let (mut part, verified) = Partial::open(path, self, limit, guard)?;
+        let metadata = if let Some(before) = verified {
+            before
+        } else {
+            let result = self.download(path, &mut part, quick, deadline, send, sleep);
+            // Include deadline errors and permanent failures. A local change
+            // takes precedence over any error that would allow switching.
+            if result.as_ref().is_err_and(|e| e.is::<Remote>()) {
+                part.verify_prefix(path)?;
+            }
+            result?
+        };
+        part.finish(path, metadata)
+    }
+
+    fn download(
+        &self,
+        path: &Path,
+        part: &mut Partial,
+        quick: bool,
+        deadline: Instant,
+        mut send: impl FnMut(&str, Option<Range>, Duration) -> Result<Reply>,
+        mut sleep: impl FnMut(Duration),
+    ) -> Result<fs::Metadata> {
         let mut buffer = Vec::with_capacity(BUFFER);
-        let mut high_water = part.prefix.offset;
+        let initial = part.prefix.offset;
+        let mut high_water = initial;
         let mut window = WINDOW;
         let mut stalled = 0;
         let mut stall_limit = BACKOFF.len();
         let mut failures = 0;
-        let mut mirrors = self.urls.iter().cycle().enumerate();
+        let mut mirror = 0;
         let mut restarted = false;
         let name = self.name;
 
         loop {
             let start = part.prefix.offset;
-            let (attempt, url) = mirrors.next().context("missing download location")?;
+            let url = &self.urls[mirror];
             let source = source_key(url);
             let mut permanent = false;
             let outcome = if Some(start) == self.size {
@@ -448,28 +529,52 @@ impl Download<'_> {
                 Outcome::Complete
             } else {
                 let range = part.range(&source, window);
-                if attempt == 0 || start == 0 || stalled > 0 {
+                if start == initial || start == 0 || stalled > 0 {
                     eprintln!("mintx: fetching {name} from byte {start}");
                 }
-                let response = send(url, range, remaining(deadline)?);
+                let response = send(url, range, remaining(deadline).context(Remote)?);
                 let received = response.is_ok();
-                match response.and_then(|reply| checked(reply, range, self.size, self.limit())) {
+                match response.and_then(|mut reply| {
+                    // A provider can reject Range but still serve a plain GET.
+                    // Restart once in auto mode. On a second refusal preserve
+                    // any new checkpoint for the next invocation.
+                    if quick
+                        && !restarted
+                        && range.is_some()
+                        && matches!(reply.status().as_u16(), 400 | 501)
+                    {
+                        reply.body_mut().check_local()?;
+                        return Ok(None);
+                    }
+                    checked(reply, range, self.size, part.limit)
+                }) {
                     Ok(None) => Outcome::Restart,
                     Ok(Some(response)) => {
-                        let end =
-                            range.map_or(response.total.unwrap_or(self.limit()), |r| r.end + 1);
-                        part.receive(response, source, end, deadline, &mut buffer)?
+                        let end = range.map_or(response.total.unwrap_or(part.limit), |r| r.end + 1);
+                        part.receive(path, response, source, end, deadline, &mut buffer)?
                     }
                     Err(e) => {
                         // Malformed headers still count against the normal stall limit.
                         permanent = (!received || e.is::<ureq::Error>()) && !transient(&e);
-                        if permanent && self.urls.len() == 1 {
+                        if local_failure(&e) {
                             return Err(e);
+                        }
+                        if permanent && self.urls.len() == 1 {
+                            return Err(e.context(Remote));
                         }
                         Outcome::interrupted(e, !received)
                     }
                 }
             };
+            // A remote failure must not hide a replaced or linked partial.
+            if !matches!(outcome, Outcome::Complete) {
+                part.check_partial(path, None)?;
+            }
+            // Auto's short retry budget must not be spent revisiting a dead
+            // mirror between successful ranges on a working one.
+            if !quick || !matches!(outcome, Outcome::More) {
+                mirror = (mirror + 1) % self.urls.len();
+            }
             // Only a run of transport failures gets extra attempts.
             if stalled == 0 {
                 stall_limit = BACKOFF.len();
@@ -479,22 +584,20 @@ impl Download<'_> {
             }
             match outcome {
                 Outcome::Complete => {
-                    let valid = match self.md5 {
-                        Some(expected) => {
-                            part.check_complete(path, self.size)?;
-                            part.file.rewind()?;
-                            md5_digest(&mut part.file)?.eq_ignore_ascii_case(expected)
-                        }
-                        None => true,
+                    let before = part.check_partial(path, self.size)?;
+                    let Some(expected) = self.md5 else {
+                        return Ok(before);
                     };
-                    if valid {
-                        return part.finish(path, self.size);
+                    part.file.rewind()?;
+                    if md5_digest(&mut part.file)?.eq_ignore_ascii_case(expected) {
+                        return Ok(before);
                     }
+                    check_unchanged(path, Some(&before), regular_metadata(path)?.as_ref())?;
+                    part.verify_prefix(path)?;
                     part.reset()?;
-                    ensure!(
-                        !restarted && (start != 0 || self.size.is_some()),
-                        "MD5 mismatch for {name}"
-                    );
+                    if restarted || (start == 0 && self.size.is_none()) {
+                        return Err(anyhow::anyhow!("MD5 mismatch for {name}").context(Remote));
+                    }
                     restarted = true;
                     eprintln!("mintx: MD5 mismatch for {name}, restarting");
                 }
@@ -506,8 +609,14 @@ impl Download<'_> {
                     continue;
                 }
                 Outcome::Restart => {
+                    part.verify_prefix(path)?;
                     part.reset()?;
-                    ensure!(!restarted, "server repeatedly refused resume for {name}");
+                    if restarted {
+                        return Err(
+                            anyhow::anyhow!("server repeatedly refused resume for {name}")
+                                .context(Remote),
+                        );
+                    }
                     restarted = true;
                     eprintln!("mintx: server refused resume for {name}, restarting");
                 }
@@ -526,13 +635,20 @@ impl Download<'_> {
             };
             high_water = high_water.max(part.prefix.offset);
             if stalled >= stall_limit {
-                bail!("could not verify {name} after {stalled} consecutive attempts without retaining 1 MiB of new data. Rerun to resume");
+                return Err(anyhow::Error::msg(Remote).context(format!("could not verify {name} after {stalled} consecutive attempts without retaining 1 MiB of new data. Rerun to resume")));
             }
-            if failures == MAX_FAILURES {
-                bail!("could not verify {name} after {failures} failed requests. Rerun to resume");
+            if failures == MAX_FAILURES || (quick && failures >= 3) {
+                return Err(anyhow::Error::msg(Remote).context(format!(
+                    "could not verify {name} after {failures} failed requests. Rerun to resume"
+                )));
             }
             if !permanent {
-                sleep(Duration::from_secs(BACKOFF[stalled]).min(remaining(deadline)?));
+                let delay = if quick {
+                    Duration::from_millis(250)
+                } else {
+                    Duration::from_secs(BACKOFF[stalled])
+                };
+                sleep(delay.min(remaining(deadline).context(Remote)?));
             }
         }
     }
@@ -541,9 +657,10 @@ impl Download<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::http::Body;
     use ureq::http::Response;
 
-    fn reply(range: Option<Range>, body: impl Read + 'static) -> Result<Reply> {
+    pub(super) fn reply(range: Option<Range>, body: impl Read + 'static) -> Result<Reply> {
         let mut builder = Response::builder();
         if let Some(r) = range {
             builder = builder.status(206).header(
@@ -551,10 +668,10 @@ mod tests {
                 format!("bytes {}-{}/{}", r.start, r.end, r.total),
             );
         }
-        Ok(builder.body(Box::new(body) as Box<dyn Read>)?)
+        Ok(builder.body(Body::Reader(Box::new(body)))?)
     }
 
-    fn reads(size: u64) -> Download<'static> {
+    pub(super) fn reads(size: u64) -> Download<'static> {
         Download {
             name: "reads",
             urls: &[],
@@ -589,7 +706,7 @@ mod tests {
         let disconnect = |kind: io::ErrorKind| Err(ureq::Error::Io(kind.into()).into());
         for before_headers in [true, false] {
             fs::write(&path, b"abc")?;
-            Partial::open(&path, &spec)?.0.save()?;
+            Partial::open(&path, &spec, size, None)?.0.save(&path)?;
             let mut calls = 0;
             let mut delays = Vec::new();
             spec.fetch_with(
@@ -656,7 +773,7 @@ mod tests {
             ..reads(6)
         };
         fs::write(&path, b"abc")?;
-        Partial::open(&path, &spec)?.0.save()?;
+        Partial::open(&path, &spec, 6, None)?.0.save(&path)?;
         let mut calls = 0;
         let mut delays = Vec::new();
         spec.fetch_with(
@@ -748,7 +865,7 @@ mod tests {
                 "denied" => Err(ureq::Error::Io(io::ErrorKind::PermissionDenied.into()).into()),
                 "missing" => Ok(Response::builder()
                     .status(404)
-                    .body(Box::new(io::empty()) as Box<dyn Read>)?),
+                    .body(Body::Reader(Box::new(io::empty())))?),
                 _ => reply(range, &b"abcdef"[..]),
             },
             |_| panic!("waited after a permanent error"),
@@ -858,7 +975,7 @@ mod tests {
                     if calls > 6 {
                         return Ok(Response::builder()
                             .status(429)
-                            .body(Box::new(io::empty()) as Box<dyn Read>)?);
+                            .body(Body::Reader(Box::new(io::empty())))?);
                     }
                     reply(range, io::repeat(0).take(MIB))
                 },
@@ -984,15 +1101,20 @@ mod tests {
         Ok(())
     }
 
-    fn save_database_prefix(path: &Path, spec: &Download, bytes: &[u8], total: u64) -> Result<()> {
-        let (mut part, verified) = Partial::open(path, spec)?;
-        assert!(!verified);
+    pub(super) fn save_prefix(
+        path: &Path,
+        spec: &Download,
+        bytes: &[u8],
+        total: u64,
+    ) -> Result<()> {
+        let (mut part, verified) = Partial::open(path, spec, MAX_DATABASE_BYTES, None)?;
+        assert!(verified.is_none());
         part.file.write_all(bytes)?;
         part.prefix.hash.update(bytes);
         part.prefix.offset = bytes.len() as u64;
         part.prefix.total = Some(total);
         part.prefix.source = source_key(&spec.urls[0]);
-        part.save()
+        part.save(path)
     }
 
     #[test]
@@ -1016,7 +1138,7 @@ mod tests {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("db.part");
             if let Some((prefix, total)) = saved {
-                save_database_prefix(&path, &spec, prefix, total)?;
+                save_prefix(&path, &spec, prefix, total)?;
             }
             fs::write(&path, &bytes)?;
             let hash = spec.fetch_with(
@@ -1043,7 +1165,7 @@ mod tests {
             let dir = tempfile::tempdir()?;
             let path = dir.path().join("db.part");
             if let Some(prefix) = saved {
-                save_database_prefix(&path, &spec, prefix, 6)?;
+                save_prefix(&path, &spec, prefix, 6)?;
             }
             fs::write(&path, b"abcBAD")?;
             let mut calls = 0;
@@ -1240,13 +1362,46 @@ mod tests {
         };
         for link in [path.clone(), path.with_extension("part.resume")] {
             std::os::unix::fs::symlink(&target, &link)?;
-            assert!(Partial::open(&path, &spec).is_err());
+            assert!(Partial::open(&path, &spec, MAX_DATABASE_BYTES, None).is_err());
             fs::remove_file(&link)?;
             fs::hard_link(&target, &link)?;
-            assert!(Partial::open(&path, &spec).is_err());
+            assert!(Partial::open(&path, &spec, MAX_DATABASE_BYTES, None).is_err());
             fs::remove_file(&link)?;
         }
         assert_eq!(fs::read(target)?, b"keep");
+        Ok(())
+    }
+
+    #[test]
+    fn database_label_cannot_raise_the_download_limit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("database.part");
+        let spec = Download {
+            name: "release.fastq.bz2",
+            urls: &["source".into()],
+            size: None,
+            md5: None,
+        };
+        let mut attempts = 0;
+        let result = spec.fetch_with(
+            &path,
+            |_, range, _| {
+                attempts += 1;
+                assert!(range.is_none(), "accepted an oversized database prefix");
+                if attempts > 1 {
+                    return Err(ureq::Error::StatusCode(403).into());
+                }
+                let mut res = reply(None, &b"abc"[..])?;
+                res.headers_mut()
+                    .insert("Content-Length", "17179869185".parse()?);
+                res.headers_mut().insert("ETag", "\"tag\"".parse()?);
+                Ok(res)
+            },
+            |_| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::metadata(&path)?.len(), 0);
+        assert!(!path.with_extension("part.resume").exists());
         Ok(())
     }
 

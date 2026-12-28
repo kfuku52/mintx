@@ -51,8 +51,8 @@ https://github.com/ncbi/ncbi-vdb
 
 MinTx loads libncbi-vdb dynamically for SRA input and can run DIAMOND as
 an external program. Both are installed separately. Optional runtime data
-such as UniProtKB/Swiss-Prot sequences, BUSCO lineage datasets and SRA or
-ENA reads are also separate from the MinTx source distribution.
+such as UniProtKB/Swiss-Prot sequences, BUSCO lineage datasets and SRA,
+ENA or DDBJ reads are also separate from the MinTx source distribution.
 
 Before redistributing software or data, check the upstream licenses,
 notices and attribution terms for the versions included.

@@ -356,9 +356,97 @@ fn run_cache<'a>(requested: &Path, run: &'a accession::Resolved) -> Option<&'a P
     run.path.parent()
 }
 
+// Follow existing directory links even after a missing component and "..".
+fn walk_directories(path: &Path, leaving: impl Fn(&Path) -> Result<()>) -> Result<PathBuf> {
+    use std::path::Component::ParentDir;
+
+    let mut dir = PathBuf::new();
+    for component in std::path::absolute(path)?.components() {
+        if component == ParentDir {
+            leaving(&dir)?;
+            dir.pop();
+        } else {
+            dir.push(component);
+            if dir.try_exists()? {
+                dir = dir.canonicalize()?;
+            }
+        }
+    }
+    Ok(dir)
+}
+
 fn validate_cache_outputs(cache: &Path, outputs: &[(&str, Option<&Path>)]) -> Result<()> {
-    mintx_io::paths::validate_paths(&[("run cache", Some(cache))], outputs, None)
-        .context("keep result paths and their aliases outside the run cache")
+    use mintx_io::paths::validate_paths;
+    use std::path::Component::ParentDir;
+
+    // Creating the cache can require a result path as a directory even
+    // when ".." removes it. Use the lock as a file beneath the run so
+    // the output validator checks all required parents before creation.
+    let resolved;
+    let cache = if cache.components().any(|c| c == ParentDir) && !cache.try_exists()? {
+        let lock = cache.join(".lock");
+        let mut files = outputs.to_vec();
+        files.push(("run cache", Some(&lock)));
+        validate_paths(&[], &files, None)
+            .with_context(|| format!("a result path overlaps run cache {}", cache.display()))?;
+        resolved = walk_directories(cache, |_| Ok(()))?;
+        resolved.as_path()
+    } else {
+        cache
+    };
+    // A directory comparison alone misses hard links to files inside it.
+    // Include those entries even for a provider we may never open or lock.
+    let exists = cache.try_exists()?;
+    let mut linked = Vec::new();
+    if exists {
+        for entry in std::fs::read_dir(cache)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            #[cfg(unix)]
+            if std::os::unix::fs::MetadataExt::nlink(&meta) == 1 {
+                continue;
+            }
+            if meta.is_file() {
+                linked.push(entry.path());
+            }
+        }
+    }
+    let protected = ("run cache", Some(cache));
+    let mut inputs = vec![protected];
+    inputs.extend(
+        linked
+            .iter()
+            .map(|file| ("run cache", Some(file.as_path()))),
+    );
+    validate_paths(&inputs, outputs, None)
+        .context("keep result paths and their aliases outside the run cache")?;
+    // Creating output parents can enter a run cache even when ".." removes
+    // it from the final path. Shared ancestors are safe.
+    for &(label, path) in outputs {
+        let Some(path) = path else { continue };
+        if !path.components().any(|c| c == ParentDir) {
+            continue;
+        }
+        let conflict = || {
+            format!(
+                "{label} path {} overlaps run cache {}",
+                path.display(),
+                cache.display()
+            )
+        };
+        if !exists {
+            // Reserve an absent cache like a file. The output validator
+            // checks required parents, including aliases of absent names.
+            validate_paths(&[], &[protected, (label, Some(path))], None).with_context(conflict)?;
+            continue;
+        }
+        let cache_dir = cache.canonicalize()?;
+        walk_directories(path.parent().unwrap(), |dir| {
+            ensure!(!dir.starts_with(&cache_dir), "{}", conflict());
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 fn validate_run_outputs(

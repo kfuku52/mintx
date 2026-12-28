@@ -14,9 +14,11 @@ quantification remains FASTA.
 | BAM with adjacent mates, or long-read BAM | `-i reads.bam` or `--long inserts.bam` | None |
 | Coordinate-sorted short-read BAM | `-i aligned.bam` | `samtools` with `collate -T` |
 | Local SRA or SRA Lite | `-i run.sra` or `-i run.sralite` | `libncbi-vdb` |
-| Public short-read run | `-i DRR028433` | None for ENA FASTQ, `libncbi-vdb` for SRA |
+| Public short-read run | `-i DRR028433` | None for ENA or DDBJ FASTQ, `libncbi-vdb` for SRA |
 | Public long-read run | `--long SRR18961263` | `libncbi-vdb` |
 
+Local FASTA and FASTQ reads can be plain, gzip (`.gz`) or bzip2 (`.bz2`).
+MinTx streams compressed files, including concatenated members.
 MinTx identifies local archives by suffix. BAM, SRA and public runs already
 describe the library layout. Omit `-2` and `--interleaved` for these inputs.
 For separate or interleaved FASTA/FASTQ pairs, MinTx uses the first token
@@ -95,7 +97,7 @@ size can require reading it, including both mates. FASTX replay retains
 that candidate in scratch so a larger second pass can still use it.
 BAM pairing can require lookahead and collation can reorder records.
 For public runs, MinTx downloads and verifies the entire SRA archive or
-all ENA FASTQ files before applying `--max-reads` or `--max-bases`.
+all ENA or DDBJ FASTQ files before applying `--max-reads` or `--max-bases`.
 These limits do not reduce the download size.
 
 ## SRA setup
@@ -161,21 +163,81 @@ with `-i` to `assemble` or `quant`. It has no effect on local files.
 
 | Option | Source |
 |---|---|
-| `--read-source auto` (default) | SRA if MinTx can load `libncbi-vdb`, otherwise ENA FASTQ |
+| `--read-source auto` (default) | Verified cache first, then available sources ranked by estimated transfer time |
 | `--read-source ena` | Gzipped FASTQ from the European Nucleotide Archive (ENA), without VDB |
+| `--read-source ddbj` | Bzip2 FASTQ from the DDBJ Sequence Read Archive (DRA), without VDB |
 | `--read-source sra` | An NCBI SRA archive, which requires `libncbi-vdb` |
 
-MinTx chooses the source before checking the cache. It does not switch
-sources if a lookup or download fails. To reuse cached ENA files after
-installing VDB, specify `--read-source ena`.
+With `auto`, MinTx checks ENA, DDBJ and, when it can load VDB, full SRA
+in that order. The first verified cache hit stays offline, even if
+taxonomy is missing. On a miss, MinTx looks up eligible providers in
+parallel with a five-second budget per provider. If the current ENA or
+NCBI metadata verifies every file in place, MinTx repairs the missing or
+invalid verification record without probing or downloading reads.
+Otherwise, if several providers have data,
+it requests up to 64 KiB from the first file of each by HTTPS Range GET
+with a three-second timeout. The samples are discarded.
 
-Public `--long` accessions always use SRA and require VDB, even in a
-hybrid assembly with `--read-source ena`.
+MinTx estimates time from the delay to the first byte, the rate for the
+rest of the sample and the estimated bytes left to download. It credits
+partial transfers and omits completed files that it can reuse. For example,
+after an interruption on ENA mate 2, MinTx checks mate 1 against the current
+report's size and MD5 before ranking sources. For incomplete ENA and SRA
+files with checkpoints, it counts only the recorded prefix. A malformed
+checkpoint gets no credit. MinTx checks the prefix hash when resuming,
+so a damaged prefix can still make the estimate too optimistic.
+For a sampled DDBJ file,
+MinTx counts the checkpointed bytes only if the sample confirms the
+strong ETag and total size. Each mate has its own checkpoint and validator.
+MinTx assumes similar mate sizes when only one is known.
+Small samples, buffering and changing server load can skew the ranking.
+It excludes verification, decompression and analysis time. A source that
+rejects ranges can still serve a full file if the preferred source fails.
 
-SRA downloads include full qualities by default. `--sra-lite` selects
-SRA Lite for all run accessions in the command. It overrides `auto`,
-requires VDB and cannot be combined with `--read-source ena` for a public
-short-read run. If the requested SRA format is unavailable, the command fails.
+MinTx logs choices and failures to stderr. Missing data, unsupported layouts,
+lookup errors, failed integrity checks or repeated transfer failures can
+lead to another source in the same invocation. Each attempt uses one
+provider for the whole run. Unsafe cache paths, lock conflicts, unexpected
+file changes and local I/O errors stop the transfer. This includes
+`MINTX_CURL` failures to start, initialize or read its CA certificate file,
+as well as local errors reading the helper's output pipe or checking its
+exit status.
+MinTx also stops if a signal terminates the helper or its wrapper cannot
+execute curl (exit 126 or 127). If MinTx rejects a response before reaching
+the end of the body, it waits up to 100 ms within the request deadline for
+the helper's exit status. If a read times out, MinTx checks whether the
+wrapper has exited even if another process still holds its output pipe
+open. It cancels any still-running helper without draining the body.
+Wrappers should write diagnostics to stderr and exit promptly. A later
+error while reading or processing a verified library also stops the command.
+
+Pin `ena`, `ddbj` or `sra` to use only that read source, without timing
+probes or switching. This can matter for reproducibility. File formats, filtering,
+read order and thus prefixes selected by read limits can differ. Keep
+verified files to repeat an analysis on the same bytes. Pinning a source
+still permits the optional [taxonomy lookup](#nuclear-genetic-code-for-public-runs).
+
+Public `--long` accessions always use SRA and require VDB, including in
+hybrids with short FASTQ reads. SRA defaults to full qualities.
+`--sra-lite` forces SRA Lite for all public runs, requires VDB and conflicts
+with `ena` and `ddbj` for public short reads. If the requested SRA format
+is unavailable, the command fails.
+
+### DDBJ FASTQ availability
+
+For example, use `mintx assemble -i DRR016127 --read-source ddbj -o tx.fa`.
+MinTx checks the matching public run entry at
+`https://ddbj.nig.ac.jp/search/api/entries/sra-run/RUN` (up to 1 MiB).
+It rejects duplicate run identity, access or distribution fields.
+It accepts a single FASTQ distribution under the public DRA FASTQ tree on
+that HTTPS host and checks its submission and experiment directory names.
+The directory listing (up to 2 MiB) must link to exactly `RUN.fastq.bz2`
+or both `RUN_1.fastq.bz2` and `RUN_2.fastq.bz2` for this run. MinTx ignores
+commented-out links and rejects malformed link attributes, escaped filenames,
+lone numbered mates, duplicates and orphan files. It constructs the file
+URLs from the validated directory and exact names. It rejects redirects
+and limits each compressed file to 1 TiB. DDBJ read retrieval needs no ENA
+report.
 
 ### ENA FASTQ availability
 
@@ -197,7 +259,7 @@ with VDB or supply local reads.
 
 ### Cache and resume
 
-Use `--sra-cache DIR` for either source. The default is
+Use `--sra-cache DIR` for all sources. The default is
 `$XDG_CACHE_HOME/mintx/sra` or `~/.cache/mintx/sra`. MinTx creates a
 private subdirectory per run and takes an exclusive lock during verification
 and transfer. A concurrent request for that lock fails with a diagnostic.
@@ -206,14 +268,34 @@ and transfer. A concurrent request for that lock fails with a diagnostic.
   and pairs in `DIR/ena/RUN/RUN_1.fastq.gz` and `DIR/ena/RUN/RUN_2.fastq.gz`.
   It saves `DIR/ena/RUN/filereport.json` only after every file matches
   the reported size and MD5.
+- For **DDBJ**, the `.fastq.bz2` files stay compressed in `DIR/ddbj/RUN/`.
+  MinTx decodes every bzip2 member through its final CRC before installing
+  each file. It writes sizes and SHA-256 digests to `fastq.verified.json`
+  after all files pass. These files lack an upstream MD5. The checks detect
+  damaged streams and later local changes. They cannot verify the original
+  contents against an independent reference or detect every server-side
+  omission. Verification also takes time before the first reads are used.
 - For **SRA**, MinTx queries NCBI for the archive's size, MD5 and public
   HTTPS locations. It stores the verified archive as `DIR/RUN/RUN.sra` or
   `DIR/RUN/RUN.sralite`. A matching `.verified` file holds the size and MD5.
 
-Leave `.lock` and the run files in place while MinTx is running. At the
-start of installation, MinTx records the presence and metadata of each
-destination, including the verification record. It rechecks the lock and
-all these paths before installing each file and before saving the record.
+Leave `.lock` and the run files in place while MinTx is running. Before
+lookup, MinTx records the presence and metadata of each destination,
+including verification records and, on a cache miss, `ena-taxonomy.json`.
+It rechecks the private cache directories, lock and destinations before
+installing each file, updating checkpoints, saving verification or taxonomy
+records, or switching sources. Before switching or returning a library,
+MinTx also rechecks the other caches it still holds locked.
+MinTx starts watching partial files and
+checkpoints as soon as their names are known, before any range probes.
+Before saving a checkpoint, MinTx rechecks the active partial's identity
+and length and checks the checkpoint against its own last update. On Unix,
+the permissions and ownership of the partial and lock must stay unchanged
+throughout the transfer. MinTx tracks file metadata from the start of MD5
+verification through installation.
+Before rolling back a failed response or
+switching providers, MinTx rereads the partial and verifies its SHA-256 digest.
+This extra disk read can take time for a large partial file.
 If a file appears, disappears or changes unexpectedly, MinTx stops, even
 if it has yet to download that file. It can still replace unchanged stale files.
 MinTx rejects symlinks and special files. On Unix it also rejects hard
@@ -230,9 +312,20 @@ If a check fails, wait for all users of the cache to finish, inspect the
 reported path and correct it before retrying.
 
 For `assemble`, `quant` and `long-quant`, result paths (including optional
-outputs) cannot be inside a selected run directory or name that directory
-or any of its parents. MinTx checks all selected runs, including both hybrid
-libraries, before creating cache directories, taking locks or downloading.
+outputs) cannot be inside any eligible run directory or name that directory
+or any of its parents. A result file cannot be a hard link to an entry
+in an eligible run cache, even when another cache supplies the reads.
+Output directories must also stay outside run caches. In `auto` mode, if
+an output such as `DIR/ddbj/counts.tsv` needs a missing provider directory,
+MinTx creates that directory with private permissions even on an offline
+ENA hit. A directory required by `--sra-cache work/../cache` such as
+`work` cannot be a result file, even though `..` removes it from the final path.
+MinTx checks every eligible cache, including both hybrid libraries,
+before creating cache directories, taking locks or downloading.
+MinTx rechecks output aliases after lookups and probes, before switching
+providers and after each public run resolves. These checks cover all
+eligible run directories, including the other hybrid library and unused
+providers.
 
 Before looking up a public run, `assemble` also checks every result path
 against local reads (including both mates), the local lineage, Swiss-Prot
@@ -241,26 +334,58 @@ and results inside lineage, index or lock directories. MinTx checks again
 with the resolved read files.
 
 Keep the files and verification records together. For offline reuse, MinTx
-rechecks each file's size and MD5 against `filereport.json` or the
-`.verified` file. If the record is missing or invalid, or a file fails
-either check, MinTx requests fresh metadata. To free space, remove the
+rechecks each file's size and digest against the saved record. A missing
+or invalid record or a mismatch rules out that cache hit. If no verified
+cache remains, MinTx requests fresh metadata. To free space, remove the
 run's cache subdirectory when no process is using it.
 
 **After an interruption, rerun the same command with the same cache.**
-MinTx keeps a hidden `.part` file keyed by name, size and MD5. Leave the
-adjacent `.part.resume` checkpoint in place. MinTx rechecks the saved prefix
-on reopening and discards bytes beyond the checkpoint. It can also finish
-older read partials using the reported size and MD5.
+Partial downloads stay in separate provider directories. Leave the hidden
+`.part` file and adjacent `.part.resume` checkpoint together. MinTx rechecks
+the saved prefix on reopening. Before discarding an uncommitted tail or
+resetting an invalid checkpoint, it checks that the file and checkpoint
+stayed unchanged during verification.
+ENA and SRA partials use the name, size and MD5 and can also resume older
+downloads without checkpoints. DDBJ requires a valid checkpoint bound to
+the same URL, total length, prefix hash and strong ETag. Without these,
+an interrupted DDBJ download restarts from zero. A resumed response must
+confirm the ETag and exact byte range. If a `MINTX_CURL` helper returns
+only the body, MinTx discards that suffix and requests the whole DDBJ file.
+Pin the provider to retry its partial even if another provider now has
+a verified cache.
 
-MinTx rotates through available mirrors. It requests up to 16 MiB at a time
-when resuming, reducing the range to as little as 1 MiB after failures.
+If the first DDBJ mate passed CRC validation before the second was
+interrupted, MinTx can save its URL, strong ETag, length and SHA-256 in
+`.mate1.verified.json`. For a complete response without `Content-Length`,
+MinTx uses the verified file's length. On retry, MinTx checks the local bytes
+and the current DDBJ listing. It confirms the length and ETag with the range
+sample or a one-byte range request when there is no source comparison.
+Only a match counts toward saved progress. Otherwise MinTx downloads
+the first mate again. This temporary record cannot supply reads offline.
+MinTx removes it after publishing the verified pair.
+
+When resuming, MinTx requests up to 16 MiB at a time, reducing the range
+to as little as 1 MiB after failures. In `auto`, MinTx keeps using an SRA
+mirror that serves successful ranges and tries another on failure. Pinned
+SRA, SRA Lite and public long reads rotate through available mirrors.
 The built-in client checks the returned byte range, total size and encoding
 before appending. It sends a strong ETag back to the same URL with
 `If-Range` when available. A disconnect can leave a longer usable prefix.
 If the server ignores the range, the validator changes or the MD5 fails,
-MinTx can restart from zero once.
+MinTx can restart from zero once. In `auto` mode, MinTx also allows this
+restart when a server rejects a resume request with HTTP 400 or 501
+but may accept a full download.
 
-Successful ranges need no retry delay. A failed request counts as a stall
+Successful ranges need no retry delay. For automatic short-read selection,
+MinTx allows up to three failed requests per file with short retry delays
+and an eight-second connection or read timeout. It also checks progress
+over intervals of at least eight seconds. A transfer below 1 KiB/s counts
+as a failed request even if individual reads keep arriving. On a slow
+connection, pin a provider to use the longer retry policy below without
+this rate threshold. That policy also applies to SRA Lite and public long
+reads.
+
+A failed request counts as a stall
 if it adds less than 1 MiB beyond the furthest saved offset. MinTx normally
 stops after four consecutive stalls. If every stall is a connection failure
 such as a timeout, refusal or disconnect before the first body byte, MinTx
@@ -268,15 +393,15 @@ allows eight stalls. A short body or invalid range keeps the four-stall
 limit. Retry delays start at one second and double up to 30 seconds. A
 permanent error skips the delay and MinTx tries another mirror if available.
 
-Each file still has a limit of 32 failed requests and a 24-hour transfer
-deadline. Only files that match both size and MD5 receive their final names.
+This policy caps failed requests at 32 per file. All transfers have a
+24-hour deadline per file.
 Assembly restarts from the beginning.
 
 ### Nuclear genetic code for public runs
 
 For ENA FASTQ, MinTx uses `tax_id` from the same file report. A missing
 or invalid `tax_id` leaves the reads usable without an inferred code.
-When downloading SRA without cached taxonomy, MinTx requests a separate
+When downloading SRA or DDBJ FASTQ without cached taxonomy, MinTx requests a separate
 [ENA file report](https://www.ebi.ac.uk/ena/portal/api/filereport?accession=DRR186133&result=read_run&fields=run_accession,tax_id&format=json)
 with exactly one row matching the run accession. MinTx looks up the
 `tax_id` in [ENA Taxonomy](https://www.ebi.ac.uk/ena/taxonomy/rest/tax-id/3702),
@@ -285,7 +410,8 @@ checks the returned `taxId` and accepts only a supported NCBI table from
 DRR186133 maps to taxon 3702 and code 1. Taxon 5911 uses code 6.
 
 All commands that download runs can cache the result. SRA and SRA Lite
-share `DIR/RUN/ena-taxonomy.json`. For ENA FASTQ, the taxon in
+share `DIR/RUN/ena-taxonomy.json`. DDBJ uses `DIR/ddbj/RUN/ena-taxonomy.json`.
+For ENA FASTQ, the taxon in
 `DIR/ena/RUN/ena-taxonomy.json` must match the one in `filereport.json`.
 MinTx prints the accession, taxon and nuclear code to stderr.
 

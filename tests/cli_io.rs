@@ -261,6 +261,17 @@ fn public_run_cache_conflicts_precede_creation_and_transfer() {
     fs::write(dir.join("tx.fa"), b">tx\nACGT\n").unwrap();
     fs::write(dir.join("out"), b"keep").unwrap();
     for args in [
+        "assemble -i DRR016127 --sra-cache work/../cache -o work",
+        "quant -i DRR016127 --transcripts tx.fa --sra-cache work/sub/../../cache -o work/sub",
+        "assemble -i DRR016127 --long SRR12 --sra-cache work/../cache -o out --report work",
+        "assemble -i DRR016127 --long SRR12 --sra-cache cache -o out --report cache/ddbj/DRR016127/log",
+        "assemble -i DRR016127 --long SRR12 --sra-cache cache -o out --report cache/ddbj/DRR016127/.lock/../../../../report",
+        "quant -i DRR016127 --transcripts tx.fa --sra-cache cache -o cache/ddbj/DRR016127/.lock/../../../../out",
+        "assemble -i ERR42 --read-source ena --sra-cache cache -o cache/ena/ERR42/reads/../../../../result",
+        "assemble -i ERR42 --read-source sra --sra-cache cache -o cache/ERR42/.lock/../../../result",
+        "assemble -i DRR016127 --long SRR12 --sra-cache cache -o cache/ena/DRR016127/tx.fa",
+        "assemble -i DRR016127 --read-source ddbj --sra-cache cache -o cache/ddbj/DRR016127/.lock",
+        "quant -i DRR016127 --transcripts tx.fa --sra-cache cache -o cache/ddbj/DRR016127/q",
         "assemble -i ERR42 --read-source ena --sra-cache cache -o cache/ena/ERR42/.lock",
         "assemble -i err42 --read-source ena --sra-cache cache -o out --report cache/ena",
         "assemble -i ERR42 --read-source sra --sra-cache cache -o cache/ERR42/report",
@@ -289,6 +300,7 @@ fn public_run_cache_conflicts_precede_creation_and_transfer() {
         assert!(!result.status.success(), "{args}");
         assert!(err.contains("overlaps run cache"), "{args}: {err}");
         assert!(!err.contains("MINTX_CURL"), "{args}: {err}");
+        assert!(!dir.join("work").exists(), "{args}");
         assert!(!dir.join("cache").exists(), "{args}");
         assert!(!dir.join("xdg").exists(), "{args}");
         assert_eq!(fs::read(dir.join("out")).unwrap(), b"keep");
@@ -366,6 +378,7 @@ fn check_run_output_links(run: &str, args: &[&str]) {
 #[cfg(unix)]
 #[test]
 fn cache_output_links_are_checked_before_transfer() {
+    check_run_output_links("cache/ddbj/ERR42", &["--sra-cache", "cache"]);
     check_run_output_links(
         "cache/ena/ERR42",
         &["--read-source", "ena", "--sra-cache", "cache"],
@@ -421,10 +434,7 @@ fn directory_overlap_checks_output_links_and_their_targets() {
     assert!(!dir.join("absent").exists());
 }
 
-#[test]
-fn cached_run_report_is_protected_without_annotation() {
-    let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+fn seed_ena_cache(dir: &std::path::Path) -> (String, Vec<u8>) {
     let cache = dir.join("sra/ena/ERR42");
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -447,8 +457,17 @@ fn cached_run_report_is_protected_without_annotation() {
         "fastq_md5": format!("{:x}", md5::compute(&reads)), "fastq_bytes": reads.len().to_string(),
     }])
     .to_string();
+    fs::write(cache.join("filereport.json"), &report).unwrap();
+    (report, reads)
+}
+
+#[test]
+fn cached_run_report_is_protected_without_annotation() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let cache = dir.join("sra/ena/ERR42");
+    let (report, reads) = seed_ena_cache(dir);
     let marker = "sra/ena/ERR42/filereport.json";
-    fs::write(dir.join(marker), &report).unwrap();
     fs::write(dir.join("old.fa"), b"previous assembly").unwrap();
     let run = |command: &str, args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_mintx"))
@@ -494,6 +513,123 @@ fn cached_run_report_is_protected_without_annotation() {
         .contains("\ntx\t"));
     assert_eq!(fs::read_to_string(dir.join(marker)).unwrap(), report);
     assert_eq!(fs::read(cache.join("ERR42.fastq.gz")).unwrap(), reads);
+}
+
+#[test]
+#[cfg(unix)]
+fn offline_hit_keeps_an_output_parent_private_for_the_next_auto_miss() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (report, _) = seed_ena_cache(dir);
+    fs::write(dir.join("report"), &report).unwrap();
+    let curl = dir.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+for url do :; done
+echo "$url" >> requests
+case "$url" in
+  *library_layout*) /bin/cat report ;;
+  *) exit 22 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let quant = |output: &str| {
+        let result = Command::new("/bin/sh")
+            .current_dir(dir)
+            .env("MINTX_CURL", &curl)
+            .env("MINTX_VDB_LIBRARY", dir.join("no-vdb"))
+            .args([
+                "-c",
+                r#"umask 022 && exec "$@""#,
+                "sh",
+                env!("CARGO_BIN_EXE_mintx"),
+            ])
+            .args(["quant", "-i", "ERR42", "--transcripts", "tx.fa"])
+            .args(["--sra-cache", "sra", "-o", output])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read(dir.join(output)).unwrap()
+    };
+    let provider = dir.join("sra/ddbj");
+    let mode = || fs::metadata(&provider).unwrap().permissions().mode() & 0o077;
+    let counts = quant("outside.tsv");
+    assert!(!provider.exists());
+    symlink("sra", dir.join("alias")).unwrap();
+    assert_eq!(quant("alias/ddbj/../shared.tsv"), counts);
+    assert_eq!(mode(), 0);
+    fs::remove_dir(&provider).unwrap();
+
+    assert_eq!(quant("sra/ddbj/counts.tsv"), counts);
+    assert!(!dir.join("requests").exists());
+    assert!(!dir.join("sra/ddbj/ERR42").exists());
+    let marker = dir.join("sra/ena/ERR42/filereport.json");
+    fs::remove_file(&marker).unwrap();
+    assert_eq!(quant("second.tsv"), counts);
+    assert_eq!(fs::read_to_string(marker).unwrap(), report);
+    assert_eq!(mode(), 0);
+}
+
+#[test]
+fn offline_hit_protects_other_providers_hard_links_before_opening_any_cache() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    seed_ena_cache(dir);
+    let cache = dir.join("sra/ena/ERR42");
+    let unused = dir.join("sra/ddbj/ERR42");
+    fs::create_dir_all(&unused).unwrap();
+    let quant = |root: &str, output: &str| {
+        Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(dir)
+            .env("MINTX_CURL", dir.join("no-network"))
+            .env("MINTX_VDB_LIBRARY", dir.join("no-vdb"))
+            .args(["quant", "-i", "ERR42", "--transcripts", "tx.fa"])
+            .args(["--sra-cache", root, "-o", output])
+            .output()
+            .unwrap()
+    };
+    for name in [
+        "fastq.verified.json",
+        ".mate1.verified.json",
+        ".ERR42.fastq.bz2.part.resume",
+    ] {
+        let entry = unused.join(name);
+        let alias = dir.join("linked");
+        fs::write(&entry, "keep").unwrap();
+        fs::hard_link(&entry, &alias).unwrap();
+        for (root, output) in [
+            ("sra", "linked"),
+            ("sra", "new/../linked"),
+            ("work/../sra", "linked"),
+        ] {
+            let result = quant(root, output);
+            let err = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                !result.status.success() && err.contains("run cache"),
+                "{name}: {err}"
+            );
+            assert!(!err.contains("MINTX_CURL") && !dir.join("new").exists());
+            assert!(!cache.join(".lock").exists() && !unused.join(".lock").exists());
+            assert_eq!(fs::read(&alias).unwrap(), b"keep");
+            assert_eq!(fs::read(&entry).unwrap(), b"keep");
+        }
+        assert!(!dir.join("work").exists());
+        fs::remove_file(alias).unwrap();
+    }
+    // Both paths may still use the same directory.
+    let result = quant("work/../sra", "work/counts.tsv");
+    assert!(result.status.success(), "{result:?}");
+    assert!(dir.join("work/counts.tsv").is_file());
+    assert!(!unused.join(".lock").exists());
 }
 
 #[test]
@@ -737,6 +873,80 @@ fn failed_simulation_preserves_the_committed_generation() {
     assert!(run(&["--seed", "17"]).status.success());
     assert_ne!(fs::read_to_string(&pointer).unwrap(), first);
     assert_eq!(fs::read(&reads).unwrap(), saved);
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_mirror_on_ddbj_still_follows_https_redirects() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let mut gzip = GzEncoder::new(Vec::new(), Compression::default());
+    gzip.write_all(b">test\nM\n").unwrap();
+    let bytes = gzip.finish().unwrap();
+    fs::write(dir.join("mirror.gz"), &bytes).unwrap();
+    let curl = dir.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+echo "$*" > request
+printf 'HTTP/1.1 302 Found\r\nLocation: https://mirror.invalid/file\r\n\r\n'
+printf 'HTTP/2 200\r\n\r\n'
+/bin/cat mirror.gz
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(dir)
+        .env("MINTX_CURL", curl)
+        .args([
+            "db",
+            "ensure",
+            "swissprot",
+            "--db-dir",
+            ".",
+            "--swissprot-url",
+            "https://ddbj.nig.ac.jp/mirror/proteins.fa.gz",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let request = fs::read_to_string(dir.join("request")).unwrap();
+    assert!(request.contains("--max-redirs 5 "), "{request}");
+    assert_eq!(
+        fs::read(dir.join("swissprot/current/uniprot_sprot.fasta.gz")).unwrap(),
+        bytes
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn swissprot_release_label_cannot_select_the_ddbj_size_limit() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let curl = temp.path().join("curl");
+    fs::write(&curl, "#!/bin/sh\necho \"$*\" > request\nexit 22\n").unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(temp.path())
+        .env("MINTX_CURL", curl)
+        .args([
+            "db",
+            "ensure",
+            "swissprot",
+            "--db-dir",
+            ".",
+            "--swissprot-release",
+            "release.fastq.bz2",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    let request = fs::read_to_string(temp.path().join("request")).unwrap();
+    assert!(request.contains("--max-filesize 17179869184 "), "{request}");
 }
 
 #[test]

@@ -22,7 +22,7 @@ target/release/mintx --help
 
 MinTx needs no external programs to assemble FASTA or FASTQ reads. It reads BAM directly, though coordinate-sorted short-read BAM requires `samtools collate`. Only SRA and SRA Lite need the `libncbi-vdb` shared library.
 
-MinTx uses built-in HTTPS for public reads, BUSCO lineages and Swiss-Prot. Neither `curl` nor `wget` is required. To use `curl` explicitly, set `MINTX_CURL` to its absolute path. The [accession example](../README.md#sra-accession-workflow) uses ENA FASTQ and native annotation, so MinTx alone suffices.
+MinTx uses built-in HTTPS for public reads, BUSCO lineages and Swiss-Prot. Neither `curl` nor `wget` is required. To use `curl` explicitly, set `MINTX_CURL` to its absolute path. The [accession example](../README.md#sra-accession-workflow) can use ENA or DDBJ FASTQ and native annotation, so MinTx alone suffices.
 
 Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. Depending on the workflow, benchmarking and annotation may also use Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity or TransLiG.
 
@@ -39,9 +39,11 @@ mintx assemble -t 4 \
   --gfa work/mintx-v3/graph.gfa
 ```
 
-Use `-i reads.bam` or `-i reads.sralite` for a library that records its own pairing. For a [public run](read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. See [read inputs](read_inputs.md) for gzip, stdin, interleaved pairs and archive setup.
+Use `-i reads.bam` or `-i reads.sralite` for a library that records its own pairing. For a [public run](read_inputs.md#public-runs-and-interrupted-transfers), use `mintx assemble -i DRR028433 -o transcripts.fa`. Rerun the command to resume an interrupted download. See [read inputs](read_inputs.md) for gzip, bzip2, stdin, interleaved pairs and archive setup.
 
-For short reads, `--read-source auto` (default) chooses SRA when MinTx can load VDB and ENA FASTQ otherwise. Use `--read-source ena` to request ENA even with VDB installed, or `--read-source sra` to require SRA. `--sra-lite` selects SRA Lite and conflicts with ENA. Public `--long` accessions always require VDB. See [source selection](read_inputs.md#choosing-a-source) for availability and cache rules.
+For short reads, `assemble` and `quant` default to `--read-source auto`. MinTx checks verified caches offline, then compares available ENA FASTQ.gz, DDBJ DRA FASTQ.bz2 and NCBI SRA (with VDB). Small HTTPS probes estimate transfer time. Rates can change, and the estimate excludes decompression. If a provider fails, MinTx can try another in the same command. Separate caches keep partial transfers for later runs. A lock conflict or unsafe path stops the command.
+
+Use `--read-source ddbj` to fetch DRR016127 from DDBJ without VDB. You can also pin `ena` or `sra`. Pinning disables timing probes and switching, which helps when comparing read subsets across runs. Providers may differ in read order or filtering. DDBJ provides no upstream MD5 for these files. MinTx checks the complete bzip2 streams and records local digests for reuse. After an interruption, it can reuse a completed first mate once it reconfirms the file's identity with DDBJ. Only a verified library works offline. `--sra-lite` forces SRA Lite and conflicts with both FASTQ choices. Public `--long` accessions always require VDB. See [source selection](read_inputs.md#choosing-a-source) for checks and limits.
 
 MinTx builds a sparse graph and uses fragments that span alternative paths to reconstruct transcripts. By default it uses up to four threads, chooses the k-mer length, detects paired overlaps and estimates whether to correct substitutions. The minimum output length is 150 bases. The default `--high-depth auto` checks local fragment support for short, incomplete paths.
 
@@ -83,7 +85,7 @@ MinTx records the destination entry’s metadata when it starts staging a file a
 
 MinTx creates missing parent directories. Even in `part/../result`, `part` must be usable as a directory. It cannot be a file, a dangling symbolic link or another file output.
 
-Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside that run’s cache or prefetch directory to protect the reads and their metadata. If the output is a symbolic link, both the link itself and its target must be outside that directory. For local read files, you can save results alongside the reads.
+Give each output a distinct path. MinTx checks for aliases of inputs and other outputs, including hard links and symbolic links. When you supply a run accession to `assemble`, `quant` or `long-quant`, keep results outside all eligible run caches or the local prefetch directory to protect the reads and their metadata. If the output is a symbolic link, both the link itself and its target must be outside that directory. For local read files, you can save results alongside the reads.
 
 | Assembly option | Output |
 |---|---|

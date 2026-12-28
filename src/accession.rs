@@ -2,9 +2,7 @@
 //! As in amalgkit, a stable, locked partial survives interruptions. Only
 //! mirrors of the same size and digest can contribute to that file.
 use std::{
-    env, fs,
-    fs::{File, OpenOptions},
-    io::{self, Write},
+    env, fs, io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -16,6 +14,9 @@ use serde_json::Value;
 
 use crate::http::{self, digest, regular_size};
 
+mod auto;
+mod cache;
+mod ddbj;
 mod ena;
 mod taxonomy;
 
@@ -44,12 +45,17 @@ pub struct Download {
     /// Request SRA Lite for all run accessions (simplified qualities, no fallback).
     #[arg(long, help_heading = "SRA accessions")]
     sra_lite: bool,
+    // Both hybrid plans share this command. Retain their directories even
+    // after the first plan has resolved and released its run lock.
+    #[arg(skip)]
+    protected_dirs: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq)]
 pub(crate) enum ReadSource {
     Auto,
     Ena,
+    Ddbj,
     Sra,
 }
 
@@ -57,7 +63,9 @@ pub(crate) enum ReadSource {
 pub struct ShortDownload {
     #[command(flatten)]
     pub common: Download,
-    /// Public short runs: auto uses SRA with libncbi-vdb, otherwise ENA FASTQ.gz.
+    /// Public short runs use verified caches first in auto mode, then probe and
+    /// switch between ENA FASTQ.gz, DDBJ FASTQ.bz2 and SRA (requires VDB).
+    /// Pin a source to disable timing probes and switching. --sra-lite forces SRA.
     #[arg(
         long,
         value_enum,
@@ -104,11 +112,52 @@ fn run_candidate(input: &Path) -> Result<Option<Run<'_>>> {
     }))
 }
 
-/// Select the source and its paths once, before either hybrid library transfers.
+/// Protect every eligible destination before either hybrid library transfers.
 pub(crate) struct RunCache {
     root: PathBuf,
-    ena: Option<PathBuf>,
-    dir: PathBuf,
+    sources: Vec<ReadSource>,
+    outputs: Vec<(&'static str, PathBuf)>,
+}
+
+impl Download {
+    fn protect(&self, dir: PathBuf, outputs: &[(&str, Option<&Path>)]) -> Result<()> {
+        crate::validate_cache_outputs(&dir, outputs)?;
+        self.protected_dirs.lock().unwrap().push(dir);
+        Ok(())
+    }
+
+    fn recheck_outputs(&self, cache: &RunCache) -> Result<()> {
+        let outputs: Vec<_> = cache
+            .outputs
+            .iter()
+            .map(|(label, path)| (*label, Some(path.as_path())))
+            .collect();
+        for dir in self.protected_dirs.lock().unwrap().iter() {
+            crate::validate_cache_outputs(dir, &outputs)?;
+        }
+        Ok(())
+    }
+}
+
+impl ReadSource {
+    fn dir(self, root: &Path, run: &str) -> PathBuf {
+        match self {
+            Self::Ena => root.join("ena"),
+            Self::Ddbj => root.join("ddbj"),
+            Self::Sra => root.to_owned(),
+            Self::Auto => unreachable!(),
+        }
+        .join(run)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ena => "ENA",
+            Self::Ddbj => "DDBJ",
+            Self::Sra => "SRA",
+            Self::Auto => "auto",
+        }
+    }
 }
 
 pub(crate) enum ReadPlan {
@@ -132,7 +181,7 @@ impl ShortDownload {
         right: Option<PathBuf>,
         interleaved: bool,
         trim_quality: bool,
-        outputs: &[(&str, Option<&Path>)],
+        outputs: &[(&'static str, Option<&Path>)],
     ) -> Result<ReadPlan> {
         let Some(run) = run_candidate(&input)? else {
             return Ok(ReadPlan::Local(Resolved {
@@ -149,15 +198,20 @@ impl ShortDownload {
             "--trim-quality needs per-base qualities, unavailable in SRA Lite"
         );
         ensure!(
-            !self.common.sra_lite || self.read_source != ReadSource::Ena,
-            "--sra-lite cannot be combined with --read-source ena"
+            !self.common.sra_lite || matches!(self.read_source, ReadSource::Auto | ReadSource::Sra),
+            "--sra-lite cannot be combined with --read-source {}",
+            self.read_source.label().to_ascii_lowercase()
         );
         self.common.plan_run(run, self.read_source, outputs)
     }
 }
 
 impl Download {
-    pub fn plan_long(&self, input: PathBuf, outputs: &[(&str, Option<&Path>)]) -> Result<ReadPlan> {
+    pub fn plan_long(
+        &self,
+        input: PathBuf,
+        outputs: &[(&'static str, Option<&Path>)],
+    ) -> Result<ReadPlan> {
         match run_candidate(&input)? {
             Some(run) => self.plan_run(run, ReadSource::Sra, outputs),
             None => Ok(ReadPlan::Local(Resolved::local(input))),
@@ -168,7 +222,7 @@ impl Download {
         &self,
         candidate: Run<'_>,
         source: ReadSource,
-        outputs: &[(&str, Option<&Path>)],
+        outputs: &[(&'static str, Option<&Path>)],
     ) -> Result<ReadPlan> {
         let run = candidate.name.as_str();
         if let (None, Some(input)) = (&self.sra_cache, candidate.directory) {
@@ -179,15 +233,20 @@ impl Download {
                 "missing {} in local run directory",
                 archive.display()
             );
-            crate::validate_cache_outputs(input, outputs)?;
+            self.protect(input.to_owned(), outputs)?;
             return Ok(ReadPlan::Local(Resolved::local(archive)));
         }
 
-        // Only auto needs VDB discovery to identify the cache to protect.
-        let use_ena = match source {
-            ReadSource::Ena => true,
-            ReadSource::Auto if !self.sra_lite => mintx_io::reads::check_vdb().is_err(),
-            _ => false,
+        let sources = match source {
+            ReadSource::Auto if self.sra_lite => vec![ReadSource::Sra],
+            ReadSource::Auto => {
+                let mut sources = vec![ReadSource::Ena, ReadSource::Ddbj];
+                if mintx_io::reads::check_vdb().is_ok() {
+                    sources.push(ReadSource::Sra);
+                }
+                sources
+            }
+            pinned => vec![pinned],
         };
         let root = self
             .sra_cache
@@ -200,32 +259,30 @@ impl Download {
                     .map(|p| p.join("mintx/sra"))
             })
             .context("set --sra-cache to a writable directory")?;
-        let ena = use_ena.then(|| root.join("ena"));
-        let dir = ena.as_ref().unwrap_or(&root).join(run);
-        crate::validate_cache_outputs(&dir, outputs)?;
-        Ok(ReadPlan::Public(
-            candidate.name,
-            RunCache { root, ena, dir },
-        ))
+        for source in &sources {
+            self.protect(source.dir(&root, run), outputs)?;
+        }
+        let cache = RunCache {
+            root,
+            sources,
+            outputs: outputs
+                .iter()
+                .filter_map(|&(label, path)| Some((label, path?.to_owned())))
+                .collect(),
+        };
+        Ok(ReadPlan::Public(candidate.name, cache))
     }
 
     fn resolve_run(&self, run: &str, cache: &RunCache) -> Result<Resolved> {
-        if cache.ena.is_none() {
+        if cache.sources == [ReadSource::Sra] {
             mintx_io::reads::check_vdb()?;
         }
-        fs::create_dir_all(&cache.root)?;
-        if let Some(ena) = &cache.ena {
-            private_dir(ena)?;
-        }
-        let dir = &cache.dir;
-        private_dir(dir)?;
-        let lock = lock_run(dir, run)?;
-        if cache.ena.is_some() {
-            ena::fetch(dir, run, &lock)
-        } else {
-            self.fetch(dir, run, &lock)
-        }
-        .with_context(|| format!("could not obtain {run} in {}", dir.display()))
+        // Either transfer can introduce an output alias to either library.
+        self.recheck_outputs(cache)?;
+        let reads = auto::resolve(self, run, cache)
+            .with_context(|| format!("could not obtain {run} in {}", cache.root.display()))?;
+        self.recheck_outputs(cache)?;
+        Ok(reads)
     }
 
     fn extension(&self) -> &'static str {
@@ -236,7 +293,7 @@ impl Download {
         }
     }
 
-    fn fetch(&self, dir: &Path, run: &str, lock: &File) -> Result<Resolved> {
+    fn cached_sra(&self, dir: &Path, run: &str) -> Result<Option<Resolved>> {
         let name = format!("{run}.{}", self.extension());
         let path = dir.join(&name);
         let marker = dir.join(format!("{name}.verified"));
@@ -246,100 +303,29 @@ impl Download {
             if let Some((size, md5)) = saved.trim_end().split_once(' ') {
                 if len > 0 && size.parse::<u64>() == Ok(len) && digest(&path)? == md5 {
                     eprintln!("mintx: verified cached {}", path.display());
-                    return Ok(Resolved {
+                    return Ok(Some(Resolved {
                         path,
                         right: None,
-                        genetic_code: taxonomy::genetic_code(dir, run, false, None),
-                    });
+                        genetic_code: taxonomy::cached_code(dir, run, None),
+                    }));
                 }
             }
             eprintln!("mintx: cached {name} failed verification, downloading again");
         }
-        let archive = locate(run, self.sra_lite)?;
-        let record = format!("{} {}\n", archive.size, archive.md5);
-        install(dir, lock, &[(name, archive)], &marker, record.as_bytes())?;
-        Ok(Resolved {
-            path,
-            right: None,
-            genetic_code: taxonomy::genetic_code(dir, run, true, None),
-        })
+        Ok(None)
     }
 }
 
-fn private_dir(dir: &Path) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    if let Err(e) = builder.create(dir) {
-        if e.kind() != io::ErrorKind::AlreadyExists {
-            return Err(e.into());
-        }
-    }
-    let meta = dir.symlink_metadata()?;
-    ensure!(
-        meta.is_dir(),
-        "expected a cache directory at {}",
-        dir.display()
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            meta.mode() & 0o077 == 0,
-            "cache subdirectory must be private: {}",
-            dir.display()
-        );
-    }
-    Ok(())
+/// Metadata for one whole library from a single provider.
+struct Offer {
+    files: Vec<(String, Archive)>,
+    record: Vec<u8>,
+    tax_id: Option<u32>,
 }
 
-fn lock_run(dir: &Path, run: &str) -> Result<File> {
-    let lock_path = dir.join(".lock");
-    regular_size(&lock_path)?;
-    let lock = OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(&lock_path)?;
-    lock.try_lock()
-        .with_context(|| format!("cannot lock cache for {run}, check for a concurrent download"))?;
-    verify_run_lock(&lock, &lock_path)?;
-    Ok(lock)
-}
-
-// The lock belongs to the open file, even if its directory entry changes.
-fn verify_run_lock(lock: &File, path: &Path) -> Result<()> {
-    let held = lock.metadata()?;
-    let current = path
-        .symlink_metadata()
-        .with_context(|| format!("failed to recheck cache lock {}", path.display()))?;
-    ensure!(
-        held.is_file() && current.is_file(),
-        "not a regular cache lock: {}",
-        path.display()
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        ensure!(
-            held.dev() == current.dev() && held.ino() == current.ino(),
-            "cache lock replaced: {}",
-            path.display()
-        );
-        ensure!(
-            held.nlink() == 1 && current.nlink() == 1,
-            "linked cache lock: {}",
-            path.display()
-        );
-    }
-    Ok(())
-}
-
-fn locate(run: &str, lite: bool) -> Result<Archive> {
+fn locate(run: &str, lite: bool, timeout: Duration) -> Result<Archive> {
     let url = format!("https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve?acc={run}&accept-alternate-locations=yes&includeall=yes");
-    let data = http::get(&url, 4 << 20, Duration::from_secs(60)).context("NCBI lookup failed")?;
+    let data = http::get(&url, 4 << 20, timeout).context("NCBI lookup failed")?;
     Archive::parse(
         &serde_json::from_slice(&data).context("invalid NCBI response")?,
         run,
@@ -356,12 +342,20 @@ fn checksum(value: &str) -> Result<String> {
 }
 
 struct Archive {
-    size: u64,
-    md5: String,
+    expected: Option<(u64, String)>,
     urls: Vec<String>,
 }
 
 impl Archive {
+    fn download<'a>(&'a self, name: &'a str) -> http::Download<'a> {
+        http::Download {
+            name,
+            size: self.expected.as_ref().map(|e| e.0),
+            md5: self.expected.as_ref().map(|e| e.1.as_str()),
+            urls: &self.urls,
+        }
+    }
+
     fn parse(response: &Value, run: &str, lite: bool) -> Result<Self> {
         let result = &response["result"][0];
         ensure!(
@@ -397,12 +391,17 @@ impl Archive {
             .filter(|l| l["payRequired"] != true && l["rehydrationRequired"] != true)
             .filter_map(|l| l["link"].as_str())
             .filter(|url| {
+                // Validate the entire URI before either transport sees it.
+                // Invalid remote bytes must not surface as a local spawn error.
                 let Some((host, _)) = url.strip_prefix("https://").and_then(|s| s.split_once('/'))
                 else {
                     return false;
                 };
-                host.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+                url.parse::<ureq::http::Uri>().is_ok()
+                    && !url.contains(['#', '\\'])
+                    && host
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
                     && (host.ends_with(".ncbi.nlm.nih.gov")
                         || host.ends_with(".s3.amazonaws.com")
                         || host == "storage.googleapis.com")
@@ -413,110 +412,18 @@ impl Archive {
             !urls.is_empty(),
             "no supported public download location for {run}"
         );
-        Ok(Self { size, md5, urls })
+        Ok(Self {
+            expected: Some((size, md5)),
+            urls,
+        })
     }
 
     fn matches(&self, path: &Path) -> Result<bool> {
-        Ok(self.verified_metadata(path)?.is_some())
-    }
-
-    fn verified_metadata(&self, path: &Path) -> Result<Option<fs::Metadata>> {
-        let Some(meta) = http::regular_metadata(path)?.filter(|meta| meta.len() == self.size)
-        else {
-            return Ok(None);
+        let Some((size, md5)) = &self.expected else {
+            return Ok(false);
         };
-        // A replacement during hashing must not become the installer's baseline.
-        Ok((digest(path)? == self.md5).then_some(meta))
+        Ok(regular_size(path)? == Some(*size) && digest(path)? == *md5)
     }
-}
-
-// Reading a payload (including the digest above) can update its access time.
-fn same_payload(before: &fs::Metadata, now: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if before.dev() != now.dev()
-            || before.ino() != now.ino()
-            || before.ctime() != now.ctime()
-            || before.ctime_nsec() != now.ctime_nsec()
-        {
-            return false;
-        }
-    }
-    before.len() == now.len() && before.modified().ok() == now.modified().ok()
-}
-
-fn check_unchanged(
-    path: &Path,
-    expected: Option<&fs::Metadata>,
-    current: Option<&fs::Metadata>,
-) -> Result<()> {
-    let unchanged = match (expected, current) {
-        (None, None) => true,
-        (Some(before), Some(now)) => same_payload(before, now),
-        _ => false,
-    };
-    ensure!(unchanged, "cached file changed: {}", path.display());
-    Ok(())
-}
-
-fn install(
-    dir: &Path,
-    lock: &File,
-    files: &[(String, Archive)],
-    marker: &Path,
-    record: &[u8],
-) -> Result<()> {
-    // Include missing and stale destinations before even the first digest.
-    let paths: Vec<_> = files
-        .iter()
-        .map(|(name, _)| dir.join(name))
-        .chain(std::iter::once(marker.to_owned()))
-        .collect();
-    let snapshot = || {
-        paths
-            .iter()
-            .map(|path| http::regular_metadata(path))
-            .collect::<Result<Vec<_>>>()
-    };
-    let mut expected = snapshot()?;
-    let recheck = |expected: &[Option<fs::Metadata>]| -> Result<()> {
-        verify_run_lock(lock, &dir.join(".lock"))?;
-        let current = snapshot()?;
-        for (i, path) in paths.iter().enumerate() {
-            check_unchanged(path, expected[i].as_ref(), current[i].as_ref())?;
-        }
-        Ok(())
-    };
-
-    for (i, (name, file)) in files.iter().enumerate() {
-        let path = &paths[i];
-        if let Some(meta) = file.verified_metadata(path)? {
-            check_unchanged(path, expected[i].as_ref(), Some(&meta))?;
-            continue;
-        }
-        let partial = dir.join(format!(".{name}.{}-{}.part", file.size, file.md5));
-        http::Download {
-            name,
-            size: Some(file.size),
-            md5: Some(&file.md5),
-            urls: &file.urls,
-        }
-        .fetch(&partial)?;
-        recheck(&expected)?;
-        fs::rename(partial, path)?;
-        // Renaming the verified partial can itself change its ctime.
-        let installed = http::regular_metadata(path)?
-            .filter(|meta| meta.len() == file.size)
-            .with_context(|| format!("cached file changed: {}", path.display()))?;
-        expected[i] = Some(installed);
-    }
-    // Publish the record last, even when all payloads were already in place.
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    tmp.write_all(record)?;
-    recheck(&expected)?;
-    tmp.persist(marker)?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -553,6 +460,10 @@ mod tests {
             "locations":[
                 {"link":"http://sra.ncbi.nlm.nih.gov/file"},
                 {"link":"https://unrelated.example/file"},
+                {"link":"https://sra.ncbi.nlm.nih.gov/file\0more"},
+                {"link":"https://sra.ncbi.nlm.nih.gov/file\nmore"},
+                {"link":"https://sra.ncbi.nlm.nih.gov/file name"},
+                {"link":"https://sra.ncbi.nlm.nih.gov@other.ncbi.nlm.nih.gov/file"},
                 {"payRequired":true,"link":"https://storage.googleapis.com/file"},
                 {"link":"https://sra.ncbi.nlm.nih.gov/file"}
             ]

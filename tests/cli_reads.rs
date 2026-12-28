@@ -1582,7 +1582,9 @@ mod sra {
         check_code(dir, run(&["--sra-lite", "--extend-orfs"]), 6, "table");
         let requests = fs::read_to_string(dir.join("requests")).unwrap();
         assert_eq!(requests.matches("locate.ncbi").count(), 2);
-        assert_eq!(requests.matches("www.ebi.ac.uk").count(), 2);
+        assert_eq!(requests.matches("www.ebi.ac.uk").count(), 3);
+        assert_eq!(requests.matches("library_layout,fastq_ftp").count(), 1);
+        assert_eq!(requests.matches("ddbj.nig.ac.jp/search").count(), 1);
         tool(dir, "curl", "echo unexpected >> requests; exit 1");
         check_code(dir, run(&["--genetic-code", "1"]), 1, "atg");
         check_code(dir, run(&["--sra-lite", "--orf-starts", "atg"]), 6, "atg");
@@ -1747,6 +1749,45 @@ mod sra {
             ],
         ));
         assert_eq!(result().0, 6);
+    }
+
+    #[test]
+    fn hybrid_rechecks_long_marker_alias_after_short_transfer() {
+        for fail in [false, true] {
+            let tmp = public_runs();
+            let dir = tmp.path();
+            serve_run(dir, "ERR42", "long", "5911", "6");
+            serve_run(dir, "DRR016127", "abcdef", "5911", "6");
+            serve_fastq(dir, false);
+            let marker = "mintx/sra/ERR42/ERR42.sra.verified";
+            // Both probes fail, so ENA goes first and SRA remains available.
+            let script = format!(
+                r#"
+                case "$*" in
+                  *"Range: bytes=0-"*) exit 22 ;;
+                  *"--continue-at 0 "*.fastq.gz)
+                    /bin/ln {marker} run.tsv
+                    if {fail}; then exit 22; fi ;;
+                esac
+                case "$*" in
+                  *library_layout*|*.fastq.gz) {ENA_CURL} ;;
+                  *) {RUN_CURL} ;;
+                esac"#
+            );
+            tool(dir, "curl", &script);
+            let out = assemble(dir, "DRR016127", &["--long", "ERR42"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains("run cache"), "{err}");
+            assert!(
+                !err.contains("switching") && !dir.join("tx.fa").exists(),
+                "{err}"
+            );
+            same(dir, marker, "run.tsv");
+            assert_eq!(
+                fs::read_to_string(dir.join(marker)).unwrap(),
+                format!("4 {:x}\n", md5::compute("long"))
+            );
+        }
     }
 
     #[test]
@@ -2510,6 +2551,7 @@ mod sra {
             ),
             ("removed", "/bin/rm .lock", "failed to recheck cache lock"),
             ("linked", "/bin/ln .lock held", "linked cache lock"),
+            ("chmod", "/bin/chmod 000 .lock", "cached file changed"),
             ("archive", "/bin/ln -s missing SRR123456.sra", archive),
             (
                 "marker",
@@ -2538,6 +2580,54 @@ mod sra {
                 assert_eq!(path.is_symlink(), root == kind);
                 assert!(!path.exists());
             }
+        }
+    }
+
+    #[test]
+    fn cache_directories_are_rechecked_before_publication_and_fallback() {
+        for (request, path, change) in [
+            ("ddbj.nig.ac.jp", "ddbj/DRR016127", "link"),
+            ("ddbj.nig.ac.jp", "ddbj", "public"),
+            ("--continue-at", "ena", "link"),
+            ("--continue-at", "ena/DRR016127", "public"),
+            ("--continue-at", "ena/DRR016127", "replace"),
+        ] {
+            let tmp = setup();
+            let dir = tmp.path();
+            serve_fastq(dir, false);
+            let script = format!(
+                r#"
+                case "$*" in
+                  *"{request}"*)
+                    p="$PWD/mintx/sra/{path}"
+                    case {change} in
+                      link) /bin/mv "$p" moved; /bin/ln -s "$PWD/moved" "$p" ;;
+                      public) /bin/chmod 755 "$p" ;;
+                      replace)
+                        /bin/mv "$p" moved
+                        /bin/mkdir -m 700 "$p"
+                        /bin/mv moved/.*part moved/.lock "$p/" ;;
+                    esac ;;
+                esac
+                {ENA_CURL}"#
+            );
+            tool(dir, "curl", &script);
+            let out = assemble(dir, "DRR016127", &[]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains("directory") && err.contains(path),
+                "{path} {change}: {err}"
+            );
+            assert!(!err.contains("switching"), "{err}");
+            assert_eq!(
+                err.contains("choosing ENA"),
+                request == "--continue-at",
+                "{err}"
+            );
+            let cache = dir.join(ENA_RUN_DIR);
+            assert!(!cache.join("DRR016127.fastq.gz").exists());
+            assert!(!cache.join("filereport.json").exists());
+            assert!(!dir.join("tx.fa").exists());
         }
     }
 
@@ -2607,8 +2697,9 @@ mod sra {
         same(dir, "tx.fa", "ref.fa");
         same(dir, "counts", "ref.tsv");
         let requests = fs::read_to_string(dir.join("requests")).unwrap();
-        assert_eq!(requests.lines().count(), 4);
-        assert!(requests.lines().nth(1).unwrap().ends_with("_1.fastq.gz"));
+        assert_eq!(requests.lines().count(), 5);
+        assert_eq!(requests.matches("ddbj.nig.ac.jp/search").count(), 1);
+        assert!(requests.lines().nth(2).unwrap().ends_with("_1.fastq.gz"));
         let cache = dir.join("mintx/sra/ena/DRR016127");
         for name in ["DRR016127_1.fastq.gz", "DRR016127_2.fastq.gz"] {
             assert_eq!(
@@ -2656,6 +2747,263 @@ mod sra {
         let log = fs::read_to_string(dir.join("requests")).unwrap();
         assert_eq!(log.matches("_1.fastq.gz").count(), 1);
         assert_eq!(log.matches("_2.fastq.gz").count(), 2);
+    }
+
+    #[test]
+    fn interruption_cannot_save_a_checkpoint_through_a_replaced_directory_or_lock() {
+        for swap in [
+            "/bin/mv \"$cache\" moved; /bin/ln -s \"$PWD/moved\" \"$cache\"",
+            "/bin/mv \"$cache/.lock\" old; : > \"$cache/.lock\"",
+        ] {
+            let tmp = setup();
+            let dir = tmp.path();
+            serve_fastq(dir, false);
+            tool(
+                dir,
+                "curl",
+                &format!(
+                    r#"
+                case "$*" in
+                  *"--continue-at 0 "*)
+                    cache={ENA_RUN_DIR}
+                    {swap}
+                    printf abc
+                    exit 18 ;;
+                  *"--continue-at "*) exit 22 ;;
+                  *) {ENA_CURL} ;;
+                esac"#
+                ),
+            );
+            let out = assemble(dir, "DRR016127", &["--read-source", "ena"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && err.contains("cache"), "{err}");
+            for file in fs::read_dir(dir.join(ENA_RUN_DIR)).unwrap() {
+                let path = file.unwrap().path();
+                assert_ne!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some("resume"),
+                    "{path:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn taxonomy_publication_respects_the_original_directory_lock_and_destination() {
+        for change in [
+            "printf keep > \"$cache/ena-taxonomy.json\"",
+            "/bin/mv \"$cache\" moved; /bin/ln -s \"$PWD/moved\" \"$cache\"",
+            "/bin/mv \"$cache/.lock\" old; : > \"$cache/.lock\"",
+        ] {
+            let tmp = setup();
+            let dir = tmp.path();
+            serve_fastq(dir, true);
+            tool(
+                dir,
+                "curl",
+                &format!(
+                    r#"
+                case "$*" in
+                  *"/taxonomy/rest/"*)
+                    cache={ENA_RUN_DIR}
+                    {change} ;;
+                esac
+                {ENA_CURL}"#
+                ),
+            );
+            let out = assemble(dir, "DRR016127", &["--read-source", "ena"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && err.contains("cache"),
+                "{change}: {err}"
+            );
+            let path = dir.join(ENA_RUN_DIR).join("ena-taxonomy.json");
+            if change.starts_with("printf") {
+                assert_eq!(fs::read(path).unwrap(), b"keep");
+            } else {
+                assert!(!path.exists(), "{change}");
+            }
+        }
+    }
+
+    #[test]
+    fn local_curl_errors_stop_auto_during_lookup_probe_and_transfer() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        serve_fastq(dir, false);
+        serve_run(dir, "DRR016127", "abcdef", "5911", "6");
+        for code in [
+            "2", "4", "23", "26", "27", "48", "58", "77", "82", "126", "127", "signal",
+        ] {
+            let expected = if code == "signal" {
+                "signal: 15".to_owned()
+            } else {
+                format!("exit status: {code}")
+            };
+            for (phase, fail) in [
+                ("lookup", r#"*"library_layout"*) fail ;;"#),
+                ("probe", r#"*"Range: bytes=0-"*ftp.sra.ebi.ac.uk*) fail ;;"#),
+                (
+                    "headers",
+                    r#"*"--continue-at "*ftp.sra.ebi.ac.uk*) fail ;;"#,
+                ),
+                (
+                    "body",
+                    r#"*"--continue-at "*ftp.sra.ebi.ac.uk*) printf 'HTTP/1.1 200 OK\r\n\r\nabcdef'; fail ;;"#,
+                ),
+            ] {
+                tool(
+                    dir,
+                    "curl",
+                    &format!(
+                        r#"
+                    fail() {{
+                      if [ "{code}" = signal ]; then kill -TERM $$; fi
+                      exit {code}
+                    }}
+                    case "$*" in
+                      {fail}
+                      *"Range: bytes=0-"*) exit 22 ;;
+                      *"--continue-at "*sra.ncbi.nlm.nih.gov*) echo switched > fallback; exit 22 ;;
+                      *"locate.ncbi.nlm.nih.gov"*) {RUN_CURL} ;;
+                      *) {ENA_CURL} ;;
+                    esac"#
+                    ),
+                );
+                let out = assemble(
+                    dir,
+                    "DRR016127",
+                    &["--sra-cache", &format!("{phase}-{code}")],
+                );
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    !out.status.success() && err.contains("MINTX_CURL") && err.contains(&expected),
+                    "{phase}: {err}"
+                );
+                assert!(
+                    !dir.join("fallback").exists() && !err.contains("switching"),
+                    "{phase}: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn probes_cannot_create_ena_or_sra_partials_or_checkpoints() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        let run = "DRR016127";
+        serve_fastq(dir, true);
+        serve_run(dir, run, "abcdef", "5911", "6");
+        for (cache, name, data) in [
+            (
+                ENA_RUN_DIR,
+                ENA_PAIR[1],
+                fs::read(dir.join(ENA_PAIR[1])).unwrap(),
+            ),
+            ("mintx/sra/DRR016127", "DRR016127.sra", b"abcdef".to_vec()),
+        ] {
+            for suffix in ["part", "part.resume"] {
+                let path = format!(
+                    "{cache}/.{name}.{}-{:x}.{suffix}",
+                    data.len(),
+                    md5::compute(&data)
+                );
+                let script = format!(
+                    r#"
+                    case "$*" in
+                      *"Range: bytes=0-"*sra.ncbi.nlm.nih.gov/*)
+                        printf keep > "{path}"
+                        exit 22 ;;
+                      *"Range: bytes=0-"*) exit 22 ;;
+                      *"--continue-at "*) echo started > transfer; exit 22 ;;
+                      *"locate.ncbi.nlm.nih.gov"*) {RUN_CURL} ;;
+                      *) {ENA_CURL} ;;
+                    esac"#
+                );
+                tool(dir, "curl", &script);
+                let out = assemble(dir, run, &[]);
+                let err = String::from_utf8_lossy(&out.stderr);
+                assert!(!out.status.success(), "{err}");
+                assert!(
+                    err.contains("cached file changed") && err.contains(&path),
+                    "{err}"
+                );
+                assert_eq!(fs::read(dir.join(&path)).unwrap(), b"keep");
+                assert!(!dir.join("transfer").exists());
+                fs::remove_file(dir.join(path)).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn auto_with_vdb_protects_all_caches_probes_sra_and_keeps_ena_eligible() {
+        let tmp = public_runs();
+        let dir = tmp.path();
+        serve_fastq(dir, true);
+        serve_run(dir, "DRR016127", "abcdef", "5911", "6");
+        let script = format!(
+            r#"
+            case "$*" in
+              *"Range: bytes=0-5 "*sra.ncbi.nlm.nih.gov/DRR016127)
+                echo probe-sra >> requests
+                printf 'HTTP/1.1 206 Partial\r\nContent-Range: bytes 0-5/6\r\n\r\nabcdef' ;;
+              *"Range: bytes=0-"*ftp.sra.ebi.ac.uk*)
+                echo probe-ena >> requests
+                exit 22 ;;
+              *"locate.ncbi.nlm.nih.gov"*|*"sra.ncbi.nlm.nih.gov"*|*"fields=run_accession,tax_id"*)
+                {RUN_CURL} ;;
+              *) {ENA_CURL} ;;
+            esac"#
+        );
+        tool(dir, "curl", &script);
+        let public = |flags: &[&str]| assemble(dir, "DRR016127", flags);
+        for path in [
+            "mintx/sra/DRR016127/log",
+            "mintx/sra/ddbj/DRR016127/log",
+            "mintx/sra/ena/DRR016127/log",
+        ] {
+            let out = mintx(
+                dir,
+                &[
+                    "assemble",
+                    "-i",
+                    "DRR016127",
+                    "--long",
+                    "SRR123456",
+                    "-o",
+                    path,
+                ],
+            )
+            .output()
+            .unwrap();
+            assert!(
+                !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("run cache"),
+                "{out:?}"
+            );
+            assert!(!dir.join("requests").exists());
+        }
+        let out = public(&[]);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("choosing SRA"),
+            "{out:?}"
+        );
+        check_code(dir, out, 6, "table");
+        let requests = fs::read_to_string(dir.join("requests")).unwrap();
+        assert!(requests.contains("probe-sra") && requests.contains("probe-ena"));
+        assert!(!requests.contains(".fastq.gz"));
+        fs::write(dir.join("requests"), "").unwrap();
+        check_code(dir, public(&["--read-source", "ena"]), 6, "table");
+        let requests = fs::read_to_string(dir.join("requests")).unwrap();
+        assert!(
+            !requests.contains("probe-")
+                && !requests.contains("ncbi.")
+                && !requests.contains("ddbj.")
+        );
+        fs::remove_file(dir.join("mintx/sra/DRR016127/DRR016127.sra")).unwrap();
+        tool(dir, "curl", "echo unexpected >> requests; exit 1");
+        check_code(dir, public(&[]), 6, "table");
+        assert_eq!(fs::read_to_string(dir.join("requests")).unwrap(), requests);
     }
 
     #[test]

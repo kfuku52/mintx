@@ -76,6 +76,12 @@ fn extension(path: &Path, ext: &str) -> bool {
 fn fastx(path: &Path) -> Result<Reader> {
     if path == Path::new("-") {
         Ok(Reader::from_bufread(Box::new(BufReader::new(io::stdin()))))
+    } else if extension(path, "bz2") {
+        let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        Ok(Reader::from_bufread(Box::new(BufReader::with_capacity(
+            128 << 10,
+            bzip2::read::MultiBzDecoder::new(file),
+        ))))
     } else {
         Reader::from_path(path)
     }

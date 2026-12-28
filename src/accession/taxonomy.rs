@@ -5,7 +5,9 @@ use anyhow::{bail, ensure, Context, Result};
 use mintx_v3::representatives::GeneticCode;
 use serde_json::{json, Value};
 
-use super::regular_size;
+use super::{cache::Cache, http, regular_size};
+
+pub(super) const FILE: &str = "ena-taxonomy.json";
 
 const MAX_RESPONSE: u64 = 64 * 1024;
 
@@ -67,46 +69,8 @@ fn cached(path: &Path, size: u64, run: &str, tax_id: Option<u32>) -> Result<(u32
     Ok((id, nuclear_code(&entry)?))
 }
 
-// Called under the per-run lock. A verified archive hit must stay fully offline,
-// even for a cache created before metadata was recorded.
-fn resolve(
-    dir: &Path,
-    run: &str,
-    allow_lookup: bool,
-    tax_id: Option<u32>,
-) -> Result<(u32, GeneticCode)> {
-    let path = dir.join("ena-taxonomy.json");
-    if let Some(size) = regular_size(&path)? {
-        match cached(&path, size, run, tax_id) {
-            Err(e) if allow_lookup => {
-                eprintln!("mintx: warning: ignoring invalid ENA cache for {run}: {e:#}");
-            }
-            result => return result,
-        }
-    }
-    ensure!(
-        allow_lookup,
-        "no cached ENA metadata, keeping archive reuse offline"
-    );
-    let id = match tax_id {
-        Some(id) => id,
-        None => lookup_id(run)?,
-    };
-    let code = lookup_code(id)?;
-    let entry = json!({"run_accession": run, "tax_id": id, "geneticCode": code.number()});
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut tmp, &entry)?;
-    tmp.persist(path)?;
-    Ok((id, code))
-}
-
-pub(super) fn genetic_code(
-    dir: &Path,
-    run: &str,
-    allow_lookup: bool,
-    tax_id: Option<u32>,
-) -> Option<GeneticCode> {
-    match resolve(dir, run, allow_lookup, tax_id) {
+fn report(run: &str, result: Result<(u32, GeneticCode)>) -> Option<GeneticCode> {
+    match result {
         Ok((id, code)) => {
             eprintln!(
                 "mintx: {run} ENA taxon {id}, nuclear genetic code {}",
@@ -119,4 +83,40 @@ pub(super) fn genetic_code(
             None
         }
     }
+}
+
+// A verified archive hit stays offline even with missing or invalid metadata.
+pub(super) fn cached_code(dir: &Path, run: &str, tax_id: Option<u32>) -> Option<GeneticCode> {
+    let path = dir.join(FILE);
+    let result = regular_size(&path)
+        .and_then(|size| size.context("no cached ENA metadata, keeping archive reuse offline"))
+        .and_then(|size| cached(&path, size, run, tax_id));
+    report(run, result)
+}
+
+pub(super) fn genetic_code(
+    cache: &mut Cache,
+    run: &str,
+    tax_id: Option<u32>,
+) -> Result<Option<GeneticCode>> {
+    let path = cache.dir.join(FILE);
+    if let Some(size) = regular_size(&path)? {
+        match cached(&path, size, run, tax_id) {
+            Ok(entry) => return Ok(report(run, Ok(entry))),
+            Err(e) if e.is::<std::io::Error>() => return Err(e),
+            Err(e) => eprintln!("mintx: warning: ignoring invalid ENA cache for {run}: {e:#}"),
+        }
+    }
+    let result = tax_id
+        .map_or_else(|| lookup_id(run), Ok)
+        .and_then(|id| Ok((id, lookup_code(id)?)));
+    match result {
+        Ok((id, code)) => {
+            let entry = json!({"run_accession": run, "tax_id": id, "geneticCode": code.number()});
+            cache.publish(&path, &serde_json::to_vec(&entry)?)?;
+        }
+        Err(e) if http::local_failure(&e) => return Err(e),
+        Err(_) => {} // A remote taxonomy failure is only a warning.
+    }
+    Ok(report(run, result))
 }

@@ -5,7 +5,7 @@ use std::{fs, path::Path, time::Duration};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 
-use super::{checksum, install, regular_size, taxonomy, Archive, Resolved};
+use super::{checksum, regular_size, taxonomy, Archive, Offer, Resolved};
 
 const MAX_REPORT: u64 = 64 << 10;
 const FASTQ: &str = "ftp.sra.ebi.ac.uk/vol1/fastq/";
@@ -68,8 +68,7 @@ impl Report {
             files.push((
                 name.to_owned(),
                 Archive {
-                    size,
-                    md5: checksum(hashes[i]).context("invalid ENA fastq_md5")?,
+                    expected: Some((size, checksum(hashes[i]).context("invalid ENA fastq_md5")?)),
                     urls: vec![format!("https://{path}")],
                 },
             ));
@@ -96,18 +95,18 @@ impl Report {
         Ok(true)
     }
 
-    fn resolve(&self, dir: &Path, run: &str, online: bool) -> Resolved {
+    fn resolve_cached(&self, dir: &Path, run: &str) -> Resolved {
         Resolved {
             path: dir.join(&self.files[0].0),
             right: self.files.get(1).map(|(name, _)| dir.join(name)),
             genetic_code: self
                 .tax_id
-                .and_then(|id| taxonomy::genetic_code(dir, run, online, Some(id))),
+                .and_then(|id| taxonomy::cached_code(dir, run, Some(id))),
         }
     }
 }
 
-pub(super) fn fetch(dir: &Path, run: &str, lock: &fs::File) -> Result<Resolved> {
+pub(super) fn cached(dir: &Path, run: &str) -> Result<Option<Resolved>> {
     let marker = dir.join("filereport.json");
     if let Some(len) = regular_size(&marker)? {
         let cached = if len <= MAX_REPORT {
@@ -118,18 +117,24 @@ pub(super) fn fetch(dir: &Path, run: &str, lock: &fs::File) -> Result<Resolved> 
         match cached {
             Ok(report) if report.verified(dir)? => {
                 eprintln!("mintx: verified cached ENA FASTQ for {run}");
-                return Ok(report.resolve(dir, run, false));
+                return Ok(Some(report.resolve_cached(dir, run)));
             }
             Ok(_) => eprintln!("mintx: cached ENA FASTQ for {run} failed verification, refreshing"),
             Err(e) => eprintln!("mintx: invalid cached ENA report for {run}: {e:#}"),
         }
     }
+    Ok(None)
+}
+
+pub(super) fn lookup(run: &str, timeout: Duration) -> Result<Offer> {
     let url = format!("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,tax_id&format=json");
-    let bytes = crate::http::get(&url, MAX_REPORT, Duration::from_secs(60))
-        .context("ENA FASTQ lookup failed")?;
+    let bytes = crate::http::get(&url, MAX_REPORT, timeout).context("ENA FASTQ lookup failed")?;
     let report = Report::parse(&bytes, run)?;
-    install(dir, lock, &report.files, &marker, &bytes)?;
-    Ok(report.resolve(dir, run, true))
+    Ok(Offer {
+        files: report.files,
+        record: bytes,
+        tax_id: report.tax_id,
+    })
 }
 
 #[cfg(test)]

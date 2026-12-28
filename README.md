@@ -17,7 +17,7 @@ MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invari
 
 ## Key features
 
-- **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip-compressed files. MinTx also accepts BAM, SRA and SRA Lite. For public short-read accessions, it can fetch ENA FASTQ without VDB.
+- **[Input formats](docs/read_inputs.md).** Read single-end, paired-end or interleaved FASTA and FASTQ, including gzip and bzip2 files. MinTx also accepts BAM, SRA and SRA Lite. For public short-read accessions, it can fetch ENA or DDBJ FASTQ without VDB.
 - **Automatic settings.** MinTx chooses the k-mer length, detects overlaps between mates and decides when to correct substitution errors.
 - **[Optional memory budget](docs/guide.md#memory-and-temporary-files).** Set `--max-memory` on Linux or macOS to let short-read assembly and quantification spill large tables to disk.
 - **[Assembly outputs](docs/guide.md#outputs).** Export the graph and transcript paths in GFA format and save one representative transcript per inferred isoform group.
@@ -48,10 +48,10 @@ MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and s
 
 ## SRA accession workflow
 
-Only MinTx is needed. Start in an empty directory. This trial uses the first million paired fragments from *Arabidopsis thaliana* RNA-seq run [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). On first use, MinTx still downloads both complete ENA FASTQs (about 2.0 GB compressed) and caches them along with BUSCO lineage data and Swiss-Prot.
+Only MinTx is needed. Start in an empty directory. This trial uses the first million paired fragments from *Arabidopsis thaliana* RNA-seq run [DRR016127](https://www.ebi.ac.uk/ena/browser/view/DRR016127). MinTx caches the complete run even with a read limit. Allow space for the reads, BUSCO lineage data and Swiss-Prot.
 
 ```bash
-mintx assemble -i DRR016127 --read-source ena -t 4 --max-reads 2000000 \
+mintx assemble -i DRR016127 -t 4 --max-reads 2000000 \
   -o transcripts.fa --representatives reps.fa --representative-map groups.tsv \
   --lineage embryophyta_odb12.2 --completeness-out completeness.tsv \
   --quant-out counts.tsv --representative-quant group-counts.tsv \
@@ -60,9 +60,11 @@ mintx assemble -i DRR016127 --read-source ena -t 4 --max-reads 2000000 \
 
 Remove `--max-reads 2000000` to use all reads.
 
+Omitting `--read-source` is equivalent to `--read-source auto`. MinTx reuses a verified cache offline. Otherwise it estimates download time from small HTTPS samples of available ENA FASTQ.gz, DDBJ FASTQ.bz2 and SRA (with VDB) and can switch sources after failures. For a repeatable source choice, [pin the provider](docs/read_inputs.md#choosing-a-source) with `--read-source ena`, `ddbj` or `sra`.
+
 `groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports [marker completeness](docs/completeness.md) for both sets. `counts.tsv` gives fragment counts and TPM per transcript. `group-counts.tsv` sums both by group. `swissprot.tsv` lists [Swiss-Prot hits](docs/protein_search.md) for representatives only.
 
-With warm caches, this command took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
+The historical example used `--read-source ena`. With warm caches, this command took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
 
 ## Comparison on real RNA-seq data
 
