@@ -124,6 +124,33 @@ fn longest(seq: &[u8], rules: Rules) -> &[u8] {
     &seq[longest_range(seq, rules)]
 }
 
+/// Longest complete representative CDS, including the stop. Coordinates
+/// are zero-based, half-open on the input sequence. A strand tie follows
+/// the same forward preference as the representative protein export.
+pub struct CompleteOrf {
+    pub interval: std::ops::Range<usize>,
+    pub reverse: bool,
+    pub strand_tie: bool,
+}
+
+pub fn complete_orf(seq: &[u8], code: GeneticCode, starts: OrfStarts) -> Option<CompleteOrf> {
+    let rules = Rules { code, starts };
+    let fwd = longest_range(seq, rules);
+    let rev = longest_range(&reverse_complement_sequence(seq), rules);
+    let reverse = rev.len() > fwd.len();
+    let strand_tie = rev.len() == fwd.len();
+    let interval = if reverse {
+        seq.len() - rev.end..seq.len() - rev.start
+    } else {
+        fwd
+    };
+    (!interval.is_empty()).then_some(CompleteOrf {
+        interval,
+        reverse,
+        strand_tie,
+    })
+}
+
 /// Strand and translated interval in input coordinates, excluding the stop.
 /// A tie across strands cannot establish a common reading frame.
 pub(crate) fn translated_span(
@@ -131,14 +158,14 @@ pub(crate) fn translated_span(
     code: GeneticCode,
     starts: OrfStarts,
 ) -> Option<(bool, std::ops::Range<usize>)> {
-    let rules = Rules { code, starts };
-    let fwd = longest_range(seq, rules);
-    let rev = longest_range(&reverse_complement_sequence(seq), rules);
-    match fwd.len().cmp(&rev.len()) {
-        std::cmp::Ordering::Greater => Some((false, fwd.start..fwd.end - 3)),
-        std::cmp::Ordering::Less => Some((true, seq.len() - rev.end + 3..seq.len() - rev.start)),
-        std::cmp::Ordering::Equal => None,
+    let orf = complete_orf(seq, code, starts)?;
+    let mut span = orf.interval;
+    if orf.reverse {
+        span.start += 3;
+    } else {
+        span.end -= 3;
     }
+    (!orf.strand_tie).then_some((orf.reverse, span))
 }
 
 #[derive(Clone, Copy, PartialEq)]

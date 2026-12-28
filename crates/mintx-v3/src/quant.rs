@@ -827,6 +827,111 @@ pub(crate) fn run(
     groups: Option<(Membership<'_>, &Path)>,
     replay: Option<mintx_io::reads::Reads>,
 ) -> Result<QuantStats> {
+    Ok(fit(fasta, library, out, settings, groups, replay, None)?.stats)
+}
+
+/// Strand counts are in FASTA order, from unique, single-locus placements
+/// only. Bias strengths are the fitted first-end, second-end and GC factors.
+pub struct StreamFit {
+    pub stats: QuantStats,
+    pub strands: Vec<[u64; 2]>,
+    /// R1 orientation for intact pairs, including overlap consensus.
+    pub paired_strands: Vec<[u64; 2]>,
+    pub bias_strengths: [f64; 3],
+    pub neutral_reason: Option<&'static str>,
+}
+
+/// Fit a fresh, preprocessed [`mintx_io::reads::Reads::from_fragments`]
+/// stream, respecting its read or base budget. Omit synthetic qualities.
+/// Includes automatic bias validation. Uses the default eukaryotic assembly
+/// policies. Use [`quantify_sample`] to match a different assembly organism.
+pub fn quantify_stream(
+    fasta: &Path,
+    library: Library<'_>,
+    reads: mintx_io::reads::Reads,
+    out: &Path,
+    threads: usize,
+    map: &Path,
+    group_out: &Path,
+) -> Result<StreamFit> {
+    quantify_stream_with_limit(
+        fasta,
+        library,
+        reads,
+        out,
+        threads,
+        (map, group_out),
+        MemoryLimit::default(),
+    )
+}
+
+/// Like [`quantify_stream`], with a process RSS budget and library scratch for spills.
+pub fn quantify_stream_with_limit(
+    fasta: &Path,
+    library: Library<'_>,
+    reads: mintx_io::reads::Reads,
+    out: &Path,
+    threads: usize,
+    groups: (&Path, &Path),
+    memory: MemoryLimit,
+) -> Result<StreamFit> {
+    quantify_sample(
+        fasta,
+        (library, reads),
+        out,
+        threads,
+        groups,
+        memory,
+        crate::Organism::default(),
+    )
+}
+
+/// Like [`quantify_stream_with_limit`], replaying the standard sample
+/// assembly policies for the selected organism.
+pub fn quantify_sample(
+    fasta: &Path,
+    (library, reads): (Library<'_>, mintx_io::reads::Reads),
+    out: &Path,
+    threads: usize,
+    (map, group_out): (&Path, &Path),
+    memory: MemoryLimit,
+    organism: crate::Organism,
+) -> Result<StreamFit> {
+    crate::input::validate_sample_stream(&reads)?;
+    let settings = Settings {
+        options: Options {
+            threads,
+            trim_quality: false,
+        },
+        features: Features {
+            seq_bias: true,
+            gc_bias: true,
+            ..Default::default()
+        },
+        memory,
+        limit: None,
+    };
+    fit(
+        fasta,
+        library,
+        Some(out),
+        settings,
+        Some((Membership::File(map), group_out)),
+        Some(reads),
+        Some(organism),
+    )
+}
+
+fn fit(
+    fasta: &Path,
+    library: Library<'_>,
+    out: Option<&Path>,
+    settings: Settings<'_>,
+    groups: Option<(Membership<'_>, &Path)>,
+    replay: Option<mintx_io::reads::Reads>,
+    sample_organism: Option<crate::Organism>,
+) -> Result<StreamFit> {
+    let diagnostics = sample_organism.is_some();
     let Settings {
         options: Options {
             threads,
@@ -899,22 +1004,28 @@ pub(crate) fn run(
     let mut deferred = BTreeMap::new();
     let mut assigned = 0;
     let mut training = bias::Training::new(features, ids.len());
+    let mut paired_strands = vec![[0; 2]; if diagnostics { ids.len() } else { 0 }];
     let fragments = input.map_fragments(
-        threads,
-        memory,
+        (threads, memory),
         features.quality_aware,
+        sample_organism,
         || {
             if let Some(disk) = &index.disk {
                 disk.check()?;
             }
             Ok(())
         },
-        |matches: &mut Matches, left, right| matches.assign(&index, left, right, features),
-        |item| {
+        |matches: &mut Matches, left, right, paired| {
+            (matches.assign(&index, left, right, features), paired)
+        },
+        |(item, paired)| {
             let span = match item {
                 Assignment::None => return,
                 Assignment::One(id, span, hit) => {
                     if let Some(hit) = hit {
+                        if diagnostics && paired {
+                            paired_strands[id][usize::from(hit.reverse)] += 1;
+                        }
                         training.observe(hit);
                     } else {
                         training.exclude([id]);
@@ -946,6 +1057,14 @@ pub(crate) fn run(
     memory.check("read placement")?;
     let mut effective = effective_lengths(&targets, &hist);
     let model = training.fit(&targets, assigned, &hist, &mut effective, memory)?;
+    let strands = if diagnostics {
+        std::mem::take(&mut training.strands)
+    } else {
+        Vec::new()
+    };
+    let bias_strengths = training.strengths;
+    let neutral_reason = training.neutral_reason;
+    drop(training);
     for (i, (placements, count)) in deferred.into_iter().enumerate() {
         if i % 4096 == 0 {
             memory.check("placement weights")?;
@@ -986,11 +1105,17 @@ pub(crate) fn run(
     if let Some((members, path)) = aggregation {
         groups::write(path, &members, &ids, &targets, &est.counts, tpm)?;
     }
-    Ok(QuantStats {
-        fragments,
-        assigned,
-        iterations: est.iterations,
-        converged: est.converged,
+    Ok(StreamFit {
+        strands,
+        paired_strands,
+        bias_strengths,
+        neutral_reason,
+        stats: QuantStats {
+            fragments,
+            assigned,
+            iterations: est.iterations,
+            converged: est.converged,
+        },
     })
 }
 

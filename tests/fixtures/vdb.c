@@ -1,31 +1,47 @@
 // Minimal read-only VDB ABI fixture for CLI tests without a toolkit or network.
 // Each spot contains a technical segment between the two biological reads.
 #include <stdint.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
 
 typedef const void *Handle;
 static char bases[250], quality[250], mode[16];
+static char orphan_spots[180][250];
+static const uint32_t r2_only[] = {0, 2, 124};
 static const uint32_t starts[] = {0, 124, 126}, lengths[] = {124, 2, 124};
 static const uint8_t technical[] = {0, 0, 0};
 static const uint8_t types[] = {3, 0, 5}, singleton[] = {1, 0, 0}, three[] = {1, 1, 1};
 
-#ifdef TEST_SCHEMA_CONFIG
 static uint64_t parser = 2;
 static int config_refs;
+static bool remote_disabled, manager_offline;
 
 uint32_t KConfigMake(void **out, Handle dir) {
     *out = &parser;
     ++config_refs;
     return 0;
 }
+#ifdef TEST_SCHEMA_CONFIG
 uint32_t KConfigReadU64(Handle cfg, const char *key, uint64_t *value) {
     if (strcmp(key, "vdb/schema/version")) return 1;
     *value = parser;
     return 0;
 }
+#endif
+#ifndef TEST_NO_OFFLINE
+uint32_t KConfigReadBool(Handle cfg, const char *key, bool *value) {
+    if (strcmp(key, "/repository/remote/disabled")) return 1;
+    *value = remote_disabled;
+    return 0;
+}
+#endif
 uint32_t KConfigWriteString(void *cfg, const char *key, const char *value) {
+    if (!strcmp(key, "/repository/remote/disabled")) {
+        remote_disabled = !strcmp(value, "true");
+        return 0;
+    }
     if (strcmp(key, "vdb/schema/version")) return 1;
     if (!strcmp(value, "1")) parser = 1;
     else if (!strcmp(value, "2")) parser = 2;
@@ -33,12 +49,12 @@ uint32_t KConfigWriteString(void *cfg, const char *key, const char *value) {
     return 0;
 }
 uint32_t KConfigRelease(Handle cfg) {
-    --config_refs;
+    if (!--config_refs) remote_disabled = false;
     return 0;
 }
-#endif
 
 uint32_t VDBManagerMakeRead(Handle *out, Handle wd) {
+    manager_offline = remote_disabled;
     *out = mode;
     return 0;
 }
@@ -72,9 +88,11 @@ uint32_t VDatabaseOpenTableRead(Handle db, Handle *out, const char *name, ...) {
 uint32_t VTableCreateCachedCursorRead(Handle table, Handle *out, size_t capacity) {
     FILE *f = fopen("bases", "rb");
     if (!f) return 1;
-    size_t n = fread(bases, 1, sizeof(bases), f);
+    int orphans = !strcmp(mode, "orphans");
+    size_t expected = orphans ? sizeof(orphan_spots) : sizeof(bases);
+    size_t n = fread(orphans ? orphan_spots[0] : bases, 1, expected, f);
     fclose(f);
-    if (n != sizeof(bases)) return 2;
+    if (n != expected) return 2;
     memset(quality, 'I', sizeof(quality));
     *out = mode;
     return 0;
@@ -100,13 +118,14 @@ uint32_t VCursorOpen(Handle c) {
     if (!log) return 1;
     fputc('0' + parser, log);
     fclose(log);
-    if (!strcmp(mode, "v2") && parser == 1) return 2;
+    if (parser == 1 && (!strcmp(mode, "v2") || !strcmp(mode, "external"))) return 2;
 #endif
     return 0;
 }
 uint32_t VCursorIdRange(Handle c, uint32_t idx, int64_t *first, uint64_t *count) {
     *first = 42;
-    *count = !strcmp(mode, "many") ? 400000 : !strcmp(mode, "mixed") ? 9 : 8;
+    *count = !strcmp(mode, "orphans") ? 180 :
+             !strcmp(mode, "many") ? 400000 : !strcmp(mode, "mixed") ? 9 : 8;
     return 0;
 }
 // Columns change blocks at different boundaries. Require one request at
@@ -120,8 +139,16 @@ static Blob blobs[6];
 
 uint32_t VCursorGetBlobDirect(Handle c, Handle *out, int64_t row, uint32_t idx) {
 #ifdef TEST_SCHEMA_CONFIG
-    if (parser != 2 || config_refs != 0) return 4;
+    if (parser != 2 || config_refs != (int)manager_offline) return 4;
 #endif
+    // Simulate a reference needed only when decoding the READ column.
+    if (idx == 1 && !strcmp(mode, "external")) {
+        if (manager_offline && remote_disabled) return 5;
+        FILE *log = fopen("remote-request", "a");
+        if (!log) return 6;
+        fputc('R', log);
+        fclose(log);
+    }
     if (idx < 1 || idx > 5 || (row - 42) % (idx + 1)) return 1;
     if (blobs[idx].live || (idx == 2 && !strcmp(mode, "long"))) return 2;
     if (row > 42 && !strcmp(mode, "load_error")) return 3;
@@ -149,6 +176,13 @@ uint32_t VBlobCellData(Handle h, int64_t row, uint32_t *bits, Handle *base,
     *offset = 0;
     *bits = idx == 3 || idx == 4 ? 32 : 8;
     *len = idx <= 2 ? sizeof(bases) : 3;
+    if (!strcmp(mode, "orphans")) {
+        if (row < 42 || row >= 42 + 180) return 9;
+        Handle cells[] = {NULL, orphan_spots[row - 42], quality, starts,
+                          row < 42 + 30 ? lengths : r2_only, types};
+        *base = cells[idx];
+        return 0;
+    }
     switch (idx) {
         case 1: *base = bases; break;
         case 2: *base = quality; if (!strcmp(mode, "short")) --*len; break;

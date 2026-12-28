@@ -121,6 +121,38 @@ pub(in crate::reads) fn check_library() -> Result<()> {
     api().map(|_| ())
 }
 
+/// Disable remote repositories in the process-wide in-memory KConfig.
+/// Call before the first manager in a dedicated offline process. Keep the
+/// reference through all passes, including lazy reference decoding. No commit.
+pub fn offline_vdb() -> Result<impl Drop> {
+    let _guard = LIFECYCLE.lock().unwrap_or_else(|e| e.into_inner());
+    schema::Config::offline(api()?)
+}
+
+/// Locate the image that supplies the manager used by every SRA cursor.
+/// Query the loaded symbol so this also covers loader search paths and
+/// overrides of absolute names by the platform loader.
+#[cfg(unix)]
+pub fn vdb_library_path() -> Result<PathBuf> {
+    use std::{ffi::OsStr, mem::MaybeUninit, os::unix::ffi::OsStrExt};
+
+    let make = api()?.make;
+    let mut info = MaybeUninit::<libc::Dl_info>::uninit();
+    // SAFETY: the static Api keeps the function and its image loaded.
+    // dladdr fills info on success and owns the NUL-terminated filename.
+    unsafe {
+        ensure!(
+            libc::dladdr(make as *const c_void, info.as_mut_ptr()) != 0,
+            "cannot locate loaded VDB library"
+        );
+        let name = info.assume_init().dli_fname;
+        ensure!(!name.is_null(), "missing loaded VDB library name");
+        Ok(PathBuf::from(OsStr::from_bytes(
+            CStr::from_ptr(name).to_bytes(),
+        )))
+    }
+}
+
 pub(super) struct Cursor {
     api: &'static Api,
     manager: Handle,

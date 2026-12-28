@@ -115,8 +115,17 @@ impl Database {
         output: &'a Path,
         markers: Option<&'a Path>,
     ) -> Result<Paths<'a>> {
+        self.paths_with_local(lineage, db::local_lineage(lineage)?, output, markers)
+    }
+
+    fn paths_with_local<'a>(
+        &self,
+        lineage: &'a str,
+        local: Option<&'a Path>,
+        output: &'a Path,
+        markers: Option<&'a Path>,
+    ) -> Result<Paths<'a>> {
         let root = crate::swissprot::resolve_db_root(self.db_dir.as_deref())?;
-        let local = db::local_lineage(lineage)?;
         Ok(Paths {
             lineage,
             local,
@@ -251,18 +260,71 @@ fn next(reader: &mut Reader) -> Result<Option<Record>> {
 }
 
 pub fn run(args: Args) -> Result<()> {
+    evaluate(args, None)
+}
+
+/// Use an already validated offline resource without resolving another
+/// name or entering the download/cache writer path.
+pub fn sample(
+    input: PathBuf,
+    representatives: PathBuf,
+    (output, markers): (PathBuf, PathBuf),
+    code: GeneticCode,
+    threads: NonZeroUsize,
+    max_memory: Option<MemoryLimit>,
+    db: db::Resource,
+) -> Result<()> {
+    let dir = output
+        .parent()
+        .context("missing marker output directory")?
+        .to_owned();
+    evaluate(
+        Args {
+            input,
+            representatives: Some(representatives),
+            lineage: db.index.name().to_owned(),
+            genetic_code: code,
+            threads,
+            no_codon_rescue: false,
+            database: Database {
+                db_dir: Some(dir),
+                no_auto_download_db: true,
+            },
+            representative_map: None,
+            representative_selection: None,
+            representatives_out: None,
+            representative_map_out: None,
+            max_memory,
+            output,
+            marker_out: Some(markers),
+        },
+        Some(db),
+    )
+}
+
+fn evaluate(args: Args, offline: Option<db::Resource>) -> Result<()> {
     let memory = args.max_memory.unwrap_or_default();
-    let plan = args
-        .database
-        .paths(&args.lineage, &args.output, args.marker_out.as_deref())?
-        .plan(Settings {
-            code: args.genetic_code,
-            threads: args.threads.get(),
-            memory,
-            aware: args.representative_selection == Some(Selection::MarkerAware),
-            include_representatives: args.representatives.is_some()
-                || args.representative_map.is_some(),
-        });
+    let paths = if offline.is_some() {
+        // The resource is already open. Its name is a label, never a path
+        // relative to the caller's current directory.
+        args.database.paths_with_local(
+            &args.lineage,
+            None,
+            &args.output,
+            args.marker_out.as_deref(),
+        )?
+    } else {
+        args.database
+            .paths(&args.lineage, &args.output, args.marker_out.as_deref())?
+    };
+    let plan = paths.plan(Settings {
+        code: args.genetic_code,
+        threads: args.threads.get(),
+        memory,
+        aware: args.representative_selection == Some(Selection::MarkerAware),
+        include_representatives: args.representatives.is_some()
+            || args.representative_map.is_some(),
+    });
     let mut inputs = plan.inputs().to_vec();
     inputs.extend([
         ("input", Some(args.input.as_path())),
@@ -312,7 +374,10 @@ pub fn run(args: Args) -> Result<()> {
         }
         ensure!(!subset.is_empty(), "empty representative FASTA");
     }
-    let db = plan.load()?;
+    let db = match offline {
+        Some(resource) => resource,
+        None => plan.load()?,
+    };
     let mut evidence =
         Evidence::with_codon_rescue(&db.index, args.genetic_code, !args.no_codon_rescue);
     loop {

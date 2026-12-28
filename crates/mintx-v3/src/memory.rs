@@ -30,7 +30,8 @@ impl std::str::FromStr for MemoryLimit {
 }
 
 impl MemoryLimit {
-    pub(crate) fn bytes(self) -> Option<u64> {
+    /// The configured RSS budget in bytes, or None for an unlimited run.
+    pub fn bytes(self) -> Option<u64> {
         self.0
     }
 
@@ -62,7 +63,8 @@ impl MemoryLimit {
         Ok((workers, batch as usize))
     }
 
-    pub(crate) fn check(self, stage: &str) -> Result<()> {
+    /// Check current process residency at a cooperative stage boundary.
+    pub fn check(self, stage: &str) -> Result<()> {
         if let Some(limit) = self.0 {
             let mut rss = current_rss()?;
             if rss > limit {
@@ -137,7 +139,7 @@ fn current_rss() -> Result<u64> {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(crate) fn peak_rss() -> Result<u64> {
+pub fn peak_rss() -> Result<u64> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
     // SAFETY: getrusage initializes the supplied rusage on success only.
     let status = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
@@ -151,7 +153,7 @@ pub(crate) fn peak_rss() -> Result<u64> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(crate) fn peak_rss() -> Result<u64> {
+pub fn peak_rss() -> Result<u64> {
     anyhow::bail!("--max-memory requires Linux or macOS")
 }
 

@@ -11,7 +11,7 @@ mod input;
 pub mod long;
 mod memory;
 mod scratch;
-pub use memory::MemoryLimit;
+pub use memory::{peak_rss, MemoryLimit};
 mod output;
 mod overlap;
 mod parallel;
@@ -34,6 +34,10 @@ use compact::Compact;
 use graph::STEP;
 use input::InputStats;
 use simplify::Pruned;
+
+/// Whether this build enables experimental terminal tag detection for
+/// eukaryotic pairs. Expose the dependency's effective Cargo feature.
+pub const SHORT_STUDY: bool = cfg!(feature = "short-study");
 
 /// A short-read library. Single-file BAM and SRA carry their own layout.
 #[derive(Clone, Copy)]
@@ -773,6 +777,81 @@ pub fn assemble_with_representative_code(
     supported_catalog: Option<&Path>,
     representative_code: representatives::GeneticCode,
 ) -> Result<Stats> {
+    assemble_core(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        features,
+        assessment,
+        grouping,
+        supported_catalog,
+        representative_code,
+        None,
+    )
+}
+
+/// Assemble a fresh, preprocessed [`mintx_io::reads::Reads::from_fragments`]
+/// stream, respecting its read or base budget. Omit synthetic qualities.
+/// Leave `trim_quality` off and apply any quality trimming in the producer.
+/// With `short-study`, eukaryotic streams require `keep_short_fragments`
+/// off so both passes detect terminal tags. Replay the same fragments and
+/// organism with [`quant::quantify_sample`].
+pub fn assemble_stream(config: &Config, reads: mintx_io::reads::Reads) -> Result<Stats> {
+    assemble_stream_with_limit(config, reads, MemoryLimit::default())
+}
+
+/// Like [`assemble_stream`], with the RSS and scratch policies of file input.
+pub fn assemble_stream_with_limit(
+    config: &Config,
+    reads: mintx_io::reads::Reads,
+    memory: MemoryLimit,
+) -> Result<Stats> {
+    input::validate_sample_stream(&reads)?;
+    ensure!(
+        !config.trim_quality,
+        "streamed assembly requires trim_quality=false, trim in the producer for both passes"
+    );
+    ensure!(
+        !SHORT_STUDY || config.organism != Organism::Eukaryote || !config.keep_short_fragments,
+        "short-study requires keep_short_fragments=false for eukaryotic streams to replay terminal tag clipping"
+    );
+    ensure!(
+        config.quant_out.is_none() && config.representative_quant.is_none(),
+        "streamed assembly requires separate quantification"
+    );
+    let options = AssemblyOptions {
+        memory,
+        orf_branches: config.organism.default_orf_branches(false),
+        ..Default::default()
+    };
+    assemble_core(
+        config,
+        options,
+        None,
+        None,
+        Default::default(),
+        None,
+        representatives::Grouping::Standard,
+        None,
+        config.genetic_code,
+        Some(reads),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn assemble_core(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    grouping: representatives::Grouping,
+    supported_catalog: Option<&Path>,
+    representative_code: representatives::GeneticCode,
+    stream: Option<mintx_io::reads::Reads>,
+) -> Result<Stats> {
     ensure!(
         grouping == representatives::Grouping::Standard || config.representatives.is_some(),
         "--representative-grouping distinct requires --representatives"
@@ -820,8 +899,17 @@ pub fn assemble_with_representative_code(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, mut input, replay) =
-        input::load(config, library, threads, memory, assembly_limit)?;
+    let (mut graph, mut fragments, mut input, replay) = match stream {
+        Some(reads) => input::load_from(
+            config,
+            library,
+            threads,
+            memory,
+            assembly_limit,
+            Some(reads),
+        )?,
+        None => input::load(config, library, threads, memory, assembly_limit)?,
+    };
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;

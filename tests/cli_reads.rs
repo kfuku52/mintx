@@ -104,6 +104,276 @@ fn reference(dir: &Path) {
     .unwrap());
 }
 
+fn stream_passes(
+    dir: &Path,
+    input: impl AsRef<Path>,
+    stream: impl Fn() -> mintx_io::reads::Reads,
+) -> (
+    anyhow::Result<mintx_v3::Stats>,
+    anyhow::Result<mintx_v3::quant::StreamFit>,
+) {
+    use mintx_v3::{
+        assemble_stream, quant::quantify_stream, representatives::MAP_HEADER, Config, Library,
+    };
+
+    let input = dir.join(input);
+    let mut config = Config::new(&input, dir.join("assembled.fa"));
+    config.report = Some(dir.join("report"));
+    let fasta = dir.join("catalog.fa");
+    let map = dir.join("map.tsv");
+    fs::write(&fasta, format!(">t\n{INSERT}\n")).unwrap();
+    fs::write(&map, format!("{MAP_HEADER}\nt\tt\t{}\t0\n", INSERT.len())).unwrap();
+    let assembly = assemble_stream(&config, stream());
+    let quant = quantify_stream(
+        &fasta,
+        Library::new(&input, None),
+        stream(),
+        &dir.join("tx.tsv"),
+        1,
+        &map,
+        &dir.join("groups.tsv"),
+    );
+    (assembly, quant)
+}
+
+#[test]
+fn stream_apis_respect_whole_pair_read_and_base_budgets() {
+    use mintx_io::reads::{ReadLimit, Reads};
+
+    for limit in [ReadLimit::Reads(16), ReadLimit::Bases(8 * 248)] {
+        let tmp = setup();
+        let d = tmp.path();
+        let (assembly, quant) = stream_passes(d, "pairs.fq", || {
+            let mut pairs = Reads::short(&d.join("pairs.fq"), None, true, None).unwrap();
+            Reads::from_fragments(move |f| {
+                anyhow::ensure!(pairs.counts.pairs < 8, "requested ninth pair");
+                pairs.next_fragment_into(f)
+            })
+            .with_limit(Some(limit))
+        });
+        assert!(assembly.unwrap().output_records > 0);
+        let report = fs::read_to_string(d.join("report")).unwrap();
+        for expected in ["input_records\t16", "input_bases\t1984", "merged_pairs\t8"] {
+            assert!(report.lines().any(|line| line == expected), "{report}");
+        }
+        let stats = quant.unwrap().stats;
+        assert_eq!((stats.fragments, stats.assigned), (8, 8));
+    }
+}
+
+fn reject_stream(
+    dir: &Path,
+    input: impl AsRef<Path>,
+    stream: impl Fn() -> mintx_io::reads::Reads,
+    reason: &str,
+) {
+    let (assembly, quant) = stream_passes(dir, input, stream);
+    for result in [assembly.map(|_| ()), quant.map(|_| ())] {
+        let err = result.unwrap_err();
+        assert!(err.to_string().contains(reason), "{err:#}");
+    }
+    for name in ["assembled.fa", "report", "tx.tsv", "groups.tsv"] {
+        assert!(!dir.join(name).exists(), "published {name}");
+    }
+}
+
+#[test]
+fn stream_apis_reject_a_consumed_singleton_or_pair_before_two_singletons() {
+    use mintx_io::reads::Reads;
+
+    for paired in [false, true] {
+        let tmp = setup();
+        let d = tmp.path();
+        reject_stream(
+            d,
+            "pairs.fq",
+            || {
+                let mut pairs = Reads::short(&d.join("pairs.fq"), None, true, None).unwrap();
+                let mut reads = Reads::from_fragments(move |f| {
+                    if pairs.counts.pairs == 3 {
+                        return Ok(false);
+                    }
+                    pairs.next_fragment_into(f)?;
+                    if !paired || pairs.counts.pairs > 1 {
+                        f.right = None;
+                    }
+                    Ok(true)
+                });
+                assert_eq!(
+                    reads.next_fragment().unwrap().unwrap().right.is_some(),
+                    paired
+                );
+                reads
+            },
+            "fresh",
+        );
+    }
+}
+
+#[test]
+fn stream_apis_reject_a_budget_reset_after_an_oversized_first_pair() {
+    use mintx_io::reads::{ReadLimit, Reads};
+
+    for limit in [ReadLimit::Reads(1), ReadLimit::Bases(247)] {
+        let tmp = setup();
+        let d = tmp.path();
+        reject_stream(
+            d,
+            "pairs.fq",
+            || {
+                let mut pairs = Reads::short(&d.join("pairs.fq"), None, true, None).unwrap();
+                let mut reads = Reads::from_fragments(move |f| pairs.next_fragment_into(f))
+                    .with_limit(Some(limit));
+                assert!(reads.next_fragment().unwrap().is_none());
+                assert_eq!((reads.counts.pairs, reads.counts.singles), (0, 0));
+                reads.with_limit(None)
+            },
+            "fresh",
+        );
+    }
+}
+
+#[test]
+fn stream_apis_reject_a_failed_first_call_but_allow_an_unpolled_zero_budget() {
+    use mintx_io::reads::{ReadLimit, Reads};
+
+    let tmp = setup();
+    let d = tmp.path();
+    reject_stream(
+        d,
+        "pairs.fq",
+        || {
+            let mut reads = Reads::from_fragments(|_| anyhow::bail!("producer failed"));
+            assert!(reads.next_fragment().is_err());
+            reads
+        },
+        "fresh",
+    );
+    let (assembly, quant) = stream_passes(d, "pairs.fq", || {
+        let mut pairs = Reads::short(&d.join("pairs.fq"), None, true, None).unwrap();
+        let mut reads = Reads::from_fragments(move |f| pairs.next_fragment_into(f))
+            .with_limit(Some(ReadLimit::Reads(0)));
+        assert!(reads.next_fragment().unwrap().is_none());
+        reads.with_limit(None)
+    });
+    assert!(assembly.unwrap().output_records > 0);
+    assert_eq!(quant.unwrap().stats.assigned, 8);
+}
+
+#[test]
+fn stream_apis_reject_assembly_only_quality_trimming_and_replay_the_full_insert() {
+    use mintx_io::reads::Reads;
+    use mintx_v3::{
+        assemble_stream, quant::quantify_stream, Config, Library, RepresentativeOutput,
+    };
+
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let input = d.join("reads.fq");
+    let quality = "I".repeat(INSERT.len() - 2) + "!!!!";
+    fs::write(&input, format!("@r\n{INSERT}AC\n+\n{quality}\n").repeat(8)).unwrap();
+    let stream = || {
+        let mut source = Reads::short(&input, None, false, None).unwrap();
+        Reads::from_fragments(move |f| source.next_fragment_into(f))
+    };
+    let map = d.join("map.tsv");
+    let mut config = Config::new(&input, d.join("assembled.fa"));
+    config.representatives = Some(RepresentativeOutput {
+        fasta: d.join("rep.fa"),
+        map: Some(map.clone()),
+    });
+    config.trim_quality = true;
+    let error = assemble_stream(&config, stream()).err().unwrap();
+    assert!(error.to_string().contains("trim_quality"), "{error:#}");
+    assert!(!config.output.exists() && !map.exists() && !d.join("rep.fa").exists());
+
+    config.trim_quality = false;
+    assemble_stream(&config, stream()).unwrap();
+    let fit = quantify_stream(
+        &config.output,
+        Library::new(&input, None),
+        stream(),
+        &d.join("tx.tsv"),
+        1,
+        &map,
+        &d.join("groups.tsv"),
+    )
+    .unwrap();
+    assert_eq!((fit.stats.fragments, fit.stats.assigned), (8, 8));
+}
+
+#[test]
+fn stream_apis_guard_the_short_study_tag_policy() {
+    use mintx_io::reads::Reads;
+    use mintx_v3::{assemble_stream, Config, Organism, SHORT_STUDY};
+
+    for organism in [Organism::Eukaryote, Organism::Prokaryote] {
+        let tmp = setup();
+        let input = tmp.path().join("pairs.fq");
+        let mut source = Reads::short(&input, None, true, None).unwrap();
+        let stream = Reads::from_fragments(move |f| source.next_fragment_into(f));
+        let mut config = Config::new(input, tmp.path().join("assembled.fa"));
+        config.keep_short_fragments = true;
+        config.organism = organism;
+        let result = assemble_stream(&config, stream);
+        if SHORT_STUDY && organism == Organism::Eukaryote {
+            let error = result.err().unwrap();
+            assert!(
+                error.to_string().contains("keep_short_fragments"),
+                "{error:#}"
+            );
+            assert!(!config.output.exists());
+        } else {
+            assert!(result.unwrap().output_records > 0);
+        }
+    }
+}
+
+#[test]
+fn stream_apis_use_the_same_mixed_overlap_prefix_with_forced_correction() {
+    use mintx_io::reads::Reads;
+    use mintx_v3::{assemble_stream, Config, Correction};
+
+    for correction in [Correction::On, Correction::Off] {
+        let tmp = setup();
+        let input = tmp.path().join("pairs.fq");
+        let mut pairs = Reads::short(&input, None, true, None).unwrap();
+        let mut index = 0;
+        let stream = Reads::from_fragments(move |f| {
+            // Only the adaptive prefix reaches the second pair.
+            match index {
+                0 | 4096 => assert!(pairs.next_fragment_into(f)?),
+                1..4096 => {
+                    f.left.seq = b"ACGT".to_vec();
+                    f.left.qual = None;
+                    f.right = None;
+                }
+                _ => return Ok(false),
+            }
+            index += 1;
+            Ok(true)
+        });
+        let mut config = Config::new(input, tmp.path().join("assembled.fa"));
+        config.correction = correction;
+        config.report = Some(tmp.path().join("report"));
+        assemble_stream(&config, stream).unwrap();
+        let report = fs::read_to_string(config.report.unwrap()).unwrap();
+        assert!(report.lines().any(|line| line == "sample_pairs\t2"));
+    }
+}
+
+#[test]
+fn stream_apis_reject_raw_fastq() {
+    let tmp = setup();
+    let d = tmp.path();
+    reject_stream(
+        d,
+        "1.fq",
+        || mintx_io::reads::Reads::short(&d.join("1.fq"), None, false, None).unwrap(),
+        "Reads::from_fragments",
+    );
+}
+
 fn check_read_error(dir: &Path, input: &[&str], position: &str, reason: &str) {
     fs::write(dir.join("out.fa"), b"keep").unwrap();
     let out = mintx(dir, &["assemble"])
@@ -1222,6 +1492,420 @@ mod sra {
         ok(cc
             .args(["-shared", "-fPIC", "tests/fixtures/vdb.c", "-o"])
             .arg(dir.join("test-vdb"))
+            .output()
+            .unwrap());
+    }
+
+    #[test]
+    fn sample_resume_tracks_the_vdb_image_selected_without_an_override() {
+        use sha2::{Digest, Sha256};
+
+        let tmp = setup();
+        let d = tmp.path();
+        let soname = if cfg!(target_os = "macos") {
+            "libncbi-vdb.3.dylib"
+        } else {
+            "libncbi-vdb.so.3"
+        };
+        let install = |name: &str, config| {
+            let dir = d.join(name).join("lib");
+            fs::create_dir_all(&dir).unwrap();
+            build_library(d, config);
+            let image = dir.join(soname);
+            fs::rename(d.join("test-vdb"), &image).unwrap();
+            image
+        };
+        let first = install("first", false);
+        let second = install("second", true);
+        let digest = |p: &Path| format!("{:x}", Sha256::digest(fs::read(p).unwrap()));
+        assert_ne!(digest(&first), digest(&second));
+        fs::write(d.join("full.sra"), "mixed").unwrap();
+        fs::write(
+            d.join("sample.json"),
+            serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"R","left":"full.sra"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let run = |prefix: &str, resume: bool| {
+            let mut cmd = mintx(
+                d,
+                &[
+                    "sample",
+                    "--manifest",
+                    "sample.json",
+                    "--organism",
+                    "eukaryote",
+                    "--genetic-code",
+                    "1",
+                    "-o",
+                    "out",
+                ],
+            );
+            if resume {
+                cmd.arg("--resume");
+            }
+            cmd.env_remove("MINTX_VDB_LIBRARY")
+                .env_remove("LD_LIBRARY_PATH")
+                .env_remove("DYLD_LIBRARY_PATH")
+                .env("CONDA_PREFIX", d.join(prefix))
+                .output()
+                .unwrap()
+        };
+        ok(run("first", false));
+        let summary = d.join("out/summary.json");
+        let original = fs::read(&summary).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let plan = &data["provenance"];
+        assert!(plan["vdb"]["library_override"].is_null());
+        let path = first.canonicalize().unwrap();
+        let path = path.to_str().unwrap();
+        assert_eq!(plan["vdb"]["library_path"], path);
+        assert_eq!(plan["references_sha256"][path], digest(&first));
+        assert_eq!(plan["files"][path]["path"], path);
+        ok(run("first", true));
+        let stale = run("second", true);
+        assert_eq!(stale.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&stale.stderr).contains("stale sample"));
+        assert_eq!(fs::read(summary).unwrap(), original);
+    }
+
+    #[test]
+    fn sample_vdb_override_must_fingerprint_the_library_used_for_replay() {
+        use sha2::{Digest, Sha256};
+        let tmp = setup();
+        let d = tmp.path();
+        let search = d.join("libraries");
+        fs::create_dir(&search).unwrap();
+        let selected = search.join("test-vdb");
+        let local = d.join("test-vdb");
+        library(d);
+        fs::rename(&local, &selected).unwrap();
+        build_library(d, true);
+        let digest = |p: &Path| format!("{:x}", Sha256::digest(fs::read(p).unwrap()));
+        assert_ne!(digest(&selected), digest(&local));
+        fs::write(d.join("full.sra"), "mixed").unwrap();
+        fs::write(
+            d.join("sample.json"),
+            serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"R","left":"full.sra"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let run = |library: &Path, resume: bool| {
+            let mut cmd = mintx(
+                d,
+                &[
+                    "sample",
+                    "--manifest",
+                    "sample.json",
+                    "--organism",
+                    "eukaryote",
+                    "--genetic-code",
+                    "1",
+                    "-o",
+                    "out",
+                ],
+            );
+            if resume {
+                cmd.arg("--resume");
+            }
+            cmd.env("LD_LIBRARY_PATH", &search)
+                .env("DYLD_LIBRARY_PATH", &search)
+                .env("MINTX_VDB_LIBRARY", library)
+                .output()
+                .unwrap()
+        };
+        for invalid in [Path::new("test-vdb"), &search, &search.join("missing")] {
+            let failed = run(invalid, false);
+            assert_eq!(failed.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&failed.stderr).contains("absolute path to a regular file")
+            );
+            assert!(!d.join("out").exists());
+        }
+        ok(run(&selected, false));
+        let summary = d.join("out/summary.json");
+        let original = fs::read(&summary).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        assert_eq!(
+            data["provenance"]["references_sha256"][selected.to_str().unwrap()],
+            digest(&selected)
+        );
+        ok(run(&selected, true));
+        fs::copy(&local, search.join("replacement")).unwrap();
+        fs::rename(search.join("replacement"), &selected).unwrap();
+        let stale = run(&selected, true);
+        assert_eq!(stale.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&stale.stderr).contains("stale sample"));
+        assert_eq!(fs::read(summary).unwrap(), original);
+    }
+
+    #[test]
+    fn sample_excludes_r2_only_spots_from_strand_votes_but_quantifies_them() {
+        let tmp = setup();
+        let d = tmp.path();
+        library(d);
+        let mut seed = 43u32;
+        let mut base = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            b"ACGT"[(seed >> 30) as usize] as char
+        };
+        let targets: Vec<_> = (0..3)
+            .map(|_| {
+                let mut seq: String = (0..30).map(|_| base()).collect();
+                seq.push_str("ATG");
+                for _ in 0..120 {
+                    loop {
+                        let triplet: String = (0..3).map(|_| base()).collect();
+                        if !matches!(triplet.as_str(), "TAA" | "TAG" | "TGA") {
+                            seq.push_str(&triplet);
+                            break;
+                        }
+                    }
+                }
+                seq.push_str("TAA");
+                seq.extend((0..30).map(|_| base()));
+                seq.into_bytes()
+            })
+            .collect();
+        let mut spots = Vec::new();
+        for i in 0..180 {
+            let seq = &targets[i % 3];
+            let left = i / 3 * (seq.len() - 192) / 9;
+            let right = if i < 30 {
+                spots.extend_from_slice(&seq[left..left + 124]);
+                left + 68
+            } else {
+                spots.extend_from_slice(&[b'N'; 124]);
+                (i / 3 - 10) * (seq.len() - 124) / 49
+            };
+            spots.extend_from_slice(b"NN");
+            spots.extend(mintx_kmer::reverse_complement_sequence(
+                &seq[right..right + 124],
+            ));
+        }
+        fs::write(d.join("bases"), spots).unwrap();
+        fs::write(d.join("spots.sra"), "orphans").unwrap();
+        fs::write(
+            d.join("sample.json"),
+            serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"R","left":"spots.sra"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        ok(mintx(
+            d,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--organism",
+                "eukaryote",
+                "--genetic-code",
+                "1",
+                "--trim",
+                "off",
+                "-o",
+                "out",
+            ],
+        )
+        .output()
+        .unwrap());
+        let data: serde_json::Value =
+            serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+        let run = &data["assembly"]["runs"][0];
+        assert_eq!(run["pairs"], 30);
+        assert_eq!(run["singletons"], 150);
+        let q = &data["quantification"];
+        assert_eq!(q["unique"], 180, "{q}");
+        let votes = &q["strandedness"];
+        assert_eq!(votes["targets"], 3, "{votes}");
+        assert_eq!(votes["sense"], 30);
+        assert_eq!(votes["antisense"], 0);
+        assert_eq!(votes["call"], "insufficient");
+    }
+
+    #[test]
+    fn stream_apis_reject_raw_lite_before_decoding_qualities() {
+        // Isolate the process-wide VDB loader and the fixture's working directory.
+        let path = std::env::current_dir().unwrap().join("lite.sralite");
+        if std::env::var_os("MINTX_TEST_RAW_LITE").as_deref() == Some(path.as_os_str()) {
+            let outputs = tempfile::tempdir().unwrap();
+            reject_stream(
+                outputs.path(),
+                &path,
+                || mintx_io::reads::Reads::short(&path, None, false, None).unwrap(),
+                "Reads::from_fragments",
+            );
+            return;
+        }
+        let tmp = setup();
+        let d = tmp.path();
+        library(d);
+        fs::write(d.join("lite.sralite"), "short").unwrap();
+        for name in ["catalog.fa", "map.tsv"] {
+            fs::write(d.join(name), "sentinel").unwrap();
+        }
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sra::stream_apis_reject_raw_lite_before_decoding_qualities",
+            ])
+            .current_dir(d)
+            .env(
+                "MINTX_TEST_RAW_LITE",
+                d.join("lite.sralite").canonicalize().unwrap(),
+            )
+            .env("MINTX_VDB_LIBRARY", d.join("test-vdb"))
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success() && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+            "{child:?}"
+        );
+        for name in ["catalog.fa", "map.tsv"] {
+            assert_eq!(fs::read(d.join(name)).unwrap(), b"sentinel", "{name}");
+        }
+    }
+
+    #[test]
+    fn sample_keeps_vdb_offline_through_reference_decoding() {
+        let tmp = setup();
+        let d = tmp.path();
+        build_library(d, true);
+        let sample = |archive: &str, output: &str| {
+            fs::write(d.join(archive), "external").unwrap();
+            let manifest = serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"R","left":archive}]
+            });
+            fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+            let mut cmd = mintx(d, &["sample", "--manifest", "sample.json", "-o", output]);
+            cmd.args(["--organism", "eukaryote", "--genetic-code", "1"]);
+            if archive.ends_with(".sralite") {
+                cmd.env("VDB_SCHEMA", "2");
+            } else {
+                cmd.env_remove("VDB_SCHEMA");
+            }
+            cmd.output().unwrap()
+        };
+        for (archive, output) in [("full.sra", "full"), ("lite.sralite", "lite")] {
+            let run = sample(archive, output);
+            let err = String::from_utf8_lossy(&run.stderr);
+            assert!(!d.join("remote-request").exists(), "{err}");
+            assert!(
+                !run.status.success() && err.contains("VDB get blob failed (rc=0x00000005)"),
+                "{err}"
+            );
+            assert!(!d.join(output).join("assembly").exists());
+            assert!(!d.join(output).join("summary.json").exists());
+        }
+        // The first archive needed the schema retry. The second used an explicit parser.
+        assert_eq!(fs::read(d.join("parsers")).unwrap(), b"122");
+
+        // The standalone command still uses the library defaults. This only logs a
+        // simulated lookup in the fixture, making the negative assertion meaningful.
+        ok(mintx(d, &["assemble", "-i", "full.sra", "-o", "tx.fa"])
+            .output()
+            .unwrap());
+        assert!(d.join("remote-request").is_file());
+        fs::remove_file(d.join("remote-request")).unwrap();
+
+        // Without the offline control, fail closed before even creating the sample.
+        ok(Command::new("cc")
+            .args([
+                "-shared",
+                "-fPIC",
+                "-DTEST_NO_OFFLINE",
+                "tests/fixtures/vdb.c",
+                "-o",
+            ])
+            .arg(d.join("test-vdb"))
+            .output()
+            .unwrap());
+        let failed = sample("full.sra", "unsupported");
+        assert!(
+            !failed.status.success()
+                && String::from_utf8_lossy(&failed.stderr).contains("offline VDB")
+        );
+        assert!(!d.join("unsupported").exists());
+        assert!(!d.join("remote-request").exists());
+    }
+
+    #[test]
+    fn sample_replays_mixed_local_pairs_and_skips_lite_quality_cells() {
+        let tmp = setup();
+        let d = tmp.path();
+        library(d);
+        fs::write(d.join("full.sra"), "mixed").unwrap();
+        // This mode would fail if VDB QUALITY were read.
+        fs::write(d.join("lite.sralite"), "short").unwrap();
+        fs::write(
+            d.join("sample.json"),
+            serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"R3","left":"1.fq","right":"2.fq"},
+                        {"id":"R2","left":"lite.sralite"},{"id":"R1","left":"full.sra"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let args = [
+            "sample",
+            "--manifest",
+            "sample.json",
+            "--organism",
+            "eukaryote",
+            "--genetic-code",
+            "1",
+            "-o",
+            "out",
+        ];
+        let failed = mintx(d, &args).args(["--trim", "on"]).output().unwrap();
+        assert!(
+            !failed.status.success()
+                && String::from_utf8_lossy(&failed.stderr).contains("SRA Lite")
+        );
+        ok(mintx(d, &args).env_remove("VDB_SCHEMA").output().unwrap());
+        let data: serde_json::Value =
+            serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+        let runs = &data["assembly"]["runs"];
+        assert_eq!(runs[0]["quality_mode"], "sra_full");
+        assert_eq!(runs[0]["pairs"], 8);
+        assert_eq!(runs[0]["singletons"], 1);
+        assert_eq!(runs[1]["quality_mode"], "lite_per_read");
+        assert_eq!(runs[1]["quality_trim"], false);
+        assert_eq!(runs[1]["before"]["reads"], 16);
+        assert_eq!(runs[2]["quality_mode"], "fastq_phred33");
+        assert_eq!(data["quantification"]["fragments"], 25);
+        assert_eq!(data["assembly"]["retained_fragments"], 25);
+        assert_eq!(data["assembly"]["report"]["input_records"], 49);
+        assert_eq!(data["provenance"]["taxonomy"]["status"], "unavailable");
+        assert_eq!(data["validation"]["read_replay"], "matched");
+        let vdb = d.join("test-vdb");
+        assert_eq!(data["provenance"]["vdb"]["remote_access"], false);
+        assert_eq!(
+            data["provenance"]["vdb"]["library_override"],
+            vdb.to_str().unwrap()
+        );
+        assert!(data["provenance"]["references_sha256"][vdb.to_str().unwrap()].is_string());
+        let changed = mintx(d, &args)
+            .arg("--resume")
+            .env("VDB_SCHEMA", "2")
+            .output()
+            .unwrap();
+        assert!(!changed.status.success());
+        assert!(String::from_utf8_lossy(&changed.stderr).contains("stale sample"));
+        ok(mintx(d, &args)
+            .arg("--resume")
+            .env_remove("VDB_SCHEMA")
             .output()
             .unwrap());
     }
@@ -3422,5 +4106,334 @@ mod sra {
         );
         assert!(!partial.exists());
         assert_eq!(fs::read(cache.join("SRR123456.sra")).unwrap(), b"abcdef");
+    }
+}
+
+#[test]
+fn sample_rejects_interleaved_fastq_in_declared_se_runs() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let pairs = fs::read_to_string(dir.join("pairs.fq")).unwrap();
+    let single = fs::read_to_string(dir.join("1.fq")).unwrap();
+    let casava = |text: &str| {
+        text.replace("/1\n", " 1:N:0:ACGT\n")
+            .replace("/2\n", " 2:N:0:ACGT\n")
+    };
+    fs::write(
+        dir.join("sample.json"),
+        serde_json::json!({
+            "sample":"S", "library":"L", "library_type":"bulk-rna", "taxid":1,
+            "layout":"SE","runs":[{"id":"R","left":"pairs.fq"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let sample = |out: &str| {
+        mintx(
+            dir,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--organism",
+                "eukaryote",
+                "--genetic-code",
+                "1",
+                "-o",
+                out,
+            ],
+        )
+        .output()
+        .unwrap()
+    };
+    for (out, text) in [
+        ("slash", pairs.clone()),
+        ("illumina", casava(&pairs)),
+        (
+            "reverse",
+            pairs.replace("/1\n", " 2:N:0:1\n").replace("/2\n", "/1\n"),
+        ),
+        // A pair straddling the prefix boundary must be detected too.
+        (
+            "late",
+            single.repeat(127)
+                + &record("extra", INSERT).repeat(7)
+                + &record("late/1", INSERT)
+                + &record("late 2:Y:0:AC", INSERT)
+                    .replace(INSERT, &format!("{}\n{}", &INSERT[..40], &INSERT[40..])),
+        ),
+    ] {
+        fs::write(dir.join("pairs.fq"), text).unwrap();
+        let result = sample(out);
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("paired FASTQ records"),
+            "{result:?}"
+        );
+        assert!(!dir.join(out).join("assembly").exists());
+        assert!(!dir.join(out).join("summary.json").exists());
+    }
+    // A single labeled end per identifier is common in valid SE files.
+    let se: String = (0..8)
+        .map(|i| record(&format!("{i}/1 1:N:0:AC"), INSERT))
+        .collect();
+    fs::write(dir.join("pairs.fq"), se).unwrap();
+    ok(sample("valid"));
+}
+
+#[test]
+fn sample_places_terminal_tails_like_explicitly_clipped_reads() {
+    for (raw, clipped) in [
+        (
+            format!("{INSERT}{}", "A".repeat(15)),
+            format!("{INSERT}AAA"),
+        ),
+        (
+            format!("{}{INSERT}", "T".repeat(15)),
+            format!("TTT{INSERT}"),
+        ),
+    ] {
+        let fastq = |seq: &str| {
+            (0..8)
+                .map(|i| record(&i.to_string(), seq))
+                .collect::<String>()
+        };
+        check_sample_clipping(&fastq(&raw), &fastq(&clipped), false, 8, "eukaryote");
+    }
+}
+
+#[test]
+fn sample_places_detectable_paired_terminal_tags_like_explicit_clipping() {
+    // Enough diverse insert starts on both ends for Tag::detect. After
+    // overlap consensus both tags would overhang each assembled transcript.
+    let mut seed = 8531u32;
+    let mut tagged = String::new();
+    let mut clean = String::new();
+    for i in 0..32 {
+        let insert: String = (0..192)
+            .map(|_| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                b"ACGT"[(seed >> 30) as usize] as char
+            })
+            .collect();
+        let right = String::from_utf8(mintx_kmer::reverse_complement_sequence(
+            &insert.as_bytes()[68..],
+        ))
+        .unwrap();
+        for j in 0..128 {
+            for (mate, seq) in [(1, &insert[..124]), (2, right.as_str())] {
+                let id = format!("{i}.{j}/{mate}");
+                tagged += &record(&id, &format!("TCTGCATAACAGTGGG{seq}"));
+                clean += &record(&id, seq);
+            }
+        }
+    }
+    for organism in ["eukaryote", "prokaryote"] {
+        check_sample_clipping(&tagged, &clean, true, 4096, organism);
+    }
+}
+
+fn check_sample_clipping(raw: &str, clipped: &str, paired: bool, count: u64, organism: &str) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, data) in [("clean", clipped), ("raw", raw)] {
+        let file = format!("{name}.fq");
+        fs::write(dir.join(&file), data).unwrap();
+        fs::write(
+            dir.join("sample.json"),
+            serde_json::json!({
+                "sample":"leaf","library":"L","library_type":"bulk-rna","taxid":2759,
+                "layout":if paired { "PE" } else { "SE" },
+                "runs":[{"id":"r","left":file,"interleaved":paired}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        ok(mintx(
+            dir,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--organism",
+                organism,
+                "--genetic-code",
+                "1",
+                "-k",
+                "25",
+                "-o",
+                name,
+            ],
+        )
+        .output()
+        .unwrap());
+        let summary: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join(name).join("summary.json")).unwrap())
+                .unwrap();
+        let q = &summary["quantification"];
+        assert_eq!(q["fragments"], count, "{name}");
+        assert_eq!(q["assigned"], count, "{name}");
+        assert_eq!(q["unique"], count, "{name}");
+    }
+    if !paired {
+        // Standalone quantification still requires the untrimmed read to fit.
+        let fit = mintx(
+            dir,
+            &[
+                "quant",
+                "--transcripts",
+                "raw/assembly/full.fa",
+                "-1",
+                "raw.fq",
+                "-o",
+                "standalone.tsv",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert!(
+            String::from_utf8_lossy(&fit.stderr).contains("0 of 8 fragments assigned"),
+            "{fit:?}"
+        );
+        ok(fit);
+    }
+    if paired && (!mintx_v3::SHORT_STUDY || organism == "prokaryote") {
+        assert_ne!(
+            fs::read(dir.join("clean/assembly/full.fa")).unwrap(),
+            fs::read(dir.join("raw/assembly/full.fa")).unwrap()
+        );
+    } else {
+        for path in [
+            "assembly/full.fa",
+            "quant/transcripts.tsv",
+            "quant/groups.tsv",
+        ] {
+            same(dir, &format!("clean/{path}"), &format!("raw/{path}"));
+        }
+    }
+}
+
+#[test]
+fn sample_trims_paired_runs_to_the_same_catalog_and_single_fit_as_the_clean_library() {
+    let tmp = setup();
+    let dir = tmp.path();
+    reference(dir);
+    let mut interleaved = String::new();
+    for mate in [1, 2] {
+        let records = fs::read_to_string(dir.join(format!("{mate}.fq"))).unwrap();
+        let mut separate = String::new();
+        for (i, seq) in records.lines().skip(1).step_by(4).enumerate() {
+            if i < 4 {
+                let adapter = if mate == 1 {
+                    "AGATCGGAAGAGC"
+                } else {
+                    "CTGTCTCTTATAC"
+                };
+                separate += &record(&format!("{i}/{mate}"), &format!("{seq}{adapter}"));
+            }
+        }
+        gzip(dir, &format!("lane_{mate}.fq.gz"), separate.as_bytes());
+    }
+    for line in fs::read_to_string(dir.join("pairs.fq"))
+        .unwrap()
+        .lines()
+        .skip(4 * 8)
+    {
+        interleaved += line;
+        interleaved.push('\n');
+    }
+    fs::write(dir.join("lane_b.fq"), interleaved).unwrap();
+    let manifest = serde_json::json!({
+        "sample":"leaf","library":"L","library_type":"bulk-rna","taxid":2759,"layout":"PE",
+        "runs":[{"id":"b","left":"lane_b.fq","interleaved":true},
+                {"id":"a","left":"lane_1.fq.gz","right":"lane_2.fq.gz"}]
+    });
+    fs::write(dir.join("sample.json"), manifest.to_string()).unwrap();
+    let args = [
+        "sample",
+        "--manifest",
+        "sample.json",
+        "--organism",
+        "eukaryote",
+        "--genetic-code",
+        "1",
+        "-o",
+        "out",
+    ];
+    ok(mintx(dir, &args).output().unwrap());
+    for (single, multi) in [
+        ("ref.fa", "assembly/full.fa"),
+        ("ref.tsv", "quant/transcripts.tsv"),
+        ("ref.representative-map.tsv", "assembly/map.tsv"),
+        ("ref.representatives.fa", "assembly/representatives.fa"),
+        ("ref.representative-quant.tsv", "quant/groups.tsv"),
+    ] {
+        same(dir, single, &format!("out/{multi}"));
+    }
+    let data: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("out/summary.json")).unwrap()).unwrap();
+    assert_eq!(data["assembly"]["runs"][0]["adapter_bases"], 8 * 13);
+    assert_eq!(data["quantification"]["fragments"], 8);
+}
+
+#[test]
+fn sample_ignores_lite_like_scores_and_drops_only_whole_pairs() {
+    let tmp = setup();
+    let dir = tmp.path();
+    let mut fq = String::new();
+    for (i, line) in fs::read_to_string(dir.join("pairs.fq"))
+        .unwrap()
+        .lines()
+        .enumerate()
+    {
+        if i % 4 == 3 {
+            fq.push_str(&if i % 8 == 3 { "$" } else { "?" }.repeat(line.len()));
+        } else {
+            fq.push_str(line);
+        }
+        fq.push('\n');
+    }
+    fq.push_str("@9/1\nACGTTGCATACCTGAA\n+\n????????????????\n@9/2\nNNNNN\n+\n$$$$$\n");
+    fs::write(dir.join("pairs.fq"), fq).unwrap();
+    fs::write(
+        dir.join("sample.json"),
+        serde_json::json!({
+            "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+            "runs":[{"id":"lane","left":"pairs.fq","interleaved":true}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (mode, retained) in [("auto", 8), ("off", 9)] {
+        ok(mintx(
+            dir,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--organism",
+                "eukaryote",
+                "--genetic-code",
+                "1",
+                "--trim",
+                mode,
+                "-o",
+                mode,
+            ],
+        )
+        .output()
+        .unwrap());
+        let data: serde_json::Value =
+            serde_json::from_slice(&fs::read(dir.join(mode).join("summary.json")).unwrap())
+                .unwrap();
+        let qc = &data["assembly"]["runs"][0];
+        assert_eq!(qc["quality_mode"], "uncertain_lite_like");
+        assert_eq!(qc["quality_trim"], false);
+        assert_eq!(qc["quality_bases"], 0);
+        assert_eq!(qc["before"]["low_q20_bases"], 0);
+        assert_eq!(qc["before"]["reads"], 18);
+        assert_eq!(qc["after"]["reads"], 2 * retained);
+        assert_eq!(qc["dropped_fragments"], 9 - retained);
+        assert_eq!(data["quantification"]["fragments"], retained);
     }
 }

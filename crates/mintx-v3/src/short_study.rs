@@ -75,7 +75,7 @@ impl Tag {
         })
     }
 
-    pub(crate) fn clip<'a>(&self, seq: &'a [u8]) -> &'a [u8] {
+    pub(crate) fn clip_range(&self, seq: &[u8]) -> std::ops::Range<usize> {
         // Mates have already been oriented. Never cut an internal occurrence
         // or leave a fragment shorter than the largest graph k.
         let left = starts(seq)
@@ -88,15 +88,21 @@ impl Tag {
             .position(|w| w == self.suffix)
             .map_or(0, |i| i + WIDTH);
         if seq.len() < left + right + 31 {
-            return seq;
+            return 0..seq.len();
         }
-        &seq[left..seq.len() - right]
+        left..seq.len() - right
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl Tag {
+        fn clip<'a>(&self, seq: &'a [u8]) -> &'a [u8] {
+            &seq[self.clip_range(seq)]
+        }
+    }
 
     const TAG: &[u8] = b"TCTGCATAACAGTGGG";
 

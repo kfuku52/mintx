@@ -7,28 +7,83 @@ use std::time::SystemTime;
 
 use anyhow::{ensure, Context, Result};
 use flate2::{write::GzEncoder, Compression};
+use sha2::{Digest, Sha256};
 use tempfile::TempPath;
 
 thread_local! {
-    static NEW_OUTPUTS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+    static NEW_OUTPUTS: std::cell::RefCell<Vec<NewOutput>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+struct NewOutput {
+    path: PathBuf,
+    track: bool,
+    finished: Option<(File, DestinationEntry, String)>,
+}
+
+struct Scope(usize);
+
+impl Scope {
+    fn new(paths: impl Iterator<Item = PathBuf>, track: bool) -> Self {
+        NEW_OUTPUTS.with_borrow_mut(|list| {
+            let start = list.len();
+            list.extend(paths.map(|path| NewOutput {
+                path,
+                track,
+                finished: None,
+            }));
+            Self(start)
+        })
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        NEW_OUTPUTS.with_borrow_mut(|list| list.truncate(self.0));
+    }
 }
 
 /// Require new entries for the listed output names on the calling thread.
 /// This covers files staged late (e.g. after fitting) without reserving
 /// empty files or changing the replacement policy for explicit outputs.
 pub fn with_new_outputs<T>(paths: impl Iterator<Item = PathBuf>, write: impl FnOnce() -> T) -> T {
-    struct Restore(usize);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            NEW_OUTPUTS.with_borrow_mut(|list| list.truncate(self.0));
-        }
-    }
-    let _restore = NEW_OUTPUTS.with_borrow_mut(|list| {
-        let start = list.len();
-        list.extend(paths);
-        Restore(start)
-    });
+    let _scope = Scope::new(paths, false);
     write()
+}
+
+/// Keep each writer's file open through the caller's inventory and hashing.
+/// All listed absolute paths must be finished once on the calling thread.
+/// Return the SHA-256 of the emitted bytes in path order for comparison
+/// with the inventory, including any gzip header and trailer.
+pub fn with_tracked_outputs<T>(
+    paths: impl Iterator<Item = PathBuf>,
+    write_and_inventory: impl FnOnce() -> Result<T>,
+) -> Result<(T, Vec<String>)> {
+    let scope = Scope::new(paths, true);
+    let result = write_and_inventory()?;
+    NEW_OUTPUTS.with_borrow_mut(|list| {
+        let mut digests = Vec::new();
+        for output in &mut list[scope.0..] {
+            let path = &output.path;
+            let (_held, entry, digest) = output
+                .finished
+                .take()
+                .with_context(|| format!("missing output writer for {}", path.display()))?;
+            ensure!(
+                destination_entry(path)? == Some(entry),
+                "finished output changed before sealing: {}",
+                path.display()
+            );
+            #[cfg(windows)]
+            ensure!(
+                same_file::Handle::from_file(_held.try_clone()?)?
+                    == same_file::Handle::from_path(path)?,
+                "finished output replaced before sealing: {}",
+                path.display()
+            );
+            digests.push(digest);
+        }
+        Ok((result, digests))
+    })
 }
 
 pub struct Output {
@@ -51,9 +106,6 @@ struct DestinationEntry {
 }
 
 fn destination_entry(path: &Path) -> Result<Option<DestinationEntry>> {
-    #[cfg(unix)]
-    use std::os::unix::fs::MetadataExt;
-
     // Publishing replaces the entry itself, including a dangling symlink.
     let context = || format!("failed to inspect output path {}", path.display());
     let meta = match path.symlink_metadata() {
@@ -61,17 +113,23 @@ fn destination_entry(path: &Path) -> Result<Option<DestinationEntry>> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(err).with_context(context),
     };
-    Ok(Some(DestinationEntry {
+    Ok(Some(entry_from_metadata(meta).with_context(context)?))
+}
+
+fn entry_from_metadata(meta: std::fs::Metadata) -> io::Result<DestinationEntry> {
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(DestinationEntry {
         kind: meta.file_type(),
         len: meta.len(),
-        modified: meta.modified().with_context(context)?,
+        modified: meta.modified()?,
         #[cfg(unix)]
         device: meta.dev(),
         #[cfg(unix)]
         inode: meta.ino(),
         #[cfg(unix)]
         changed: (meta.ctime(), meta.ctime_nsec()),
-    }))
+    })
 }
 
 enum Stream {
@@ -83,6 +141,7 @@ struct StagedFile {
     file: File,
     path: Option<TempPath>,
     written: u64,
+    digest: Option<Box<Sha256>>,
 }
 
 impl StagedFile {
@@ -97,6 +156,7 @@ impl StagedFile {
             file,
             path: Some(path),
             written: 0,
+            digest: None,
         })
     }
 
@@ -185,7 +245,22 @@ impl StagedFile {
             }
             return Err(err.error).with_context(|| format!("publishing {}", path.display()));
         }
-        Ok(())
+        NEW_OUTPUTS.with_borrow_mut(|list| {
+            if let Some(output) = list.iter_mut().rev().find(|o| o.track && o.path == path) {
+                ensure!(
+                    output.finished.is_none(),
+                    "duplicate output writer for {}",
+                    path.display()
+                );
+                let digest = self.digest.take().context("untracked output writer")?;
+                output.finished = Some((
+                    self.file.try_clone()?,
+                    entry_from_metadata(self.file.metadata()?)?,
+                    format!("{:x}", digest.finalize()),
+                ));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -199,9 +274,12 @@ impl Drop for StagedFile {
 
 impl Write for StagedFile {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        // Count successful writes below buffering and gzip framing.
+        // Count and hash only successful writes below buffering and gzip framing.
         let n = self.file.write(buf)?;
         self.written += n as u64;
+        if let Some(digest) = &mut self.digest {
+            digest.update(&buf[..n]);
+        }
         Ok(n)
     }
 
@@ -214,7 +292,7 @@ impl Output {
     /// Stage a file beside its destination. Relative paths use the working
     /// directory at creation even if it changes before [`Self::finish`].
     pub fn new(path: &Path) -> Result<Self> {
-        let require_new = NEW_OUTPUTS.with_borrow(|list| list.iter().any(|p| p == path));
+        let require_new = NEW_OUTPUTS.with_borrow(|list| list.iter().any(|o| o.path == path));
         // Keep the original components for symlink/.. traversal, trailing
         // directory syntax and replacement of the final entry itself.
         let path = if path.is_absolute() {
@@ -228,13 +306,17 @@ impl Output {
         };
         let dir = path.parent().unwrap_or(&path);
         create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let track = NEW_OUTPUTS.with_borrow(|list| list.iter().any(|o| o.track && o.path == path));
         let initial_entry = destination_entry(&path)?;
         ensure!(
-            !require_new || initial_entry.is_none(),
+            !(require_new || track) || initial_entry.is_none(),
             "default output {} already exists",
             path.display()
         );
-        let temp = StagedFile::new_in(dir)?;
+        let mut temp = StagedFile::new_in(dir)?;
+        if track {
+            temp.digest = Some(Box::default());
+        }
         let stream = if crate::is_gzip(&path) {
             let encoder = GzEncoder::new(temp, Compression::fast());
             Stream::Gzip(Box::new(BufWriter::new(encoder)))

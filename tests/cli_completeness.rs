@@ -2591,3 +2591,260 @@ fn short_hybrid_and_long_only_score_the_final_primary_catalog_without_orfs() {
         assert_eq!(read(dir, "hits.gz"), read(dir, "check-hits"));
     }
 }
+
+#[test]
+fn sample_selects_available_lineages_without_using_marker_scores_for_ranking() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("db")).unwrap();
+    for name in [
+        "eukaryota_odb12.2",
+        "toy_odb12.2",
+        "mapped_odb12.2",
+        "archaea_odb12.2",
+    ] {
+        let p = lineage(dir, true);
+        let cfg = p.join("dataset.cfg");
+        fs::write(
+            &cfg,
+            fs::read_to_string(&cfg)
+                .unwrap()
+                .replace("toy_odb12.2", name),
+        )
+        .unwrap();
+        if name == "eukaryota_odb12.2" {
+            // Exercise the named offline cache, including its keyed checksum.
+            use sha2::{Digest, Sha256};
+            let mut builder = mintx_v3::completeness::Builder::default();
+            for file in [
+                "dataset.cfg",
+                "ancestral",
+                "ancestral_variants",
+                "lengths_cutoff",
+                "scores_cutoff",
+                "hmms/0at99.hmm",
+                "hmms/1at99.hmm",
+                "hmms/2at99.hmm",
+                "hmms/3at99.hmm",
+            ] {
+                builder.add(file, read(&p, file)).unwrap();
+            }
+            // This legal digest also parses as an integer. Keep leading zeros.
+            let mut bytes = vec![b'0'; 64];
+            builder
+                .build(Default::default())
+                .unwrap()
+                .write(&mut bytes)
+                .unwrap();
+            let sha = Sha256::new()
+                .chain_update(name)
+                .chain_update(&bytes)
+                .finalize();
+            bytes.extend_from_slice(&sha);
+            let cache = dir
+                .join("db/completeness")
+                .join(mintx_v3::completeness::FORMAT);
+            fs::create_dir_all(&cache).unwrap();
+            fs::write(cache.join(format!("{name}.idx")), bytes).unwrap();
+            fs::rename(p, dir.join("archived-source")).unwrap();
+        } else {
+            fs::rename(p, dir.join("db").join(name)).unwrap();
+        }
+    }
+    let seq = dna(&[A, B, C, D].concat());
+    let reads = (0..8)
+        .map(|i| format!("@{i}\n{seq}\n+\n{}\n", "I".repeat(seq.len())))
+        .collect::<String>();
+    fs::write(dir.join("reads.fq"), reads).unwrap();
+    fs::write(
+        dir.join("nodes.dmp"),
+        concat!(
+            "1|1|no rank||0|0|1|0|\n2759|1|domain||0|0|1|0|\n",
+            "99|2759|species||0|0|6|0|\n2157|1|domain||0|0|11|0|\n"
+        ),
+    )
+    .unwrap();
+    fs::write(dir.join("names.dmp"), "99|Toy||scientific name|\n").unwrap();
+    fs::write(dir.join("map.tsv"), "99\tmapped_odb12.2\n").unwrap();
+    let library = |id| {
+        fs::write(dir.join("sample.json"),serde_json::json!({"sample":"sample","library":"A","library_type":"bulk-rna","layout":"SE","taxid":id,
+        "runs":[{"id":"R","left":"reads.fq"}]}).to_string()).unwrap()
+    };
+    library(99);
+    let run = |name: &str, extra: &[&str]| {
+        command(dir)
+            .args([
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--taxdump",
+                ".",
+                "--db-dir",
+                "db",
+                "-o",
+                name,
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    // A supplied DB is authoritative, even when an unrelated entry in
+    // the working directory has the selected lineage's name.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let link = dir.join("eukaryota_odb12.2");
+        symlink("missing", &link).unwrap();
+        let output = run("shadowed", &[]);
+        assert!(output.status.success(), "{output:?}");
+        assert!(dir.join("shadowed/markers/markers.tsv").is_file());
+        fs::remove_file(link).unwrap();
+
+        // The unpacked toy lineage and broad index are both usable. A
+        // broken preferred cache entry must not silently fall back to them.
+        let preferred = dir
+            .join("db/completeness")
+            .join(mintx_v3::completeness::FORMAT)
+            .join("toy_odb12.2.idx");
+        symlink("missing", &preferred).unwrap();
+        let output = run("broken", &["--lineage-mode", "specific"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("expected regular index file"));
+        assert!(!dir.join("broken").exists());
+        fs::remove_file(preferred).unwrap();
+
+        symlink("missing", dir.join("db/broken_odb12")).unwrap();
+        fs::write(dir.join("dangling.tsv"), "99\tbroken_odb12\n").unwrap();
+        let output = run("bad-dir", &["--lineage-map", "dangling.tsv"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("invalid lineage directory"));
+        assert!(!dir.join("bad-dir").exists());
+    }
+    for (name, extra, expected) in [
+        ("broad", vec![], "eukaryota_odb12.2"),
+        ("eukaryota_odb12.2", vec![], "eukaryota_odb12.2"),
+        (
+            "specific",
+            vec!["--lineage-mode", "specific"],
+            "toy_odb12.2",
+        ),
+        ("mapped", vec!["--lineage-map", "map.tsv"], "mapped_odb12.2"),
+        ("forced", vec!["--lineage", "toy_odb12.2"], "toy_odb12.2"),
+        ("archaea", vec![], "archaea_odb12.2"),
+    ] {
+        if name == "archaea" {
+            library(2157);
+        }
+        let output = run(name, &extra);
+        assert!(output.status.success(), "{output:?}");
+        let data: serde_json::Value =
+            serde_json::from_str(&read(dir, &format!("{name}/summary.json"))).unwrap();
+        for set in ["full", "representatives"] {
+            let result = &data["markers"][set];
+            assert_eq!(result["lineage"], expected);
+            assert_eq!(
+                result["genetic_code"],
+                if name == "archaea" { 11 } else { 6 }
+            );
+            assert_eq!(result["n"], 4);
+            assert_eq!(result["creation_date"], "2026-01-21");
+            assert_eq!(result["source_sha256"].as_str().unwrap().len(), 64);
+            if expected == "eukaryota_odb12.2" {
+                assert_eq!(result["source_sha256"], "0".repeat(64));
+            }
+            for status in ["C", "S", "D", "F", "M"] {
+                let count = result[status].as_u64().unwrap();
+                assert_eq!(
+                    result[format!("{status}_pct")].as_f64(),
+                    Some(count as f64 * 25.0)
+                );
+            }
+        }
+        let calls = read(dir, &format!("{name}/markers/markers.tsv"));
+        assert_eq!(calls.lines().count(), 5);
+        assert!(
+            calls.starts_with("marker_id\tfull_status") && calls.contains("representatives_status")
+        );
+        if name == "specific" {
+            let digest = data["provenance"]["lineage_inventory_sha256"]
+                .as_str()
+                .unwrap();
+            assert_eq!(digest.len(), 64);
+            let resume = run(name, &["--lineage-mode", "specific", "--resume"]);
+            assert!(resume.status.success(), "{resume:?}");
+            assert!(String::from_utf8_lossy(&resume.stderr).contains("verified markers"));
+            assert_eq!(calls, read(dir, "specific/markers/markers.tsv"));
+            // Adding a recognized HMM must invalidate the completed sample.
+            let hmms = dir.join("db/toy_odb12.2/hmms");
+            fs::copy(hmms.join("0at99.hmm"), hmms.join("new.hmm")).unwrap();
+            let stale = run(name, &["--lineage-mode", "specific", "--resume"]);
+            assert!(!stale.status.success());
+            assert!(String::from_utf8_lossy(&stale.stderr).contains("stale sample"));
+            fs::remove_file(hmms.join("new.hmm")).unwrap();
+        }
+        if name != "archaea" {
+            for file in ["map.tsv", "full.fa", "representatives.fa"] {
+                assert_eq!(
+                    read(dir, &format!("broad/assembly/{file}")),
+                    read(dir, &format!("{name}/assembly/{file}"))
+                );
+            }
+        }
+    }
+    library(99);
+    for (plain, mode) in [("broad", "broad"), ("specific", "specific")] {
+        let name = format!("{plain}-gzip");
+        let mut flags = vec!["--gzip", "--require-markers", "--lineage-mode", mode];
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        flags.extend(["--max-memory", "128MiB", "--scratch-dir", "."]);
+        let output = run(&name, &flags);
+        assert!(output.status.success(), "{output:?}");
+        let report: serde_json::Value =
+            serde_json::from_str(&read(dir, &format!("{name}/summary.json"))).unwrap();
+        assert_eq!(report["provenance"]["require_markers"], true);
+        assert_eq!(report["markers"]["status"], "assessed");
+        for table in ["completeness.tsv", "markers.tsv"] {
+            assert_eq!(
+                read(dir, &format!("{plain}/markers/{table}")),
+                read(dir, &format!("{name}/markers/{table}.gz"))
+            );
+            assert!(!dir.join(format!("{name}/markers/{table}")).exists());
+        }
+        flags.push("--resume");
+        let result = run(&name, &flags);
+        assert!(result.status.success(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("verified markers"));
+        flags.retain(|flag| *flag != "--require-markers");
+        let stale = run(&name, &flags);
+        assert!(!stale.status.success());
+        assert!(String::from_utf8_lossy(&stale.stderr).contains("stale sample"));
+    }
+    library(1234);
+    fs::write(dir.join("exact.tsv"), "1234\tmapped_odb12.2\n").unwrap();
+    let output = run(
+        "unresolved",
+        &[
+            "--lineage-map",
+            "exact.tsv",
+            "--organism",
+            "eukaryote",
+            "--genetic-code",
+            "6",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let data: serde_json::Value =
+        serde_json::from_str(&read(dir, "unresolved/summary.json")).unwrap();
+    assert_eq!(data["provenance"]["taxonomy"]["status"], "unavailable");
+    assert_eq!(data["markers"]["full"]["lineage"], "mapped_odb12.2");
+    assert_eq!(data["markers"]["representatives"]["genetic_code"], 6);
+    library(2157);
+    fs::write(dir.join("bad-map.tsv"), "0\ttoy_odb12.2\n").unwrap();
+    let invalid = run("invalid", &["--lineage-map", "bad-map.tsv"]);
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("positive taxid"));
+    assert!(!dir.join("db/locks").exists());
+    let missing = run("absent", &["--lineage", "missing_odb12"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("explicit lineage unavailable"));
+}

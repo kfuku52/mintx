@@ -1,0 +1,40 @@
+--- src/sample_reads.rs
++++ src/sample_reads.rs
+@@ -133,11 +133,5 @@
+ fn adapter(seq: &[u8]) -> Option<usize> {
+-    // Compare a fixed-width seed before checking the variable 10–13
+-    // base overlap. Most positions fail on the first machine word.
+-    seq.windows(10).enumerate().find_map(|(i, seed)| {
+-        let word = u64::from_le_bytes(seed[..8].try_into().unwrap());
+-        if word != u64::from_le_bytes(*b"AGATCGGA") && word != u64::from_le_bytes(*b"CTGTCTCT") {
+-            return None;
+-        }
++    (0..seq.len().saturating_sub(9)).find(|&i| {
+         let tail = &seq[i..(i + 13).min(seq.len())];
+-        (ADAPTER.starts_with(tail) || NEXTERA.starts_with(tail)).then_some(i)
++        ADAPTER.starts_with(tail) || NEXTERA.starts_with(tail)
+     })
+@@ -159,3 +153,3 @@
+ impl Qc {
+-    fn observe(&mut self, r: &Record) -> Option<usize> {
++    fn observe(&mut self, r: &Record) {
+         let n = r.seq.len();
+@@ -181,4 +175,3 @@
+         }
+-        let clip = adapter(&r.seq);
+-        self.adapter_reads += u64::from(clip.is_some());
++        self.adapter_reads += u64::from(adapter(&r.seq).is_some());
+         self.poly_g_reads += u64::from(poly_g(&r.seq) > 0);
+@@ -188,3 +181,2 @@
+         }
+-        clip
+     }
+@@ -326,6 +318,6 @@
+             }
+-            let clip = report.before.observe(r);
++            report.before.observe(r);
+             if trim != Trim::Off {
+                 let mut end = r.seq.len();
+-                if let Some(i) = clip {
++                if let Some(i) = adapter(&r.seq) {
+                     report.adapter_bases += (end - i) as u64;

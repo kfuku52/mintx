@@ -25,6 +25,8 @@ pub(crate) struct Sample {
     pub errors: usize,
     pub adapter_pairs: usize,
     adapters: Option<Adapters>,
+    /// Clip in fragment orientation immediately after resolving the mates.
+    pub clip_tails: bool,
     #[cfg(feature = "short-study")]
     pub terminal_tag: Option<crate::input::short_study::Tag>,
 }

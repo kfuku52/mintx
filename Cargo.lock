@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "mintx"
-version = "0.7.10"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "bzip2",
@@ -509,7 +509,9 @@ dependencies = [
  "mintx-io",
  "mintx-kmer",
  "mintx-v3",
+ "rustix",
  "rustls",
+ "same-file",
  "serde",
  "serde_json",
  "sha2",
@@ -525,12 +527,14 @@ dependencies = [
  "anyhow",
  "bzip2",
  "flate2",
+ "libc",
  "libloading",
  "mintx-kmer",
  "noodles-bam",
  "noodles-bgzf",
  "noodles-sam",
  "same-file",
+ "sha2",
  "tempfile",
 ]
 

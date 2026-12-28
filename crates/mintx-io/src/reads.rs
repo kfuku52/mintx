@@ -2,12 +2,16 @@
 mod bam;
 mod sra;
 
+pub use sra::vdb::offline_vdb;
+#[cfg(unix)]
+pub use sra::vdb::vdb_library_path;
+
 use std::io::{self, BufReader, BufWriter};
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
 
-use super::{normalized_pair_id, Reader, Record};
+use super::{normalized_pair_id, MateCheck, Reader, Record};
 
 #[derive(Default)]
 pub struct Fragment {
@@ -49,10 +53,18 @@ pub struct Counts {
 pub struct Reads {
     data: Data,
     remaining: Option<ReadLimit>,
+    check_mates: bool,
+    previous_mate: Option<(String, u8)>,
     pub counts: Counts,
 }
 
+type NextFragment = dyn FnMut(&mut Fragment) -> Result<bool>;
+
 enum Data {
+    Stream {
+        next: Box<NextFragment>,
+        started: bool,
+    },
     Fastx(Reader, Option<Reader>, bool),
     Bam(Box<bam::Bam>),
     Sra(Box<sra::Sra>),
@@ -118,6 +130,32 @@ fn fastx(path: &Path) -> Result<Reader> {
 }
 
 impl Reads {
+    /// A single pass over whole fragments. The producer owns its inputs
+    /// and fills both mates before yielding, just like the archive readers.
+    /// Each supplied quality vector must have one score per base.
+    pub fn from_fragments(next: impl FnMut(&mut Fragment) -> Result<bool> + 'static) -> Self {
+        Self {
+            data: Data::Stream {
+                next: Box::new(next),
+                started: false,
+            },
+            remaining: None,
+            check_mates: false,
+            previous_mate: None,
+            counts: Counts::default(),
+        }
+    }
+
+    pub fn is_stream(&self) -> bool {
+        matches!(self.data, Data::Stream { .. })
+    }
+
+    /// Whether the fragment producer has yet to be called. Changing a
+    /// budget cannot rewind a call that failed or yielded an oversized pair.
+    pub fn is_fresh_stream(&self) -> bool {
+        matches!(self.data, Data::Stream { started: false, .. })
+    }
+
     pub fn long(path: &Path) -> Result<Self> {
         Self::open(path, None, false, None, true)
     }
@@ -153,8 +191,16 @@ impl Reads {
         Ok(Self {
             data,
             remaining: None,
+            check_mates: false,
+            previous_mate: None,
             counts: Counts::default(),
         })
+    }
+
+    /// Require explicit FASTQ mate labels, when present, to agree with
+    /// their position in paired inputs. Reject labeled pairs in SE inputs.
+    pub fn check_mate_order(&mut self) {
+        self.check_mates = true;
     }
 
     /// Apply an independent budget to this pass. None reads to EOF.
@@ -189,6 +235,8 @@ impl Reads {
                 right.map(Reader::replay).transpose()?,
                 interleaved,
             ),
+            check_mates: self.check_mates,
+            previous_mate: None,
             counts: Counts::default(),
             remaining: None,
         }))
@@ -248,6 +296,15 @@ impl Reads {
         self.read_into(true, fragment)
     }
 
+    /// Read a biological spot without asking VDB for synthetic qualities.
+    pub fn next_sra_bases_into(&mut self, fragment: &mut Fragment) -> Result<bool> {
+        ensure!(
+            matches!(self.data, Data::Sra(_) | Data::Exhausted),
+            "expected SRA source"
+        );
+        self.read_into(false, fragment)
+    }
+
     fn read_into(&mut self, with_quality: bool, fragment: &mut Fragment) -> Result<bool> {
         // Known paired layouts never need to inspect an out-of-budget mate.
         // Archives can mix singletons and pairs, so look at one fragment when
@@ -266,6 +323,27 @@ impl Reads {
         let pair = self.counts.pairs + 1;
         match &mut self.data {
             Data::Exhausted => return Ok(false),
+            Data::Stream { next, started } => {
+                *started = true;
+                if !next(fragment)? {
+                    self.data = Data::Exhausted;
+                    return Ok(false);
+                }
+                for (i, read) in std::iter::once(&fragment.left)
+                    .chain(&fragment.right)
+                    .enumerate()
+                {
+                    if let Some(qual) = &read.qual {
+                        ensure!(
+                            qual.len() == read.seq.len(),
+                            "streamed mate {} has {} bases and {} quality scores",
+                            i + 1,
+                            read.seq.len(),
+                            qual.len()
+                        );
+                    }
+                }
+            }
             Data::Sra(reader) => {
                 if !reader.next_into(with_quality, fragment)? {
                     // Release VDB blocks before graph construction or consensus
@@ -282,7 +360,14 @@ impl Reads {
             }
             Data::Fastx(reader, mate, interleaved) => {
                 let left = &mut fragment.left;
-                let present = reader.next_record_into(left).with_context(|| {
+                let check = self.check_mates.then(|| {
+                    if mate.is_some() || *interleaved {
+                        MateCheck::Paired(1)
+                    } else {
+                        MateCheck::Single(&mut self.previous_mate)
+                    }
+                });
+                let present = reader.next_record_into(left, check).with_context(|| {
                     if mate.is_some() || *interleaved {
                         format!("reading first mate of pair {pair}")
                     } else {
@@ -292,7 +377,9 @@ impl Reads {
                 let second_mate = || format!("reading second mate of pair {pair}");
                 if let Some(second) = mate {
                     let right = fragment.right.get_or_insert_with(Record::default);
-                    let has_mate = second.next_record_into(right).with_context(second_mate)?;
+                    let has_mate = second
+                        .next_record_into(right, self.check_mates.then_some(MateCheck::Paired(2)))
+                        .with_context(second_mate)?;
                     ensure!(
                         present == has_mate,
                         "mate files have different record counts at pair {pair}"
@@ -300,7 +387,12 @@ impl Reads {
                 } else if *interleaved && present {
                     let right = fragment.right.get_or_insert_with(Record::default);
                     ensure!(
-                        reader.next_record_into(right).with_context(second_mate)?,
+                        reader
+                            .next_record_into(
+                                right,
+                                self.check_mates.then_some(MateCheck::Paired(2))
+                            )
+                            .with_context(second_mate)?,
                         "missing interleaved mate at pair {pair}"
                     );
                 } else {

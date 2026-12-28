@@ -93,10 +93,14 @@ impl Reader {
 
     pub fn next_record(&mut self) -> Result<Option<Record>> {
         let mut record = Record::default();
-        Ok(self.next_record_into(&mut record)?.then_some(record))
+        Ok(self.next_record_into(&mut record, None)?.then_some(record))
     }
 
-    fn next_record_into(&mut self, record: &mut Record) -> Result<bool> {
+    fn next_record_into(
+        &mut self,
+        record: &mut Record,
+        mate: Option<MateCheck<'_>>,
+    ) -> Result<bool> {
         if !std::mem::take(&mut self.pending_header) {
             // Match read_line's retry behavior when a signal interrupts I/O.
             let buf = loop {
@@ -108,7 +112,10 @@ impl Reader {
             if buf.is_empty() {
                 return Ok(false);
             }
-            if let Some(used) = fastq_record(buf, record) {
+            if let Some((used, header)) = fastq_record(buf, record) {
+                if let Some(expected) = mate {
+                    check_mate(header, expected)?;
+                }
                 if let Some(prefix) = &mut self.prefix {
                     prefix.write_all(&buf[..used])?;
                 }
@@ -128,6 +135,9 @@ impl Reader {
         *record = if let Some(text) = self.line.strip_prefix('>') {
             self.read_fasta(first_token(text).to_owned())?
         } else if let Some(text) = self.line.strip_prefix('@') {
+            if let Some(expected) = mate {
+                check_mate(text, expected)?;
+            }
             self.read_fastq(first_token(text).to_owned())?
         } else {
             bail!(
@@ -246,10 +256,59 @@ pub fn normalized_pair_id(id: &str) -> &str {
         .unwrap_or(id)
 }
 
+enum MateCheck<'a> {
+    Paired(u8),
+    Single(&'a mut Option<(String, u8)>),
+}
+
+// Check both conventions before discarding the FASTQ description. A lone
+// label is also common on SE reads. Only adjacent complementary labels
+// with the same normalized ID establish an interleaved pair.
+fn check_mate(header: &str, check: MateCheck<'_>) -> Result<()> {
+    let mut fields = header.split_whitespace();
+    let id = fields.next().unwrap_or_default();
+    let slash = match id.as_bytes() {
+        [.., b'/', n @ b'1'..=b'2'] => Some(n - b'0'),
+        _ => None,
+    };
+    let casava = fields.next().and_then(|s| match s.as_bytes() {
+        [n @ b'1'..=b'2', b':', b'Y' | b'N', b':', ..] => Some(n - b'0'),
+        _ => None,
+    });
+    if matches!((slash, casava), (Some(a), Some(b)) if a != b) {
+        bail!("conflicting mate labels for {id}");
+    }
+    let label = slash.or(casava);
+    match check {
+        MateCheck::Paired(expected) => {
+            if label.is_some_and(|n| n != expected) {
+                bail!("reversed or duplicate mate label for {id}, expected R{expected}");
+            }
+        }
+        MateCheck::Single(previous) => {
+            let Some(label) = label else {
+                *previous = None;
+                return Ok(());
+            };
+            let id = normalized_pair_id(id);
+            if let Some((last, mate)) = previous {
+                if *mate != label && last == id {
+                    bail!("paired FASTQ records for {id} in SE library");
+                }
+                id.clone_into(last);
+                *mate = label;
+            } else {
+                *previous = Some((id.to_owned(), label));
+            }
+        }
+    }
+    Ok(())
+}
+
 // Parse a complete four-line record directly from the reader buffer.
 // Leave wrapped, split, unterminated and malformed records untouched for
 // the general parser, including its UTF-8 and line-number diagnostics.
-fn fastq_record(buf: &[u8], record: &mut Record) -> Option<usize> {
+fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a str)> {
     if buf.first() != Some(&b'@') {
         return None;
     }
@@ -277,7 +336,7 @@ fn fastq_record(buf: &[u8], record: &mut Record) -> Option<usize> {
     let qual = record.qual.get_or_insert_with(Vec::new);
     qual.clear();
     qual.extend_from_slice(quality);
-    Some(used)
+    Some((used, id))
 }
 
 fn first_token(header: &str) -> &str {
@@ -396,7 +455,8 @@ mod tests {
         let input =
             "@α comment\r\n aCguN \r\n+ desc\r\n I!@ \r\n@two\nacg\nt\n+\n!!\n!!\n>last\ngg";
         let mut fast = Record::default();
-        let used = fastq_record(input.as_bytes(), &mut fast).unwrap();
+        let (used, header) = fastq_record(input.as_bytes(), &mut fast).unwrap();
+        assert_eq!(header, "α comment");
         assert_eq!(fast.id, "α");
         assert_eq!(fast.seq, b"ACGTN");
         assert_eq!(fast.qual.as_deref(), Some(b" I!@ ".as_slice()));

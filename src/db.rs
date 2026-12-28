@@ -33,7 +33,7 @@ pub struct Resource {
 }
 
 // Only an absent entry is a miss. A dangling symlink still occupies the path.
-fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match path.symlink_metadata() {
         Ok(meta) => Ok(Some(meta)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -41,7 +41,7 @@ fn entry_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     }
 }
 
-fn index_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn index_metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     let Some(meta) = entry_metadata(path)? else {
         return Ok(None);
     };
@@ -118,7 +118,10 @@ pub fn ensure(
         let bytes = meta.len();
         // A budget failure should never trigger a download.
         check_index_size(memory, bytes)?;
-        match read_cache(&path, &key, bytes) {
+        match File::open(&path)
+            .map_err(anyhow::Error::from)
+            .and_then(|file| read_cache(file, &key, bytes))
+        {
             Ok(resource) => {
                 check_memory(memory, "loading completeness index")?;
                 Ok(Some(resource))
@@ -147,7 +150,7 @@ pub fn ensure(
     fs::create_dir_all(&cache)?;
     let (index, source) = if let Some(source) = local_hash {
         let index = if local.is_dir() {
-            directory(local, memory)?
+            directory(local, memory, &source)?
         } else {
             archive(local, memory)?
         };
@@ -242,8 +245,30 @@ impl<T: Read> Read for Hashed<T> {
     }
 }
 
-fn read_cache(path: &Path, key: &str, bytes: u64) -> Result<Resource> {
-    let mut file = File::open(path)?;
+/// Check the exact bytes used for assessment against the sample plan,
+/// including the trailer. The internal checksum alone also accepts another
+/// valid index published under the same name.
+pub(crate) fn read_planned_cache(
+    path: &Path,
+    key: &str,
+    expected: &str,
+    memory: MemoryLimit,
+) -> Result<Resource> {
+    index_metadata(path)?.context("missing planned index")?;
+    let file = File::open(path)?;
+    let bytes = file.metadata()?.len();
+    check_index_size(memory, bytes)?;
+    let mut reader = Hashed::new(file, "");
+    let resource = read_cache(&mut reader, key, bytes)?;
+    check_memory(memory, "loading completeness index")?;
+    ensure!(
+        format!("{:x}", reader.sha.finalize()) == expected,
+        "lineage index changed"
+    );
+    Ok(resource)
+}
+
+fn read_cache(mut file: impl Read, key: &str, bytes: u64) -> Result<Resource> {
     let split = bytes
         .checked_sub(32)
         .context("truncated completeness index")?;
@@ -328,10 +353,10 @@ fn download(name: &str, dir: &Path, memory: MemoryLimit) -> Result<(Index, Strin
     Ok((index, source))
 }
 
-fn files(dir: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn lineage_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for table in TABLES {
-        if dir.join(table).try_exists()? {
+        if entry_metadata(&dir.join(table))?.is_some() {
             files.push(table.into());
         }
     }
@@ -350,19 +375,23 @@ fn files(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn fingerprint(path: &Path) -> Result<String> {
+fn hash_entry(sha: &mut Sha256, file: &Path, len: u64) {
+    sha.update(file.as_os_str().as_encoded_bytes());
+    sha.update([0]);
+    sha.update(len.to_le_bytes());
+}
+
+pub(crate) fn fingerprint(path: &Path) -> Result<String> {
     let meta = path
         .metadata()
         .with_context(|| format!("failed to resolve local lineage {}", path.display()))?;
     let mut sha = Sha256::new();
     if meta.is_dir() {
-        for file in files(path)? {
+        for file in lineage_files(path)? {
             let full = path.join(&file);
             let meta = fs::symlink_metadata(&full)?;
             ensure!(meta.is_file(), "expected regular file {}", full.display());
-            sha.update(file.as_os_str().as_encoded_bytes());
-            sha.update([0]);
-            sha.update(meta.len().to_le_bytes());
+            hash_entry(&mut sha, &file, meta.len());
             io::copy(&mut File::open(full)?, &mut sha)?;
         }
     } else {
@@ -376,15 +405,27 @@ fn fingerprint(path: &Path) -> Result<String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
-fn directory(dir: &Path, memory: MemoryLimit) -> Result<Index> {
+pub(crate) fn directory(dir: &Path, memory: MemoryLimit, expected: &str) -> Result<Index> {
     let mut builder = Builder::default();
-    for file in files(dir)? {
-        builder.add(
-            file.to_str().context("non-UTF8 lineage path")?,
-            fs::read_to_string(dir.join(&file))?,
-        )?;
+    // Match fingerprint's framing, hashing exactly what the builder sees.
+    let mut sha = Sha256::new();
+    for file in lineage_files(dir)? {
+        let path = dir.join(&file);
+        ensure!(
+            path.symlink_metadata()?.is_file(),
+            "expected regular file {}",
+            path.display()
+        );
+        let contents = fs::read_to_string(path)?;
+        hash_entry(&mut sha, &file, contents.len() as u64);
+        sha.update(contents.as_bytes());
+        builder.add(file.to_str().context("non-UTF8 lineage path")?, contents)?;
         check_memory(memory, "reading lineage")?;
     }
+    ensure!(
+        format!("{:x}", sha.finalize()) == expected,
+        "lineage changed while indexing"
+    );
     builder.build(memory)
 }
 

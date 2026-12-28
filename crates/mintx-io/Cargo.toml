@@ -13,7 +13,11 @@ mintx-kmer = { path = "../mintx-kmer" }
 noodles-bam = "0.101"
 noodles-bgzf = "0.55"
 noodles-sam = "0.96"
+sha2 = "0.10"
 tempfile = { version = "3.20", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 same-file = "1"

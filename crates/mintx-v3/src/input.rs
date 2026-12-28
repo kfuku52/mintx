@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::mpsc::sync_channel;
 
 use crate::Library;
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use mintx_io::{
     reads::{Counts, Fragment, ReadLimit, Reads},
     Record,
@@ -54,6 +54,16 @@ pub(crate) struct InputStats {
 pub(crate) struct Pass {
     pub limit: Option<ReadLimit>,
     pub replay: Option<Reads>,
+}
+
+// Only the sample APIs require a producer. Standalone quantification may
+// instead replay a recorded FASTX input with its own independent budget.
+pub(crate) fn validate_sample_stream(reads: &Reads) -> Result<()> {
+    ensure!(
+        reads.is_fresh_stream() && reads.counts.pairs == 0 && reads.counts.singles == 0,
+        "sample requires a fresh preprocessed stream from Reads::from_fragments"
+    );
+    Ok(())
 }
 
 pub(crate) struct Input {
@@ -157,10 +167,43 @@ pub(crate) struct Read<'a> {
 impl<'a> Read<'a> {
     fn slice(record: &'a Record, range: std::ops::Range<usize>) -> Self {
         Self {
-            seq: &record.seq[range.clone()],
-            qual: record.qual.as_ref().map(|q| &q[range]),
+            seq: &record.seq,
+            qual: record.qual.as_deref(),
+        }
+        .clip(range)
+    }
+
+    fn clip(self, range: std::ops::Range<usize>) -> Self {
+        Self {
+            seq: &self.seq[range.clone()],
+            qual: self.qual.map(|q| &q[range]),
         }
     }
+
+    fn terminal(mut self, pairs: &overlap::Sample) -> Self {
+        #[cfg(feature = "short-study")]
+        if let Some(tag) = &pairs.terminal_tag {
+            self = self.clip(tag.clip_range(self.seq));
+        }
+        if pairs.clip_tails {
+            self = self.clip(tail_range(self.seq));
+        }
+        self
+    }
+}
+
+fn pair_policy(sample: &[Fragment], clip_tails: bool, _detect_tags: bool) -> overlap::Sample {
+    let mut pairs = overlap::Sample::measure(
+        sample
+            .iter()
+            .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
+    );
+    pairs.clip_tails = clip_tails;
+    #[cfg(feature = "short-study")]
+    if _detect_tags {
+        pairs.terminal_tag = short_study::Tag::detect(sample);
+    }
+    pairs
 }
 
 impl Input {
@@ -179,8 +222,11 @@ impl Input {
                 library.interleaved,
                 library.scratch,
             )?,
+        };
+        // A supplied producer may already carry a read or base budget.
+        if pass.limit.is_some() {
+            reads = reads.with_limit(pass.limit);
         }
-        .with_limit(pass.limit);
         if record {
             reads.record_fastx(library.scratch)?;
         }
@@ -270,21 +316,23 @@ impl Input {
     }
 
     /// Reuse assembly's mate checks, adapter clipping and overlap consensus.
-    /// The second read, when present, is in fragment orientation.
+    /// The second read, when present, is in fragment orientation. Keep
+    /// original pairing separate from whether consensus left a second read.
     pub fn map_fragments<Worker: Default, Item: Send>(
         mut self,
-        threads: usize,
-        memory: MemoryLimit,
+        (threads, memory): (usize, MemoryLimit),
         keep_quality: bool,
+        sample_organism: Option<crate::Organism>,
         checkpoint: impl Fn() -> Result<()> + Sync,
-        map: impl Fn(&mut Worker, Read<'_>, Option<Read<'_>>) -> Item + Sync,
+        map: impl Fn(&mut Worker, Read<'_>, Option<Read<'_>>, bool) -> Item + Sync,
         mut visit: impl FnMut(Item) + Send,
     ) -> Result<u64> {
-        let (sample, _) = self.sample(Correction::Off)?;
-        let pairs = overlap::Sample::measure(
-            sample
-                .iter()
-                .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
+        // Match the adaptive assembly prefix when replaying a sample stream.
+        let (sample, _) = self.sample(sample_organism.is_some())?;
+        let pairs = pair_policy(
+            &sample,
+            sample_organism.is_some(),
+            sample_organism == Some(crate::Organism::Eukaryote),
         );
         let (threads, size) = memory.plan(threads)?;
         // Keep qualities even when the sample rules out overlap consensus.
@@ -296,8 +344,8 @@ impl Input {
             |batch, state: &mut (Worker, Overlap)| {
                 let (worker, overlap) = state;
                 let mut items = Vec::with_capacity(batch.len());
-                merge_fragments(batch, overlap, &pairs, |left, right| {
-                    items.push(map(worker, left, right));
+                merge_fragments(batch, overlap, &pairs, |left, right, paired| {
+                    items.push(map(worker, left, right, paired));
                 });
                 items
             },
@@ -316,13 +364,13 @@ impl Input {
 
     /// Grow the prefix when repeated contexts are scarce or the disagreement
     /// rate is borderline. Bound both bases and record count.
-    fn sample(&mut self, correction: Correction) -> Result<(Vec<Fragment>, Sample)> {
+    fn sample(&mut self, adaptive: bool) -> Result<(Vec<Fragment>, Sample)> {
         const MAX_BASES: usize = 4_000_000;
         const MAX_READS: usize = 65_536;
         let paired = self.reads.counts.pairs != 0;
         let mut limit = if !paired {
             inline::SAMPLE
-        } else if correction == Correction::Auto {
+        } else if adaptive {
             8192
         } else {
             overlap::SAMPLE_PAIRS
@@ -347,7 +395,7 @@ impl Input {
             for fragment in &mut fragments[first_new..] {
                 self.prepare(fragment);
             }
-            if correction != Correction::Auto || fragments.len() == estimate.fragments {
+            if !adaptive || fragments.len() == estimate.fragments {
                 break;
             }
             estimate = Sample::measure(&fragments);
@@ -403,7 +451,7 @@ fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
 // Terminal poly(A) and reverse-strand poly(T) runs connect otherwise unrelated
 // molecules. Keep a short anchor at the start of a tail. Leave internal runs
 // untouched, including those spanning the interior of a long fragment.
-fn trim_tail(seq: &[u8]) -> &[u8] {
+fn tail_range(seq: &[u8]) -> std::ops::Range<usize> {
     const RUN: usize = 13;
     const FLANK: usize = 16;
     let head = seq.len().min(RUN + FLANK);
@@ -416,7 +464,7 @@ fn trim_tail(seq: &[u8]) -> &[u8] {
         .windows(RUN)
         .rposition(|w| w == [b'T'; RUN])
         .map_or(0, |p| p + RUN - 3);
-    &seq[start..end]
+    start..end
 }
 
 pub(crate) fn load(
@@ -426,34 +474,27 @@ pub(crate) fn load(
     memory: MemoryLimit,
     limit: Option<ReadLimit>,
 ) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
+    load_from(config, library, threads, memory, limit, None)
+}
+
+pub(crate) fn load_from(
+    config: &crate::Config,
+    library: Library<'_>,
+    threads: usize,
+    memory: MemoryLimit,
+    limit: Option<ReadLimit>,
+    replay: Option<Reads>,
+) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
     let record = (config.quant_out.is_some() || config.representative_quant.is_some())
         && std::iter::once(library.left)
             .chain(library.right)
             .any(|p| p == Path::new("-") || !p.is_file());
-    let mut input = Input::open(
-        library,
-        config.trim_quality,
-        Pass {
-            limit,
-            replay: None,
-        },
-        record,
-    )?;
+    let stream = replay.is_some();
+    let mut input = Input::open(library, config.trim_quality, Pass { limit, replay }, record)?;
     let replay;
-    let (sample, estimate) = input.sample(config.correction)?;
-    let pairs = overlap::Sample::measure(
-        sample
-            .iter()
-            .filter_map(|f| Some((&f.left, f.right.as_ref()?))),
-    );
-    #[cfg(feature = "short-study")]
-    let pairs = {
-        let mut pairs = pairs;
-        if config.organism == crate::Organism::Eukaryote && !config.keep_short_fragments {
-            pairs.terminal_tag = short_study::Tag::detect(&sample);
-        }
-        pairs
-    };
+    // A mixed stream may need a longer prefix to see the same pairs as
+    // quantification, even when substitution correction is forced on or off.
+    let (sample, estimate) = input.sample(stream || config.correction == Correction::Auto)?;
     let mut stats = InputStats {
         correction: match config.correction {
             Correction::Auto => estimate.noisy(),
@@ -463,6 +504,13 @@ pub(crate) fn load(
         sample: estimate,
         ..InputStats::default()
     };
+    // Sample replay must use the same boundaries even if assembly later
+    // corrects substitutions. Standalone correction still trims afterwards.
+    let pairs = pair_policy(
+        &sample,
+        stream || !stats.correction,
+        config.organism == crate::Organism::Eukaryote && !config.keep_short_fragments,
+    );
     let k = if config.k == 0 {
         automatic_k(&sample, stats.correction)
     } else {
@@ -553,7 +601,7 @@ pub(crate) fn load(
             pipeline(
                 Source::Stored,
                 || stored.next(),
-                |batch, worker| batch.prepare(worker, &lookup, k, pool.take()),
+                |batch, worker| batch.prepare(worker, &lookup, k, pool.take(), !pairs.clip_tails),
                 |(prepared, counts)| {
                     stats.add(counts);
                     spectrum.check()?;
@@ -574,7 +622,7 @@ pub(crate) fn load(
                 |records, overlap| {
                     let mut prepared = pool.take();
                     let counts = merge(records, overlap, &pairs, |seq, last| {
-                        prepared.push(trim_tail(seq), k, last)
+                        prepared.push(seq, k, last)
                     });
                     (prepared, counts)
                 },
@@ -629,6 +677,7 @@ impl Stored {
         lookup: &Lookup<'_>,
         k: usize,
         mut prepared: Prepared,
+        trim_after_correction: bool,
     ) -> (Prepared, InputStats) {
         let mut counts = InputStats::default();
         worker.prefetch(&self, lookup.spectrum);
@@ -636,7 +685,12 @@ impl Stored {
             let n = worker.apply(seq, lookup);
             counts.corrected_bases += n as u64;
             counts.corrected_reads += u64::from(n > 0);
-            prepared.push(trim_tail(seq), k, last);
+            let seq = if trim_after_correction {
+                &seq[tail_range(seq)]
+            } else {
+                seq
+            };
+            prepared.push(seq, k, last);
         });
         (prepared, counts)
     }
@@ -757,14 +811,7 @@ fn merge(
     pairs: &overlap::Sample,
     mut observe: impl FnMut(&[u8], bool),
 ) -> InputStats {
-    #[cfg(feature = "short-study")]
-    let mut observe = |seq: &[u8], last| {
-        observe(
-            pairs.terminal_tag.as_ref().map_or(seq, |tag| tag.clip(seq)),
-            last,
-        )
-    };
-    merge_fragments(records, overlap, pairs, |left, right| {
+    merge_fragments(records, overlap, pairs, |left, right, _| {
         observe(left.seq, right.is_none());
         if let Some(right) = right {
             observe(right.seq, true);
@@ -776,11 +823,19 @@ fn merge_fragments(
     records: Batch,
     overlap: &mut Overlap,
     pairs: &overlap::Sample,
-    mut observe: impl FnMut(Read<'_>, Option<Read<'_>>),
+    mut observe: impl FnMut(Read<'_>, Option<Read<'_>>, bool),
 ) -> InputStats {
     let mut stats = InputStats::default();
     let mode = pairs.mode();
+    let mut observe = |left: Read<'_>, right: Option<Read<'_>>, paired| {
+        observe(
+            left.terminal(pairs),
+            right.map(|r| r.terminal(pairs)),
+            paired,
+        )
+    };
     records.visit(|left, right| {
+        let paired = right.is_some();
         stats.records += 1;
         stats.bases += left.seq.len() as u64;
         if let Some(b) = right {
@@ -806,6 +861,7 @@ fn merge_fragments(
                     observe(
                         Read::slice(left, 0..end),
                         Some(Read::slice(b, start..b.seq.len())),
+                        paired,
                     );
                 }
                 return;
@@ -813,11 +869,12 @@ fn merge_fragments(
                 observe(
                     Read::slice(left, 0..left.seq.len()),
                     Some(Read::slice(b, 0..b.seq.len())),
+                    paired,
                 );
                 return;
             }
         }
-        observe(Read::slice(left, 0..left.seq.len()), None);
+        observe(Read::slice(left, 0..left.seq.len()), None, paired);
     });
     stats
 }
@@ -972,7 +1029,7 @@ mod tests {
                 false,
             )
             .unwrap();
-            let (prefix, estimate) = input.sample(Correction::Auto).unwrap();
+            let (prefix, estimate) = input.sample(true).unwrap();
             assert_eq!(prefix.len(), n);
             assert_eq!(estimate.fragments, n);
             assert!(!estimate.settled());
@@ -1187,7 +1244,30 @@ mod tests {
     }
 
     #[test]
+    fn terminal_clipping_slices_reversed_mate_qualities_and_preserves_standalone_mapping() {
+        let mut mate = Record {
+            seq: b"TTTTTTTTTTTTTACGTCAAAAAAAAAAAAA".to_vec(),
+            ..Record::default()
+        };
+        mate.qual = Some((0..mate.seq.len() as u8).map(|i| 33 + i).collect());
+        mate.reverse_complement_in_place();
+        let read = Read::slice(&mate, 0..mate.seq.len());
+        let standalone = read.terminal(&pair_policy(&[], false, false));
+        assert_eq!(standalone.seq, mate.seq);
+        assert_eq!(standalone.qual, mate.qual.as_deref());
+        let clipped = read.terminal(&pair_policy(&[], true, false));
+        assert_eq!(clipped.seq, b"TTTGACGTAAA");
+        assert_eq!(
+            clipped.qual.unwrap(),
+            &[53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43]
+        );
+    }
+
+    #[test]
     fn poly_a_clipping_respects_the_fragment_orientation_and_interior() {
+        fn trim_tail(seq: &[u8]) -> &[u8] {
+            &seq[tail_range(seq)]
+        }
         assert_eq!(trim_tail(b"TTTTTTTTTTTTTAGCCGT"), b"TTTAGCCGT");
         assert_eq!(trim_tail(b"AGCCGTAAAAAAAAAAAAAC"), b"AGCCGTAAA");
         let inside = b"CTGACCAACAAAAAAAAAAAAACCTTGTTAACTCCTTTTGATAA";

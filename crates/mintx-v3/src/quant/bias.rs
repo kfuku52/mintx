@@ -58,7 +58,9 @@ pub(super) struct Training<'a> {
     sample: Vec<Hit>,
     seen: u64,
     excluded: Vec<bool>,
-    strands: Vec<[u64; 2]>,
+    pub(super) strands: Vec<[u64; 2]>,
+    pub(super) strengths: [f64; 3],
+    pub(super) neutral_reason: Option<&'static str>,
     rng: Random,
 }
 
@@ -71,6 +73,8 @@ impl<'a> Training<'a> {
             seen: 0,
             excluded: vec![false; if enabled { n } else { 0 }],
             strands: vec![[0; 2]; if features.seq_bias { n } else { 0 }],
+            strengths: [0.; 3],
+            neutral_reason: None,
             rng: Random(42),
         }
     }
@@ -102,7 +106,7 @@ impl<'a> Training<'a> {
     }
 
     pub(super) fn fit(
-        mut self,
+        &mut self,
         targets: &[Vec<u8>],
         assigned: u64,
         hist: &[u64],
@@ -130,7 +134,7 @@ impl<'a> Training<'a> {
                 }
             }
         }
-        drop(self.sample);
+        drop(std::mem::take(&mut self.sample));
         memory.check("bias training")?;
         let (support, reason) = validate(&mut cases, requested, &mut self.excluded);
         let active = support.map(|s| s > 0.);
@@ -150,6 +154,7 @@ impl<'a> Training<'a> {
             state(GC)
         );
         if active != requested {
+            self.neutral_reason = Some(reason);
             let missing = [
                 "--seq-bias (first end)",
                 "--seq-bias (second end)",
@@ -169,6 +174,7 @@ impl<'a> Training<'a> {
         }
         let represented = training_strength(self.seen, assigned, cases.len(), sampled);
         let strengths = support.map(|s| s * represented);
+        self.strengths = strengths;
         eprintln!(
             "mintx quant: applied bias strengths: sequence end 1={:.6}, sequence end 2={:.6}, GC={:.6}",
             strengths[0], strengths[1], strengths[GC]

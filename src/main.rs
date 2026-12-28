@@ -3,6 +3,7 @@ mod assembler;
 mod completeness;
 mod db;
 mod http;
+mod sample;
 mod simulate;
 mod swissprot;
 
@@ -98,6 +99,8 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Run a resumable offline bulk RNA sample from a local JSON manifest.
+    Sample(Box<sample::Args>),
     /// Estimate conserved marker completeness in transcripts and an optional subset.
     Completeness(completeness::Args),
     /// Assemble short reads, long RNA inserts or matched libraries.
@@ -462,6 +465,7 @@ fn validate_run_outputs(
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Sample(args) => sample::run(*args),
         Command::Completeness(args) => completeness::run(args),
         Command::Assemble(args) => assembler::run(*args),
         Command::Quant { threads: 0, .. } | Command::LongQuant { threads: 0, .. } => {
