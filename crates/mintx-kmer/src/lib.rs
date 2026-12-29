@@ -46,7 +46,7 @@ pub fn encode_base(base: u8) -> Option<u8> {
     (code != u8::MAX).then_some(code)
 }
 
-pub fn decode_base(base: u8) -> u8 {
+pub const fn decode_base(base: u8) -> u8 {
     b"ACGT"[(base & 3) as usize]
 }
 

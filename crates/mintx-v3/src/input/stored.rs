@@ -105,6 +105,23 @@ const PACKED: u16 = 1;
 const LAST: u16 = 2;
 const LONG: usize = (u16::MAX >> 2) as usize;
 
+// Invert pack one byte at a time, with the earliest base in the low bits.
+static DECODED: [[u8; 4]; 256] = {
+    let mut words = [[0; 4]; 256];
+    let mut i = 0;
+    while i < words.len() {
+        let x = i as u8;
+        words[i] = [
+            decode_base(x),
+            decode_base(x >> 2),
+            decode_base(x >> 4),
+            decode_base(x >> 6),
+        ];
+        i += 1;
+    }
+    words
+};
+
 #[derive(Default)]
 pub(crate) struct Stored {
     bases: Vec<u8>,
@@ -157,14 +174,7 @@ impl Stored {
             seq.clear();
             if packed {
                 seq.reserve(bytes * 4);
-                for &x in head {
-                    seq.extend_from_slice(&[
-                        decode_base(x),
-                        decode_base(x >> 2),
-                        decode_base(x >> 4),
-                        decode_base(x >> 6),
-                    ]);
-                }
+                seq.extend(head.iter().flat_map(|&x| DECODED[x as usize]));
                 seq.truncate(len);
             } else {
                 seq.extend_from_slice(head);
@@ -220,6 +230,44 @@ mod tests {
             assert_eq!(seq, expected.next().unwrap());
         });
         assert!(expected.next().is_none());
+    }
+
+    #[test]
+    fn replay_truncates_every_packed_byte_to_the_recorded_length() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        for spill in [false, true] {
+            let mut replay = Replay::new(spill, Some(dir.path()))?;
+            for n in 1..=4 {
+                let mut batch = Stored::default();
+                for x in 0..=u8::MAX {
+                    // Nonzero padding must not reach this read or the next.
+                    batch.bases.push(x);
+                    let flag = if x & 1 == 0 { 0 } else { LAST };
+                    batch.reads.push((n << 2) | PACKED | flag);
+                }
+                replay.push(batch)?;
+            }
+            assert_eq!(replay.rewind()?, if spill { 4 * 256 * 3 } else { 0 });
+            for n in 1..=4 {
+                let batch = replay.next()?.unwrap();
+                for _ in 0..2 {
+                    let mut bytes = 0..=u8::MAX;
+                    batch.visit(|seq, last| {
+                        let x = bytes.next().unwrap();
+                        assert_eq!(last, x & 1 != 0);
+                        assert_eq!(seq.len(), n);
+                        assert!(seq
+                            .iter()
+                            .copied()
+                            .eq((0..n).map(|i| decode_base(x >> (2 * i)))));
+                        seq.fill(b'N');
+                    });
+                    assert!(bytes.next().is_none());
+                }
+            }
+            assert!(replay.next()?.is_none());
+        }
+        Ok(())
     }
 
     #[test]
