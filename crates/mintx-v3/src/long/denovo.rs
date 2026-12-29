@@ -841,7 +841,7 @@ mod tests {
         let rc = reverse_complement_sequence(&seq);
         let mirrored = [seq.as_slice(), b"N", &rc].concat();
         let mut mixed = Vec::new();
-        for (byte, part) in (0..=u8::MAX).zip(seq.chunks_exact(32)) {
+        for (byte, part) in (0..=u8::MAX).zip(seq.as_chunks::<32>().0) {
             mixed.push(byte);
             mixed.extend(part.iter().map(|&b| match b {
                 b'T' => b'u',

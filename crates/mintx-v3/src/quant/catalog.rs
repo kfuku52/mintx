@@ -48,7 +48,7 @@ impl Slot {
 
 // Three sites fit in a 32-byte directory entry without Site's padding.
 // Read fields by value since the coordinates may be unaligned.
-#[repr(packed)]
+#[repr(Rust, packed)]
 #[derive(Clone, Copy)]
 struct PackedSite(u32, u32, bool);
 
