@@ -98,18 +98,31 @@ struct Alignment {
 // One bit per base within each nibble. AND + popcount counts exact matches
 // between two windows, excluding ambiguous bases and padding on either side.
 fn windows(seq: &[u8], words: &mut Vec<u64>) {
+    // Index by the full byte so packing needs no per-base range check.
+    const NIBBLE: [u8; 256] = {
+        let mut table = [0; 256];
+        table[b'A' as usize] = 1;
+        table[b'C' as usize] = 2;
+        table[b'G' as usize] = 4;
+        table[b'T' as usize] = 8;
+        table
+    };
+    let nibble = |base: u8| NIBBLE[base as usize];
     words.resize(seq.len(), 0);
+    let (prefix, pairs) = seq.as_rchunks::<2>();
+    let (first, output) = words.as_rchunks_mut::<2>();
     let mut word = 0;
-    for (&base, dest) in seq.iter().zip(words.iter_mut()).rev() {
-        let nibble = match base {
-            b'A' => 1,
-            b'C' => 2,
-            b'G' => 4,
-            b'T' => 8,
-            _ => 0,
-        };
-        word = (word << 4) | nibble;
-        *dest = word;
+    // Build both windows from the same suffix so only one shift carries
+    // over to the next pair. The later base is the high nibble of the pair.
+    for (&[a, b], [left, right]) in pairs.iter().zip(output).rev() {
+        let high = nibble(b);
+        let pair = (high << 4) | nibble(a);
+        *right = (word << 4) | u64::from(high);
+        word = (word << 8) | u64::from(pair);
+        *left = word;
+    }
+    if let [base] = prefix {
+        first[0] = (word << 4) | u64::from(nibble(*base));
     }
 }
 
@@ -436,6 +449,32 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn paired_windows_match_scalar_packing_for_every_byte() {
+        let mut seq = INSERT.to_vec();
+        seq.extend(0..=u8::MAX);
+        seq.push(b'T');
+        let mut words = Vec::new();
+        // Shift every byte through both positions of a pair, then reuse
+        // the buffer for shorter inputs around a word boundary.
+        for len in [seq.len(), seq.len() - 1, 17, 16, 15, 2, 1, 0] {
+            windows(&seq[..len], &mut words);
+            assert_eq!(words.len(), len);
+            let mut word = 0_u64;
+            for i in (0..len).rev() {
+                let nibble = match seq[i] {
+                    b'A' => 1,
+                    b'C' => 2,
+                    b'G' => 4,
+                    b'T' => 8,
+                    _ => 0,
+                };
+                word = (word << 4) | nibble;
+                assert_eq!(words[i], word, "length {len}, offset {i}");
             }
         }
     }
