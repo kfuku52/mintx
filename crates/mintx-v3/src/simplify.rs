@@ -129,6 +129,10 @@ impl Graph {
     }
 }
 
+// Each worker and the serial pass reuse a pair across forks. Only comparisons
+// below the arm limit (3 * k + 2 * STEP) need space, plus the final edge.
+type PathBuffers = [Vec<u8>; 2];
+
 /// The graph only loses edges. An edit to a linear arm must first
 /// touch its start or end. Remember the vertices read outside those arms
 /// as well, so later passes can skip forks whose decision cannot change.
@@ -157,11 +161,13 @@ impl Fork {
         arm: Arm,
         span: usize,
         min_count: u32,
-    ) -> (Vec<u8>, Handle) {
+        seq: &mut Vec<u8>,
+    ) -> Handle {
         let mut edge = arm.first;
-        let mut seq = Vec::with_capacity(span + STEP);
+        seq.clear();
+        seq.reserve_exact(span + STEP);
         loop {
-            g.append(edge, &mut seq);
+            g.append(edge, seq);
             if seq.len() >= span {
                 break;
             }
@@ -179,22 +185,22 @@ impl Fork {
             }
             edge = next;
         }
-        (seq, edge)
+        edge
     }
 
-    fn preferred_sequence(&mut self, g: &Graph, arm: Arm, span: usize) -> Vec<u8> {
-        let (mut seq, _) = self.preferred_path(g, arm, span, 1);
+    fn preferred_sequence(&mut self, g: &Graph, arm: Arm, span: usize, seq: &mut Vec<u8>) {
+        self.preferred_path(g, arm, span, 1, seq);
         seq.truncate(span);
-        seq
     }
 
-    fn similar(&mut self, g: &Graph, a: Arm, b: Arm) -> bool {
-        let x = self.preferred_sequence(g, a, a.span);
-        let y = self.preferred_sequence(g, b, a.span);
-        x.len() == y.len() && x.iter().zip(y).filter(|(p, q)| **p != *q).count() <= 1 + a.span / 25
+    fn similar(&mut self, g: &Graph, a: Arm, b: Arm, [x, y]: &mut PathBuffers) -> bool {
+        self.preferred_sequence(g, a, a.span, x);
+        self.preferred_sequence(g, b, a.span, y);
+        x.len() == y.len()
+            && x.iter().zip(y.iter()).filter(|(p, q)| p != q).count() <= 1 + a.span / 25
     }
 
-    fn weak_tip(&mut self, g: &Graph, a: Arm, main: Arm) -> bool {
+    fn weak_tip(&mut self, g: &Graph, a: Arm, main: Arm, paths: &mut PathBuffers) -> bool {
         let count = a.count;
         let other = main.count;
         // One substitution affects a full k-window and can create a short
@@ -204,40 +210,53 @@ impl Fork {
             && count <= 2
             && (main.span >= a.span || other > count || g.first(main.end) != Handle::NONE);
         let shallow = a.span <= 2 * (g.k + STEP) && a.coverage() <= 1.5 && other >= 4;
-        short || shallow || (other / 2 >= count && self.similar(g, a, main))
+        short || shallow || (other / 2 >= count && self.similar(g, a, main, paths))
     }
 
     /// One extra base shifts all downstream comparisons. Compare the two
     /// arms up to their common end instead of extending the shorter one
     /// past the merge to make its length match.
-    fn single_indel(&mut self, g: &Graph, a: Arm, b: Arm) -> bool {
+    fn single_indel(
+        &mut self,
+        g: &Graph,
+        a: Arm,
+        b: Arm,
+        [shorter, longer]: &mut PathBuffers,
+    ) -> bool {
         if a.span.abs_diff(b.span) != 1 {
             return false;
         }
         let (a, b) = if a.span < b.span { (a, b) } else { (b, a) };
-        let shorter = self.preferred_sequence(g, a, a.span);
-        let longer = self.preferred_sequence(g, b, b.span);
+        self.preferred_sequence(g, a, a.span, shorter);
+        self.preferred_sequence(g, b, b.span, longer);
         let same = shorter
             .iter()
-            .zip(&longer)
+            .zip(longer.iter())
             .take_while(|(x, y)| x == y)
             .count();
         shorter[same..] == longer[same + 1..]
     }
 
-    fn minor_bubble(&mut self, g: &Graph, a: Arm, b: Arm, limit: usize) -> bool {
+    fn minor_bubble(
+        &mut self,
+        g: &Graph,
+        a: Arm,
+        b: Arm,
+        limit: usize,
+        paths: &mut PathBuffers,
+    ) -> bool {
         a.end == b.end
             && a.span.abs_diff(b.span) <= 2
             && b.span < limit
             && (b.coverage() >= a.coverage() * 3.0
                 || (a.count <= 2 && a.span <= g.k + 2 * STEP + 2))
-            && (self.similar(g, a, b) || self.single_indel(g, a, b))
+            && (self.similar(g, a, b, paths) || self.single_indel(g, a, b, paths))
     }
 
     /// A second fork can interrupt the main arm before a singleton
     /// substitution rejoins it. Require a supported path all the way to
     /// the same oriented vertex, without clipping the last edge.
-    fn nested_bubble(&mut self, g: &Graph, a: Arm, main: Arm) -> bool {
+    fn nested_bubble(&mut self, g: &Graph, a: Arm, main: Arm, [x, y]: &mut PathBuffers) -> bool {
         if a.peak != 1
             || a.span <= g.k
             || a.span > g.k + 2 * STEP + 5
@@ -246,16 +265,21 @@ impl Fork {
         {
             return false;
         }
-        let (y, last) = self.preferred_path(g, main, a.span, 2);
+        let last = self.preferred_path(g, main, a.span, 2, y);
         if y.len() != a.span || g.end(last) != a.end || g.branch_support(last.rev()) < 2 {
             return false;
         }
-        let x = self.preferred_sequence(g, a, a.span);
-        let differences = x.iter().zip(&y).filter(|(p, q)| p != q).count();
+        self.preferred_sequence(g, a, a.span, x);
+        let differences = x.iter().zip(y.iter()).filter(|(p, q)| p != q).count();
         (1..=1 + a.span / 25).contains(&differences)
     }
 
-    fn removable(&mut self, g: &Graph, arms: &mut Vec<Arm>) -> Option<Removal> {
+    fn removable(
+        &mut self,
+        g: &Graph,
+        arms: &mut Vec<Arm>,
+        paths: &mut PathBuffers,
+    ) -> Option<Removal> {
         let limit = 3 * g.k + 2 * STEP;
         arms.clear();
         arms.extend(g.outgoing(self.vertex).map(|edge| g.arm(edge, limit)));
@@ -267,14 +291,14 @@ impl Fork {
                 continue;
             }
             let reason = if g.first(a.end) == Handle::NONE {
-                if !self.weak_tip(g, a, main) {
+                if !self.weak_tip(g, a, main, paths) {
                     continue;
                 }
                 Reason::Tip
             } else if arms[i + 1..]
                 .iter()
-                .any(|&b| self.minor_bubble(g, a, b, limit))
-                || self.nested_bubble(g, a, main)
+                .any(|&b| self.minor_bubble(g, a, b, limit, paths))
+                || self.nested_bubble(g, a, main, paths)
             {
                 Reason::Bubble
             } else if a.span <= g.k + 2 * STEP + 5
@@ -331,13 +355,14 @@ impl Graph {
         let chunks = std::sync::Mutex::new(forks.chunks_mut(512).zip(predictions.chunks_mut(512)));
         crate::parallel::ordered(workers, |_| {
             let mut arms = Vec::new();
+            let mut paths = PathBuffers::default();
             loop {
                 let next = chunks.lock().unwrap().next();
                 let Some((part, out)) = next else { break };
                 for (fork, result) in part.iter_mut().zip(out) {
                     *result = None;
                     if !fork.untouched_since(edited, pass - 1) && self.fork(fork.vertex) {
-                        *result = fork.removable(self, &mut arms);
+                        *result = fork.removable(self, &mut arms, &mut paths);
                         if result.is_some() {
                             // A successful proposal also needs the endpoints
                             // until we commit it. Intermediate vertices are linear.
@@ -379,6 +404,7 @@ impl Graph {
         }
         let mut forks = active;
         let mut arms = Vec::new();
+        let mut paths = PathBuffers::default();
         let mut edited = vec![0_u8; self.vertices()];
         let mut parallel = threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS;
         let mut predictions = Vec::new();
@@ -404,7 +430,7 @@ impl Graph {
                         if fork.untouched_since(&edited, pass - 1) || !self.fork(fork.vertex) {
                             continue;
                         }
-                        fork.removable(self, &mut arms)
+                        fork.removable(self, &mut arms, &mut paths)
                     };
                     if let Some(arm) = removal {
                         arm.count(&mut stats);
@@ -434,6 +460,207 @@ mod tests {
                                      GTGCACTCTAAGTCGGCTACCTCCCATTGACGCTCAGCAACATTCGCAT\
                                      AGGGCCTACGTATCATGACTCAGAGAGACCGGAACGGATATTACAACGA";
 
+    fn variant(errors: &[usize]) -> Vec<u8> {
+        let mut seq = TEMPLATE.to_vec();
+        for &i in errors {
+            seq[i] = if seq[i] == b'A' { b'C' } else { b'A' };
+        }
+        seq
+    }
+
+    fn alternatives(k: usize, alt: &[u8], copies: usize) -> Graph {
+        let mut builder = Builder::new(k);
+        for _ in 0..copies {
+            builder.add_read(TEMPLATE).unwrap();
+            builder.add_read(alt).unwrap();
+        }
+        builder.finish().0
+    }
+
+    fn starts(g: &Graph) -> Vec<Handle> {
+        let starts = g
+            .states()
+            .filter(|&v| g.first(v) != Handle::NONE && g.first(v.rev()) == Handle::NONE)
+            .collect::<Vec<_>>();
+        assert_eq!(starts.len(), 2);
+        starts
+    }
+
+    // Decode whole destination vertices. Choose the last tied winner explicitly,
+    // independently of append, the reusable buffers and max_by_key.
+    fn reference_path(
+        g: &Graph,
+        arm: Arm,
+        span: usize,
+        min_count: u32,
+    ) -> (Vec<u8>, Handle, Vec<Handle>) {
+        let mut bases = Vec::new();
+        let mut watch = Vec::new();
+        let mut edge = arm.first;
+        loop {
+            let end = g.end(edge);
+            let mut vertex = Vec::new();
+            g.append_vertex(end, &mut vertex);
+            bases.extend_from_slice(&vertex[g.k - g.gap(edge)..]);
+            if bases.len() >= span {
+                break;
+            }
+            if bases.len() > arm.span {
+                watch.push(end);
+            }
+            let next = g
+                .outgoing(end)
+                .filter(|&e| g.count(e) >= min_count)
+                .reduce(|a, b| if g.count(a) > g.count(b) { a } else { b });
+            let Some(next) = next else { break };
+            edge = next;
+        }
+        (bases, edge, watch)
+    }
+
+    #[test]
+    fn reused_paths_preserve_ties_stops_whole_edges_and_watches() {
+        let alt = variant(&[70]);
+        let mut seq = vec![b'?'; 160];
+        let capacity = seq.capacity();
+        for k in [15, 25, 31] {
+            let g = alternatives(k, &alt, 1);
+            for v in starts(&g) {
+                let arm = g.arm(g.first(v), 1);
+                let mut fork = Fork::new(v);
+                let mut watch = Vec::new();
+                for span in [150, 0, 1, 8, 7, 64, 9, 105, 25, 2, 50, 3] {
+                    for min in [1, 2, 3] {
+                        let (mut bases, last, visited) = reference_path(&g, arm, span, min);
+                        watch.extend_from_slice(&visited);
+                        assert_eq!(fork.preferred_path(&g, arm, span, min, &mut seq), last);
+                        assert_eq!(seq, bases);
+                        assert_eq!(fork.watch, watch);
+                        if min == 1 {
+                            fork.preferred_sequence(&g, arm, span, &mut seq);
+                            bases.truncate(span);
+                            watch.extend(visited);
+                            assert_eq!(seq, bases);
+                            assert_eq!(fork.watch, watch);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(seq.capacity(), capacity);
+    }
+
+    #[test]
+    fn equal_support_skips_walks_and_similarity_uses_the_requested_span() {
+        for (errors, boundary) in [(&[64, 71][..], 25), (&[64, 71, 80][..], 50)] {
+            let g = alternatives(25, &variant(errors), 4);
+            let forks = g.states().filter(|&v| g.fork(v)).collect::<Vec<_>>();
+            assert_eq!(forks.len(), 2);
+            for v in forks {
+                let mut fork = Fork::new(v);
+                let mut arms = Vec::new();
+                let mut paths = PathBuffers::default();
+                assert!(fork.removable(&g, &mut arms, &mut paths).is_none());
+                assert!(fork.watch.iter().copied().eq(arms.iter().map(|a| a.end)));
+                assert!(!fork.single_indel(&g, arms[0], arms[1], &mut paths));
+                assert_eq!(paths.each_ref().map(Vec::capacity), [0, 0]);
+                let mut a = arms[0];
+                a.span = boundary;
+                assert!(fork.similar(&g, a, arms[1], &mut paths));
+                a.span -= 1;
+                assert!(!fork.similar(&g, a, arms[1], &mut paths));
+            }
+        }
+    }
+
+    #[test]
+    fn comparisons_match_prefix_and_deletion_references_in_both_orders() {
+        let mut paths = [vec![b'?'; 128], vec![b'!'; 97]];
+        for extra_error in [false, true] {
+            let mut alt = variant(if extra_error { &[72] } else { &[] });
+            alt.remove(65);
+            let g = alternatives(25, &alt, 1);
+            let forks = g.states().filter(|&v| g.fork(v)).collect::<Vec<_>>();
+            assert_eq!(forks.len(), 2);
+            for v in forks {
+                let mut fork = Fork::new(v);
+                let mut arms = g.outgoing(v).map(|e| g.arm(e, TEMPLATE.len()));
+                let (a, b) = (arms.next().unwrap(), arms.next().unwrap());
+                assert_eq!(a.span.abs_diff(b.span), 1);
+                for (a, b) in [(a, b), (b, a)] {
+                    assert_eq!(fork.single_indel(&g, a, b, &mut paths), !extra_error);
+                    let x = reference_path(&g, a, 150, 1).0;
+                    let y = reference_path(&g, b, 150, 1).0;
+                    for n in [105, 0, 1, 2, 7, 8, 9, 24, 25, 26, 49, 50, 51, 65] {
+                        let a = Arm { span: n, ..a };
+                        let u = &x[..n.min(x.len())];
+                        let w = &y[..n.min(y.len())];
+                        let matches = u.len() == w.len()
+                            && (0..u.len()).filter(|&i| u[i] != w[i]).count() <= 1 + n / 25;
+                        assert_eq!(fork.similar(&g, a, b, &mut paths), matches, "span {n}");
+                        if n <= x.len() && n < y.len() {
+                            let b = Arm { span: n + 1, ..b };
+                            let shift =
+                                (0..=n).any(|i| u[..i] == y[..i] && u[i..] == y[i + 1..n + 1]);
+                            assert_eq!(fork.single_indel(&g, a, b, &mut paths), shift);
+                            assert_eq!(fork.single_indel(&g, b, a, &mut paths), shift);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nested_bubbles_need_an_uninterrupted_exact_supported_path() {
+        let mut paths = [vec![b'!'; 63], vec![b'?'; 80]];
+        let mut overshot = false;
+        for copies in [4, 1] {
+            let mut builder = Builder::new(25);
+            for _ in 0..copies {
+                builder.add_read(TEMPLATE).unwrap();
+            }
+            for pos in [65, 75] {
+                builder.add_read(&variant(&[pos])).unwrap();
+            }
+            let g = builder.finish().0;
+            let mut tested = 0;
+            for v in g.states().filter(|&v| g.fork(v)) {
+                let Some(main) = g.outgoing(v).find(|&e| g.count(e) == copies + 1) else {
+                    continue;
+                };
+                let weak = g.outgoing(v).find(|&e| g.count(e) == 1).unwrap();
+                let (a, main) = (g.arm(weak, TEMPLATE.len()), g.arm(main, TEMPLATE.len()));
+                let (y, last, watch) = reference_path(&g, main, a.span, 2);
+                let previous = paths[0].clone();
+                let mut fork = Fork::new(v);
+                assert_eq!(fork.nested_bubble(&g, a, main, &mut paths), copies > 1);
+                assert_eq!(fork.watch, watch);
+                assert_eq!(paths[1], y);
+                if copies > 1 {
+                    assert_eq!((y.len(), g.end(last)), (a.span, a.end));
+                    assert_eq!(paths[0], reference_path(&g, a, a.span, 1).0);
+                    if g.gap(last) > 1 {
+                        let short = Arm {
+                            span: a.span - 1,
+                            ..a
+                        };
+                        paths[1].push(b'?');
+                        assert!(!fork.nested_bubble(&g, short, main, &mut paths));
+                        assert_eq!(paths[1], y);
+                        overshot = true;
+                    }
+                } else {
+                    assert!(y.len() < a.span);
+                    assert_eq!(paths[0], previous);
+                }
+                tested += 1;
+            }
+            assert_eq!(tested, 2);
+        }
+        assert!(overshot);
+    }
+
     #[test]
     fn preferred_path_stops_before_a_singleton_between_supported_ends() {
         let template = TEMPLATE;
@@ -442,19 +669,16 @@ mod tests {
             builder.add_read(read).unwrap();
         }
         let g = builder.finish().0;
-        let starts = g
-            .states()
-            .filter(|&v| g.first(v) != Handle::NONE && g.first(v.rev()) == Handle::NONE)
-            .collect::<Vec<_>>();
-        assert_eq!(starts.len(), 2);
-        for v in starts {
+        for v in starts(&g) {
             let arm = g.arm(g.first(v), 1);
             assert_eq!(g.count(arm.first), 2);
             let mut fork = Fork::new(v);
-            let (supported, last) = fork.preferred_path(&g, arm, 105, 2);
+            let mut supported = Vec::new();
+            let last = fork.preferred_path(&g, arm, 105, 2, &mut supported);
             assert_eq!(g.count(last), 2);
             assert_eq!(g.count(g.first(g.end(last))), 1);
-            let ordinary = fork.preferred_sequence(&g, arm, 105);
+            let mut ordinary = Vec::new();
+            fork.preferred_sequence(&g, arm, 105, &mut ordinary);
             assert_eq!(ordinary.len(), 105);
             assert!(ordinary.starts_with(&supported));
         }
@@ -474,7 +698,9 @@ mod tests {
                 if !g.fork(v) {
                     continue;
                 }
-                if let Some(arm) = Fork::new(v).removable(g, &mut arms) {
+                // Give the uncached walk fresh buffers for each decision.
+                if let Some(arm) = Fork::new(v).removable(g, &mut arms, &mut PathBuffers::default())
+                {
                     arm.count(&mut stats);
                     g.remove_arm(arm, &mut edits, pass);
                     changed = true;
