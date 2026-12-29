@@ -40,10 +40,15 @@ pub(super) struct Block {
 
 impl Block {
     #[inline]
-    fn find(&self, key: u64) -> usize {
+    fn home(mask: usize, key: u64) -> usize {
         let h = key.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        (h ^ (h >> 32)) as usize & mask
+    }
+
+    #[inline]
+    fn find(&self, key: u64) -> usize {
         let mask = self.slots.len() - 1;
-        let mut i = (h ^ (h >> 32)) as usize & mask;
+        let mut i = Self::home(mask, key);
         while self.slots[i] != 0 && self.slots[i] >> COUNT_BITS != key {
             i = (i + 1) & mask;
         }
@@ -61,6 +66,13 @@ impl Block {
         }
     }
 
+    #[cold]
+    fn add_overflow(&mut self, key: u64) {
+        let n = self.overflow.entry(key).or_insert(INLINE_MAX as u32);
+        *n = n.saturating_add(1);
+    }
+
+    #[inline(always)]
     fn add(&mut self, key: u64) {
         if self.size >= self.slots.len() / 4 * 3 {
             self.grow();
@@ -73,8 +85,7 @@ impl Block {
         } else if *slot & INLINE_MAX < INLINE_MAX {
             *slot += 1;
         } else {
-            let n = self.overflow.entry(key).or_insert(INLINE_MAX as u32);
-            *n = n.saturating_add(1);
+            self.add_overflow(key);
         }
     }
 
@@ -98,6 +109,22 @@ impl crate::counting::Table for Block {
     const BATCH: usize = BATCH;
     fn insert(&mut self, key: u64) {
         self.add(key);
+    }
+
+    fn insert_batch(&mut self, keys: std::vec::Drain<'_, u64>) {
+        const PREFETCH_AHEAD: usize = 32;
+        let keys = keys.as_slice();
+        // Avoid hashing twice for small tables. Growth can invalidate a hint,
+        // so always probe the current slots in the original order.
+        let prefetch = crate::graph::HAS_PREFETCH && size_of_val(&self.slots[..]) > 64 << 10;
+        for (i, &key) in keys.iter().enumerate() {
+            if prefetch {
+                if let Some(&next) = keys.get(i + PREFETCH_AHEAD) {
+                    crate::graph::prefetch(&self.slots, Self::home(self.slots.len() - 1, next));
+                }
+            }
+            self.add(key);
+        }
     }
 }
 
@@ -253,6 +280,109 @@ impl Links {
 mod tests {
     use super::*;
 
+    fn same_block(actual: &Block, scalar: &Block) {
+        assert_eq!(actual.size, scalar.size);
+        assert!(actual.slots.is_empty() || actual.slots.len().is_power_of_two());
+        assert_eq!(actual.slots.capacity(), scalar.slots.capacity());
+        assert_eq!(actual.slots.len(), scalar.slots.len());
+        assert!(actual.slots == scalar.slots);
+        assert_eq!(actual.overflow, scalar.overflow);
+    }
+
+    #[test]
+    fn batches_match_scalar_slots_through_growth_wrap_and_overflow() {
+        fn check(actual: &mut Block, scalar: &mut Block, mut keys: Vec<u64>) {
+            use crate::counting::Table as _;
+            for &key in &keys {
+                scalar.add(key);
+            }
+            let storage = keys.as_ptr();
+            actual.insert_batch(keys.drain(..));
+            assert!(keys.is_empty());
+            assert_eq!(keys.as_ptr(), storage);
+            same_block(actual, scalar);
+        }
+
+        let mut batched = Block::default();
+        let mut scalar = Block::default();
+        let capacity = 32_768;
+        let limit = capacity / 4 * 3;
+        let high = u64::MAX >> COUNT_BITS;
+        check(&mut batched, &mut scalar, Vec::new());
+        check(&mut batched, &mut scalar, vec![0, high, 0, 1, high, 1]);
+        // Offset the batches so growth also happens inside the lookahead window.
+        let keys: Vec<_> = (2..limit as u64 - 1).collect();
+        for batch in keys.chunks(BATCH) {
+            check(&mut batched, &mut scalar, batch.to_vec());
+        }
+        check(&mut batched, &mut scalar, Vec::new());
+        assert_eq!((batched.size, batched.slots.len()), (limit, capacity));
+        for block in [&mut batched, &mut scalar] {
+            let zero = block.find(0);
+            block.slots[zero] = INLINE_MAX - 1;
+            let last = block.find(high);
+            block.slots[last] = u64::MAX;
+            block.overflow.insert(high, u32::MAX - 1);
+        }
+        // A duplicate at exactly 3/4 load must grow before updating its count.
+        check(&mut batched, &mut scalar, vec![0; BATCH]);
+        assert_eq!((batched.size, batched.slots.len()), (limit, 2 * capacity));
+        assert_eq!(batched.overflow[&0], (INLINE_MAX + BATCH as u64 - 1) as u32);
+
+        let mask = batched.slots.len() - 1;
+        let mut cluster: Vec<_> = (100_000..2_000_000)
+            .filter(|&k| Block::home(mask, k) == mask)
+            .take(8)
+            .collect();
+        assert_eq!(cluster.len(), 8);
+        cluster.extend([high, high, 0]);
+        for n in [31, 32, 33, BATCH] {
+            let keys = cluster.iter().copied().cycle().take(n).collect();
+            check(&mut batched, &mut scalar, keys);
+        }
+        assert_eq!(batched.overflow[&high], u32::MAX);
+    }
+
+    #[test]
+    fn local_and_worker_batches_match_direct_counts_and_scan_order() -> Result<()> {
+        let count = |workers, memory| -> Result<Links> {
+            let counter = Counter::new(40 * SEGMENTS_PER_BLOCK)
+                .bounded(memory)
+                .populate(workers, |c| {
+                    // Interleave 32 blocks of increasing load, with eight empty
+                    // blocks and partial batches left over by the repeated pairs.
+                    for i in 0..32 * BATCH {
+                        let b = oriented(64 * SEGMENTS_PER_BLOCK + i);
+                        for j in i / BATCH..32 {
+                            let a = oriented(2 * j * SEGMENTS_PER_BLOCK + i / 8);
+                            c.add((a, b));
+                            if i % 7 == 0 {
+                                c.add((a, b));
+                            }
+                        }
+                    }
+                    Ok(())
+                })?;
+            Ok(counter.finish())
+        };
+        let direct = count(2, "1G".parse().unwrap())?;
+        let ranges = direct.ranges(2);
+        assert_eq!(ranges.len(), 2);
+        for workers in [0, 1, 2] {
+            let got = count(workers, crate::MemoryLimit::default())?;
+            assert_eq!(got.disk_bytes(), 0);
+            assert_eq!(got.blocks.len(), direct.blocks.len());
+            for (a, b) in got.blocks.iter().zip(&direct.blocks) {
+                same_block(a, b);
+            }
+            assert_eq!(got.ranges(2), ranges);
+            for r in &ranges {
+                assert!(got.scan(r.clone()).eq(direct.scan(r.clone())));
+            }
+        }
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[test]
     fn external_counts_keep_strands_saturate_and_allow_empty_scans() -> Result<()> {
@@ -263,18 +393,31 @@ mod tests {
         assert_eq!(empty.scan(empty.ranges(4)[0].clone()).count(), 0);
         let mut runs = Runs::new(path)?;
         let mut counter = Counter::new(4000);
+        let mut direct = Counter::new(4000).bounded("1G".parse().unwrap());
+        let mut direct_runs = Runs::new(path)?;
         let mut expected = HashMap::new();
-        for _ in 0..3 {
+        for pass in 1..=3 {
             for i in 1..7000 {
                 let pair = (oriented(i), oriented(7700 - i));
                 counter.add(pair);
+                direct.add(pair);
                 expected.insert(pair, 3);
             }
+            let resident: usize = direct.tables().iter().map(|b| b.size).sum();
+            assert_eq!(resident, expected.len());
             counter.spill(&mut runs)?;
+            direct.spill(&mut direct_runs)?;
+            assert_eq!(runs.written(), pass * 6999 * 16);
+            assert_eq!(direct_runs.written(), runs.written());
         }
         runs.write(&mut [u32::MAX as u128, 1])?;
+        direct_runs.write(&mut [u32::MAX as u128, 1])?;
         expected.insert((Handle::new(0), Handle::new(0)), u32::MAX);
         let links = Links::merge(runs, path)?;
+        let direct = Links::merge(direct_runs, path)?;
+        assert_eq!(links.disk_bytes(), expected.len() as u64 * 16);
+        assert_eq!(direct.disk_bytes(), links.disk_bytes());
+        assert!(links.scan(0..links.len()).eq(direct.scan(0..direct.len())));
         let actual = links
             .ranges(3)
             .into_iter()
@@ -284,6 +427,7 @@ mod tests {
         assert_eq!(actual, expected);
         for (key, count) in expected {
             assert_eq!(links.get(key), count);
+            assert_eq!(direct.get(key), count);
         }
         Ok(())
     }
