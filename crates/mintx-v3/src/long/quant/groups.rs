@@ -57,12 +57,12 @@ pub(super) fn write(
         groups[i].seeds = seeds.len();
         shared.clear();
         for s in &seeds {
-            if let Some(postings) = index.postings.get(&s.key) {
+            if let Some(postings) = index.postings.get(&s.key()) {
                 for &(id, position) in postings {
                     let j = id as usize;
                     // Only previously selected heads have nonzero membership.
                     if groups[j].members > 0 {
-                        let reverse = (position & 1 != 0) != s.forward;
+                        let reverse = (position & 1 != 0) != s.forward();
                         *shared.entry((j, reverse)).or_default() += 1;
                     }
                 }

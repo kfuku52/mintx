@@ -113,7 +113,7 @@ fn recruit<'a>(
 ) {
     let mut candidates = HashMap::<usize, Vec<(usize, usize)>>::new();
     for s in sketch(seq, k) {
-        let key = (s.key << 1) | u64::from(s.forward);
+        let key = s.oriented_key();
         if let Some(postings) = index.get(&key).filter(|xs| xs.len() <= MAX_POSTINGS) {
             for &(id, pos) in postings {
                 candidates.entry(id).or_default().push((pos, s.offset));
@@ -157,7 +157,7 @@ pub(super) fn round(
         }
         piles.push(Pile::new(seq.len()));
         for s in sketch(seq, k) {
-            let key = (s.key << 1) | u64::from(s.forward);
+            let key = s.oriented_key();
             let hits = index.entry(key).or_default();
             if hits.len() <= MAX_POSTINGS {
                 hits.push((id, s.offset));

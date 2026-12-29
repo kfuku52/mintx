@@ -98,31 +98,52 @@ struct Cluster {
 
 #[derive(Clone, Copy)]
 pub(super) struct Seed {
-    pub key: u64,
-    pub offset: usize,
-    pub forward: bool,
+    // The canonical key uses 2*k bits (at most 42 from seed_length).
+    // Store the strand below it, leaving the entire offset available.
+    oriented_key: u64,
+    pub(super) offset: usize,
+}
+
+impl Seed {
+    fn new(key: u64, offset: usize, forward: bool) -> Self {
+        debug_assert!(key <= u64::MAX >> 1);
+        Self {
+            oriented_key: (key << 1) | u64::from(forward),
+            offset,
+        }
+    }
+
+    pub(super) fn key(&self) -> u64 {
+        self.oriented_key >> 1
+    }
+
+    pub(super) fn forward(&self) -> bool {
+        self.oriented_key & 1 != 0
+    }
+
+    pub(super) fn oriented_key(&self) -> u64 {
+        self.oriented_key
+    }
 }
 
 pub(super) fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
+    debug_assert!(k <= 31, "sketch keys need one spare bit for orientation");
     let mut result = Vec::new();
     seeds(seq, k, |key, offset, forward| {
         // Deterministic strand-invariant thinning. Keep more seeds for
         // noisy molecules where fewer exact anchors are expected to survive.
         let shift = if k >= 19 { 61 } else { 63 };
         if key.wrapping_mul(0x9e3779b97f4a7c15) >> shift == 0 {
-            result.push(Seed {
-                key,
-                offset,
-                forward,
-            });
+            result.push(Seed::new(key, offset, forward));
         }
     });
-    result.sort_unstable_by_key(|s| s.key);
-    // Exclude keys occurring at multiple positions in this read.
+    // The low strand bit only breaks ties within a canonical key. Discard
+    // every occurrence of a repeated key, even across opposite strands.
+    result.sort_unstable_by_key(Seed::oriented_key);
     let mut write = 0;
     for i in 0..result.len() {
-        if (i == 0 || result[i - 1].key != result[i].key)
-            && (i + 1 == result.len() || result[i + 1].key != result[i].key)
+        if (i == 0 || result[i - 1].key() != result[i].key())
+            && (i + 1 == result.len() || result[i + 1].key() != result[i].key())
         {
             result[write] = result[i];
             write += 1;
@@ -221,7 +242,7 @@ impl Groups {
     ) -> Option<(usize, Overlap)> {
         let mut candidates = Candidates::default();
         for seed in sketch {
-            let Some(list) = self.index.get(&seed.key) else {
+            let Some(list) = self.index.get(&seed.key()) else {
                 continue;
             };
             if list.len() > MAX_POSTINGS {
@@ -229,7 +250,7 @@ impl Groups {
             }
             for hit in list {
                 let id = hit.cluster as usize;
-                let reverse = seed.forward != (hit.position & 1 != 0);
+                let reverse = seed.forward() != (hit.position & 1 != 0);
                 if reverse && platform == Platform::OntDrna {
                     continue;
                 }
@@ -303,11 +324,11 @@ impl Groups {
             "long read exceeds positional range"
         );
         for s in sketch {
-            let postings = self.index.entry(s.key).or_default();
+            let postings = self.index.entry(s.key()).or_default();
             if postings.len() <= MAX_POSTINGS {
                 postings.push(Posting {
                     cluster,
-                    position: 2 * s.offset as u32 + u32::from(s.forward),
+                    position: 2 * s.offset as u32 + u32::from(s.forward()),
                 });
             }
         }
@@ -779,6 +800,86 @@ mod tests {
                 b"ACGT"[(state >> 62) as usize]
             })
             .collect()
+    }
+
+    #[test]
+    fn seed_preserves_key_strand_and_full_width_offset() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<Seed>(), 16);
+        for key in [0, 1, (1 << 42) - 1, 1 << 62, u64::MAX >> 1] {
+            for offset in [0, 1, 17, usize::MAX / 2 + 1, usize::MAX] {
+                for forward in [false, true] {
+                    let s = Seed::new(key, offset, forward);
+                    assert_eq!((s.key(), s.offset, s.forward()), (key, offset, forward));
+                    assert_eq!(s.oriented_key(), (key << 1) | u64::from(forward));
+                }
+            }
+        }
+    }
+
+    // Keep the old fields separate. Group the thinned tuples by canonical
+    // key independently of the in-place compaction in sketch.
+    fn tuple_sketch(seq: &[u8], k: usize) -> Vec<(u64, usize, bool)> {
+        let mut tuples = Vec::new();
+        seeds(seq, k, |key, offset, forward| {
+            let shift = if k >= 19 { 61 } else { 63 };
+            if key.wrapping_mul(0x9e3779b97f4a7c15) >> shift == 0 {
+                tuples.push((key, offset, forward));
+            }
+        });
+        tuples.sort_unstable_by_key(|t| t.0);
+        tuples
+            .chunk_by(|a, b| a.0 == b.0)
+            .filter(|g| g.len() == 1)
+            .map(|g| g[0])
+            .collect()
+    }
+
+    #[test]
+    fn sketches_match_ordered_tuples_for_all_platforms() {
+        let seq = dna(8192);
+        let rc = reverse_complement_sequence(&seq);
+        let mirrored = [seq.as_slice(), b"N", &rc].concat();
+        let mut mixed = Vec::new();
+        for (byte, part) in (0..=u8::MAX).zip(seq.chunks_exact(32)) {
+            mixed.push(byte);
+            mixed.extend(part.iter().map(|&b| match b {
+                b'T' => b'u',
+                _ => b.to_ascii_lowercase(),
+            }));
+        }
+        for (platform, k) in [
+            (Platform::PacBio, 21),
+            (Platform::Auto, 17),
+            (Platform::OntCdna, 13),
+            (Platform::OntDrna, 11),
+        ] {
+            assert_eq!(seed_length(platform), k);
+            let check = |read: &[u8]| {
+                let actual: Vec<_> = sketch(read, k)
+                    .iter()
+                    .map(|s| (s.key(), s.offset, s.forward()))
+                    .collect();
+                assert_eq!(actual, tuple_sketch(read, k), "{platform:?}");
+                actual
+            };
+            for read in [&seq[..0], &seq[..k - 1], &seq, &rc, &mixed] {
+                check(read);
+            }
+            assert!(check(&mirrored).is_empty());
+
+            // Key zero always survives thinning. Isolate exact k-mers at
+            // odd offsets and force both same- and cross-strand repeats.
+            let mut read = vec![b'A'; k + 1];
+            assert!(check(&read).is_empty());
+            read[0] = b'N';
+            assert_eq!(check(&read), [(0, 1, true)]);
+            let reverse = vec![b'T'; k];
+            assert_eq!(check(&reverse), [(0, 0, false)]);
+            read.push(b'N');
+            read.extend_from_slice(&reverse);
+            assert!(check(&read).is_empty());
+        }
     }
 
     #[test]

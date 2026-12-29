@@ -78,9 +78,9 @@ impl<'a> Index<'a> {
                 "transcript too long"
             );
             for s in sketch(&record.seq, k) {
-                let list = postings.entry(s.key).or_default();
+                let list = postings.entry(s.key()).or_default();
                 if list.len() <= MAX_POSTINGS {
-                    list.push((id, 2 * s.offset as u32 + u32::from(s.forward)));
+                    list.push((id, 2 * s.offset as u32 + u32::from(s.forward())));
                 }
             }
         }
@@ -100,7 +100,7 @@ impl<'a> Index<'a> {
         let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
         let k = self.k;
         for s in sketch(seq, k) {
-            let Some(hits) = self.postings.get(&s.key) else {
+            let Some(hits) = self.postings.get(&s.key()) else {
                 continue;
             };
             for &(id, position) in hits {
@@ -110,7 +110,7 @@ impl<'a> Index<'a> {
                 if len > seq.len() + limit {
                     continue;
                 }
-                let reverse = (position & 1 != 0) != s.forward;
+                let reverse = (position & 1 != 0) != s.forward();
                 let a = (position >> 1) as usize;
                 let b = if reverse {
                     seq.len() - k - s.offset
