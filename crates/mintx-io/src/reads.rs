@@ -6,8 +6,10 @@ pub use sra::vdb::offline_vdb;
 #[cfg(unix)]
 pub use sra::vdb::vdb_library_path;
 
+use std::cell::RefCell;
 use std::io::{self, BufReader, BufWriter};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::{ensure, Context, Result};
 
@@ -68,7 +70,91 @@ enum Data {
     Fastx(Reader, Option<Reader>, bool),
     Bam(Box<bam::Bam>),
     Sra(Box<sra::Sra>),
+    LongRuns(Box<LongRuns>),
     Exhausted,
+}
+
+type Observe = dyn FnMut(usize, Option<&Record>, &Counts) -> Result<()>;
+
+struct LongSource {
+    paths: Vec<PathBuf>,
+    observe: RefCell<Box<Observe>>,
+}
+
+thread_local! {
+    static LONG_SOURCE: RefCell<Option<Rc<LongSource>>> = const { RefCell::new(None) };
+}
+
+/// Scope a multi-run library to synchronous, path-based long-read engines.
+/// Each Reads::long open of the first path on this thread starts a fresh
+/// pass, including opens internal to polishing. The caller must validate
+/// all run paths against its outputs. Observe each insert before handoff
+/// and None at each run's EOF, with that run's counts. SRA is bases only.
+pub fn with_long_runs<T>(
+    paths: Vec<PathBuf>,
+    observe: impl FnMut(usize, Option<&Record>, &Counts) -> Result<()> + 'static,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    struct Scope;
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            LONG_SOURCE.take();
+        }
+    }
+    ensure!(!paths.is_empty(), "empty long library");
+    ensure!(
+        LONG_SOURCE.with_borrow(Option::is_none),
+        "nested long libraries"
+    );
+    LONG_SOURCE.set(Some(Rc::new(LongSource {
+        paths,
+        observe: RefCell::new(Box::new(observe)),
+    })));
+    let _scope = Scope;
+    run()
+}
+
+struct LongRuns {
+    source: Rc<LongSource>,
+    index: usize,
+    current: Option<Reads>,
+}
+
+impl LongRuns {
+    fn next(&mut self, f: &mut Fragment, counts: &mut Counts) -> Result<bool> {
+        while let Some(path) = self.source.paths.get(self.index) {
+            if self.current.is_none() {
+                let mut reader = Reads::open(path, None, false, None, true)
+                    .with_context(|| format!("open long run {}", path.display()))?;
+                reader.check_mate_order();
+                self.current = Some(reader);
+            }
+            let reader = self.current.as_mut().unwrap();
+            let present = match &mut reader.data {
+                Data::Bam(bam) => bam.read_insert(&mut reader.counts, f),
+                _ => reader.read_into(false, f),
+            }
+            .with_context(|| format!("reading long run {}", path.display()))?;
+            ensure!(
+                !present || f.right.is_none(),
+                "paired reads in long run {}",
+                path.display()
+            );
+            (self.source.observe.borrow_mut())(
+                self.index,
+                present.then_some(&f.left),
+                &reader.counts,
+            )
+            .with_context(|| format!("checking long run {}", path.display()))?;
+            if present {
+                return Ok(true);
+            }
+            counts.excluded += reader.counts.excluded;
+            self.current = None;
+            self.index += 1;
+        }
+        Ok(false)
+    }
 }
 
 /// Check the native dependency before downloading a potentially large run.
@@ -157,6 +243,21 @@ impl Reads {
     }
 
     pub fn long(path: &Path) -> Result<Self> {
+        if let Some(source) =
+            LONG_SOURCE.with_borrow(|s| s.as_ref().filter(|s| s.paths[0] == path).cloned())
+        {
+            return Ok(Self {
+                data: Data::LongRuns(Box::new(LongRuns {
+                    source,
+                    index: 0,
+                    current: None,
+                })),
+                remaining: None,
+                check_mates: false,
+                previous_mate: None,
+                counts: Counts::default(),
+            });
+        }
         Self::open(path, None, false, None, true)
     }
 
@@ -323,6 +424,12 @@ impl Reads {
         let pair = self.counts.pairs + 1;
         match &mut self.data {
             Data::Exhausted => return Ok(false),
+            Data::LongRuns(runs) => {
+                if !runs.next(fragment, &mut self.counts)? {
+                    self.data = Data::Exhausted;
+                    return Ok(false);
+                }
+            }
             Data::Stream { next, started } => {
                 *started = true;
                 if !next(fragment)? {
@@ -444,6 +551,42 @@ impl Reads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_scope_reopens_in_order_and_releases_on_error() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let a = dir.path().join("a.fa");
+        let b = dir.path().join("b.fa");
+        std::fs::write(&a, ">a\nACGT\n")?;
+        std::fs::write(&b, ">b\nGTCA\n")?;
+        let read = |path: &Path| -> Result<Vec<Vec<u8>>> {
+            let mut reads = Reads::long(path)?;
+            let mut result = Vec::new();
+            while let Some(seq) = reads.next_sequence()? {
+                result.push(seq);
+            }
+            Ok(result)
+        };
+        let err = with_long_runs(
+            vec![a.clone(), b.clone()],
+            |_, _, _| Ok(()),
+            || -> Result<()> {
+                for _ in 0..2 {
+                    assert_eq!(read(&a)?, [b"ACGT", b"GTCA"]);
+                }
+                assert_eq!(read(&b)?, [b"GTCA"]);
+                assert_eq!(
+                    std::thread::scope(|s| s.spawn(|| read(&a)).join().unwrap())?,
+                    [b"ACGT"]
+                );
+                anyhow::bail!("interrupted")
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "interrupted");
+        assert_eq!(read(&a)?, [b"ACGT"]);
+        Ok(())
+    }
 
     #[test]
     fn reused_pair_survives_fastq_fasta_transitions_and_replays_a_rejected_pair() -> Result<()> {

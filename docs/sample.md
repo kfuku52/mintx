@@ -1,9 +1,10 @@
 # Offline bulk RNA samples
 
-`mintx sample` (0.8.0) runs one short-read library from local files. It never
-resolves accessions, downloads databases, calls an external read converter or
-performs functional annotation. Existing `assemble`, `quant` and `completeness`
-commands and their defaults remain available.
+`mintx sample` (0.9.0) accepts one short library, one long library or a
+matched short and long pair from local files. Long and hybrid support
+is experimental. The workflow never resolves accessions, downloads
+databases, calls an external read converter or performs functional
+annotation. It preserves the original short-only manifest and outputs.
 
 ## Run a sample
 
@@ -38,6 +39,89 @@ targets of symlinks. Choose a fresh output directory under an existing
 parent. Keep it separate from all three taxdump filenames, even when
 `merged.dmp` is absent. Use `--help` for graph k, length and thread options.
 
+### Long inserts and matched hybrid libraries
+
+For long reads alone save this as `leaf-long.json`. All runs use the same
+chemistry. Choose `pacbio`, `ont-cdna`, `ont-drna` or `auto` explicitly.
+Use `auto` for unknown chemistry. It uses a fixed preset without detection.
+
+```json
+{
+  "sample": "leaf_01",
+  "taxid": 3702,
+  "library_type": "bulk-rna",
+  "long": {
+    "library": "leaf_ccs",
+    "platform": "pacbio",
+    "runs": [
+      {"id": "cell_01", "path": "inserts.fq.gz"},
+      {"id": "cell_02", "path": "inserts.bam"}
+    ]
+  }
+}
+```
+
+For a matched hybrid sample use both objects, as in `leaf-hybrid.json`.
+The short library uses the same fields as the original flat format.
+Both libraries declare the same sample and taxid by sharing the top-level
+fields. Use distinct library names. The flat short fields cannot accompany
+a `long` object.
+
+```json
+{
+  "sample": "leaf_01",
+  "taxid": 3702,
+  "library_type": "bulk-rna",
+  "short": {
+    "library": "leaf_PE",
+    "layout": "PE",
+    "runs": [{"id": "lane_01", "left": "R1.fq.gz", "right": "R2.fq.gz"}]
+  },
+  "long": {
+    "library": "leaf_direct",
+    "platform": "ont-drna",
+    "runs": [{"id": "flowcell_01", "path": "direct.fa.gz"}]
+  }
+}
+```
+
+```bash
+mintx sample --manifest leaf-long.json --taxdump taxdump-2026-12 \
+  --db-dir db --require-markers --gzip -o leaf-long
+mintx sample --manifest leaf-hybrid.json --taxdump taxdump-2026-12 \
+  --db-dir db --lineage-mode specific --trim auto -o leaf-hybrid
+```
+
+The manifest structure selects the engine. Read lengths and filenames
+never select a library type. Supply **basecalled, adapter-trimmed RNA
+inserts**, one per record. Remove primers, split concatemers and demultiplex
+upstream. Orient direct RNA consistently. Raw signals, unsplit molecules
+and barcode processing are outside this workflow. Each long run supplies
+only `id` and `path`. Omit mate, interleaving and layout fields.
+
+* Use one format per run. FASTA and Phred+33 FASTQ may be plain, gzip or
+  bzip2. Use nonempty IDs and IUPAC nucleotide sequences. U becomes T.
+  Do not supply interleaved pairs. Unlabeled pairs cannot be detected.
+* [BAM](read_inputs.md#bam) uses unpaired primary records with explicit
+  bases, restoring stored reverse complements. A segmented primary record
+  fails even if its mate is missing from a name-grouped file. Secondary
+  and supplementary alignments are counted separately. Long BAM needs
+  neither VDB nor external collation. Short BAM remains unsupported in
+  `sample`.
+* For local `.sra` and `.sralite`, use one biological insert per retained
+  spot. The reader skips technical and empty segments. Paired spots fail.
+  The offline VDB requirements below apply even to long-only samples.
+* Each library has one or more runs. IDs must be unique across the sample.
+  Each library streams in lexicographic ID order, with input order within
+  each run. Use zero-padded IDs for numeric ordering. This order matters
+  for template choice. Use each read file once. A reference such as
+  `--contaminants` must also be distinct from every read file. On Unix
+  and Windows these checks cover symlinks and hard links. Use local
+  regular files throughout. Standard input, URLs and bare run accessions
+  are unsupported. MinTx rejects UNC paths such as `//server/share/reads.fa`
+  and `\\?\UNC\server\share\reads.fa` before looking them up. Use local
+  drives and keep symlink targets and mounted directories local too.
+
 ### Larger offline runs
 
 For a production run with automatic broad marker selection, a local scratch
@@ -56,7 +140,7 @@ mintx sample --manifest leaf.json --taxdump taxdump-2026-12 \
   assessment can still find zero complete markers.
 * `--max-memory` accepts positive bytes or binary K, M, G and T units
   (e.g. `512MiB`). Linux and macOS support this cooperative process RSS
-  budget. The default is unlimited. The [assembly and quantification
+  budget. The default is unlimited. The [short assembly and quantification
   engines](v3.md#run) can adjust workers and batch sizes and spill to
   disk. Supply an existing writable directory with `--scratch-dir` to
   place their temporary files there. Both stages use the canonical path
@@ -79,12 +163,12 @@ mintx sample --manifest leaf.json --taxdump taxdump-2026-12 \
 
 ### Input requirements
 
-* Use only the same biological sample, library preparation, read orientation
-  and layout across runs. The shared metadata is a declaration. Files cannot
-  establish common origin. Single-cell, UMI, barcode-dependent, small-RNA,
-  long-read and mixed protocols are outside this model. Only `bulk-rna` is
-  accepted. PE means inward-facing mates.
-* Run IDs are unique, sorted lexicographically and case sensitive. Records
+* Use one biological sample throughout. Keep preparation, orientation and
+  layout consistent within each library. Files cannot establish common
+  origin. Only `bulk-rna` is accepted. Single-cell, UMI, barcode-dependent,
+  small-RNA and mixed protocols within a library are unsupported.
+* Short PE means inward-facing mates. Run IDs are case sensitive and
+  sorted lexicographically. Records
   within a run stay in input order. Use distinct regular files. Empty runs,
   duplicate inputs, unknown manifest fields, incompatible layouts, missing
   mates and mismatched mate IDs fail. FASTQ may be plain, gzip or bzip2.
@@ -113,7 +197,7 @@ mintx sample --manifest leaf.json --taxdump taxdump-2026-12 \
 * For SRA inputs, `sample` disables VDB remote repositories in memory before
   opening a manager and verifies the setting. The plan records
   `vdb.remote_access` as `false`. Earlier SRA plans lacking this setting
-  require a new output directory. The setting applies through both passes,
+  require a new output directory. The setting applies through every pass,
   including lazy reference decoding, without writing user configuration.
   A library lacking the required configuration functions fails preflight.
   Reference-compressed archives need their references available locally.
@@ -121,7 +205,7 @@ mintx sample --manifest leaf.json --taxdump taxdump-2026-12 \
   Keep local reference caches, VDB settings and indirect dependencies fixed
   separately. MinTx does not inventory them. Standalone commands retain
   their usual VDB settings.
-* Assembly and quantification each stream the runs once, reopening only the
+* Short assembly and quantification each stream the runs once, opening only the
   current run. No combined FASTQ, decompressed copy or preliminary whole-read
   scan is required. Quantification checks the per-run QC and SHA-256 of the
   ordered retained fragments, including mate layout, lengths, sequences and
@@ -145,7 +229,10 @@ eukaryotic policy. For prokaryotes, pass the assembly organism to
 `quantify_sample`. In a `short-study` build, eukaryotic streamed assembly
 requires `keep_short_fragments = false` so both passes detect terminal tags.
 
-## Preprocessing
+## Short-read preprocessing
+
+Use `--trim` and graph `-k` for short and hybrid samples. Long-only runs
+reject forced trimming settings and nonzero k.
 
 The default `--trim auto` makes decisions from each read. FASTQ uses Phred+33.
 For FASTQ and full SRA, the first 1,024 fragments or one million bases
@@ -164,7 +251,7 @@ with the 13-base Illumina or Nextera prefix (`AGATCGGAAGAGC` or
 terminal run of at least ten G bases. Where scores are available, trim
 the tail while its four-base mean is below Q20, stopping at 15 bases.
 Discard the **whole fragment** if either resulting read is shorter than
-15. `--trim on` requires per-base scores in every run. `--trim off` disables
+15. `--trim on` requires per-base scores in every short run. `--trim off` disables
 these sample-level filters, retaining short reads. Exact motifs and polyG
 can occur naturally. Inspect their counts.
 
@@ -177,6 +264,53 @@ anchor at the insert boundary and slices available qualities to match.
 Assembly alone may then correct substitutions. Standalone `quant` retains
 its existing end handling, so feeding it the original untrimmed files can
 produce different assignments.
+
+## Long-read processing and cost
+
+Long-only assembly uses [standalone consensus](long_reads.md#long-reads-alone).
+The engine drops singleton clusters and applies `--min-len` to consensuses.
+Low coverage, noise or truncation can split or lose isoforms. Similar
+isoforms can collapse. The workflow stops if no transcript survives.
+The chemistry defaults apply across the entire ordered library.
+
+| Platform | Consensus and counting seed | Hybrid projection seed | Long-only processing |
+|---|---:|---:|---|
+| `pacbio` | 21 | 21 | Length sorting, terminal A/T trimming and partial overlaps |
+| `ont-cdna` | 13 | 17 | Standard clustering |
+| `ont-drna` | 11 | 15 | Oriented inserts and automatic polishing |
+| `auto` | 17 | 17 | Standard clustering |
+
+For PacBio, the bounded raw-length sort precedes [poly(A) handling](long_reads.md#standalone-inserts-with-variable-ends).
+A window closes at 131,072 records or 512 Mi bases, with a possible
+overshoot by one insert. Trimming can remove genuine terminal bases.
+`long_trimmed_bases` in the assembly report covers the whole library.
+
+Hybrid assembly uses the short preprocessing above. It projects long
+inserts on the compacted graph, allowing [supported paths](long_reads.md#recovering-isoforms)
+before standard representative selection. Automatic ORF branching is
+off. Only short graph bases can appear in the catalog. There is no
+supplemental consensus, resolved subset or long-only end processing.
+A lack of spanning votes does not rule out a transcript.
+
+Each long library gets one pass for assembly and one for `long-quant`.
+Direct RNA consensus can add [up to two polishing passes](long_reads.md#local-correction-of-standalone-ont-direct-rna).
+Each pass opens one run at a time and recomputes per-run QC and SHA-256
+over ordered normalized inserts (little-endian 64-bit length then bases).
+The comparison covers the input to the engine, before consensus sorting
+or trimming. Long qualities and IDs do not enter the fit. The reader
+validates FASTQ scores and skips VDB quality cells. Neither graph
+projection nor counting applies consensus trimming. Short-library
+clipping, quality filtering and polyG removal never apply to long inserts.
+
+No combined read file is needed. On Unix and Windows filesystems with
+native [file identity and change times](#resume-and-validation), planning
+and completed resume do not scan the raw reads.
+Repeated passes repeat decoding and decompression. The RSS budget covers
+long processing, but indexes, templates, sorting windows, polishing and
+counting data must fit in RAM. Scratch space cannot substitute for this
+memory. Hybrid runs also pay for the short graph and short fit. Use
+`assembly.long_passes` and the stage resource counters to check the
+work performed on your own sample.
 
 ## Taxonomy and native marker estimates
 
@@ -248,16 +382,40 @@ hashes cover the bytes on disk, including gzip framing.
 | Path | Contents |
 |---|---|
 | `run.json` | Immutable schema 1 plan, ordered manifest, taxonomy, reference hashes, input identities, version and parameters |
-| `assembly/full.fa`, `representatives.fa`, `map.tsv` | Full isoforms, standard representatives and transcript membership with lengths and ORF sizes |
-| `assembly/graph.gfa`, `filtered.fa`, `confidence.tsv`, `report.tsv` | Graph, audited rejected candidates, component support and v3 counters |
+| `assembly/full.fa`, `representatives.fa`, `map.tsv` | Full catalog in all modes. Standard representatives and membership here for short and hybrid |
+| `assembly/graph.gfa`, `filtered.fa`, `confidence.tsv`, `report.tsv` | Graph, rejected candidates and component support for short and hybrid. Every mode has its own report |
+| `assembly/long-evidence.tsv` | Cluster and initial voter counts for long-only, spanning and internal support plus added-path flag for hybrid |
+| `long-quant/transcripts.tsv` | Long-only and hybrid insert counts and CPM on the full catalog |
+| `long-quant/representatives.fa`, `map.tsv`, `groups.tsv` | Long-only representatives, membership with ORF sizes and grouped insert counts and CPM |
 | `products/orfs.tsv`, `cds.fa`, `proteins.fa` | One call or non-call per full transcript and FASTA records for called complete ORFs |
 | `products/contamination.tsv` | Adapter match, count of distinct control 21-mers and review flag per transcript |
-| `quant/transcripts.tsv`, `groups.tsv` | [Full fit and sums by representative](quantification.md), both bias models tested automatically |
+| `quant/transcripts.tsv`, `groups.tsv` | Short and hybrid only. [Short fit and sums by representative](quantification.md), both bias models tested automatically |
 | `markers/completeness.tsv`, `markers.tsv` | Full and representative estimates and individual marker calls when assessed |
 | `STAGE/stage.json` | Validated result, predecessor, output sizes and checksums, elapsed microseconds and process peak RSS in bytes |
 | `summary.json` | Final schema 1 report with provenance, assembly and per-run QC, products, quantification, markers, resources, stages and validation |
 
-`assembly.runs[].before` and `after` describe sample preprocessing before core
+Long-only runs commit `assembly`, `long-quant`, `products` and `markers`
+in order. [Long-quant](long_reads.md#long-read-counts-and-partial-transcripts)
+chooses representatives and writes the map used to verify ORFs. There
+is no graph, short QC, short fit or inferred short strandedness.
+Hybrid runs insert `long-quant` after assembly in the original
+`assembly`, `products`, `quant`, `markers` sequence. They retain a single
+graph-based grouping and report long counts per transcript only.
+Marker assessment always uses the full and corresponding representative
+FASTA. All products refer to the full catalog.
+
+In the summary, `provenance.mode` is `long` or `hybrid` for these new
+manifests. `provenance.long_policy` records the preset and effective
+assembly and counting settings. `assembly.long_runs[]` gives each source,
+read and base totals, shortest and longest lengths, A/C/G/T/other counts,
+reads with ambiguity, excluded alignments and replay digest.
+`long_quantification` reports assignments in reads. Ties divide a read
+among targets. CPM is per million assigned reads. The workflow checks
+counts and CPM totals, including group sums when present. Zero assignments
+yield zero CPM. Never add insert counts or cluster support to short
+fragment counts, or compare CPM directly with TPM.
+
+For a short library, `assembly.runs[].before` and `after` describe sample preprocessing before core
 overlap processing. `acgtn` counts A, C, G, T and all other symbols. Short
 means below 25 bases. Low complexity means at least 80% one symbol class.
 Quality counters exclude unavailable scores. `quality_trim` means enabled.
@@ -312,13 +470,15 @@ incorrect ORFs can skew this heuristic. It never changes the fit.
 Repeat the same command with `--resume`. A process lock protects the run.
 The plan includes `gzip`, `require_markers`, `max_memory_bytes`, the supplied
 `scratch_dir` and its resolved `scratch_path`. Equivalent binary sizes
-such as `96M` and `96MiB` match. The `short_study` boolean records the
+such as `96M` and `96MiB` match. For short and hybrid samples, the
+`short_study` boolean records the
 effective `mintx-v3/short-study` build feature, which enables experimental
 terminal tag clipping for eukaryotic pairs. The shared clipping policy is
 recorded as `"fragment_clipping": "post_overlap_v1"`. Use the same build
-settings for resume. Plans missing these fields cannot establish a match.
-To change the budget or other settings
-use a new output directory. A plain and a compressed copy of the same
+settings for resume. Long and hybrid plans include the ordered runs,
+effective long policy and stage order. Version changes, including from 0.8.0,
+require a new directory. To change the budget or other settings use a
+new output directory. A plain and a compressed copy of the same
 stage output cannot coexist. MinTx rejects the conflict and leaves the
 files in place.
 Stages commit by renaming private work directories without replacing an
@@ -342,19 +502,27 @@ Keep inputs and completed outputs immutable. Duplicate detection and
 provenance use the same input metadata at manifest validation. MinTx checks
 it again before creating the output directory. Unix read files use canonical
 path, size, mtime, device, inode and ctime to avoid an extra raw data pass.
-Changes preserving all metadata can escape this check. Replay
+Windows uses the canonical path, size, mtime, volume serial number,
+128-bit file ID and change time. It requires a filesystem that supplies
+file IDs. If Windows reports a zero change time, MinTx also hashes the
+file at each identity check. For `run.json` it reads through the locked
+handle and checks that the path still refers to that file. Other platforms
+use canonical paths for duplicate detection and rehash files at every
+check, including resume.
+On those platforms avoid hard links, which can have distinct paths.
+Changes preserving all checked metadata can escape a metadata-only check. Replay
 also compares the processed content. Checksums detect accidental damage.
 They cannot authenticate a rewritten run.
 
-The summary appears only after the map, ORFs, replay and estimated fragment
-and TPM totals pass validation. Unavailable marker data and inconclusive
+The summary appears only after the map, ORFs, replay and all applicable
+quantification totals pass validation. Unavailable marker data and inconclusive
 biological estimates remain explicit. Stage time includes output hashing.
 `resources.stage_total_us` sums committed stages, excluding startup, resume
 checks and failed attempts. `assembly.startup_us` includes initial planning.
 Peak memory is the process high-water mark (Linux or macOS, null elsewhere).
 Resumed runs retain the original committed measurements.
 
-See [the sample benchmark](sample_performance.md) for workload and limits.
+The [0.8.0 short-read benchmark](sample_performance.md) covers only short preprocessing and the associated workflow.
 
 ### Check resume across builds
 

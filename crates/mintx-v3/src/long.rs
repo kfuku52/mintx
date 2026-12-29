@@ -46,7 +46,7 @@ impl std::str::FromStr for Platform {
 }
 
 impl Platform {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::PacBio => "pacbio",
@@ -55,7 +55,13 @@ impl Platform {
         }
     }
 
-    fn k(self) -> usize {
+    /// Seed length used by consensus and long quantification.
+    pub fn consensus_k(self) -> usize {
+        denovo::seed_length(self)
+    }
+
+    /// Seed length used by hybrid graph projection.
+    pub fn k(self) -> usize {
         match self {
             Self::PacBio => 21,
             Self::Auto | Self::OntCdna => 17,

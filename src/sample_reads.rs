@@ -22,15 +22,95 @@ pub enum Trim {
     Off,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Manifest {
     sample: String,
-    library: String,
     library_type: String,
-    layout: String,
     pub taxid: u32,
+    #[serde(flatten)]
+    libraries: Libraries,
+}
+
+// Serde also accepts positional arrays for structs. Require names in
+// declarations, without losing duplicate keys by parsing through Value.
+fn object<'de, D, T>(input: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
+
+    struct Object<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a JSON object")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+    input.deserialize_map(Object(std::marker::PhantomData))
+}
+
+fn runs<'de, D, T>(input: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(bound(deserialize = "T: Deserialize<'de>"))]
+    struct Item<T>(#[serde(deserialize_with = "object")] T);
+
+    Ok(Vec::<Item<T>>::deserialize(input)?
+        .into_iter()
+        .map(|item| item.0)
+        .collect())
+}
+
+// The original short-only fields stay at the top level. New manifests
+// declare each library explicitly under the shared sample and taxid.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Libraries {
+    Short(ShortLibrary),
+    Long {
+        #[serde(deserialize_with = "object")]
+        long: LongLibrary,
+    },
+    Hybrid {
+        #[serde(deserialize_with = "object")]
+        short: ShortLibrary,
+        #[serde(deserialize_with = "object")]
+        long: LongLibrary,
+    },
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShortLibrary {
+    library: String,
+    layout: String,
+    #[serde(deserialize_with = "runs")]
     pub runs: Vec<Run>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LongLibrary {
+    library: String,
+    pub platform: String,
+    #[serde(deserialize_with = "runs")]
+    pub runs: Vec<LongRun>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LongRun {
+    pub id: String,
+    pub path: PathBuf,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -43,70 +123,123 @@ pub struct Run {
     interleaved: bool,
 }
 
-fn extension(path: &Path, ext: &str) -> bool {
+pub(super) fn extension(path: &Path, ext: &str) -> bool {
     path.extension()
         .is_some_and(|s| s.eq_ignore_ascii_case(ext))
 }
 
-impl Manifest {
+impl ShortLibrary {
     pub fn paired(&self) -> bool {
         self.layout == "PE"
     }
+}
+
+impl Manifest {
+    pub fn short(&self) -> Option<&ShortLibrary> {
+        match &self.libraries {
+            Libraries::Short(short) | Libraries::Hybrid { short, .. } => Some(short),
+            Libraries::Long { .. } => None,
+        }
+    }
+
+    pub fn long(&self) -> Option<&LongLibrary> {
+        match &self.libraries {
+            Libraries::Long { long } | Libraries::Hybrid { long, .. } => Some(long),
+            Libraries::Short(_) => None,
+        }
+    }
+
+    pub fn needs_vdb(&self) -> bool {
+        self.short()
+            .is_some_and(|s| s.runs.iter().any(|r| mintx_io::reads::is_archive(&r.left)))
+            || self.long().is_some_and(|l| {
+                l.runs
+                    .iter()
+                    .any(|r| extension(&r.path, "sra") || extension(&r.path, "sralite"))
+            })
+    }
 
     pub fn load(path: &Path, trim: Trim, inputs: &mut super::state::Inputs) -> Result<Self> {
-        let mut m: Self = serde_json::from_reader(fs::File::open(path)?)?;
+        let mut m: Self = serde_json::from_reader(fs::File::open(path)?).context(
+            "expected a short library or long and optional short objects, with no extra fields",
+        )?;
         ensure!(
-            !m.sample.trim().is_empty() && !m.library.trim().is_empty() && m.taxid > 0,
-            "expected a sample, one library and a positive taxid"
+            !m.sample.trim().is_empty() && m.taxid > 0,
+            "expected a sample and a positive taxid"
         );
         ensure!(
             m.library_type == "bulk-rna",
-            "unsupported library type: expected bulk-rna (no single-cell, UMI, small-RNA, long-read or mixed libraries)"
+            "unsupported library type: expected bulk-rna"
         );
-        ensure!(
-            matches!(m.layout.as_str(), "SE" | "PE"),
-            "layout must be SE or PE"
-        );
-        ensure!(!m.runs.is_empty(), "no runs");
-        m.runs.sort_by(|a, b| a.id.cmp(&b.id));
-        ensure!(
-            m.runs.windows(2).all(|r| r[0].id != r[1].id),
-            "duplicate run ID"
-        );
-        let mut seen = HashSet::new();
-        for run in &mut m.runs {
-            ensure!(!run.id.trim().is_empty(), "empty run ID");
-            for p in std::iter::once(&mut run.left).chain(&mut run.right) {
+        let (short, long) = match &mut m.libraries {
+            Libraries::Short(short) => (Some(short), None),
+            Libraries::Long { long } => (None, Some(long)),
+            Libraries::Hybrid { short, long } => {
                 ensure!(
-                    !extension(p, "bam") && p != Path::new("-"),
-                    "expected local FASTQ or SRA"
+                    short.library.trim() != long.library.trim(),
+                    "duplicate library ID"
                 );
-                *p = path.parent().unwrap().join(&*p);
-                let meta = inputs
-                    .add(p)
-                    .with_context(|| format!("run {} input {}", run.id, p.display()))?;
-                ensure!(
-                    meta.is_file() && meta.len() > 0,
-                    "expected nonempty regular file {}",
-                    p.display()
-                );
-                #[cfg(unix)]
-                let key = {
-                    use std::os::unix::fs::MetadataExt;
-                    (meta.dev(), meta.ino())
-                };
-                #[cfg(not(unix))]
-                let key = p.canonicalize()?;
-                ensure!(seen.insert(key), "repeated input {}", p.display());
+                (Some(short), Some(long))
             }
-            mintx_io::reads::validate_layout(&run.left, run.right.as_deref(), run.interleaved)?;
-            mintx_io::reads::validate_trim_quality(&run.left, trim == Trim::On)?;
+        };
+        let mut register = |id: &str, p: &mut PathBuf| -> Result<()> {
+            super::require_local(p)
+                .with_context(|| format!("expected a local file path for run {id}"))?;
+            let name = super::state::utf8(p)?;
+            let accession = name.split_at_checked(3).is_some_and(|(prefix, n)| {
+                matches!(prefix.to_ascii_uppercase().as_str(), "SRR" | "DRR" | "ERR")
+                    && !n.is_empty()
+                    && n.bytes().all(|b| b.is_ascii_digit())
+            });
             ensure!(
-                mintx_io::reads::is_archive(&run.left)
-                    || (m.layout == "PE") == (run.right.is_some() || run.interleaved),
-                "incompatible layout for run {}",
-                run.id
+                !name.trim().is_empty() && name != "-" && !name.contains("://") && !accession,
+                "expected a local file path for run {id}"
             );
+            *p = path.parent().unwrap().join(&*p);
+            inputs.add_read(p, id)
+        };
+        let mut ids = HashSet::new();
+        let mut check_id = |id: &str| -> Result<()> {
+            ensure!(!id.trim().is_empty(), "empty run ID");
+            ensure!(ids.insert(id.to_owned()), "duplicate run ID {id}");
+            Ok(())
+        };
+        if let Some(s) = short {
+            ensure!(
+                !s.library.trim().is_empty() && !s.runs.is_empty(),
+                "expected a short library with runs"
+            );
+            ensure!(
+                matches!(s.layout.as_str(), "SE" | "PE"),
+                "layout must be SE or PE"
+            );
+            s.runs.sort_by(|a, b| a.id.cmp(&b.id));
+            for run in &mut s.runs {
+                check_id(&run.id)?;
+                for p in std::iter::once(&mut run.left).chain(&mut run.right) {
+                    ensure!(!extension(p, "bam"), "expected local FASTQ or SRA");
+                    register(&run.id, p)?;
+                }
+                mintx_io::reads::validate_layout(&run.left, run.right.as_deref(), run.interleaved)?;
+                mintx_io::reads::validate_trim_quality(&run.left, trim == Trim::On)?;
+                ensure!(
+                    mintx_io::reads::is_archive(&run.left)
+                        || (s.layout == "PE") == (run.right.is_some() || run.interleaved),
+                    "incompatible layout for run {}",
+                    run.id
+                );
+            }
+        }
+        if let Some(l) = long {
+            ensure!(
+                !l.library.trim().is_empty() && !l.runs.is_empty(),
+                "expected a long library with runs"
+            );
+            l.runs.sort_by(|a, b| a.id.cmp(&b.id));
+            for run in &mut l.runs {
+                check_id(&run.id)?;
+                register(&run.id, &mut run.path)?;
+            }
         }
         Ok(m)
     }
@@ -384,7 +517,7 @@ impl Pass {
 }
 
 /// Completed reports become available only after each run reaches EOF.
-pub fn stream(manifest: &Manifest, trim: Trim) -> (Reads, Rc<RefCell<Vec<Report>>>) {
+pub fn stream(manifest: &ShortLibrary, trim: Trim) -> (Reads, Rc<RefCell<Vec<Report>>>) {
     let reports = Rc::new(RefCell::new(Vec::new()));
     let completed = reports.clone();
     let paired = manifest.paired();

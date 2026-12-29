@@ -1776,6 +1776,91 @@ mod sra {
     }
 
     #[test]
+    fn long_only_uses_offline_vdb_for_every_pass_and_detects_decoding_drift() {
+        use serde_json::{json, Value};
+        let tmp = setup();
+        let d = tmp.path();
+        build_library(d, true);
+        let command = |out: &str| {
+            let mut cmd = mintx(
+                d,
+                &[
+                    "sample",
+                    "--manifest",
+                    "sample.json",
+                    "-o",
+                    out,
+                    "--organism",
+                    "eukaryote",
+                    "--genetic-code",
+                    "1",
+                    "-l",
+                    "100",
+                ],
+            );
+            cmd.env_remove("VDB_SCHEMA");
+            cmd
+        };
+        let write = |platform: &str| {
+            let manifest = json!({"sample":"leaf","library_type":"bulk-rna","taxid":3702,
+                "long":{"library":"L","platform":platform,"runs":[{"id":"1","path":"one.sra"},{"id":"2","path":"two.sralite"}]}});
+            fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+        };
+        write("ont-drna");
+        for archive in ["one.sra", "two.sralite"] {
+            fs::write(d.join(archive), "long").unwrap();
+        }
+        ok(command("out").output().unwrap());
+        let s: Value =
+            serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+        assert_eq!(s["provenance"]["vdb"]["remote_access"], false);
+        assert_eq!(
+            s["provenance"]["vdb"]["library_path"],
+            json!(d.join("test-vdb").canonicalize().unwrap())
+        );
+        assert_eq!(s["assembly"]["long_runs"][0]["source"], "sra");
+        assert_eq!(s["assembly"]["long_runs"][1]["source"], "sra_lite");
+        assert_eq!(s["assembly"]["long_passes"], 2);
+        assert_eq!(s["long_quantification"]["assigned"], 16);
+        ok(command("out").arg("--resume").output().unwrap());
+        // Two archives x (consensus + unchanged polish round + counts).
+        assert_eq!(fs::read(d.join("parsers")).unwrap().len(), 6);
+        fs::copy(d.join("test-vdb"), d.join("other-vdb")).unwrap();
+        let changed = command("out")
+            .arg("--resume")
+            .env("MINTX_VDB_LIBRARY", d.join("other-vdb"))
+            .output()
+            .unwrap();
+        assert!(
+            !changed.status.success()
+                && String::from_utf8_lossy(&changed.stderr).contains("stale sample")
+        );
+        for (name, mode, platform, error) in [
+            ("offline", "external", "auto", "VDB get blob failed"),
+            ("paired", "mixed", "pacbio", "paired reads in long run"),
+            (
+                "polish",
+                "longdrift",
+                "ont-drna",
+                "long-read replay changed",
+            ),
+            ("quant", "longdrift", "ont-cdna", "long-read replay differs"),
+        ] {
+            write(platform);
+            fs::write(d.join("two.sralite"), mode).unwrap();
+            let run = command(name).output().unwrap();
+            assert!(
+                !run.status.success() && String::from_utf8_lossy(&run.stderr).contains(error),
+                "{run:?}"
+            );
+            assert!(!d.join("remote-request").exists());
+            assert_eq!(d.join(name).join("assembly").exists(), name == "quant");
+            assert!(!d.join(name).join("long-quant").exists());
+            assert!(!d.join(name).join("summary.json").exists());
+        }
+    }
+
+    #[test]
     fn sample_keeps_vdb_offline_through_reference_decoding() {
         let tmp = setup();
         let d = tmp.path();
@@ -4436,4 +4521,74 @@ fn sample_ignores_lite_like_scores_and_drops_only_whole_pairs() {
         assert_eq!(qc["dropped_fragments"], 9 - retained);
         assert_eq!(data["quantification"]["fragments"], retained);
     }
+}
+
+#[test]
+fn sample_long_bam_excludes_nonprimary_alignments_without_vdb_or_collation() {
+    use noodles_sam::{self as sam, alignment::io::Write};
+    use serde_json::{json, Value};
+    let tmp = setup();
+    let d = tmp.path();
+    let write = |order: &str, records: &[(&str, u16)]| {
+        let mut text = format!("@HD\tVN:1.6\tSO:{order}\n");
+        for (name, flag) in records {
+            text += &format!("{name}\t{flag}\t*\t0\t0\t*\t*\t0\t0\t{INSERT}\t*\n");
+        }
+        let mut source = sam::io::Reader::new(text.as_bytes());
+        let header = source.read_header().unwrap();
+        let mut writer = noodles_bam::io::Writer::new(fs::File::create(d.join("in.bam")).unwrap());
+        writer.write_header(&header).unwrap();
+        for r in source.records() {
+            writer.write_alignment_record(&header, &r.unwrap()).unwrap();
+        }
+        writer.try_finish().unwrap();
+    };
+    let manifest = json!({"sample":"leaf","library_type":"bulk-rna","taxid":3702,
+        "long":{"library":"L","platform":"pacbio","runs":[{"id":"L1","path":"in.bam"}]}});
+    fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+    let run = |out: &str| {
+        mintx(
+            d,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "-o",
+                out,
+                "--organism",
+                "eukaryote",
+                "--genetic-code",
+                "1",
+            ],
+        )
+        .output()
+        .unwrap()
+    };
+    write("coordinate", &[("m", 4), ("m", 260), ("m", 4), ("m", 2052)]);
+    ok(run("out"));
+    let s: Value = serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+    assert!(s["provenance"]["vdb"].is_null());
+    assert_eq!(s["assembly"]["long_runs"][0]["source"], "bam");
+    assert_eq!(s["assembly"]["long_runs"][0]["excluded_alignments"], 2);
+    assert_eq!(s["assembly"]["report"]["long_excluded_alignments"], 2);
+    assert_eq!(s["long_quantification"]["reads"], 2);
+    write("coordinate", &[("m", 77), ("m", 141)]);
+    let bad = run("bad");
+    assert!(!bad.status.success() && String::from_utf8_lossy(&bad.stderr).contains("paired reads"));
+    assert!(!d.join("bad/assembly").exists());
+    write("queryname", &[("a", 77), ("b", 77), ("c", 77)]);
+    // Standalone commands still accept orphaned mates in grouped BAM.
+    ok(
+        mintx(d, &["assemble", "--long", "in.bam", "-o", "orphan.fa"])
+            .output()
+            .unwrap(),
+    );
+    let orphans = run("orphans");
+    assert!(
+        !orphans.status.success()
+            && String::from_utf8_lossy(&orphans.stderr).contains("paired reads"),
+        "{orphans:?}"
+    );
+    assert!(!d.join("orphans/assembly").exists());
+    assert!(!d.join("orphans/summary.json").exists());
 }

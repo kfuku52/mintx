@@ -2848,3 +2848,91 @@ fn sample_selects_available_lineages_without_using_marker_scores_for_ranking() {
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("explicit lineage unavailable"));
 }
+
+#[test]
+fn plant_sample_assesses_consensus_and_graph_representatives_with_offline_markers() {
+    use serde_json::{json, Value};
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    fs::create_dir(d.join("db")).unwrap();
+    for name in ["eukaryota_odb12.2", "viridiplantae_odb12.2"] {
+        let p = lineage(d, true);
+        let cfg = p.join("dataset.cfg");
+        fs::write(
+            &cfg,
+            fs::read_to_string(&cfg)
+                .unwrap()
+                .replace("toy_odb12.2", name),
+        )
+        .unwrap();
+        fs::rename(p, d.join("db").join(name)).unwrap();
+    }
+    fs::write(d.join("nodes.dmp"),
+        "1|1|no rank||0|0|1|0|\n2759|1|domain||0|0|1|0|\n33090|2759|clade||0|0|0|1|\n3702|33090|species||0|0|0|1|\n").unwrap();
+    fs::write(
+        d.join("names.dmp"),
+        "3702|Arabidopsis thaliana||scientific name|\n33090|Viridiplantae||scientific name|\n",
+    )
+    .unwrap();
+    // The native scanner retains one winning profile per ORF.
+    let seq = [A, B, C, D].map(|aa| format!("{}TAA", dna(aa))).concat();
+    fs::write(d.join("long.fa"), format!(">read\n{seq}\n").repeat(4)).unwrap();
+    fs::write(
+        d.join("short.fq"),
+        format!("@q\n{seq}\n+\n{}\n", "I".repeat(seq.len())).repeat(8),
+    )
+    .unwrap();
+    for hybrid in [false, true] {
+        let mut m = json!({"sample":"leaf","taxid":3702,"library_type":"bulk-rna",
+            "long":{"library":"L","platform":"ont-cdna","runs":[{"id":"r","path":"long.fa"}]}});
+        if hybrid {
+            m["short"] = json!({"library":"S","layout":"SE","runs":[{"id":"q","left":"short.fq"}]});
+        }
+        fs::write(d.join("sample.json"), m.to_string()).unwrap();
+        for (mode, expected) in [
+            ("broad", "eukaryota_odb12.2"),
+            ("specific", "viridiplantae_odb12.2"),
+        ] {
+            let out = format!("{mode}-{hybrid}");
+            let mut cmd = command(d);
+            cmd.args([
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--taxdump",
+                ".",
+                "--require-markers",
+                "--gzip",
+                "--db-dir",
+                "db",
+                "-o",
+                &out,
+            ]);
+            if mode == "specific" {
+                cmd.args(["--lineage-mode", "specific"]);
+            }
+            let run = cmd.output().unwrap();
+            assert!(run.status.success(), "{run:?}");
+            let s: Value = serde_json::from_str(&read(d, &format!("{out}/summary.json"))).unwrap();
+            assert_eq!(
+                s["markers"]["selection"],
+                if hybrid { "standard" } else { "long-quant" }
+            );
+            for set in ["full", "representatives"] {
+                let result = &s["markers"][set];
+                assert_eq!(result["lineage"], expected);
+                assert_eq!(result["genetic_code"], 1);
+                assert_eq!(result["n"], 4);
+                assert_eq!(result["C"], 4);
+            }
+            assert_eq!(
+                read(d, &format!("{out}/markers/markers.tsv.gz"))
+                    .lines()
+                    .count(),
+                5
+            );
+            let resume = cmd.arg("--resume").output().unwrap();
+            assert!(resume.status.success(), "{resume:?}");
+        }
+    }
+}

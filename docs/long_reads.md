@@ -7,6 +7,15 @@ The graph is built from short reads only. For a standalone assembly, see
 record per insert. FASTA and FASTQ can be gzipped. Split
 concatenated reads upstream. Do not combine the libraries into one FASTQ.
 
+For local runs, [`mintx sample`](sample.md#long-inserts-and-matched-hybrid-libraries)
+applies these engines to an ordered library with checkpoints. Long-only
+samples use the consensus defaults below and choose representatives with
+`long-quant`. Hybrid samples project long inserts onto the short graph,
+keep graph representatives and report a separate long count table.
+Both require prepared inserts and an explicit platform (including `auto`).
+See [processing and costs](sample.md#long-read-processing-and-cost).
+The command options and output prefixes below describe standalone runs.
+
 [Short-read limits](read_inputs.md#short-read-limits) in a hybrid run leave
 the long inserts unrestricted. Long-only assembly and `long-quant` reject
 those options. Use a `.gz` suffix for gzip output on any FASTA, evidence,
@@ -96,7 +105,7 @@ mintx assemble --long inserts.fq.gz --long-platform pacbio \
 ```
 
 Set `--long-platform` when you know the chemistry. These defaults apply
-only to standalone `assemble --long`. The `auto` platform does not infer
+to long-only `assemble --long` and long-only `sample`. The `auto` platform does not infer
 the chemistry. Hybrid assemblies, including `--long-combined`, and
 `long-quant` keep their previous behavior.
 

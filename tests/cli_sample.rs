@@ -969,3 +969,457 @@ fn complete_cds_interval_round_trip_handles_nonstandard_starts_stops_and_ties() 
     assert_eq!(orf.interval, 0..ciliate.len());
     assert_eq!(GeneticCode::Ciliate.translate(b"TAG"), Some(b'Q'));
 }
+
+fn plant(dir: &Path, platform: &str) -> Value {
+    fs::write(dir.join("nodes.dmp"),
+        "1|1|no rank||0|0|1|0|\n2759|1|domain||0|0|1|0|\n33090|2759|clade||0|0|0|1|\n3702|33090|species||0|0|0|1|\n").unwrap();
+    fs::write(
+        dir.join("names.dmp"),
+        "3702|Arabidopsis thaliana||scientific name|\n33090|Viridiplantae||scientific name|\n",
+    )
+    .unwrap();
+    json!({"sample":"leaf","library_type":"bulk-rna","taxid":3702,
+        "long":{"library":"L","platform":platform,"runs":[{"id":"B","path":"b.fa"},{"id":"A","path":"a.fq.gz"}]}})
+}
+
+fn decoded(dir: &Path, name: &str) -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    mintx_io::open_text(&dir.join(name))
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+#[test]
+fn long_sample_matches_standalone_consensus_quantification_and_products() {
+    use std::io::Write;
+    for platform in ["pacbio", "ont-cdna", "ont-drna", "auto"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let d = tmp.path();
+        let manifest = plant(d, platform);
+        fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+        let mut coding = dna(97, 1500);
+        for i in (0..coding.len()).step_by(3) {
+            if matches!(&coding[i..i + 3], "TAA" | "TGA" | "TAG") {
+                coding.replace_range(i..i + 3, "TTT");
+            }
+        }
+        let truth = format!("CCCATG{coding}TAAAGATCGGAAGAGCGGGGGGGGGGCCC");
+        fs::write(
+            d.join("control.fa"),
+            format!(">control\n{}\n", &truth[100..200]),
+        )
+        .unwrap();
+        let mut draft = truth.clone();
+        if platform == "pacbio" {
+            draft.push_str(&"A".repeat(32));
+        }
+        let mut other = String::new();
+        if platform == "ont-drna" {
+            draft.replace_range(600..601, "N");
+            for i in 0..4 {
+                other += &format!(">v{i}\n{}\n", &truth[300 + i..1300]);
+            }
+        }
+        let a = format!("@a\n{draft}\n+\n{}\n", "!".repeat(draft.len()));
+        let b = format!(">b\n{draft}\n{other}");
+        let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        writer.write_all(a.as_bytes()).unwrap();
+        fs::write(d.join("a.fq.gz"), writer.finish().unwrap()).unwrap();
+        fs::write(d.join("b.fa"), &b).unwrap();
+        fs::write(d.join("all"), format!("{a}{b}")).unwrap();
+        let cli = |args: &[&str]| {
+            let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
+                .current_dir(d)
+                .env("PATH", d)
+                .args(args)
+                .args(["--long", "all", "--long-platform", platform, "-t", "1"])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        cli(&[
+            "assemble",
+            "-o",
+            "full.fa",
+            "--long-evidence",
+            "long-evidence.tsv",
+            "--report",
+            "report.tsv",
+        ]);
+        cli(&[
+            "long-quant",
+            "--transcripts",
+            "full.fa",
+            "-o",
+            "transcripts.tsv",
+            "--representatives",
+            "representatives.fa",
+            "--representative-map",
+            "map.tsv",
+            "--representative-quant",
+            "groups.tsv",
+        ]);
+        let flags = [
+            "--gzip",
+            "--contaminants",
+            "control.fa",
+            "--scratch-dir",
+            ".",
+        ];
+        invoke(d, "out", &flags, true);
+        let out = d.join("out");
+        for (stage, names) in [
+            (
+                "assembly",
+                &["full.fa", "long-evidence.tsv", "report.tsv"][..],
+            ),
+            (
+                "long-quant",
+                &[
+                    "transcripts.tsv",
+                    "representatives.fa",
+                    "map.tsv",
+                    "groups.tsv",
+                ][..],
+            ),
+        ] {
+            for name in names {
+                assert_eq!(
+                    decoded(&out, &format!("{stage}/{name}.gz")),
+                    decoded(d, name),
+                    "{platform} {name}"
+                );
+            }
+        }
+        let s = summary(d, "out");
+        let plan = &s["provenance"];
+        assert_eq!(plan["mode"], "long");
+        assert_eq!(plan["taxonomy"]["species"], "Arabidopsis thaliana");
+        assert_eq!(plan["taxonomy"]["genetic_code"], 1);
+        assert_eq!(
+            plan["long_policy"]["assembly"]["polish"],
+            platform == "ont-drna"
+        );
+        assert_eq!(
+            plan["long_policy"]["assembly"]["trim_polya"],
+            platform == "pacbio"
+        );
+        assert_eq!(plan["long_policy"]["quantification"]["trim_polya"], false);
+        let assembly = &s["assembly"];
+        let runs = &assembly["long_runs"];
+        assert_eq!(runs[0]["run"], "A");
+        assert_eq!(runs[0]["source"], "fastq");
+        assert_eq!(runs[1]["source"], "fasta");
+        assert_eq!(runs[0]["bases"], draft.len());
+        assert_eq!(runs[1]["replay_sha256"].as_str().unwrap().len(), 64);
+        assert_eq!(assembly["report"]["long_platform"], platform);
+        assert!(assembly.get("runs").is_none() && assembly["report"].get("k").is_none());
+        assert!(s.get("quantification").is_none() && !out.join("quant").exists());
+        assert!(!out.join("assembly/graph.gfa.gz").exists());
+        assert_eq!(
+            s["long_quantification"]["reads"],
+            assembly["report"]["long_records"]
+        );
+        assert_eq!(s["long_quantification"]["groups"], 1);
+        assert_eq!(s["products"]["contamination"]["flagged"], 1);
+        assert_eq!(s["products"]["complete"], 1);
+        assert!(decoded(&out, "products/cds.fa.gz").contains(&format!("ATG{coding}TAA")));
+        assert!(decoded(&out, "products/proteins.fa.gz").contains("\nM"));
+        assert_eq!(s["markers"]["status"], "unavailable");
+        if platform == "pacbio" {
+            assert_eq!(assembly["report"]["long_trimmed_bases"], 64);
+        }
+        if platform == "ont-drna" {
+            assert_eq!(assembly["report"]["long_polished_records"], 1);
+            assert_eq!(assembly["long_passes"], 3);
+        }
+        let log = invoke(d, "out", &[&flags[..], &["--resume"]].concat(), true);
+        assert!(log.contains("verified long-quant") && !log.contains("running "));
+        assert_eq!(summary(d, "out"), s);
+    }
+}
+
+#[test]
+fn long_only_validates_stage_order_inputs_and_sealed_outputs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut manifest = plant(d, "ont-cdna");
+    manifest["long"]["runs"] = json!([{"id":"r","path":"b.fa"}]);
+    fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+    fs::write(d.join("b.fa"), format!(">r\n{}\n", dna(4, 700)).repeat(3)).unwrap();
+    for args in [
+        &["--require-markers"][..],
+        &["--trim", "on"],
+        &["-k", "21"],
+        &["--max-memory", "1"],
+    ] {
+        invoke(d, "bad", args, false);
+        assert!(!d.join("bad").exists());
+    }
+    invoke(d, "out", &[], true);
+    let out = d.join("out");
+    let saved = summary(d, "out");
+    fs::remove_file(out.join("summary.json")).unwrap();
+    fs::rename(out.join("long-quant"), out.join(".in-progress-abandoned")).unwrap();
+    assert!(invoke(d, "out", &["--resume"], false).contains("out-of-order"));
+    for stage in ["products", "markers"] {
+        fs::rename(out.join(stage), d.join(stage)).unwrap();
+    }
+    let log = invoke(d, "out", &["--resume"], true);
+    assert!(log.contains("verified assembly") && log.contains("running long-quant"));
+    assert!(out.join(".in-progress-abandoned/stage.json").exists());
+    assert_eq!(
+        summary(d, "out")["long_quantification"],
+        saved["long_quantification"]
+    );
+    assert!(invoke(d, "out", &["--resume", "--gzip"], false).contains("stale sample"));
+    for path in ["assembly/graph.gfa", "long-quant/groups.tsv.gz", "quant"] {
+        let stale = out.join(path);
+        fs::write(&stale, "user").unwrap();
+        invoke(d, "out", &["--resume"], false);
+        assert_eq!(fs::read_to_string(&stale).unwrap(), "user");
+        fs::remove_file(stale).unwrap();
+    }
+    for path in [
+        "long-quant/groups.tsv",
+        "long-quant/representatives.fa",
+        "assembly/long-evidence.tsv",
+    ] {
+        let file = out.join(path);
+        let original = fs::read(&file).unwrap();
+        fs::write(&file, "damaged").unwrap();
+        assert!(invoke(d, "out", &["--resume"], false).contains("damaged checkpoint"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "damaged");
+        fs::write(file, original).unwrap();
+    }
+    fs::write(d.join("b.fa"), format!(">r\n{}\n", dna(8, 700)).repeat(3)).unwrap();
+    assert!(invoke(d, "out", &["--resume"], false).contains("stale sample"));
+}
+
+#[test]
+#[cfg(any(unix, windows))]
+fn completed_resume_checks_long_input_identity_without_reading_bases() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut manifest = plant(d, "pacbio");
+    manifest["long"]["runs"] = json!([{"id":"r","path":"b.fa"}]);
+    fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+    let path = d.join("b.fa");
+    fs::write(&path, format!(">r\n{}\n", dna(4, 700)).repeat(3)).unwrap();
+    // On relatime mounts, a future mtime keeps subsequent reads observable.
+    #[cfg(unix)]
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(3600))
+        .unwrap();
+    invoke(d, "out", &[], true);
+    let saved = summary(d, "out");
+    let stamp = &saved["provenance"]["files"]["b.fa"];
+    assert!(stamp["identity"].is_array());
+    #[cfg(unix)]
+    let last_read = path.metadata().unwrap().accessed().unwrap();
+    // A mandatory Windows byte-range lock permits querying file information
+    // but prevents even a single fingerprinting pass through a new handle.
+    #[cfg(windows)]
+    let _locked = {
+        use sha2::{Digest, Sha256};
+        let fallback = stamp["identity"][2] == 0;
+        if fallback {
+            assert_eq!(
+                stamp["sha256"],
+                format!("{:x}", Sha256::digest(fs::read(&path).unwrap()))
+            );
+        } else {
+            assert!(stamp.get("sha256").is_none());
+        }
+        let file = fs::File::open(&path).unwrap();
+        file.lock().unwrap();
+        assert!(fs::read(&path).is_err());
+        if fallback {
+            // Without ChangeTime the external read lock must block the
+            // required digest. Resume succeeds once the input is readable.
+            assert!(invoke(d, "out", &["--resume"], false).contains("b.fa"));
+            None
+        } else {
+            Some(file)
+        }
+    };
+    #[cfg(unix)]
+    assert!(stamp.get("sha256").is_none());
+    let log = invoke(d, "out", &["--resume"], true);
+    assert!(log.contains("verified long-quant") && !log.contains("running "));
+    #[cfg(unix)]
+    assert_eq!(path.metadata().unwrap().accessed().unwrap(), last_read);
+    assert_eq!(summary(d, "out"), saved);
+}
+
+#[test]
+fn long_reads_cannot_double_as_the_contaminant_panel() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut manifest = plant(d, "pacbio");
+    manifest["long"]["runs"] = json!([{"id":"r","path":"b.fa"}]);
+    fs::write(d.join("sample.json"), manifest.to_string()).unwrap();
+    let reads = format!(">r\n{}\n", dna(4, 700)).repeat(3);
+    fs::write(d.join("b.fa"), &reads).unwrap();
+    fs::hard_link(d.join("b.fa"), d.join("hard.fa")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("b.fa", d.join("link.fa")).unwrap();
+    for panel in [
+        "b.fa",
+        "hard.fa",
+        #[cfg(unix)]
+        "link.fa",
+    ] {
+        let log = invoke(d, "bad", &["--contaminants", panel], false);
+        assert!(log.contains("repeated input"), "{log}");
+        assert!(!d.join("bad").exists());
+        assert_eq!(fs::read_to_string(d.join(panel)).unwrap(), reads);
+    }
+}
+
+#[test]
+fn network_run_paths_fail_before_file_lookup_or_vdb_loading() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let mut base = plant(d, "pacbio");
+    base["long"]["runs"] = json!([{"id":"L1","path":"b.fa"}]);
+    fs::write(d.join("b.fa"), ">r\nACGT\n").unwrap();
+    fs::write(d.join("s.fq"), "@s\nACGT\n+\nIIII\n").unwrap();
+    for path in [
+        "//server/share/reads.fa",
+        r"\\server\share\reads.fq",
+        r"\\?\UNC\server\share\reads.sra",
+        r"\\?\unc\server\share\reads.sralite",
+        r"\/server/share/reads.fq",
+        r"\\.\UNC\server\share\reads.fq",
+    ] {
+        let mut long = base.clone();
+        long["long"]["runs"][0]["path"] = json!(path);
+        let mut hybrid = long.clone();
+        hybrid["short"] = json!({"library":"S","layout":"SE","runs":[{"id":"S1","left":"s.fq"}]});
+        let mut paired = base.clone();
+        paired["short"] =
+            json!({"library":"S","layout":"PE","runs":[{"id":"P1","left":"s.fq","right":path}]});
+        let short = json!({"sample":"leaf","taxid":3702,"library_type":"bulk-rna",
+            "library":"S","layout":"SE","runs":[{"id":"S1","left":path}]});
+        for (m, id) in [(short, "S1"), (long, "L1"), (hybrid, "L1"), (paired, "P1")] {
+            fs::write(d.join("sample.json"), m.to_string()).unwrap();
+            for args in [&[][..], &["--resume"]] {
+                let log = invoke(d, "bad", args, false);
+                assert!(
+                    log.contains(&format!("expected a local file path for run {id}")),
+                    "{log}"
+                );
+                assert!(log.contains("network paths are unsupported"), "{log}");
+                assert!(!d.join("bad").exists());
+            }
+        }
+    }
+}
+
+#[test]
+fn long_declarations_and_each_run_fail_closed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let manifest = plant(d, "pacbio");
+    let data = format!(">a\n{}\n", dna(1, 500)).repeat(2);
+    fs::write(d.join("b.fa"), &data).unwrap();
+    fs::hard_link(d.join("b.fa"), d.join("alias")).unwrap();
+    fs::write(d.join("SRR123"), &data).unwrap();
+    let write = |m: &Value| fs::write(d.join("sample.json"), m.to_string()).unwrap();
+    let mut one = manifest.clone();
+    one["long"]["runs"] = json!([{"id":"a","path":"b.fa"}]);
+    for (key, value) in [
+        ("/long", json!(["L", "pacbio", [{"id":"x","path":"b.fa"}]])),
+        ("/long/runs", json!([["x", "b.fa"]])),
+        ("/long/platform", json!("ont")),
+        ("/long/platform", Value::Null),
+        ("/long/library", json!(" ")),
+        ("/library_type", json!("single-cell")),
+        ("/long/runs", json!([])),
+        ("/long/runs/0/path", json!("-")),
+        ("/long/runs/0/path", json!("SRR123")),
+        (
+            "/long/runs/0/path",
+            json!("https://example.invalid/reads.fa"),
+        ),
+        (
+            "/long/runs",
+            json!([{"id":"x","path":"b.fa","right":"b.fa"}]),
+        ),
+        (
+            "/long/runs",
+            json!([{"id":"x","path":"b.fa","interleaved":false}]),
+        ),
+        (
+            "/long/runs",
+            json!([{"id":"x","path":"b.fa"},{"id":"x","path":"alias"}]),
+        ),
+        (
+            "/long/runs",
+            json!([{"id":"x","path":"b.fa"},{"id":"y","path":"alias"}]),
+        ),
+    ] {
+        let mut invalid = one.clone();
+        *invalid.pointer_mut(key).unwrap() = value;
+        write(&invalid);
+        invoke(d, "bad", &[], false);
+        assert!(!d.join("bad").exists(), "{invalid}");
+    }
+    for extra in [
+        json!({"library":"S","layout":"SE","runs":[{"id":"q","left":"alias"}]}),
+        json!({"short":{"library":"S","layout":"SE","runs":[{"id":"q","left":"alias"}]}}),
+        json!({"short":null}),
+        json!({"platform":"pacbio"}),
+        json!({"layout":"PE"}),
+        json!({"short":{"library":"L","layout":"SE","runs":[{"id":"q","left":"alias"}]}}),
+        json!({"short":{"sample":"other","library":"S","layout":"SE","runs":[{"id":"q","left":"b.fa"}]}}),
+    ] {
+        let mut invalid = one.clone();
+        invalid
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        write(&invalid);
+        invoke(d, "bad", &[], false);
+        assert!(!d.join("bad").exists(), "{invalid}");
+    }
+    for key in ["long", "platform", "path"] {
+        let field = format!("\"{key}\":");
+        let invalid = one
+            .to_string()
+            .replace(&field, &format!("{field}null,{field}"));
+        fs::write(d.join("sample.json"), invalid).unwrap();
+        invoke(d, "bad", &[], false);
+        assert!(!d.join("bad").exists());
+    }
+    let mut two = manifest;
+    two["long"]["runs"][1] = json!({"id":"z","path":"z"});
+    write(&two);
+    for (i, malformed) in [
+        "\n",
+        ">empty\n",
+        ">x\nAC*T\n",
+        ">\nACTG\n",
+        "@q\nAC\n+\nI\n",
+        "@q\nACC\n+\nI I\n",
+        "@q/1\nAC\n+\nII\n@q/2\nAC\n+\nII\n",
+        ">q/1\nAC\n>q/2\nAC\n",
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::write(d.join("z"), malformed).unwrap();
+        let name = format!("invalid-{i}");
+        let log = invoke(d, &name, &[], false);
+        assert!(log.contains("long run"), "{log}");
+        assert!(!d.join(&name).join("assembly").exists());
+        assert!(!d.join(&name).join("summary.json").exists());
+    }
+}

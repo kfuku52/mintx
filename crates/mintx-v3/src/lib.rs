@@ -807,6 +807,17 @@ pub fn assemble_stream_with_limit(
     reads: mintx_io::reads::Reads,
     memory: MemoryLimit,
 ) -> Result<Stats> {
+    assemble_stream_with_long(config, reads, None, memory)
+}
+
+/// Assemble the preprocessed short stream with optional graph projection
+/// of a separate long library, using the same defaults as file input.
+pub fn assemble_stream_with_long(
+    config: &Config,
+    reads: mintx_io::reads::Reads,
+    long: Option<&long::LongReads>,
+    memory: MemoryLimit,
+) -> Result<Stats> {
     input::validate_sample_stream(&reads)?;
     ensure!(
         !config.trim_quality,
@@ -822,7 +833,8 @@ pub fn assemble_stream_with_limit(
     );
     let options = AssemblyOptions {
         memory,
-        orf_branches: config.organism.default_orf_branches(false),
+        long,
+        orf_branches: config.organism.default_orf_branches(long.is_some()),
         ..Default::default()
     };
     assemble_core(

@@ -2,6 +2,14 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
+fn with_budget<'a>(args: &[&'a str], budget: &'a str) -> Vec<&'a str> {
+    let mut args = args.to_vec();
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        args.extend(["--max-memory", budget]);
+    }
+    args
+}
+
 fn assemble(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_mintx"))
         .current_dir(dir)
@@ -276,16 +284,17 @@ fn a_molecule_can_resolve_more_than_64_segments() {
     gz.finish().unwrap();
     let run = assemble(
         dir,
-        &[
-            "--long",
-            "reads.fq.gz",
-            "--long-evidence",
-            "evidence",
-            "--max-memory",
+        &with_budget(
+            &[
+                "--long",
+                "reads.fq.gz",
+                "--long-evidence",
+                "evidence",
+                "--component-confidence",
+                "depth",
+            ],
             "1G",
-            "--component-confidence",
-            "depth",
-        ],
+        ),
     );
     assert!(run.status.success(), "{run:?}");
     let target = rc(&mix).min(mix);
@@ -350,16 +359,17 @@ fn consensus_corrects_errors_and_keeps_distant_alternatives_separate() {
     for n in ["1", "4"] {
         let result = only(
             dir,
-            &[
-                "--long-platform",
-                "pacbio",
-                "--long-evidence",
-                "support",
-                "-t",
-                n,
-                "--max-memory",
+            &with_budget(
+                &[
+                    "--long-platform",
+                    "pacbio",
+                    "--long-evidence",
+                    "support",
+                    "-t",
+                    n,
+                ],
                 "1G",
-            ],
+            ),
         );
         assert!(result.status.success(), "{result:?}");
         let mut actual = records(dir);
@@ -601,16 +611,17 @@ fn long_counts_are_conserved_and_overhangs_are_not_expression() {
     for t in ["1", "4"] {
         let result = long_quant(
             d,
-            &[
-                "-t",
-                t,
-                "--max-memory",
+            &with_budget(
+                &[
+                    "-t",
+                    t,
+                    "--supported",
+                    "supported.fa",
+                    "--retained",
+                    "retained.fa",
+                ],
                 "1G",
-                "--supported",
-                "supported.fa",
-                "--retained",
-                "retained.fa",
-            ],
+            ),
         );
         assert!(result.status.success(), "{:?}", result);
         let counts = fs::read_to_string(d.join("counts.tsv")).unwrap();
@@ -1130,4 +1141,151 @@ fn direct_rna_stdin_skips_automatic_but_rejects_forced_polishing() {
     assert!(!forced.status.success());
     assert!(String::from_utf8_lossy(&forced.stderr).contains("regular input file"));
     assert_eq!(fs::read(d.join("out.fa")).unwrap(), saved);
+}
+
+#[test]
+fn hybrid_sample_trims_short_runs_and_recovers_graph_paths_with_distinct_counts() {
+    use serde_json::{json, Value};
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let seqs = library(d);
+    let mut short = [String::new(), String::new()];
+    let raw = fs::read_to_string(d.join("short.fa")).unwrap();
+    let mut clipped = 0;
+    for (i, s) in raw.lines().skip(1).step_by(2).enumerate() {
+        short[i % 2] += &format!("@s{i}\n{s}AGATCGGAAGAGC\n+\n{}\n", "I".repeat(s.len() + 13));
+        clipped += 13;
+    }
+    for (name, data) in ["a.fq", "b.fq"].iter().zip(short) {
+        fs::write(d.join(name), data).unwrap();
+    }
+    let long = seqs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!(">m{i}\n{s}\n"))
+        .collect::<String>();
+    for name in ["c.fa", "d.fa"] {
+        fs::write(d.join(name), &long).unwrap();
+    }
+    fs::write(d.join("all.fa"), long.repeat(2)).unwrap();
+    let manifest = json!({"sample":"leaf","taxid":3702,"library_type":"bulk-rna",
+        "short":{"library":"S","layout":"SE","runs":[{"id":"A","left":"a.fq"},{"id":"B","left":"b.fq"}]},
+        "long":{"library":"L","platform":"pacbio","runs":[{"id":"C","path":"c.fa"},{"id":"D","path":"d.fa"}]}});
+    fs::write(d.join("leaf.json"), manifest.to_string()).unwrap();
+    let cli = |args: &[&str]| {
+        let r = Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(d)
+            .env("PATH", d)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{r:?}");
+    };
+    let sample = with_budget(
+        &[
+            "sample",
+            "--manifest",
+            "leaf.json",
+            "--organism",
+            "eukaryote",
+            "--genetic-code",
+            "1",
+            "--trim",
+            "on",
+            "-k",
+            "25",
+            "-o",
+            "out",
+            "-t",
+            "1",
+            "--scratch-dir",
+            ".",
+        ],
+        "512M",
+    );
+    cli(&sample);
+    let s: Value = serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+    let a = &s["assembly"];
+    assert_eq!(s["provenance"]["mode"], "hybrid");
+    assert_eq!(
+        s["provenance"]["max_memory_bytes"],
+        json!(cfg!(any(target_os = "linux", target_os = "macos")).then_some(512_u64 << 20))
+    );
+    assert_eq!(
+        s["provenance"]["long_policy"]["assembly"]["trim_polya"],
+        false
+    );
+    assert_eq!(
+        a["runs"][0]["adapter_bases"].as_u64().unwrap()
+            + a["runs"][1]["adapter_bases"].as_u64().unwrap(),
+        clipped
+    );
+    assert_eq!(a["long_runs"].as_array().unwrap().len(), 2);
+    assert_eq!(a["report"]["long_spanning"], 8);
+    assert!(a["report"]["long_paths_added"].as_u64().unwrap() > 0);
+    assert!(a["report"].get("orf_branch_paths").is_none());
+    assert_eq!(s["quantification"]["fragments"], clipped / 13);
+    assert_eq!(s["long_quantification"]["assigned"], 8);
+    assert!(s["long_quantification"].get("fragments").is_none());
+    let r = assemble(
+        d,
+        &[
+            "-k",
+            "25",
+            "-t",
+            "1",
+            "--long",
+            "all.fa",
+            "--long-platform",
+            "pacbio",
+            "--representatives",
+            "reps.fa",
+            "--representative-map",
+            "map",
+            "--long-evidence",
+            "votes",
+        ],
+    );
+    assert!(r.status.success(), "{r:?}");
+    cli(&[
+        "long-quant",
+        "--transcripts",
+        "out.fa",
+        "--long",
+        "all.fa",
+        "--long-platform",
+        "pacbio",
+        "-o",
+        "long.tsv",
+    ]);
+    for (name, path) in [
+        ("out.fa", "assembly/full.fa"),
+        ("votes", "assembly/long-evidence.tsv"),
+        ("map", "assembly/map.tsv"),
+        ("reps.fa", "assembly/representatives.fa"),
+        ("long.tsv", "long-quant/transcripts.tsv"),
+    ] {
+        assert_eq!(
+            fs::read_to_string(d.join(name)).unwrap(),
+            fs::read_to_string(d.join("out").join(path)).unwrap(),
+            "{path}"
+        );
+    }
+    assert!(fs::read_to_string(d.join("out/quant/transcripts.tsv"))
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .contains("TPM"));
+    cli(&[&sample[..], &["--resume"]].concat());
+    let before = fs::read(d.join("out/summary.json")).unwrap();
+    fs::write(d.join("d.fa"), format!(">replacement\n{}\n", seqs[0])).unwrap();
+    let r = Command::new(env!("CARGO_BIN_EXE_mintx"))
+        .current_dir(d)
+        .args(sample)
+        .arg("--resume")
+        .output()
+        .unwrap();
+    assert!(!r.status.success() && String::from_utf8_lossy(&r.stderr).contains("stale sample"));
+    assert_eq!(fs::read(d.join("out/summary.json")).unwrap(), before);
 }

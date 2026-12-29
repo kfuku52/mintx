@@ -5,26 +5,106 @@ use same_file::Handle;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
     time::Instant,
 };
 
-fn identity(path: &Path, m: &fs::Metadata) -> Result<Value> {
+#[cfg(unix)]
+type FileKey = (u64, u64);
+#[cfg(windows)]
+type FileKey = (u64, [u8; 16]);
+#[cfg(not(any(unix, windows)))]
+type FileKey = PathBuf;
+
+#[cfg(windows)]
+fn windows_identity(file: &File) -> Result<(FileKey, i64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO, FILE_ID_INFO,
+    };
+
+    // The full volume/file ID distinguishes hard links from independent
+    // copies. ChangeTime also detects edits that restore LastWriteTime.
+    let mut id = FILE_ID_INFO::default();
+    let mut basic = FILE_BASIC_INFO::default();
+    // SAFETY: the open file outlives both calls. Each class is paired
+    // with a writable buffer of its corresponding type and size.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileIdInfo,
+            (&raw mut id).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        ) != 0
+            && GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FileBasicInfo,
+                (&raw mut basic).cast(),
+                size_of::<FILE_BASIC_INFO>() as u32,
+            ) != 0
+    };
+    if !ok {
+        return Err(std::io::Error::last_os_error()).context("query Windows file identity");
+    }
+    ensure!(id.FileId.Identifier != [0; 16], "missing Windows file ID");
+    Ok((
+        (id.VolumeSerialNumber, id.FileId.Identifier),
+        basic.ChangeTime,
+    ))
+}
+
+#[cfg(test)]
+thread_local! {
+    static ZERO_CHANGE_TIME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn identity(path: &Path, m: &fs::Metadata, held: Option<&File>) -> Result<(FileKey, Value)> {
     ensure!(m.is_file(), "expected regular file {}", path.display());
     let mut v = json!({"bytes":m.len(),"mtime":serde_json::to_value(m.modified()?)?});
     #[cfg(unix)]
-    {
+    let (key, hash) = {
         use std::os::unix::fs::MetadataExt;
         v["identity"] = json!([m.dev(), m.ino(), m.ctime(), m.ctime_nsec()]);
+        ((m.dev(), m.ino()), false)
+    };
+    #[cfg(windows)]
+    let (key, hash) = {
+        // Query the name independently even when the contents must be read
+        // through a specific handle. A replacement must not inherit its lock.
+        let (key, changed) = windows_identity(&File::open(path)?)?;
+        if let Some(file) = held {
+            ensure!(
+                windows_identity(file)?.0 == key,
+                "committed output changed during sample run: {}",
+                path.display()
+            );
+        }
+        #[cfg(test)]
+        let changed = if ZERO_CHANGE_TIME.get() { 0 } else { changed };
+        v["identity"] = json!([key.0, key.1, changed]);
+        (key, changed == 0)
+    };
+    #[cfg(not(any(unix, windows)))]
+    let (key, hash) = (path.canonicalize()?, true);
+    #[cfg(all(test, unix))]
+    let hash = hash || ZERO_CHANGE_TIME.get();
+    if hash {
+        // Windows byte-range locks prevent a second handle from reading
+        // run.json. Rewind the lock owner for every fallback digest.
+        let digest = if let Some(mut file) = held {
+            file.rewind()?;
+            let mut sha = Sha256::new();
+            std::io::copy(&mut file, &mut sha)?;
+            format!("{:x}", sha.finalize())
+        } else {
+            crate::db::fingerprint(path)?
+        };
+        v["sha256"] = json!(digest);
     }
-    #[cfg(not(unix))]
-    {
-        v["sha256"] = json!(crate::db::fingerprint(path)?);
-    }
-    Ok(v)
+    Ok((key, v))
 }
 
 pub(super) fn utf8(path: &Path) -> Result<&str> {
@@ -36,19 +116,19 @@ fn canonical_path_value(path: &Path) -> Result<Value> {
     serde_json::to_value(path).context("non-UTF8 canonical input path")
 }
 
-fn stamp(path: &Path) -> Result<(fs::Metadata, Value)> {
+fn stamp(path: &Path) -> Result<(fs::Metadata, FileKey, Value)> {
     let m = path
         .metadata()
         .with_context(|| format!("inspect {}", path.display()))?;
-    let mut v = identity(path, &m)?;
+    let (key, mut v) = identity(path, &m, None)?;
     v["path"] = canonical_path_value(&path.canonicalize()?)?;
-    Ok((m, v))
+    Ok((m, key, v))
 }
 
 // An unpacked lineage can contain thousands of HMMs. Keep a single
 // digest of the sorted inventory and identities, separate from the digest
 // of the actual builder inputs. Recheck it without rereading HMM contents.
-fn inventory(dir: &Path) -> Result<String> {
+fn inventory(dir: &Path, roles: &HashMap<FileKey, Role>) -> Result<String> {
     ensure!(
         dir.symlink_metadata()?.is_dir(),
         "invalid lineage directory"
@@ -58,15 +138,27 @@ fn inventory(dir: &Path) -> Result<String> {
         .context("non-UTF8 canonical lineage path")?;
     for file in crate::db::lineage_files(dir)? {
         let path = dir.join(&file);
-        let id = identity(&path, &path.symlink_metadata()?)?;
+        let (key, id) = identity(&path, &path.symlink_metadata()?, None)?;
+        ensure!(
+            roles.get(&key) != Some(&Role::Read),
+            "repeated input {}",
+            path.display()
+        );
         serde_json::to_writer(&mut sha, &(file, id)).context("non-UTF8 lineage path")?;
     }
     Ok(format!("{:x}", sha.finalize()))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    Read,
+    Reference,
+}
+
 #[derive(Default)]
 pub struct Inputs {
     files: BTreeMap<PathBuf, Value>,
+    roles: HashMap<FileKey, Role>,
     lineage: Option<(PathBuf, String)>,
     absent: Vec<PathBuf>,
     scratch: Option<(PathBuf, PathBuf, Handle)>,
@@ -81,9 +173,32 @@ impl Inputs {
         Ok(path)
     }
 
-    /// Return the very snapshot used for provenance and later verification.
-    pub fn add(&mut self, path: &Path) -> Result<fs::Metadata> {
-        let (meta, current) = stamp(path)?;
+    pub fn add(&mut self, path: &Path) -> Result<()> {
+        let (_, key, stamp) = stamp(path)?;
+        self.register(path, Role::Reference, key, stamp)
+    }
+
+    pub fn add_read(&mut self, path: &Path, run: &str) -> Result<()> {
+        let (meta, key, stamp) =
+            stamp(path).with_context(|| format!("run {run} input {}", path.display()))?;
+        ensure!(
+            meta.len() > 0,
+            "expected nonempty regular file {}",
+            path.display()
+        );
+        self.register(path, Role::Read, key, stamp)
+    }
+
+    // References can be pinned by more than one name (e.g. the VDB
+    // loader path). A read file must be exclusive to a single run.
+    fn register(&mut self, path: &Path, role: Role, key: FileKey, current: Value) -> Result<()> {
+        if let Some(previous) = self.roles.insert(key, role) {
+            ensure!(
+                previous == Role::Reference && role == Role::Reference,
+                "repeated input {}",
+                path.display()
+            );
+        }
         if let Some(old) = self.files.get(path) {
             ensure!(
                 old == &current,
@@ -93,10 +208,10 @@ impl Inputs {
         } else {
             self.files.insert(path.to_owned(), current);
         }
-        Ok(meta)
+        Ok(())
     }
     pub fn add_lineage(&mut self, path: &Path) -> Result<()> {
-        self.lineage = Some((path.to_owned(), inventory(path)?));
+        self.lineage = Some((path.to_owned(), inventory(path, &self.roles)?));
         Ok(())
     }
     pub fn absent(&mut self, path: &Path) {
@@ -119,14 +234,14 @@ impl Inputs {
         }
         if let Some((dir, old)) = &self.lineage {
             ensure!(
-                &inventory(dir)? == old,
+                &inventory(dir, &self.roles)? == old,
                 "lineage inventory changed during sample run: {}",
                 dir.display()
             );
         }
         for (p, old) in &self.files {
             ensure!(
-                &stamp(p)?.1 == old,
+                &stamp(p)?.2 == old,
                 "input changed during sample run: {}",
                 p.display()
             );
@@ -295,11 +410,16 @@ fn digest(v: &Value) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(v)?)))
 }
 
+struct Tracked {
+    stamp: Value,
+    lock: Option<File>,
+}
+
 // Read each file once for hashing. Follow its identity across the
 // directory rename and until publication, including on checkpoint replay.
 #[derive(Default)]
 struct Committed {
-    files: BTreeMap<PathBuf, Value>,
+    files: BTreeMap<PathBuf, Tracked>,
     absent: Vec<PathBuf>,
 }
 
@@ -308,7 +428,7 @@ impl Committed {
         let meta = source
             .symlink_metadata()
             .with_context(|| format!("missing stage output {}", source.display()))?;
-        self.track_metadata(source, destination, &meta)?;
+        self.track_metadata(source, destination, &meta, None)?;
         Ok(meta.len())
     }
 
@@ -317,9 +437,11 @@ impl Committed {
         source: &Path,
         destination: &Path,
         meta: &fs::Metadata,
+        writer: Option<&File>,
     ) -> Result<()> {
+        let stamp = identity(source, meta, writer)?.1;
         self.files
-            .insert(destination.to_owned(), identity(source, meta)?);
+            .insert(destination.to_owned(), Tracked { stamp, lock: None });
         Ok(())
     }
 
@@ -366,7 +488,7 @@ impl Committed {
                 .with_context(|| format!("missing committed output {}", path.display()))?;
             ensure!(
                 path.parent().unwrap().symlink_metadata()?.is_dir()
-                    && identity(&path, &meta)? == *old,
+                    && identity(&path, &meta, old.lock.as_ref())?.1 == old.stamp,
                 "committed output changed during sample run: {}",
                 path.display()
             );
@@ -379,7 +501,6 @@ pub struct State<'a> {
     root: &'a Path,
     inputs: Inputs,
     committed: Committed,
-    _lock: File,
     previous: String,
     plan: Value,
     stages: Value,
@@ -413,11 +534,18 @@ impl<'a> State<'a> {
             publish_json(&path, &plan, || inputs.verify())?
         };
         lock.try_lock().context("sample already in use")?;
-        let mut committed = Committed::default();
-        committed.track_metadata(&path, &path, &lock.metadata()?)?;
-        committed.verify()?;
+        let stamp = identity(&path, &lock.metadata()?, Some(&lock))?.1;
         lock.rewind()?;
         let saved: Value = serde_json::from_reader(&lock)?;
+        let mut committed = Committed::default();
+        committed.files.insert(
+            path,
+            Tracked {
+                stamp,
+                lock: Some(lock),
+            },
+        );
+        committed.verify()?;
         ensure!(
             saved == plan,
             "stale sample: inputs or parameters differ from run.json"
@@ -444,13 +572,16 @@ impl<'a> State<'a> {
             root,
             inputs,
             committed,
-            _lock: lock,
             previous: digest(&plan)?,
             plan,
             stages: json!({}),
             replay_count,
             published,
         })
+    }
+
+    pub fn expect_no_stage(&mut self, name: &str) {
+        self.committed.absent.push(self.root.join(name));
     }
 
     pub fn expect_absent(&mut self, stage: &str, names: &[&str]) {
@@ -528,8 +659,12 @@ impl<'a> State<'a> {
                 dir.verify()?;
                 self.committed.verify_at(Some((&path, dir.path())))
             })?;
-            self.committed
-                .track_metadata(&record, &path.join("stage.json"), &file.metadata()?)?;
+            self.committed.track_metadata(
+                &record,
+                &path.join("stage.json"),
+                &file.metadata()?,
+                Some(&file),
+            )?;
             dir.publish(&path, &self.committed)?;
             checkpoint
         };
@@ -584,6 +719,83 @@ mod tests {
 
     fn write_output(path: &Path, bytes: &[u8]) -> Result<()> {
         mintx_io::output::atomic(path, |out| Ok(out.write_all(bytes)?))
+    }
+
+    #[test]
+    fn zero_change_time_hashes_locked_plan_on_creation_and_completed_resume() -> Result<()> {
+        // Exercise the same fallback on Unix. On Windows force the native
+        // ChangeTime result to zero even on filesystems that provide it.
+        ZERO_CHANGE_TIME.set(true);
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("out");
+        let path = root.join("run.json");
+        let open = |resume| {
+            State::open(
+                &root,
+                resume,
+                Inputs::default(),
+                json!({"mode":"long"}),
+                &["assembly"],
+            )
+        };
+        let mut state = open(false)?;
+        #[cfg(windows)]
+        {
+            assert_eq!(state.committed.files[&path].stamp["identity"][2], 0);
+            assert!(fs::read(&path).is_err());
+        }
+        state.stage("assembly", &["full.fa".into()], |dir| {
+            write_output(&dir.join("full.fa"), b">tx\nACGT\n")?;
+            Ok(json!({}))
+        })?;
+        state.finish(json!({}))?;
+        let digest = crate::db::fingerprint(&path)?;
+        let saved = fs::read(root.join("summary.json"))?;
+        let mut state = open(true)?;
+        assert_eq!(state.committed.files[&path].stamp["sha256"], digest);
+        state.stage("assembly", &["full.fa".into()], |_| panic!("must replay"))?;
+        state.finish(json!({}))?;
+        assert_eq!(fs::read(root.join("summary.json"))?, saved);
+        ZERO_CHANGE_TIME.set(false);
+        Ok(())
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn locked_plan_replacement_with_identical_bytes_prevents_publication() -> Result<()> {
+        ZERO_CHANGE_TIME.set(true);
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("out");
+        let path = root.join("run.json");
+        let open = |resume| {
+            State::open(
+                &root,
+                resume,
+                Inputs::default(),
+                json!({"mode":"hybrid"}),
+                &["assembly"],
+            )
+        };
+        drop(open(false)?);
+        let saved = fs::read(&path)?;
+        let modified = path.metadata()?.modified()?;
+        let mut state = open(true)?;
+        state.stage("assembly", &[], |_| Ok(json!({})))?;
+        fs::rename(&path, tmp.path().join("held"))?;
+        fs::write(&path, &saved)?;
+        File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(modified)?;
+        let err = state.finish(json!({})).unwrap_err();
+        assert!(
+            err.to_string().contains("committed output changed"),
+            "{err}"
+        );
+        assert!(!root.join("summary.json").exists());
+        assert_eq!(fs::read(path)?, saved);
+        ZERO_CHANGE_TIME.set(false);
+        Ok(())
     }
 
     #[test]

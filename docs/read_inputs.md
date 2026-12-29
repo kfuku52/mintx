@@ -5,6 +5,14 @@ or `quant`. Use `--long` for one library of long inserts in `assemble` or
 `long-quant`. A hybrid assembly takes both. The transcript catalogue for
 quantification remains FASTA.
 
+For [offline samples](sample.md#long-inserts-and-matched-hybrid-libraries)
+use manifest paths to regular files. Short libraries accept FASTQ and
+local SRA Full/Lite. Long libraries also accept FASTA and single-insert
+BAM. Long and hybrid samples require basecalled, split, adapter-trimmed
+inserts. The manifest declares the library type and platform. All SRA
+passes use offline VDB. The stdin and public run options below apply to
+standalone commands.
+
 | Library | Example | Additional runtime requirements |
 |---|---|---|
 | Single-end FASTA or FASTQ | `-i reads.fq.gz` | None |

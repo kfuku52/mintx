@@ -35,6 +35,7 @@ pub fn export(
     dir: &Path,
     code: GeneticCode,
     starts: OrfStarts,
+    selection: &str,
 ) -> Result<Value> {
     let keys = controls(args)?;
     let motifs = [super::reads::ADAPTER, super::reads::NEXTERA];
@@ -50,7 +51,7 @@ pub fn export(
     )?;
     writeln!(screen, "transcript\tadapter\tdistinct_control_21mers\tflag")?;
     let mut reader = Reader::from_path(&args.artifact("assembly", "full.fa"))?;
-    let mut map = open_text(&args.artifact("assembly", "map.tsv"))?.lines();
+    let mut map = open_text(&args.artifact(selection, "map.tsv"))?.lines();
     ensure!(
         map.next().transpose()?.as_deref() == Some(mintx_v3::representatives::MAP_HEADER),
         "invalid membership header"

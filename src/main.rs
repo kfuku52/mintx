@@ -99,7 +99,16 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Run a resumable offline bulk RNA sample from a local JSON manifest.
+    /// Run an offline bulk RNA sample (short, experimental long or matched hybrid).
+    #[command(
+        after_help = r#"Use local files only. Run paths are relative to the manifest. Example long library:
+{"sample":"leaf","taxid":3702,"library_type":"bulk-rna",
+ "long":{"library":"L","platform":"pacbio","runs":[{"id":"A","path":"inserts.fq.gz"}]}}
+For hybrid add a top-level "short" object with library, SE/PE layout and runs.
+The original short-only manifest uses those three fields at the top level.
+Long inserts must be basecalled, split and adapter-trimmed. Choose pacbio, ont-cdna,
+ont-drna or auto (unknown chemistry). See docs/sample.md for examples and outputs."#
+    )]
     Sample(Box<sample::Args>),
     /// Estimate conserved marker completeness in transcripts and an optional subset.
     Completeness(completeness::Args),

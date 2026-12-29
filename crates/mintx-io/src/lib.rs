@@ -133,6 +133,9 @@ impl Reader {
             }
         }
         *record = if let Some(text) = self.line.strip_prefix('>') {
+            if let Some(expected) = mate {
+                check_mate(text, expected)?;
+            }
             self.read_fasta(first_token(text).to_owned())?
         } else if let Some(text) = self.line.strip_prefix('@') {
             if let Some(expected) = mate {

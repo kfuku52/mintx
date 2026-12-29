@@ -1,4 +1,6 @@
-//! Offline, per-library workflow. This command never resolves accessions.
+//! Offline, per-sample workflow. This command never resolves accessions.
+#[path = "sample_long.rs"]
+mod long;
 #[path = "sample_products.rs"]
 mod products;
 #[path = "sample_reads.rs"]
@@ -14,7 +16,7 @@ use mintx_v3::{
     representatives::{GeneticCode, OrfStarts},
     Config, Library, MemoryLimit, Organism, RepresentativeOutput,
 };
-use reads::{Manifest, Trim};
+use reads::{Manifest, ShortLibrary, Trim};
 use serde_json::{json, Value};
 use std::{
     io::BufRead,
@@ -74,13 +76,13 @@ pub struct Args {
     /// Optional FASTA of known contaminants for exact sequence screening.
     #[arg(long)]
     contaminants: Option<PathBuf>,
-    /// Auto clips supported artifacts. On additionally requires per-base scores.
+    /// Short library only. Auto clips artifacts. On requires per-base scores.
     #[arg(long, value_enum, default_value = "auto")]
     trim: Trim,
     /// Minimum transcript length.
     #[arg(short='l',long,default_value_t=mintx_v3::DEFAULT_MIN_LEN)]
     min_len: usize,
-    /// Graph k or zero for automatic selection.
+    /// Short and hybrid graph k or zero for automatic selection.
     #[arg(short, long, default_value_t = 0)]
     k: usize,
     /// Worker thread budget.
@@ -88,15 +90,15 @@ pub struct Args {
     threads: NonZeroUsize,
 }
 
-const ASSEMBLY: &[&str] = &[
-    "full.fa",
+const GRAPH: &[&str] = &[
     "representatives.fa",
     "map.tsv",
     "graph.gfa",
     "filtered.fa",
     "confidence.tsv",
-    "report.tsv",
 ];
+const EVIDENCE: &[&str] = &["long-evidence.tsv"];
+const LONG_GROUPS: &[&str] = &["representatives.fa", "map.tsv", "groups.tsv"];
 const PRODUCTS: &[&str] = &["orfs.tsv", "cds.fa", "proteins.fa", "contamination.tsv"];
 const QUANT: &[&str] = &["transcripts.tsv", "groups.tsv"];
 const MARKERS: &[&str] = &["completeness.tsv", "markers.tsv"];
@@ -128,6 +130,8 @@ impl Args {
 fn assembly_field(key: &str, value: &str) -> Result<Value> {
     Ok(match key {
         "engine"
+        | "long_platform"
+        | "long_sort"
         | "mate_overlap"
         | "organism"
         | "high_depth_mode"
@@ -141,7 +145,24 @@ fn assembly_field(key: &str, value: &str) -> Result<Value> {
     })
 }
 
-fn assemble(args: &Args, m: &Manifest, tax: &Taxonomy, dir: &Path) -> Result<Value> {
+fn assembly_report(path: &Path) -> Result<Value> {
+    let mut report = json!({});
+    for line in open_text(path)?.lines() {
+        let line = line?;
+        let (key, value) = line.split_once('\t').context("invalid assembly report")?;
+        report[key] =
+            assembly_field(key, value).with_context(|| format!("invalid assembly field {key}"))?;
+    }
+    Ok(report)
+}
+
+fn assemble_graph(
+    args: &Args,
+    m: &ShortLibrary,
+    tax: &Taxonomy,
+    dir: &Path,
+    long: Option<&mintx_v3::long::LongReads>,
+) -> Result<Value> {
     let path = |name| dir.join(args.filename(name));
     let mut cfg = Config::new(&m.runs[0].left, path("full.fa"));
     cfg.representatives = Some(RepresentativeOutput {
@@ -160,7 +181,7 @@ fn assemble(args: &Args, m: &Manifest, tax: &Taxonomy, dir: &Path) -> Result<Val
     cfg.genetic_code = tax.code;
     cfg.orf_starts = args.orf_starts;
     let (stream, reports) = reads::stream(m, args.trim);
-    let stats = mintx_v3::assemble_stream_with_limit(&cfg, stream, args.memory())?;
+    let stats = mintx_v3::assemble_stream_with_long(&cfg, stream, long, args.memory())?;
     ensure!(
         stats.output_records > 0,
         "no transcripts, check depth and --min-len"
@@ -169,13 +190,7 @@ fn assemble(args: &Args, m: &Manifest, tax: &Taxonomy, dir: &Path) -> Result<Val
         reports.borrow().len() == m.runs.len(),
         "incomplete assembly pass"
     );
-    let mut report = json!({});
-    for line in open_text(&path("report.tsv"))?.lines() {
-        let line = line?;
-        let (key, value) = line.split_once('\t').context("invalid assembly report")?;
-        report[key] =
-            assembly_field(key, value).with_context(|| format!("invalid assembly field {key}"))?;
-    }
+    let report = assembly_report(&path("report.tsv"))?;
     let reports = reports.borrow();
     let (fragments, reads, bases) = reads::retained(&reports);
     ensure!(
@@ -224,7 +239,7 @@ fn totals(path: &Path, group: bool) -> Result<Totals> {
 
 fn quantify(
     args: &Args,
-    m: &Manifest,
+    m: &ShortLibrary,
     organism: Organism,
     assembly: &Value,
     dir: &Path,
@@ -299,14 +314,14 @@ fn quantify(
     }))
 }
 
-fn assess(args: &Args, tax: &Taxonomy, dir: &Path) -> Result<Value> {
+fn assess(args: &Args, tax: &Taxonomy, dir: &Path, selection: &str) -> Result<Value> {
     let Some(lineage) = &tax.markers else {
         return Ok(json!({"status":"unavailable","reason":"no matching offline lineage"}));
     };
     let summary = dir.join(args.filename("completeness.tsv"));
     crate::completeness::sample(
         args.artifact("assembly", "full.fa"),
-        args.artifact("assembly", "representatives.fa"),
+        args.artifact(selection, "representatives.fa"),
         (summary.clone(), dir.join(args.filename("markers.tsv"))),
         tax.code,
         args.threads,
@@ -315,7 +330,7 @@ fn assess(args: &Args, tax: &Taxonomy, dir: &Path) -> Result<Value> {
     )?;
     let mut lines = open_text(&summary)?.lines();
     let header = lines.next().context("missing completeness header")??;
-    let mut result = json!({"status":"assessed","selection":"standard"});
+    let mut result = json!({"status":"assessed","selection":if selection == "assembly" {"standard"} else {"long-quant"}});
     for set in ["full", "representatives"] {
         let line = lines.next().context("missing assessment")??;
         let mut row = json!({});
@@ -341,10 +356,25 @@ fn assess(args: &Args, tax: &Taxonomy, dir: &Path) -> Result<Value> {
     Ok(result)
 }
 
+// Check the spelling before even a metadata lookup. Windows accepts either
+// separator for UNC paths, and verbatim UNC bypasses normal path parsing.
+// Keep verbatim local drives such as those returned by canonicalize().
+fn require_local(path: &Path) -> Result<()> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if let [b'/' | b'\\', b'/' | b'\\', ..] = bytes {
+        ensure!(
+            matches!(bytes, [b'\\', b'\\', b'?', b'\\', drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()),
+            "expected a local path, network paths are unsupported"
+        );
+    }
+    Ok(())
+}
+
 pub fn run(mut args: Args) -> Result<()> {
     let start = Instant::now();
     Config::validate_lengths(args.k, args.min_len)?;
     args.memory().check("sample startup")?;
+    require_local(&args.output)?;
     // All path fields in the JSON plan must be losslessly representable.
     for p in std::iter::once(&args.manifest)
         .chain(&args.taxdump)
@@ -353,6 +383,7 @@ pub fn run(mut args: Args) -> Result<()> {
         .chain(&args.contaminants)
         .chain(&args.scratch_dir)
     {
+        require_local(p)?;
         state::utf8(p)?;
     }
     let mut inputs = state::Inputs::default();
@@ -371,12 +402,22 @@ pub fn run(mut args: Args) -> Result<()> {
     };
     reference(&args.manifest, &mut inputs)?;
     let m = Manifest::load(&args.manifest, args.trim, &mut inputs)?;
+    let short = m.short();
+    let mut long = m
+        .long()
+        .map(|l| long::Plan::new(l, short.is_some()))
+        .transpose()?;
+    ensure!(
+        short.is_some() || (args.k == 0 && args.trim == Trim::Auto),
+        "nonzero -k and --trim on/off require a short library"
+    );
     for p in args.lineage_map.iter().chain(&args.contaminants) {
         reference(p, &mut inputs)?;
     }
-    let vdb = if m.runs.iter().any(|r| mintx_io::reads::is_archive(&r.left)) {
+    let vdb = if m.needs_vdb() {
         let library = std::env::var_os("MINTX_VDB_LIBRARY").map(PathBuf::from);
         if let Some(path) = &library {
+            require_local(path)?;
             // A bare soname can resolve through the loader's search path
             // to a different file from a same-named working-directory entry.
             ensure!(
@@ -438,7 +479,7 @@ pub fn run(mut args: Args) -> Result<()> {
         "--require-markers needs a matching offline lineage in --db-dir"
     );
     let starts = args.orf_starts.unwrap_or_else(|| tax.code.default_starts());
-    let plan = json!({
+    let mut plan = json!({
         "schema": 1, "mintx_version": env!("CARGO_PKG_VERSION"), "manifest": m,
         "references_sha256": hashes, "vdb": vdb, "taxonomy": tax.info,
         "db_dir": args.db_dir, "taxdump": args.taxdump,
@@ -447,37 +488,89 @@ pub fn run(mut args: Args) -> Result<()> {
         "gzip": args.gzip, "require_markers": args.require_markers,
         "max_memory_bytes": args.memory().bytes(),
         "scratch_dir": scratch_dir, "scratch_path": args.scratch_dir,
-        "short_study": mintx_v3::SHORT_STUDY,
-        "fragment_clipping": "post_overlap_v1",
-        "trim": args.trim, "orf_starts": format!("{starts:?}").to_lowercase(),
+        "orf_starts": format!("{starts:?}").to_lowercase(),
         "explicit_starts": args.orf_starts.is_some(),
-        "threads": args.threads.get(), "k": args.k, "min_len": args.min_len
+        "threads": args.threads.get(), "min_len": args.min_len
     });
-    let mut state = state::State::open(
-        &args.output,
-        args.resume,
-        inputs,
-        plan,
-        &["assembly", "products", "quant", "markers"],
-    )?;
+    let mut stages = vec!["assembly"];
+    let mut assembly_files = args.files(&["full.fa", "report.tsv"]);
+    if let Some(l) = &long {
+        eprintln!("mintx sample: experimental long RNA support requires basecalled, split, adapter-trimmed inserts");
+        assembly_files.extend(args.files(EVIDENCE));
+        plan["mode"] = json!(if short.is_some() { "hybrid" } else { "long" });
+        plan["long_policy"] = l.policy();
+        stages.push("long-quant");
+    }
+    stages.push("products");
+    if short.is_some() {
+        assembly_files.extend(args.files(GRAPH));
+        plan["short_study"] = json!(mintx_v3::SHORT_STUDY);
+        plan["fragment_clipping"] = json!("post_overlap_v1");
+        plan["trim"] = json!(args.trim);
+        plan["k"] = json!(args.k);
+        stages.push("quant");
+    }
+    stages.push("markers");
+    if long.is_some() {
+        plan["stage_order"] = json!(stages);
+    }
+    let mut state = state::State::open(&args.output, args.resume, inputs, plan, &stages)?;
     let startup_us = start.elapsed().as_micros();
-    let assembly = state.stage("assembly", &args.files(ASSEMBLY), |dir| {
-        let mut result = assemble(&args, &m, &tax, dir)?;
+    if short.is_none() {
+        state.expect_absent("assembly", GRAPH);
+        state.expect_no_stage("quant");
+    } else if long.is_some() {
+        state.expect_absent("long-quant", LONG_GROUPS);
+    } else {
+        state.expect_absent("assembly", EVIDENCE);
+        state.expect_no_stage("long-quant");
+    }
+    let assembly = state.stage("assembly", &assembly_files, |dir| {
+        let mut result = match &mut long {
+            Some(l) => l.assemble(&args, short, &tax, dir)?,
+            None => assemble_graph(
+                &args,
+                short.context("missing short library")?,
+                &tax,
+                dir,
+                None,
+            )?,
+        };
         result["startup_us"] = json!(startup_us);
         Ok(result)
     })?;
-    let products = state.stage("products", &args.files(PRODUCTS), |dir| {
-        products::export(&args, dir, tax.code, starts)
+    let mut summary = json!({"schema":1});
+    if let Some(l) = &long {
+        let mut files = args.files(&["transcripts.tsv"]);
+        if short.is_none() {
+            files.extend(args.files(LONG_GROUPS));
+        }
+        summary["long_quantification"] = state.stage("long-quant", &files, |dir| {
+            l.quantify(&args, &tax, starts, &assembly, dir)
+        })?;
+    }
+    let selection = if short.is_some() {
+        "assembly"
+    } else {
+        "long-quant"
+    };
+    summary["products"] = state.stage("products", &args.files(PRODUCTS), |dir| {
+        products::export(&args, dir, tax.code, starts, selection)
     })?;
-    let quant = state.stage("quant", &args.files(QUANT), |dir| {
-        quantify(&args, &m, tax.organism, &assembly, dir)
-    })?;
+    if let Some(s) = short {
+        summary["quantification"] = state.stage("quant", &args.files(QUANT), |dir| {
+            quantify(&args, s, tax.organism, &assembly, dir)
+        })?;
+    }
+    summary["assembly"] = assembly;
     let outputs = if tax.markers.is_some() {
         args.files(MARKERS)
     } else {
         state.expect_absent("markers", MARKERS);
         vec![]
     };
-    let markers = state.stage("markers", &outputs, |dir| assess(&args, &tax, dir))?;
-    state.finish(json!({"schema":1,"assembly":assembly,"products":products,"quantification":quant,"markers":markers}))
+    summary["markers"] = state.stage("markers", &outputs, |dir| {
+        assess(&args, &tax, dir, selection)
+    })?;
+    state.finish(summary)
 }

@@ -26,6 +26,25 @@ MinTx uses built-in HTTPS for public reads, BUSCO lineages and Swiss-Prot. Neith
 
 Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. Depending on the workflow, benchmarking and annotation may also use Bowtie2, minimap2, Salmon, DIAMOND, rnaSPAdes, RNA-Bloom, Trinity or TransLiG.
 
+## Resumable offline samples
+
+Use [`mintx sample`](sample.md) for a local bulk RNA library or matched
+short and long libraries. Keep the original flat short manifest or use
+[long and hybrid JSON](sample.md#long-inserts-and-matched-hybrid-libraries).
+Long support is experimental. Supply basecalled, split, adapter-trimmed
+inserts and declare the platform. For example, with the hybrid manifest
+from that guide and a local taxdump, run
+
+```bash
+mintx sample --manifest leaf-hybrid.json --taxdump taxdump-2026-12 -o leaf
+```
+
+Repeat with `--resume` to verify completed stages and continue. The
+sample workflow selects the nuclear code from taxonomy, exports coding
+products and can assess both catalogs from a local marker database.
+Hybrid results keep short fragment TPM and long insert CPM separate.
+The file prefixes and download options below apply to standalone commands.
+
 ## Assemble short reads
 
 For paired FASTA or FASTQ, supply inward-facing mates in the same order. Mate IDs (the first token of each header) must match and remain nonempty after removing a trailing `/1` or `/2`. Omit `-2` for single-end reads.

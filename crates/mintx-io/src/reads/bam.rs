@@ -116,6 +116,20 @@ impl Bam {
         Ok(Some(Segment { record, order }))
     }
 
+    // Inspect the primary segment before grouping can convert an
+    // orphaned mate into a singleton. Only sample libraries require
+    // this stricter contract. Standalone readers still use next().
+    pub(super) fn read_insert(&mut self, counts: &mut Counts, f: &mut Fragment) -> Result<bool> {
+        let Some(segment) = self.read(counts)? else {
+            return Ok(false);
+        };
+        ensure!(segment.order == 0, "paired reads in long BAM");
+        f.left = segment.record;
+        f.right = None;
+        counts.singles += 1;
+        Ok(true)
+    }
+
     pub fn next(&mut self, counts: &mut Counts) -> Result<Option<Fragment>> {
         let first = match self.pending.take() {
             Some(s) => s,

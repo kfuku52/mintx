@@ -15,7 +15,7 @@ static const uint8_t technical[] = {0, 0, 0};
 static const uint8_t types[] = {3, 0, 5}, singleton[] = {1, 0, 0}, three[] = {1, 1, 1};
 
 static uint64_t parser = 2;
-static int config_refs;
+static int config_refs, drift_pass;
 static bool remote_disabled, manager_offline;
 
 uint32_t KConfigMake(void **out, Handle dir) {
@@ -93,6 +93,12 @@ uint32_t VTableCreateCachedCursorRead(Handle table, Handle *out, size_t capacity
     size_t n = fread(orphans ? orphan_spots[0] : bases, 1, expected, f);
     fclose(f);
     if (n != expected) return 2;
+    // Stable archive and lengths, different decoded bases on replay.
+    if (!strcmp(mode, "longdrift") && drift_pass++ > 0) {
+        char first = bases[0];
+        bases[0] = bases[3];
+        bases[3] = first;
+    }
     memset(quality, 'I', sizeof(quality));
     *out = mode;
     return 0;
@@ -150,7 +156,7 @@ uint32_t VCursorGetBlobDirect(Handle c, Handle *out, int64_t row, uint32_t idx) 
         fclose(log);
     }
     if (idx < 1 || idx > 5 || (row - 42) % (idx + 1)) return 1;
-    if (blobs[idx].live || (idx == 2 && !strcmp(mode, "long"))) return 2;
+    if (blobs[idx].live || (idx == 2 && !strncmp(mode, "long", 4))) return 2;
     if (row > 42 && !strcmp(mode, "load_error")) return 3;
     blobs[idx] = (Blob){idx, row, 1};
     *out = &blobs[idx];
@@ -197,7 +203,7 @@ uint32_t VBlobCellData(Handle h, int64_t row, uint32_t *bits, Handle *base,
                 }
                 *base = !strcmp(mode, "prefix") && row == 43 ? technical
                       : !strcmp(mode, "prefix") && (row == 47 || row == 49) ? singleton
-                      : row == 50 || !strcmp(mode, "long") ? singleton
+                      : row == 50 || !strncmp(mode, "long", 4) ? singleton
                       : !strcmp(mode, "three") ? three : types; break;
         default: return 1;
     }
