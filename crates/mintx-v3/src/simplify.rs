@@ -133,24 +133,79 @@ impl Graph {
 // below the arm limit (3 * k + 2 * STEP) need space, plus the final edge.
 type PathBuffers = [Vec<u8>; 2];
 
+// Most dependencies are just the ends of two or three arms. Keep these
+// handles beside the fork. A longer walk can spill and reuse its allocation.
+enum Watch {
+    Inline { vertices: [Handle; 3], len: u8 },
+    Heap(Vec<Handle>),
+}
+
+impl Watch {
+    fn new() -> Self {
+        Self::Inline {
+            vertices: [Handle::NONE; 3],
+            len: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        match self {
+            Self::Inline { len, .. } => *len = 0,
+            Self::Heap(vertices) => vertices.clear(),
+        }
+    }
+
+    fn as_slice(&self) -> &[Handle] {
+        match self {
+            Self::Inline { vertices, len } => &vertices[..usize::from(*len)],
+            Self::Heap(vertices) => vertices,
+        }
+    }
+
+    fn extend(&mut self, extra: impl ExactSizeIterator<Item = Handle>) {
+        match self {
+            Self::Heap(vertices) => vertices.extend(extra),
+            Self::Inline { vertices, len } => {
+                let n = usize::from(*len);
+                if extra.len() <= vertices.len() - n {
+                    for v in extra {
+                        vertices[usize::from(*len)] = v;
+                        *len += 1;
+                    }
+                } else {
+                    let mut full = Vec::with_capacity(n + extra.len());
+                    full.extend_from_slice(&vertices[..n]);
+                    full.extend(extra);
+                    *self = Self::Heap(full);
+                }
+            }
+        }
+    }
+}
+
 /// The graph only loses edges. An edit to a linear arm must first
 /// touch its start or end. Remember the vertices read outside those arms
 /// as well, so later passes can skip forks whose decision cannot change.
 struct Fork {
     vertex: Handle,
-    watch: Vec<Handle>,
+    watch: Watch,
 }
 
 impl Fork {
     fn new(vertex: Handle) -> Self {
         Self {
             vertex,
-            watch: Vec::new(),
+            watch: Watch::new(),
         }
     }
 
     fn untouched_since(&self, edited: &[u8], since: u8) -> bool {
-        edited[self.vertex.index()] < since && self.watch.iter().all(|v| edited[v.index()] < since)
+        edited[self.vertex.index()] < since
+            && self
+                .watch
+                .as_slice()
+                .iter()
+                .all(|v| edited[v.index()] < since)
     }
 
     /// Starting with the given edge, require min_count on each continuation.
@@ -175,7 +230,7 @@ impl Fork {
             // A shorter alternative can continue beyond its measured
             // arm. A later edit to that continuation can change the match.
             if seq.len() > arm.span {
-                self.watch.push(end);
+                self.watch.extend(std::iter::once(end));
             }
             let Some(next) = g.outgoing(end).max_by_key(|&e| g.count(e)) else {
                 break;
@@ -519,6 +574,51 @@ mod tests {
     }
 
     #[test]
+    fn watches_keep_all_endpoints_in_order_and_reuse_overflow_storage() {
+        #[cfg(target_pointer_width = "64")]
+        assert!(size_of::<Watch>() <= size_of::<Vec<Handle>>());
+        let a = Handle::new(2);
+        let b = Handle::new(7).rev();
+        let values = [a, b, a, a.rev(), Handle::NONE];
+        for split in 0..=values.len() {
+            let mut watch = Watch::new();
+            watch.extend(values[..split].iter().copied());
+            assert_eq!(watch.as_slice(), &values[..split]);
+            assert_eq!(matches!(watch, Watch::Inline { .. }), split <= 3);
+            watch.extend(values[split..].iter().copied());
+            assert_eq!(watch.as_slice(), &values);
+            let ptr = watch.as_slice().as_ptr();
+            watch.clear();
+            assert!(watch.as_slice().is_empty());
+            watch.extend(std::iter::once(b));
+            assert_eq!(watch.as_slice(), &[b]);
+            assert_eq!(watch.as_slice().as_ptr(), ptr);
+            watch.extend((0..512).map(Handle::new));
+            assert!(watch
+                .as_slice()
+                .iter()
+                .copied()
+                .eq(std::iter::once(b).chain((0..512).map(Handle::new))));
+        }
+    }
+
+    #[test]
+    fn both_inline_and_spilled_dependencies_invalidate_predictions() {
+        let mut fork = Fork::new(Handle::new(0));
+        for n in 1..=6 {
+            fork.watch.extend(std::iter::once(Handle::new(n).rev()));
+            for changed in 0..=7 {
+                let mut edited = [1; 8];
+                edited[changed] = 2;
+                assert_eq!(fork.untouched_since(&edited, 2), changed > n);
+                assert!(fork.untouched_since(&edited, 3));
+            }
+        }
+        fork.watch.clear();
+        assert!(fork.untouched_since(&[0, 3, 3, 3, 3, 3, 3, 3], 2));
+    }
+
+    #[test]
     fn reused_paths_preserve_ties_stops_whole_edges_and_watches() {
         let alt = variant(&[70]);
         let mut seq = vec![b'?'; 160];
@@ -535,13 +635,13 @@ mod tests {
                         watch.extend_from_slice(&visited);
                         assert_eq!(fork.preferred_path(&g, arm, span, min, &mut seq), last);
                         assert_eq!(seq, bases);
-                        assert_eq!(fork.watch, watch);
+                        assert_eq!(fork.watch.as_slice(), watch);
                         if min == 1 {
                             fork.preferred_sequence(&g, arm, span, &mut seq);
                             bases.truncate(span);
                             watch.extend(visited);
                             assert_eq!(seq, bases);
-                            assert_eq!(fork.watch, watch);
+                            assert_eq!(fork.watch.as_slice(), watch);
                         }
                     }
                 }
@@ -561,7 +661,12 @@ mod tests {
                 let mut arms = Vec::new();
                 let mut paths = PathBuffers::default();
                 assert!(fork.removable(&g, &mut arms, &mut paths).is_none());
-                assert!(fork.watch.iter().copied().eq(arms.iter().map(|a| a.end)));
+                assert!(fork
+                    .watch
+                    .as_slice()
+                    .iter()
+                    .copied()
+                    .eq(arms.iter().map(|a| a.end)));
                 assert!(!fork.single_indel(&g, arms[0], arms[1], &mut paths));
                 assert_eq!(paths.each_ref().map(Vec::capacity), [0, 0]);
                 let mut a = arms[0];
@@ -635,7 +740,7 @@ mod tests {
                 let previous = paths[0].clone();
                 let mut fork = Fork::new(v);
                 assert_eq!(fork.nested_bubble(&g, a, main, &mut paths), copies > 1);
-                assert_eq!(fork.watch, watch);
+                assert_eq!(fork.watch.as_slice(), watch);
                 assert_eq!(paths[1], y);
                 if copies > 1 {
                     assert_eq!((y.len(), g.end(last)), (a.span, a.end));
