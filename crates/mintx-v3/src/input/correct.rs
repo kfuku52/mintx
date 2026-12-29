@@ -392,6 +392,15 @@ mod tests {
         decode_base(encode_base(b).unwrap() ^ delta)
     }
 
+    fn assert_proposals_eq(worker: &Corrector, reference: &Corrector) {
+        assert_eq!(worker.edits, reference.edits);
+        assert_eq!(worker.words.len(), reference.words.len());
+        for (word, expected) in worker.words.iter().zip(&reference.words) {
+            assert_eq!(word.strands, expected.strands);
+            assert_eq!(word.count, expected.count);
+        }
+    }
+
     #[test]
     fn resident_blocks_match_scalar_windows_across_gaps_and_partial_tails() {
         let block = Corrector::LOOKUP_BLOCK;
@@ -431,14 +440,64 @@ mod tests {
                 let bases = &seq[..n + K - 1];
                 reference.proposals(bases, &scalar, true);
                 worker.proposals(bases, &hinted, true);
-                assert_eq!(worker.edits, reference.edits);
                 assert_eq!(worker.words.len(), n);
-                for (word, expected) in worker.words.iter().zip(&reference.words) {
-                    assert_eq!(word.strands, expected.strands);
-                    assert_eq!(word.count, expected.count);
-                }
+                assert_proposals_eq(&worker, &reference);
             }
         }
+    }
+
+    #[test]
+    fn reused_resident_worker_matches_fresh_scalar_edits() {
+        let source = read(2268);
+        let mut damaged = source.clone();
+        for i in [1, 10] {
+            damaged[i] = alternative(damaged[i], 1);
+        }
+        let mut rival = source.clone();
+        rival[35] = alternative(source[35], 2);
+        let mut tied = source.clone();
+        tied[35] = alternative(source[35], 1);
+        let spectrum = observed_spectrum(&[&source, &source, &damaged, &rival, &rival, &tied]);
+        let scalar = spectrum.lookup();
+        let mut resident = spectrum.lookup();
+        resident.prefetch_tables = true;
+        let mut worker = Corrector::default();
+        let mut check = |seq: &[u8]| {
+            let mut expected = seq.to_vec();
+            let mut fresh = Corrector::default();
+            let edits = fresh.apply(&mut expected, &scalar);
+            let mut actual = seq.to_vec();
+            assert_eq!(worker.apply(&mut actual, &resident), edits);
+            assert_eq!(actual, expected);
+            if seq.len() > K {
+                assert_proposals_eq(&worker, &fresh);
+            }
+            edits
+        };
+
+        let mut long = source.repeat(900);
+        let block = Corrector::LOOKUP_BLOCK;
+        long[block..2 * block].fill(0xff);
+        long[2 * block + K - 1] = b'N';
+        long[3 * block - 1] = b'?';
+        long[4 * block..5 * block].fill(b'a');
+        long[5 * block..6 * block].fill(b'u');
+        long[u16::MAX as usize] = 0;
+        for n in [
+            long.len(),
+            0,
+            K,
+            K + 1,
+            block + K,
+            K - 1,
+            block + K - 2,
+            block + K - 1,
+        ] {
+            check(&long[..n]);
+        }
+        assert_eq!(check(&damaged), 2);
+        assert_eq!(check(&tied), 0);
+        check(&long);
     }
 
     #[test]
@@ -558,12 +617,7 @@ mod tests {
             worker.proposals(&changed, &lookup, false);
             let mut fresh = Corrector::default();
             fresh.proposals(&changed, &lookup, true);
-            assert_eq!(worker.edits, fresh.edits);
-            assert_eq!(worker.words.len(), fresh.words.len());
-            for (cached, expected) in worker.words.iter().zip(fresh.words) {
-                assert_eq!(cached.strands, expected.strands);
-                assert_eq!(cached.count, expected.count);
-            }
+            assert_proposals_eq(&worker, &fresh);
             for count in 0..=2 {
                 assert!(worker.words.iter().any(|w| w.count == count));
             }
