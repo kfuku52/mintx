@@ -2,12 +2,75 @@
 //! Trace back only between exact matches. Refuse large unanchored gaps,
 //! including stretches consistent with a separate exon.
 use super::Platform;
+use std::cmp::Ordering;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) const MAX_RUN: usize = 6;
+
+// Accepted insertions fit beside the offset. A rejected traceback can still
+// leave a longer insertion in the edit list, so keep that whole record boxed.
+#[derive(Clone, Debug)]
 pub(super) enum Change {
+    Base(usize, u8),
+    Inline(usize, u8, [u8; MAX_RUN]),
+    Long(Box<(usize, Box<[u8]>)>),
+}
+
+// Compare the logical edits, including the exact slice (zeros are data).
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Edit<'a> {
     // Insert before offset. Insertion events precede votes at that base.
-    Insert(usize, Vec<u8>),
+    Insert(usize, &'a [u8]),
     Base(usize, u8), // zero denotes a deletion
+}
+
+impl Change {
+    // Keep the payload copy and fallback allocation out of the gap's stack frame.
+    #[inline(never)]
+    pub(super) fn insert(pos: usize, seq: &[u8]) -> Self {
+        if seq.len() > MAX_RUN {
+            return Self::Long(Box::new((pos, seq.into())));
+        }
+        let mut bases = [0; MAX_RUN];
+        bases[..seq.len()].copy_from_slice(seq);
+        Self::Inline(pos, seq.len() as u8, bases)
+    }
+
+    pub(super) fn view(&self) -> Edit<'_> {
+        match self {
+            Self::Base(pos, b) => Edit::Base(*pos, *b),
+            Self::Inline(pos, len, bases) => Edit::Insert(*pos, &bases[..*len as usize]),
+            Self::Long(record) => Edit::Insert(record.0, &record.1),
+        }
+    }
+
+    pub(super) fn shifted(mut self, offset: usize) -> Self {
+        let pos = match &mut self {
+            Self::Base(pos, _) | Self::Inline(pos, ..) => pos,
+            Self::Long(record) => &mut record.0,
+        };
+        *pos += offset;
+        self
+    }
+}
+
+impl PartialEq for Change {
+    fn eq(&self, other: &Self) -> bool {
+        self.view() == other.view()
+    }
+}
+
+impl Eq for Change {}
+
+impl Ord for Change {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.view().cmp(&other.view())
+    }
+}
+
+impl PartialOrd for Change {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 pub(super) fn consensus(template: &[u8], changes: Vec<Change>, voters: usize) -> Vec<u8> {
@@ -33,9 +96,9 @@ pub(super) fn partial_consensus(
         // is also observable at the boundary of a covered interval.
         let missing = partial
             .iter()
-            .filter(|range| match &changes[i] {
-                Change::Base(pos, _) => !range.contains(pos),
-                Change::Insert(pos, _) => *pos < range.start || *pos > range.end,
+            .filter(|range| match changes[i].view() {
+                Edit::Base(pos, _) => !range.contains(&pos),
+                Edit::Insert(pos, _) => pos < range.start || pos > range.end,
             })
             .count();
         if j - i > (voters - missing) / 2 {
@@ -43,22 +106,22 @@ pub(super) fn partial_consensus(
         }
         i = j;
     }
-    calls.sort_by_key(|event| match event {
-        Change::Insert(i, _) => (*i, 0),
-        Change::Base(i, _) => (*i, 1),
+    calls.sort_by_key(|event| match event.view() {
+        Edit::Insert(i, _) => (i, 0),
+        Edit::Base(i, _) => (i, 1),
     });
     let mut start = 0;
     for call in calls {
-        match call {
-            Change::Insert(pos, seq) => {
-                result.extend_from_slice(&template[start..*pos]);
+        match call.view() {
+            Edit::Insert(pos, seq) => {
+                result.extend_from_slice(&template[start..pos]);
                 result.extend_from_slice(seq);
-                start = *pos;
+                start = pos;
             }
-            Change::Base(pos, base) => {
-                result.extend_from_slice(&template[start..*pos]);
-                if *base != 0 {
-                    result.push(*base);
+            Edit::Base(pos, base) => {
+                result.extend_from_slice(&template[start..pos]);
+                if base != 0 {
+                    result.push(base);
                 }
                 start = pos + 1;
             }
@@ -67,8 +130,6 @@ pub(super) fn partial_consensus(
     result.extend_from_slice(&template[start..]);
     result
 }
-
-pub(super) const MAX_RUN: usize = 6;
 
 #[derive(Default)]
 pub(super) struct Aligner {
@@ -328,8 +389,7 @@ impl Aligner {
                 while j > 0 && dp[i * stride + j] == dp[i * stride + j - 1] + 1 {
                     j -= 1;
                 }
-                self.edits
-                    .push(Change::Insert(start + i, b[j..end].to_vec()));
+                self.edits.push(Change::insert(start + i, &b[j..end]));
                 run += end - j;
             }
             if run > MAX_RUN {
@@ -346,12 +406,12 @@ mod tests {
 
     // Full edit matrix, without a band, sentinels, row pruning or reused storage.
     // Trace ties in priority order, including edits emitted before a run fails.
-    fn complete_gap(
+    fn complete_gap<'a>(
         a: &[u8],
-        b: &[u8],
+        b: &'a [u8],
         start: usize,
         limit: usize,
-        edits: &mut Vec<Change>,
+        edits: &mut Vec<Edit<'a>>,
     ) -> Option<usize> {
         if a == b {
             return Some(0);
@@ -386,18 +446,18 @@ mod tests {
             } else if i > 0 && j > 0 && d[i - 1][j - 1] < d[i][j] {
                 i -= 1;
                 j -= 1;
-                edits.push(Change::Base(start + i, b[j]));
+                edits.push(Edit::Base(start + i, b[j]));
                 run += 1;
             } else if i > 0 && d[i - 1][j] < d[i][j] {
                 i -= 1;
-                edits.push(Change::Base(start + i, 0));
+                edits.push(Edit::Base(start + i, 0));
                 run += 1;
             } else {
                 let end = j;
                 while j > 0 && d[i][j - 1] < d[i][j] {
                     j -= 1;
                 }
-                edits.push(Change::Insert(start + i, b[j..end].to_vec()));
+                edits.push(Edit::Insert(start + i, &b[j..end]));
                 run += end - j;
             }
             if run > 6 {
@@ -410,14 +470,94 @@ mod tests {
     fn check_gap(aligner: &mut Aligner, a: &[u8], b: &[u8], start: usize, limit: usize) {
         aligner.edits.clear();
         aligner.edits.push(Change::Base(0, b'N'));
-        let mut expected = aligner.edits.clone();
+        let mut expected = vec![Edit::Base(0, b'N')];
         let score = complete_gap(a, b, start, limit, &mut expected);
         let actual = aligner.gap(a, b, start, limit);
+        let edits: Vec<_> = aligner.edits.iter().map(Change::view).collect();
         assert_eq!(
-            (actual, &aligner.edits),
-            (score, &expected),
+            (actual, edits),
+            (score, expected),
             "start {start}, limit {limit}, a {a:?}, b {b:?}"
         );
+    }
+
+    #[test]
+    fn insertions_preserve_bytes_lengths_and_full_offsets() {
+        let bytes: Vec<_> = (0..=u8::MAX).cycle().take(65_537).collect();
+        for seq in bytes[..256]
+            .chunks(MAX_RUN)
+            .chain([&bytes[..0], &bytes[1..8], &bytes])
+        {
+            let change = Change::insert(7, seq);
+            let shifted = change.clone().shifted(usize::MAX - 7);
+            assert_eq!(shifted.view(), Edit::Insert(usize::MAX, seq));
+            assert_eq!(change.view(), Edit::Insert(7, seq));
+        }
+    }
+
+    #[test]
+    fn edits_order_by_kind_then_offset_then_exact_bytes() {
+        let seqs: &[&[u8]] = &[
+            b"",
+            b"\0",
+            b"\0\0",
+            b"A",
+            b"A\0",
+            b"AAAAAA",
+            b"AAAAAA\0",
+            b"AAAAAAB",
+            b"B",
+            b"\xff",
+        ];
+        let mut edits = vec![
+            Change::Base(0, 0),
+            Change::insert(0, b"\xff"),
+            Change::Base(0, 1),
+        ];
+        for &a in seqs.iter().rev() {
+            let change = Change::insert(usize::MAX, a);
+            for &b in seqs {
+                let other = Change::insert(usize::MAX, b);
+                assert_eq!(change == other, a == b);
+                assert_eq!(change.cmp(&other), a.cmp(b));
+            }
+            edits.push(change);
+        }
+        edits.sort_unstable();
+        assert_eq!(edits[0].view(), Edit::Insert(0, b"\xff"));
+        for (i, &seq) in seqs.iter().enumerate() {
+            assert_eq!(edits[i + 1].view(), Edit::Insert(usize::MAX, seq));
+        }
+        assert_eq!(
+            edits[1 + seqs.len()..],
+            [Change::Base(0, 0), Change::Base(0, 1)]
+        );
+    }
+
+    #[test]
+    fn rejected_insertions_keep_the_entire_ordered_trace() {
+        let mut aligner = Aligner::default();
+        let start = usize::MAX - 144;
+        let a = [b'A'; 144];
+        for len in [6, 7, 16] {
+            let inserted = &b"\xff\0CC\0GTTCCGGTT\0C"[..len];
+            let mut b = a.to_vec();
+            b[112] = b'G';
+            b.splice(30..30, inserted.iter().copied());
+            aligner.edits.clear();
+            assert_eq!(
+                aligner.gap(&a, &b, start, 28),
+                (len == 6).then_some(len + 1)
+            );
+            let edits: Vec<_> = aligner.edits.iter().map(Change::view).collect();
+            assert_eq!(
+                edits,
+                [
+                    Edit::Base(start + 112, b'G'),
+                    Edit::Insert(start + 30, inserted)
+                ]
+            );
+        }
     }
 
     #[test]
@@ -558,13 +698,37 @@ mod tests {
     }
 
     #[test]
+    fn coverage_includes_both_insertion_boundaries_but_excludes_the_end_base() {
+        let mut changes = Vec::new();
+        for _ in 0..2 {
+            changes.extend([
+                Change::insert(0, b"A\0").shifted(1),
+                Change::insert(2, b"\xff\0").shifted(1),
+                Change::Base(2, b'G').shifted(1),
+            ]);
+        }
+        let partial = [1..3, 1..3];
+        // Two votes suffice only for the base outside the covered range.
+        assert_eq!(
+            partial_consensus(b"ACGT", changes.clone(), 5, &partial),
+            b"ACGG"
+        );
+        changes.push(Change::insert(1, b"A"));
+        changes.push(Change::insert(3, b"\xff\0"));
+        assert_eq!(
+            partial_consensus(b"ACGT", changes, 5, &partial),
+            b"ACG\xff\0G"
+        );
+    }
+
+    #[test]
     fn missing_coverage_abstains_from_substitution_and_indel_votes() {
         let mut changes = Vec::new();
         for _ in 0..2 {
             changes.extend([
                 Change::Base(1, b'G'),
                 Change::Base(2, 0),
-                Change::Insert(3, vec![b'C']),
+                Change::insert(3, b"C"),
             ]);
         }
         let partial = [4..7, 4..7];

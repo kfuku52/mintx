@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use anyhow::{ensure, Result};
 use mintx_io::reads::Reads;
 
-use super::align::{Aligner, Change, Overlap, MAX_RUN};
+use super::align::{Aligner, Edit, Overlap, MAX_RUN};
 use super::denovo::{seed_length, sketch, trim_tail, Catalog, MAX_POSTINGS, MAX_VOTERS};
 use super::{batches, ConsensusStats, EndOptions, LongReads};
 use crate::MemoryLimit;
@@ -50,18 +50,18 @@ impl Pile {
         // Both ends are exact anchors, so even insertions have an observed
         // following base. Missing flanks never enter the denominator.
         for edit in block.edits {
-            match edit {
-                Change::Base(i, b) if self.sites[i].depth < MAX_VOTERS as u8 => {
+            match edit.view() {
+                Edit::Base(i, b) if self.sites[i].depth < MAX_VOTERS as u8 => {
                     if let Some(a) = ALLELES.iter().position(|&x| x == b) {
                         self.sites[i].alt[a] += 1;
                     }
                 }
-                Change::Insert(i, seq)
+                Edit::Insert(i, seq)
                     if self.sites[i].depth < MAX_VOTERS as u8
                         && seq.iter().all(|b| b"ACGT".contains(b)) =>
                 {
                     let mut bases = [0; MAX_RUN];
-                    bases[..seq.len()].copy_from_slice(&seq);
+                    bases[..seq.len()].copy_from_slice(seq);
                     self.inserted.push((i, bases));
                 }
                 _ => {}
@@ -214,6 +214,7 @@ pub(super) fn round(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::long::align::Change;
 
     #[test]
     fn local_votes_require_depth_and_strict_majorities_even_at_the_cap() {
@@ -225,11 +226,11 @@ mod tests {
             }
             if !(15..MAX_VOTERS).contains(&n) {
                 edits.push(Change::Base(2, b'T'));
-                edits.push(Change::Insert(3, b"AG".to_vec()));
+                edits.push(Change::insert(3, b"AG"));
             }
             if n < 16 {
                 edits.push(Change::Base(4, 0));
-                edits.push(Change::Insert(5, b"TC".to_vec()));
+                edits.push(Change::insert(5, b"TC"));
                 edits.push(Change::Base(5, b'G'));
                 edits.push(Change::Base(6, b'N'));
             }

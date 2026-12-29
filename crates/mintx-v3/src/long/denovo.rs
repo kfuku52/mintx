@@ -166,10 +166,7 @@ impl Groups {
                     c.partial.push(hit.range);
                 }
                 c.changes
-                    .extend(hit.edits.into_iter().map(|change| match change {
-                        Change::Insert(pos, x) => Change::Insert(pos + offset, x),
-                        Change::Base(pos, x) => Change::Base(pos + offset, x),
-                    }));
+                    .extend(hit.edits.into_iter().map(|change| change.shifted(offset)));
             }
             c.count += 1;
         } else {
