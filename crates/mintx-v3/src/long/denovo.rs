@@ -139,6 +139,43 @@ struct Posting {
     position: u32,
 }
 
+type CandidateKey = (usize, bool);
+type Anchors = Vec<(usize, usize)>;
+
+#[derive(Default)]
+struct Candidates {
+    local: Vec<(CandidateKey, Anchors)>,
+    by_key: HashMap<CandidateKey, Anchors>,
+}
+
+impl Candidates {
+    fn push(&mut self, key: CandidateKey, anchor: (usize, usize)) {
+        // Most reads revisit just a few keys. Use the ranking vector directly
+        // until a fifth distinct key moves all lists to the map for this read.
+        if self.by_key.is_empty() {
+            if let Some((_, anchors)) = self.local.iter_mut().find(|(k, _)| *k == key) {
+                anchors.push(anchor);
+                return;
+            }
+            if self.local.len() < 4 {
+                self.local.push((key, vec![anchor]));
+                return;
+            }
+            self.by_key.extend(self.local.drain(..));
+        }
+        self.by_key.entry(key).or_default().push(anchor);
+    }
+
+    fn into_ranked(mut self) -> Vec<(CandidateKey, Anchors)> {
+        let supported = |(_, anchors): &(CandidateKey, Anchors)| anchors.len() >= 2;
+        self.local.retain(supported);
+        self.local.extend(self.by_key.into_iter().filter(supported));
+        self.local
+            .sort_unstable_by_key(|(key, anchors)| (Reverse(anchors.len()), *key));
+        self.local
+    }
+}
+
 #[derive(Default)]
 struct Groups {
     index: HashMap<u64, Vec<Posting>>,
@@ -182,7 +219,7 @@ impl Groups {
         k: usize,
         platform: Platform,
     ) -> Option<(usize, Overlap)> {
-        let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
+        let mut candidates = Candidates::default();
         for seed in sketch {
             let Some(list) = self.index.get(&seed.key) else {
                 continue;
@@ -209,15 +246,11 @@ impl Groups {
                     (length / 20).clamp(10, 80)
                 };
                 if a.abs_diff(b) <= tolerance && length.abs_diff(seq.len()) <= tolerance {
-                    candidates.entry((id, reverse)).or_default().push((a, b));
+                    candidates.push((id, reverse), (a, b));
                 }
             }
         }
-        let mut ranked: Vec<_> = candidates
-            .into_iter()
-            .filter(|(_, anchors)| anchors.len() >= 2)
-            .collect();
-        ranked.sort_unstable_by_key(|(key, anchors)| (Reverse(anchors.len()), *key));
+        let ranked = candidates.into_ranked();
         let mut best = None;
         let mut rc = None;
         for ((id, reverse), mut anchors) in ranked.into_iter().take(4) {
@@ -700,4 +733,131 @@ pub(super) fn supplement(
         .into_iter()
         .map(|i| std::mem::take(&mut consensus[i]))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranked_lists_match_the_original_map_including_anchor_order() {
+        for keys in [0usize, 1, 2, 3, 4, 5, 24, 257] {
+            let mut candidates = Candidates::default();
+            let mut map = HashMap::<_, Vec<_>>::new();
+            // Revisit hot keys before and after the fifth key. Twin keys
+            // differ only in strand. Leave one singleton among long ties.
+            for pass in 0..32 {
+                let width = if pass < 16 { keys.min(4) } else { keys };
+                for j in 0..width {
+                    if j == 2 && pass > 0 {
+                        continue;
+                    }
+                    let cluster = match j / 2 {
+                        0 => u32::MAX,
+                        1 => 0,
+                        2 => 1 << 31,
+                        other => other as u32,
+                    };
+                    let reverse = j % 2 == 0;
+                    let key = (cluster as usize, reverse);
+                    let anchor = (pass % 7, usize::MAX - j);
+                    candidates.push(key, anchor);
+                    map.entry(key).or_default().push(anchor);
+                }
+            }
+            let mut expected: Vec<_> = map.into_iter().filter(|(_, a)| a.len() >= 2).collect();
+            expected.sort_unstable_by_key(|(key, a)| (Reverse(a.len()), *key));
+            assert_eq!(candidates.into_ranked(), expected);
+        }
+    }
+
+    fn dna(n: usize) -> Vec<u8> {
+        let mut state = 71u64;
+        (0..n)
+            .map(|_| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"ACGT"[(state >> 62) as usize]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn exact_matches_respect_strand_and_minimum_support() {
+        let seq = dna(620);
+        let rc = reverse_complement_sequence(&seq);
+        for platform in [
+            Platform::PacBio,
+            Platform::Auto,
+            Platform::OntCdna,
+            Platform::OntDrna,
+        ] {
+            let k = seed_length(platform);
+            let mut groups = Groups::default();
+            let seeds = sketch(&seq, k);
+            groups.insert(seq.clone(), seeds.clone()).unwrap();
+            assert!(groups.closest(&seq, &seeds[..1], k, platform).is_none());
+            let (_, hit) = groups.closest(&seq, &seeds, k, platform).unwrap();
+            assert_eq!(hit.score, 0);
+            let reverse = groups.closest(&rc, &sketch(&rc, k), k, platform);
+            assert_eq!(reverse.is_some(), platform != Platform::OntDrna);
+        }
+    }
+
+    #[test]
+    fn tied_partial_hits_keep_the_first_cluster_and_relative_edits() {
+        let k = seed_length(Platform::PacBio);
+        for len in [620, 1901, 8192] {
+            let template = dna(len);
+            let mut groups = Groups {
+                overlap: true,
+                ..Groups::default()
+            };
+            let range = len / 10..len - len / 12;
+            let mut partial = template[range.clone()].to_vec();
+            let pos = partial.len() / 2;
+            partial[pos] = b'N';
+            let rc = reverse_complement_sequence(&partial);
+            for count in [0, 1, 4, 5, MAX_POSTINGS, MAX_POSTINGS + 1] {
+                while groups.clusters.len() < count {
+                    groups
+                        .insert(template.clone(), sketch(&template, k))
+                        .unwrap();
+                }
+                for query in [&partial, &rc] {
+                    let result = groups.closest(query, &sketch(query, k), k, Platform::PacBio);
+                    if count == 0 || count > MAX_POSTINGS {
+                        assert!(result.is_none());
+                        continue;
+                    }
+                    let (id, hit) = result.unwrap();
+                    assert_eq!(id, 0);
+                    assert_eq!(hit.score, len - partial.len() + 1);
+                    assert_eq!(hit.range, range);
+                    assert_eq!(hit.edits, [Change::Base(pos, b'N')]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tied_fifth_hit_is_not_tried_after_four_failures() {
+        let k = seed_length(Platform::PacBio);
+        let seq = dna(1900);
+        let seeds = sketch(&seq, k);
+        let mut groups = Groups::default();
+        // The extension fits the admission tolerance but exceeds the
+        // global alignment budget. Give all five templates the same anchors.
+        let mut extended = seq.clone();
+        extended.extend([b'A'; 75]);
+        for _ in 0..4 {
+            groups.insert(extended.clone(), seeds.clone()).unwrap();
+        }
+        groups.insert(seq.clone(), seeds.clone()).unwrap();
+        assert!(groups.closest(&seq, &seeds, k, Platform::PacBio).is_none());
+        groups.clusters[3].template = seq.clone();
+        assert_eq!(
+            groups.closest(&seq, &seeds, k, Platform::PacBio).unwrap().0,
+            3
+        );
+    }
 }
