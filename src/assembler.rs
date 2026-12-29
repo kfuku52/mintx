@@ -509,6 +509,11 @@ pub struct AssembleArgs {
         requires = "left"
     )]
     filtered: Option<PathBuf>,
+
+    #[command(flatten)]
+    profile: crate::profile::ProfileArgs,
+    #[command(flatten)]
+    phase: crate::phase::PhaseArgs,
 }
 
 impl AssembleArgs {
@@ -633,6 +638,12 @@ fn check_read_path(flag: &str, path: &Path) -> Result<()> {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    args.profile.check(args.left.is_some())?;
+    args.phase.check(
+        args.left.is_some(),
+        args.long.is_some(),
+        args.max_memory.unwrap_or_default(),
+    )?;
     // Automatic sidecars must not change which catalogs the user asked to analyze.
     let explicit_representatives = args.representatives.clone();
     let implicit = args.resolve_outputs();
@@ -767,6 +778,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         ("completeness-out", args.completeness_out.as_deref()),
         ("marker-out", args.marker_out.as_deref()),
         ("annotation-out", args.annotation_out.as_deref()),
+        ("profile-out", args.profile.profile_out.as_deref()),
+        ("phased-out", args.phase.phased_out.as_deref()),
     ];
     mintx_io::paths::validate_paths(&[], &outputs, None)?;
     let download = &args.download.common;
@@ -831,6 +844,20 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let configured_code = args.genetic_code.unwrap_or_default();
     let mut annotation = args.annotation(configured_code, threads);
     let validate_outputs = |short: Option<&Resolved>, long: Option<&Resolved>| {
+        if let Some(run) =
+            short.filter(|_| args.profile.profile_out.is_some() || args.phase.phased_out.is_some())
+        {
+            crate::profile::Run {
+                left: &run.path,
+                right: run.right.as_deref(),
+                interleaved: args.interleaved,
+            }
+            .validate(if args.phase.phased_out.is_some() {
+                "phased-out"
+            } else {
+                "profile-out"
+            })?;
+        }
         let mut inputs = Vec::new();
         for (label, requested, resolved) in [
             ("left", args.left.as_deref(), short),
@@ -984,6 +1011,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
+    let assembly_limit = pass_limit(common, args.assembly_max_reads, args.assembly_max_bases);
     let stats = mintx_io::output::with_new_outputs(protected, || {
         mintx_v3::assemble_with_representative_code(
             &config,
@@ -994,7 +1022,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 extend_orfs: args.extend_orfs,
                 orf_branches,
             },
-            pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
+            assembly_limit,
             pass_limit(common, args.quant_max_reads, args.quant_max_bases),
             features,
             plan.as_ref().map(|p| p as &dyn Assessment),
@@ -1015,6 +1043,33 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     if let Some(q) = &stats.quantification {
         crate::report_quant(q);
+    }
+    if args.profile.profile_out.is_some() || args.phase.phased_out.is_some() {
+        let run = crate::profile::Run {
+            left: &config.left,
+            right: config.right.as_deref(),
+            interleaved: args.interleaved,
+        };
+        let sidecars = args.profile.prepare(
+            &[run],
+            crate::profile::Study {
+                fasta: &config.output,
+                code: genetic_code,
+                starts: args
+                    .orf_starts
+                    .unwrap_or_else(|| genetic_code.default_starts()),
+                memory,
+                assembly_limit,
+                paired: (!reads::is_archive(run.left))
+                    .then_some(run.right.is_some() || run.interleaved),
+                sample_products: None,
+            },
+            args.phase.phased_out.as_deref(),
+            threads,
+        )?;
+        for file in sidecars {
+            file.publish()?;
+        }
     }
     annotate(
         explicit_representatives

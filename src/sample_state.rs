@@ -164,6 +164,40 @@ pub struct Inputs {
     scratch: Option<(PathBuf, PathBuf, Handle)>,
 }
 impl Inputs {
+    pub fn check_sidecars(
+        &self,
+        root: &Path,
+        outputs: &[(&str, Option<&Path>)],
+        resume: bool,
+    ) -> Result<()> {
+        let mut protected = vec![("sample directory", Some(root))];
+        protected.extend(
+            self.files
+                .keys()
+                .chain(&self.absent)
+                .chain(self.lineage.iter().map(|(p, _)| p))
+                .map(|p| ("sample input", Some(p.as_path()))),
+        );
+        mintx_io::paths::validate_paths(&protected, outputs, None)?;
+        for &(flag, path) in outputs {
+            let Some(path) = path else { continue };
+            // Do not create directories inside a sealed sample even via ../.
+            if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                ensure!(
+                    dir.is_dir(),
+                    "--{flag} needs an existing parent directory for sample"
+                );
+            }
+            if let Some(entry) = crate::db::entry_metadata(path)? {
+                ensure!(
+                    resume && entry.is_file(),
+                    "--{flag} needs a new file or a matching --resume file"
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn scratch(&mut self, requested: &Path) -> Result<PathBuf> {
         crate::validate_scratch_dir(requested)?;
         let path = requested.canonicalize()?;

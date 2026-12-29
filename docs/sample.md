@@ -39,6 +39,29 @@ targets of symlinks. Choose a fresh output directory under an existing
 parent. Keep it separate from all three taxdump filenames, even when
 `merged.dmp` is absent. Use `--help` for graph k, length and thread options.
 
+### Optional short-read profile and phased FASTA
+
+In MinTx 0.9.2, add [`--profile-out leaf.raw.json`](profile.md) to profile
+raw short reads, including those in a hybrid sample. With a profile you may
+supply `--profile-individuals`, `--profile-ploidy` or `--profile-strand`.
+Omit unknown metadata. The heterozygosity (H) proxy requires
+`--profile-individuals 1` without declared haploidy. It describes expressed
+RNA and cannot establish genomic H.
+
+For short-only samples, [`--phased-out leaf.alt.fa`](phasing.md) independently
+writes an alternative FASTA. Both options leave the primary assembly,
+quantification, GFA and other sample products unchanged. See the
+[validation results and costs](diversity_validation.md).
+
+Choose separate new files under existing parents **outside** the sample
+directory. Each file's own `.gz` suffix selects compression. On `--resume`
+you can add or omit either request or change profile options without
+changing the sealed plan. MinTx validates the sample and recomputes requested
+sidecars. All existing requested files must match byte for byte after
+decompression before it creates missing ones. A mismatch preserves the file
+and fails the run. Use a [fresh profile path](profile.md#inputs-outputs-and-resume)
+when the JSON changes.
+
 ### Long inserts and matched hybrid libraries
 
 For long reads alone save this as `leaf-long.json`. All runs use the same

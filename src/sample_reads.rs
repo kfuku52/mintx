@@ -120,7 +120,7 @@ pub struct Run {
     pub left: PathBuf,
     pub right: Option<PathBuf>,
     #[serde(default)]
-    interleaved: bool,
+    pub(super) interleaved: bool,
 }
 
 pub(super) fn extension(path: &Path, ext: &str) -> bool {
@@ -263,7 +263,7 @@ struct Qc {
 
 pub(super) const ADAPTER: &[u8] = b"AGATCGGAAGAGC";
 pub(super) const NEXTERA: &[u8] = b"CTGTCTCTTATAC";
-fn adapter(seq: &[u8]) -> Option<usize> {
+pub(crate) fn adapter(seq: &[u8]) -> Option<usize> {
     let mut i = 0;
     // Test 16 possible starts together (16 + 10 - 1 bytes). Both
     // motifs have TC at 3..5 and equal bytes at 1/5 and 7/8.

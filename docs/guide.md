@@ -74,6 +74,30 @@ For paired short reads alone, MinTx also checks for [redundant walks](v3_redunda
 
 For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default. See [assembly options and limits](v3.md) for details. If you used earlier commands, see the [migration notes](v3.md#migrating-development-commands).
 
+### Optional short-read profile and phased FASTA
+
+Use either option or both with regular, re-readable short-read files. This
+paired example requests each output explicitly.
+
+```bash
+mintx assemble -1 R1.fq.gz -2 R2.fq.gz -t 4 --no-default-outputs \
+  --representatives rep.fa --report report.tsv -o full.fa \
+  --profile-out profile.json --phased-out alt.fa
+```
+
+[`--profile-out`](profile.md) describes variation in expressed RNA. With a
+profile you may supply `--profile-individuals`, `--profile-ploidy` or
+`--profile-strand`. Omit unknown metadata. The individual
+heterozygosity (H) proxy requires `--profile-individuals 1` without declared
+haploidy. RNA measurements cannot establish genomic H or DNA genotypes.
+
+For short-only assemblies, [`--phased-out`](phasing.md) writes a separate
+full FASTA that can differ at local SNPs. The primary catalog, representatives,
+quantification and GFA stay unchanged. For
+[offline samples](sample.md#optional-short-read-profile-and-phased-fasta),
+keep both files outside the sample directory. See the
+[validation results and costs](diversity_validation.md).
+
 ### Memory and temporary files
 
 Without a memory budget, the graph stays in RAM. The default `--fragment-storage auto` moves large fragment buffers to temporary files. To reproduce the earlier storage and depth settings, use `--fragment-storage memory --high-depth off`.
