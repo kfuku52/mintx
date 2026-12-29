@@ -313,38 +313,44 @@ impl Aligner {
         if a == b {
             return Some(0);
         }
-        let size = a.len().max(b.len());
-        if size > 384 || a.len().abs_diff(b.len()) > 4 + (size / 12).min(12) {
+        let (n, m) = (a.len(), b.len());
+        let size = n.max(m);
+        if size > 384 || n.abs_diff(m) > 4 + (size / 12).min(12) {
             return None;
         }
-        // An alignment within the edit budget can never leave this
-        // diagonal band. Reset both guards on each row because the matrix
-        // is reused across unrelated gaps and across different strides.
         let band = 4 + size * (limit + 4) / 100;
-        if a.len().abs_diff(b.len()) > band {
+        if n.abs_diff(m) > band {
             return None;
         }
+        // At offset d = i - j, a path costs at least |d| + |(n - m) - d|.
+        // Requiring this <= band gives -upper <= d <= lower, preserving all
+        // ties within budget. Both numerators are nonnegative, so we round inward.
+        let lower = (band + n - m) / 2;
+        let upper = (band + m - n) / 2;
         let reject = (band + 1) as u16;
-        let stride = b.len() + 1;
-        // Keep initialized storage across shorter gaps. Only the current
-        // matrix's band and its guards are read, even when the stride changes.
-        let cells = (a.len() + 1) * stride;
+        let stride = m + 1;
+        // Each edge advances by at most one column per row. Reset the adjacent
+        // guards for both the recurrence and traceback, even when the stride changes.
+        let cells = (n + 1) * stride;
         if self.costs.len() < cells {
             self.costs.resize(cells, 0);
         }
         let dp = &mut self.costs[..cells];
         let mut rows = dp.chunks_exact_mut(stride);
         let mut prev = rows.next()?;
-        for (j, v) in prev.iter_mut().enumerate() {
+        for (j, v) in prev[..=upper.min(m)].iter_mut().enumerate() {
             *v = j as u16;
+        }
+        if upper < m {
+            prev[upper + 1] = reject;
         }
         for (i, (&x, row)) in a.iter().zip(rows).enumerate() {
             let i = i + 1;
-            let begin = i.saturating_sub(band).max(1);
-            let end = (i + band).min(b.len());
-            let mut left = if begin == 1 { i as u16 } else { reject };
+            let begin = i.saturating_sub(lower).max(1);
+            let end = (i + upper).min(m);
+            let mut left = if i <= lower { i as u16 } else { reject };
             row[begin - 1] = left;
-            if end < b.len() {
+            if end < m {
                 row[end + 1] = reject;
             }
             let mut best = left;
@@ -366,7 +372,7 @@ impl Aligner {
         if score > band {
             return None;
         }
-        let (mut i, mut j) = (a.len(), b.len());
+        let (mut i, mut j) = (n, m);
         let mut run = 0;
         while i > 0 || j > 0 {
             let cell = i * stride + j;
@@ -607,6 +613,59 @@ mod tests {
             check_gap(&mut aligner, &a, &b, 7, 18);
             check_gap(&mut aligner, &b, &a, 7, 18);
             check_gap(&mut aligner, &a, &b[..a.len()], 7, 18);
+        }
+    }
+
+    #[test]
+    fn asymmetric_gaps_at_length_and_score_guards_match_complete_trace() {
+        let mut aligner = Aligner::default();
+        let a: [u8; 385] = std::array::from_fn(|i| (i as u8).wrapping_mul(197));
+        // Delete every other byte in the first 32, then keep all remaining bytes.
+        let b: [u8; 369] = std::array::from_fn(|i| a[if i < 16 { 2 * i + 1 } else { i + 16 }]);
+        // At 172 the budget is exactly 16, at 171 it is only 15.
+        for (n, m) in [(384, 368), (172, 156), (384, 367), (171, 155), (385, 369)] {
+            check_gap(&mut aligner, &a[..n], &b[..m], 11, 3);
+            check_gap(&mut aligner, &b[..m], &a[..n], 11, 3);
+        }
+    }
+
+    #[test]
+    fn odd_slack_and_edits_on_both_edges_match_complete_trace() {
+        let mut aligner = Aligner::default();
+        // Budget 7, length difference 2. Force offset 4 (or -2 when
+        // reversed) with four deletions, two insertions and one substitution.
+        let mut a: [u8; 43] = std::array::from_fn(|i| i as u8 + 1);
+        let mut b = [0; 41];
+        b[..39].copy_from_slice(&a[4..]);
+        b[20] = 0x80;
+        b[40] = 0xff;
+        for _ in 0..2 {
+            for (x, y) in [(&a[..], &b[..]), (&b[..], &a[..])] {
+                aligner.costs.fill(u16::MAX);
+                check_gap(&mut aligner, x, y, 42, 3);
+                assert!(aligner.edits.len() > 1);
+            }
+            a.reverse();
+            b.reverse();
+        }
+    }
+
+    #[test]
+    fn long_repeat_ties_and_late_rejections_match_complete_trace() {
+        let mut aligner = Aligner::default();
+        let mut a = [b'A'; 368];
+        let mut b = [b'A'; 384];
+        a[367] = 0;
+        b[383] = 0xff;
+        let start = usize::MAX - b.len();
+        // Trace the substitution first. Tied indels move to the beginning,
+        // where runs over six fail after appending the offending edits.
+        for extra in [16, 1, 7, 6] {
+            let longer = &b[16 - extra..];
+            check_gap(&mut aligner, &a, longer, start, 3);
+            assert_eq!(aligner.edits.len(), 3); // prior edit, substitution, insertion
+            check_gap(&mut aligner, longer, &a, start, 3);
+            assert_eq!(aligner.edits.len(), 2 + extra.min(7));
         }
     }
 
