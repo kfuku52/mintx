@@ -265,30 +265,41 @@ impl Aligner {
         }
         let reject = (band + 1) as u16;
         let stride = b.len() + 1;
-        let dp = &mut self.costs;
-        dp.resize((a.len() + 1) * stride, 0);
-        for (j, v) in dp[..stride].iter_mut().enumerate() {
+        // Keep initialized storage across shorter gaps. Only the current
+        // matrix's band and its guards are read, even when the stride changes.
+        let cells = (a.len() + 1) * stride;
+        if self.costs.len() < cells {
+            self.costs.resize(cells, 0);
+        }
+        let dp = &mut self.costs[..cells];
+        let mut rows = dp.chunks_exact_mut(stride);
+        let mut prev = rows.next()?;
+        for (j, v) in prev.iter_mut().enumerate() {
             *v = j as u16;
         }
-        for i in 1..=a.len() {
-            let row = i * stride;
+        for (i, (&x, row)) in a.iter().zip(rows).enumerate() {
+            let i = i + 1;
             let begin = i.saturating_sub(band).max(1);
             let end = (i + band).min(b.len());
-            dp[row + begin - 1] = if begin == 1 { i as u16 } else { reject };
+            let mut left = if begin == 1 { i as u16 } else { reject };
+            row[begin - 1] = left;
             if end < b.len() {
-                dp[row + end + 1] = reject;
+                row[end + 1] = reject;
             }
-            let mut best = dp[row + begin - 1];
-            for j in begin..=end {
-                let cell = row + j;
-                let sub = dp[cell - stride - 1] + u16::from(a[i - 1] != b[j - 1]);
-                let cost = sub.min(1 + dp[cell - 1].min(dp[cell - stride]));
-                dp[cell] = cost;
-                best = best.min(cost);
+            let mut best = left;
+            let above = prev[begin - 1..=end].array_windows::<2>();
+            let out = &mut row[begin..=end];
+            for ((&y, &[diag, up]), cell) in b[begin - 1..end].iter().zip(above).zip(out) {
+                let sub = diag + u16::from(x != y);
+                // Only the insertion depends on the preceding cell in this row.
+                left = sub.min(up + 1).min(left + 1);
+                *cell = left;
+                best = best.min(left);
             }
             if best >= reject {
                 return None;
             }
+            prev = row;
         }
         let score = *dp.last()? as usize;
         if score > band {
@@ -332,6 +343,162 @@ impl Aligner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Full edit matrix, without a band, sentinels, row pruning or reused storage.
+    // Trace ties in priority order, including edits emitted before a run fails.
+    fn complete_gap(
+        a: &[u8],
+        b: &[u8],
+        start: usize,
+        limit: usize,
+        edits: &mut Vec<Change>,
+    ) -> Option<usize> {
+        if a == b {
+            return Some(0);
+        }
+        let (mut i, mut j) = (a.len(), b.len());
+        let size = i.max(j);
+        if size > 384 || i.abs_diff(j) > 4 + (size / 12).min(12) {
+            return None;
+        }
+        let mut d = vec![vec![0; j + 1]; i + 1];
+        for (x, row) in d.iter_mut().enumerate() {
+            row[0] = x;
+        }
+        for y in 1..=j {
+            d[0][y] = y;
+            for x in 1..=i {
+                d[x][y] = (d[x - 1][y - 1] + usize::from(a[x - 1] != b[y - 1]))
+                    .min(d[x - 1][y] + 1)
+                    .min(d[x][y - 1] + 1);
+            }
+        }
+        let score = d[i][j];
+        if score > 4 + size * (limit + 4) / 100 {
+            return None;
+        }
+        let mut run = 0;
+        while (i, j) != (0, 0) {
+            if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
+                i -= 1;
+                j -= 1;
+                run = 0;
+            } else if i > 0 && j > 0 && d[i - 1][j - 1] < d[i][j] {
+                i -= 1;
+                j -= 1;
+                edits.push(Change::Base(start + i, b[j]));
+                run += 1;
+            } else if i > 0 && d[i - 1][j] < d[i][j] {
+                i -= 1;
+                edits.push(Change::Base(start + i, 0));
+                run += 1;
+            } else {
+                let end = j;
+                while j > 0 && d[i][j - 1] < d[i][j] {
+                    j -= 1;
+                }
+                edits.push(Change::Insert(start + i, b[j..end].to_vec()));
+                run += end - j;
+            }
+            if run > 6 {
+                return None;
+            }
+        }
+        Some(score)
+    }
+
+    fn check_gap(aligner: &mut Aligner, a: &[u8], b: &[u8], start: usize, limit: usize) {
+        aligner.edits.clear();
+        aligner.edits.push(Change::Base(0, b'N'));
+        let mut expected = aligner.edits.clone();
+        let score = complete_gap(a, b, start, limit, &mut expected);
+        let actual = aligner.gap(a, b, start, limit);
+        assert_eq!(
+            (actual, &aligner.edits),
+            (score, &expected),
+            "start {start}, limit {limit}, a {a:?}, b {b:?}"
+        );
+    }
+
+    #[test]
+    fn exhaustive_short_gaps_match_ordered_trace() {
+        // The high bit marks the end, so 1 encodes the empty string.
+        let strings: Vec<Vec<u8>> = (1..128usize)
+            .map(|bits| (0..bits.ilog2()).map(|i| b"AC"[(bits >> i) & 1]).collect())
+            .collect();
+        let mut aligner = Aligner::default();
+        for a in &strings {
+            for b in &strings {
+                for limit in [3, 12, 18, 22, 28] {
+                    check_gap(&mut aligner, a, b, 17, limit);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn gap_boundaries_and_failed_traces_match_with_reused_storage() {
+        let mut aligner = Aligner::default();
+        for n in [385, 384, 4, 5, 0, 1, 383] {
+            let a = vec![b'A'; n];
+            check_gap(&mut aligner, &a, &a, 0, 3);
+            check_gap(&mut aligner, &a, &vec![b'C'; n], 11, 28);
+        }
+        // At size 144 and limit 3 the band is 14, the length cutoff is 16.
+        // Force paths along both edges, then cross the two cutoffs separately.
+        for delta in [13, 14, 15, 16, 17] {
+            let a = vec![b'A'; 144 - delta];
+            let mut b = [b'A'; 144];
+            for i in 0..delta {
+                b[2 * i] = b'C';
+            }
+            for limit in [3, 28] {
+                check_gap(&mut aligner, &a, &b, 42, limit);
+                check_gap(&mut aligner, &b, &a, 42, limit);
+                check_gap(&mut aligner, &[b'A'; 144], &b, 42, limit);
+            }
+        }
+        // A trailing change is already recorded when the earlier run is traced.
+        let a = [b'A'; 80];
+        for run in [6, 7, 9] {
+            let mut b = a.to_vec();
+            b[60] = b'G';
+            b.splice(30..30, vec![b'C'; run]);
+            check_gap(&mut aligner, &a, &b, 7, 18);
+            check_gap(&mut aligner, &b, &a, 7, 18);
+            check_gap(&mut aligner, &a, &b[..a.len()], 7, 18);
+        }
+    }
+
+    #[test]
+    fn mixed_gaps_match_ordered_trace_across_stride_changes() {
+        let mut aligner = Aligner::default();
+        let mut state = 918u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 32) as usize
+        };
+        for case in 0..120 {
+            let n = [384, next() % 32, next() % 385, 144, next() % 385, 12][case % 6];
+            let alphabet = if case % 4 == 0 { b"AAAC" } else { b"ACGT" };
+            let mut a = Vec::new();
+            let mut b = Vec::new();
+            for _ in 0..n {
+                let x = alphabet[next() % 4];
+                a.push(x);
+                match next() % 24 {
+                    0 => {}
+                    1 => b.extend([x, b'G']),
+                    2 | 3 => b.push(b"ACGT"[next() % 4]),
+                    _ => b.push(x),
+                }
+            }
+            let limit = [3, 12, 18, 22, 28][case % 5];
+            check_gap(&mut aligner, &a, &b, case, limit);
+            check_gap(&mut aligner, &b, &a, case, limit);
+        }
+    }
+
     #[test]
     fn banded_costs_and_traceback_match_complete_edit_distance() {
         fn distance(a: &[u8], b: &[u8]) -> usize {
