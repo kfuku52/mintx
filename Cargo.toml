@@ -27,6 +27,7 @@ md5 = "0.8"
 mintx-io = { path = "crates/mintx-io" }
 mintx-kmer = { path = "crates/mintx-kmer" }
 mintx-v3 = { path = "crates/mintx-v3" }
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 same-file = "1"
 serde = { version = "1", features = ["derive"] }

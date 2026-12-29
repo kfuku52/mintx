@@ -8,7 +8,6 @@ use mintx_v3::{
     MemoryLimit, Organism,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     fs::File,
@@ -83,7 +82,7 @@ fn rows(
     memory: MemoryLimit,
     mut visit: impl FnMut(&str) -> Result<()>,
 ) -> Result<String> {
-    let mut digest = Sha256::new();
+    let mut digest = super::SampleDigest::default();
     let mut reader =
         BufReader::new(File::open(path).with_context(|| format!("open {}", path.display()))?);
     let mut line = String::new();
@@ -98,7 +97,7 @@ fn rows(
         line.clear();
     }
     memory.check("reading taxonomy")?;
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(digest.finish())
 }
 
 fn ancestry(root: &Path, mut id: u32, memory: MemoryLimit) -> Result<Ancestry> {
@@ -369,6 +368,7 @@ pub fn resolve(args: &Args, id: u32, inputs: &mut Inputs) -> Result<Taxonomy> {
 mod tests {
     use super::*;
     use crate::sample::state::State;
+    use sha2::{Digest, Sha256};
     use std::fs;
 
     fn unpack(root: &Path, name: &str) -> Result<PathBuf> {

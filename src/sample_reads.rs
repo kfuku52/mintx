@@ -1,11 +1,11 @@
 //! One run at a time, including a bounded look-ahead retained for this pass.
+use super::SampleDigest;
 use anyhow::{ensure, Context, Result};
 use mintx_io::{
     reads::{Fragment, Reads},
     Record,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     cell::RefCell,
     collections::{HashSet, VecDeque},
@@ -264,9 +264,32 @@ struct Qc {
 pub(super) const ADAPTER: &[u8] = b"AGATCGGAAGAGC";
 pub(super) const NEXTERA: &[u8] = b"CTGTCTCTTATAC";
 fn adapter(seq: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    // Test 16 possible starts together (16 + 10 - 1 bytes). Both
+    // motifs have TC at 3..5 and equal bytes at 1/5 and 7/8.
+    // A positive block still needs the exact, ordered overlap check.
+    while let Some(block) = seq[i..].first_chunk::<25>() {
+        let mut any = false;
+        for j in 0..16 {
+            any |= (block[j + 3] == b'T')
+                & (block[j + 4] == b'C')
+                & (block[j + 1] == block[j + 5])
+                & (block[j + 7] == block[j + 8]);
+        }
+        if any {
+            if let Some(offset) = adapter_block(&seq[i..]) {
+                return Some(i + offset);
+            }
+        }
+        i += 16;
+    }
+    adapter_block(&seq[i..]).map(|p| p + i)
+}
+
+fn adapter_block(seq: &[u8]) -> Option<usize> {
     // Compare a fixed-width seed before checking the variable 10–13
     // base overlap. Most positions fail on the first machine word.
-    seq.windows(10).enumerate().find_map(|(i, seed)| {
+    seq.windows(10).take(16).enumerate().find_map(|(i, seed)| {
         let word = u64::from_le_bytes(seed[..8].try_into().unwrap());
         if word != u64::from_le_bytes(*b"AGATCGGA") && word != u64::from_le_bytes(*b"CTGTCTCT") {
             return None;
@@ -289,37 +312,89 @@ fn poor(q: &[u8]) -> bool {
     q.len() >= 4 && q[q.len() - 4..].iter().map(|&v| u16::from(v)).sum::<u16>() < 4 * (33 + 20)
 }
 
+// Independent byte sums let the compiler vectorize comparisons. No
+// partial count exceeds 16. Short QC puts every non-ACGT byte in bin 5.
+pub(super) fn base_counts(seq: &[u8]) -> [u64; 5] {
+    let (blocks, tail) = seq.as_chunks::<16>();
+    let [mut a, mut c, mut g, mut t] = [0u64; 4];
+    for block in blocks {
+        let [mut na, mut nc, mut ng, mut nt] = [0u8; 4];
+        for &b in block {
+            na += u8::from(b == b'A');
+            nc += u8::from(b == b'C');
+            ng += u8::from(b == b'G');
+            nt += u8::from(b == b'T');
+        }
+        a += u64::from(na);
+        c += u64::from(nc);
+        g += u64::from(ng);
+        t += u64::from(nt);
+    }
+    for &b in tail {
+        a += u64::from(b == b'A');
+        c += u64::from(b == b'C');
+        g += u64::from(b == b'G');
+        t += u64::from(b == b'T');
+    }
+    [a, c, g, t, seq.len() as u64 - (a + c + g + t)]
+}
+
+pub(super) fn valid_phred(q: &[u8]) -> bool {
+    q.iter().fold(true, |ok, &v| ok & (33..=126).contains(&v))
+}
+
+#[derive(Default)]
+struct Observation {
+    len: usize,
+    counts: [u64; 5],
+    clip: Option<usize>,
+    poly_g: usize,
+    low_q20: u64,
+    poor_tail: bool,
+}
+
+impl Observation {
+    fn measure(r: &Record) -> Self {
+        let q = r.qual.as_deref().unwrap_or_default();
+        let (blocks, tail) = q.as_chunks::<16>();
+        let mut low_q20 = 0;
+        for block in blocks {
+            let mut count = 0u8;
+            for &v in block {
+                count += u8::from(v < 53);
+            }
+            low_q20 += u64::from(count);
+        }
+        low_q20 += tail.iter().filter(|&&v| v < 53).count() as u64;
+        Self {
+            len: r.seq.len(),
+            counts: base_counts(&r.seq),
+            clip: adapter(&r.seq),
+            poly_g: poly_g(&r.seq),
+            low_q20,
+            poor_tail: poor(q),
+        }
+    }
+}
+
 impl Qc {
-    fn observe(&mut self, r: &Record) -> Option<usize> {
-        let n = r.seq.len();
+    fn add(&mut self, observation: &Observation) {
+        let n = observation.len;
         self.reads += 1;
         self.bases += n as u64;
         self.short_lt_25 += u64::from(n < 25);
         self.min_length = Some(self.min_length.unwrap_or(n).min(n));
         self.max_length = self.max_length.max(n);
-        let mut counts = [0u64; 5];
-        for &b in &r.seq {
-            counts[match b {
-                b'A' => 0,
-                b'C' => 1,
-                b'G' => 2,
-                b'T' => 3,
-                _ => 4,
-            }] += 1;
-        }
+        let counts = observation.counts;
         self.reads_with_n += u64::from(counts[4] > 0);
         self.low_complexity_reads += u64::from(counts.iter().max().unwrap() * 5 >= n as u64 * 4);
         for (sum, v) in self.acgtn.iter_mut().zip(counts) {
             *sum += v;
         }
-        let clip = adapter(&r.seq);
-        self.adapter_reads += u64::from(clip.is_some());
-        self.poly_g_reads += u64::from(poly_g(&r.seq) > 0);
-        if let Some(q) = &r.qual {
-            self.low_q20_bases += q.iter().filter(|&&v| v < 53).count() as u64;
-            self.low_quality_tails += u64::from(poor(q));
-        }
-        clip
+        self.adapter_reads += u64::from(observation.clip.is_some());
+        self.poly_g_reads += u64::from(observation.poly_g > 0);
+        self.low_q20_bases += observation.low_q20;
+        self.low_quality_tails += u64::from(observation.poor_tail);
     }
 }
 
@@ -368,7 +443,7 @@ struct Pass {
     reads: Reads,
     prefix: VecDeque<Fragment>,
     report: Report,
-    digest: Sha256,
+    digest: SampleDigest,
 }
 
 fn qualities(r: &Record) -> Result<&[u8]> {
@@ -377,7 +452,7 @@ fn qualities(r: &Record) -> Result<&[u8]> {
         .as_deref()
         .context("expected FASTQ with qualities or SRA")?;
     ensure!(
-        !q.is_empty() && q.iter().all(|v| (33..=126).contains(v)),
+        !q.is_empty() && valid_phred(q),
         "invalid Phred+33 qualities"
     );
     Ok(q)
@@ -437,7 +512,7 @@ impl Pass {
             reads,
             prefix,
             report,
-            digest: Sha256::new(),
+            digest: SampleDigest::default(),
         })
     }
 
@@ -450,30 +525,39 @@ impl Pass {
             report.singletons += 1;
         }
         let mut keep = true;
-        for r in std::iter::once(&mut f.left).chain(&mut f.right) {
+        let mut before = [Observation::default(), Observation::default()];
+        for (r, obs) in std::iter::once(&mut f.left)
+            .chain(&mut f.right)
+            .zip(&mut before)
+        {
             if report.quality_mode != Quality::LitePerRead {
                 qualities(r)?;
             }
             if report.quality_mode == Quality::UncertainLiteLike {
                 r.qual = None;
             }
-            let clip = report.before.observe(r);
+            *obs = Observation::measure(r);
+            report.before.add(obs);
             if trim != Trim::Off {
                 let mut end = r.seq.len();
-                if let Some(i) = clip {
+                let g = if let Some(i) = obs.clip {
                     report.adapter_bases += (end - i) as u64;
                     end = i;
-                }
-                let g = poly_g(&r.seq[..end]);
+                    poly_g(&r.seq[..end])
+                } else {
+                    obs.poly_g
+                };
                 end -= g;
                 report.poly_g_bases += g as u64;
                 if let Some(q) = &mut r.qual {
-                    let start = end;
-                    while end > 15 && poor(&q[..end]) {
-                        end -= 1;
+                    if end != obs.len || obs.poor_tail {
+                        let start = end;
+                        while end > 15 && poor(&q[..end]) {
+                            end -= 1;
+                        }
+                        report.quality_bases += (start - end) as u64;
+                        q.truncate(end);
                     }
-                    report.quality_bases += (start - end) as u64;
-                    q.truncate(end);
                 }
                 r.seq.truncate(end);
                 keep &= end >= 15;
@@ -483,11 +567,16 @@ impl Pass {
             report.dropped_fragments += 1;
             return Ok(false);
         }
-        self.digest.update([u8::from(f.right.is_some())]);
-        for r in std::iter::once(&f.left).chain(&f.right) {
-            report.after.observe(r);
-            self.digest.update((r.seq.len() as u64).to_le_bytes());
-            self.digest.update(&r.seq);
+        // Commit neither mate until both pass. Trimming only shortens a
+        // prefix, which can expose a new partial adapter or low-quality tail.
+        self.digest.update(&[u8::from(f.right.is_some())]);
+        for (r, obs) in std::iter::once(&f.left).chain(&f.right).zip(&before) {
+            if obs.len == r.seq.len() {
+                report.after.add(obs);
+            } else {
+                report.after.add(&Observation::measure(r));
+            }
+            self.digest.sequence(&r.seq);
             if let Some(q) = &r.qual {
                 self.digest.update(q);
             }
@@ -551,7 +640,7 @@ pub fn stream(manifest: &ShortLibrary, trim: Trim) -> (Reads, Rc<RefCell<Vec<Rep
             "no retained reads in run {}",
             report.run
         );
-        report.replay_sha256 = format!("{:x}", digest.finalize());
+        report.replay_sha256 = digest.finish();
         completed.borrow_mut().push(report);
     });
     (reads, reports)
@@ -596,6 +685,148 @@ mod tests {
         assert!(!out.exists());
         let err = Manifest::load(&path, Trim::Auto, &mut Inputs::default()).unwrap_err();
         assert!(err.to_string().contains("repeated input"), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn vector_counts_and_scanner_match_scalar_definitions() {
+        for n in 0..=512 {
+            let mut seq: Vec<u8> = b"ACGTNRY-Xu".iter().copied().cycle().take(n).collect();
+            let mut counts = [0; 5];
+            for &b in &seq {
+                counts[b"ACGT".iter().position(|&v| v == b).unwrap_or(4)] += 1;
+            }
+            assert_eq!(base_counts(&seq), counts);
+            let mut q: Vec<u8> = (0..n).map(|i| [33, 52, 53, 126][i % 4]).collect();
+            assert!(valid_phred(&q));
+            let record = Record {
+                seq: seq.clone(),
+                qual: Some(q.clone()),
+                ..Default::default()
+            };
+            assert_eq!(
+                Observation::measure(&record).low_q20,
+                q.iter().filter(|&&v| v < 53).count() as u64
+            );
+            if n != 0 {
+                for invalid in [0, 32, 127, 255] {
+                    q[n / 2] = invalid;
+                    assert!(!valid_phred(&q));
+                }
+            }
+            // Cross every block boundary. Include near matches that would
+            // be accepted if a block edge were mistaken for the read end.
+            for motif in [ADAPTER, NEXTERA] {
+                let len = 9 + n / 16 % 5;
+                seq.truncate(n);
+                seq.extend_from_slice(&motif[..len]);
+                assert_eq!(adapter(&seq), (len >= 10).then_some(n));
+                if len < 13 {
+                    seq.push(b'N');
+                    seq.extend_from_slice(ADAPTER);
+                    assert_eq!(adapter(&seq), Some(n + len + 1));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn replay_and_qc_commit_only_retained_fragments() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        for mode in [
+            Quality::FastqPhred33,
+            Quality::SraFull,
+            Quality::LitePerRead,
+            Quality::UncertainLiteLike,
+        ] {
+            let per_base = matches!(mode, Quality::FastqPhred33 | Quality::SraFull);
+            for trim in [Trim::Off, Trim::Auto, Trim::On] {
+                if trim == Trim::On && !per_base {
+                    continue; // rejected at open
+                }
+                let mut pass = Pass {
+                    reads: Reads::from_fragments(|_| Ok(false)),
+                    prefix: VecDeque::new(),
+                    report: Report {
+                        quality_mode: mode,
+                        ..Default::default()
+                    },
+                    digest: SampleDigest::default(),
+                };
+                let record = |seq: &str, tail: &[u8]| {
+                    let mut q = vec![b'I'; seq.len() - tail.len()];
+                    q.extend_from_slice(tail);
+                    Record {
+                        seq: seq.as_bytes().to_vec(),
+                        qual: (mode != Quality::LitePerRead).then_some(q),
+                        ..Default::default()
+                    }
+                };
+                let unchanged = record("AAAAAAAAAAAAAAAAAAAANRY-N", b"5555");
+                let short = record("ACGTACGTACGTACAGATCGGAAGAGC", b"");
+                let both = record("ACGTACGTACGTACAGGGGGGGGGGCTGTCTCTTATAC", b"");
+                let exposed = record("ACGTACGTACGTACACTGTCTCTTAGGGGGGGGGG", b"");
+                let low = record("ACGTACGTACGTACAT", b"5554");
+                let mut expected = Sha256::new();
+                let mut after = Qc::default();
+                let mut before = Qc::default();
+                for (left, right, ends) in [
+                    (&unchanged, Some(&short), [25, 14]),
+                    (&short, Some(&both), [14, 15]),
+                    (&unchanged, Some(&both), [25, 15]),
+                    (&exposed, Some(&unchanged), [25, 25]),
+                    (&low, None, [if per_base { 15 } else { 16 }, 0]),
+                ] {
+                    let mut f = Fragment {
+                        left: left.clone(),
+                        right: right.cloned(),
+                    };
+                    let keep =
+                        trim == Trim::Off || (ends[0] >= 15 && (right.is_none() || ends[1] >= 15));
+                    assert_eq!(pass.prepare(&mut f, trim, true)?, keep);
+                    if keep {
+                        expected.update([u8::from(right.is_some())]);
+                    }
+                    for (original, end) in std::iter::once(left).chain(right).zip(ends) {
+                        let mut r = original.clone();
+                        if !per_base {
+                            r.qual = None;
+                        }
+                        before.add(&Observation::measure(&r));
+                        if keep {
+                            if trim != Trim::Off {
+                                r.seq.truncate(end);
+                                if let Some(q) = &mut r.qual {
+                                    q.truncate(end);
+                                }
+                            }
+                            after.add(&Observation::measure(&r));
+                            expected.update((r.seq.len() as u64).to_le_bytes());
+                            expected.update(&r.seq);
+                            if let Some(q) = r.qual {
+                                expected.update(q);
+                            }
+                        }
+                    }
+                }
+                let report = pass.report;
+                let clipped = u64::from(trim != Trim::Off);
+                assert_eq!(report.dropped_fragments, 2 * clipped);
+                assert_eq!(report.adapter_bases, 52 * clipped);
+                assert_eq!(report.poly_g_bases, 30 * clipped);
+                assert_eq!(report.quality_bases, u64::from(per_base) * clipped);
+                assert_eq!(report.before.low_complexity_reads, 3);
+                assert_eq!(
+                    serde_json::to_value(report.before)?,
+                    serde_json::to_value(before)?
+                );
+                assert_eq!(
+                    serde_json::to_value(report.after)?,
+                    serde_json::to_value(after)?
+                );
+                assert_eq!(pass.digest.finish(), format!("{:x}", expected.finalize()));
+            }
+        }
         Ok(())
     }
 

@@ -3,6 +3,10 @@ use serde_json::{json, Value};
 use std::{fs, path::Path, process::Command};
 
 fn invoke(dir: &Path, name: &str, extra: &[&str], expected: bool) -> String {
+    with_dump(dir, name, ".", extra, expected)
+}
+
+fn with_dump(dir: &Path, name: &str, dump: &str, extra: &[&str], expected: bool) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_mintx"))
         .current_dir(dir)
         .env("PATH", dir)
@@ -13,7 +17,7 @@ fn invoke(dir: &Path, name: &str, extra: &[&str], expected: bool) -> String {
             "-o",
             name,
             "--taxdump",
-            ".",
+            dump,
             "-t",
             "1",
         ])
@@ -97,6 +101,241 @@ fn library() -> tempfile::TempDir {
     )
     .unwrap();
     tmp
+}
+
+fn prepare_dump(d: &Path, output: &str, success: bool) -> String {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/prepare_sample_taxdump.py");
+    let result = Command::new("python3")
+        .arg("-B")
+        .arg(script)
+        .current_dir(d)
+        .args(["--taxdump", ".", "--taxids", "ids", "-o", output])
+        .output()
+        .unwrap();
+    let error = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(result.status.success(), success, "{error}");
+    error
+}
+
+fn offline_lineage(d: &Path, name: &str) {
+    let root = d.join(name);
+    fs::create_dir_all(root.join("hmms")).unwrap();
+    fs::write(
+        root.join("dataset.cfg"),
+        format!("name={name}\ncreation_date=2026-01-01\nnumber_of_BUSCOs=1\n"),
+    )
+    .unwrap();
+    fs::write(root.join("ancestral"), ">0at99\nMKIWTYLEVHPQCPDSKTAF\n").unwrap();
+    fs::write(root.join("scores_cutoff"), "0at99 10\n").unwrap();
+    let mut hmm = String::from(
+        "HMMER3/f\nNAME 0\nLENG 20\nALPH amino\nHMM A C D E F G H I K L M N P Q R S T V W Y\n",
+    );
+    for i in 1..=20 {
+        hmm += &format!("{i} 0.01{}\n", " 7.56".repeat(19));
+    }
+    fs::write(root.join("hmms/0at99.hmm"), hmm + "//\n").unwrap();
+}
+
+#[test]
+fn compact_taxdump_preserves_ancestry_marker_policies_and_seals() {
+    use sha2::{Digest, Sha256};
+    let tmp = library();
+    let d = tmp.path();
+    fs::write(d.join("ids"), "990\n997\n991\n990\n").unwrap();
+    fs::write(
+        d.join("merged.dmp"),
+        "990 |\t991 |\r\n991 |\u{2003}993 |\n999 | 998 |\n",
+    )
+    .unwrap();
+    let nodes = fs::read_to_string(d.join("nodes.dmp")).unwrap();
+    fs::write(
+        d.join("nodes.dmp"),
+        nodes + "997|2|species||0|0|11|0|more|\n998|2|species||0|0|11|0|\n",
+    )
+    .unwrap();
+    fs::write(d.join("names.dmp"), "1|root||scientific name|\n2|Bacteria||scientific name|\n992|Sample species||scientific name|\n992|Old name||synonym|\n993|Strain α||scientific name|\n998|Unrelated||scientific name|\n").unwrap();
+    prepare_dump(d, "compact", true);
+    let log: Value =
+        serde_json::from_slice(&fs::read(d.join("compact/provenance.json")).unwrap()).unwrap();
+    assert_eq!(log["resolved"], json!({"990":993,"991":993,"997":997}));
+    assert_eq!(log["requested_count"], 3);
+    assert_eq!(log["resolved_count"], 2);
+    assert_eq!(log["outputs"]["nodes.dmp"]["rows"], 5);
+    assert_eq!(log["outputs"]["names.dmp"]["rows"], 4);
+    assert_eq!(log["outputs"]["merged.dmp"]["rows"], 2);
+    for (key, dir) in [("inputs", "."), ("outputs", "compact")] {
+        for (name, meta) in log[key].as_object().unwrap() {
+            let path = if name == "taxids" { "ids" } else { name };
+            let raw = fs::read(d.join(dir).join(path)).unwrap();
+            assert_eq!(meta["bytes"], raw.len());
+            assert_eq!(meta["rows"], raw.split_inclusive(|&b| b == b'\n').count());
+            assert_eq!(meta["sha256"], format!("{:x}", Sha256::digest(raw)));
+        }
+    }
+    for name in ["bacteria_odb12", "sample_species_odb12", "custom_odb12"] {
+        offline_lineage(d, name);
+    }
+    fs::write(d.join("mapping"), "992\tcustom_odb12\n").unwrap();
+    for (flags, lineage) in [
+        (["--lineage-mode", "broad"], "bacteria_odb12"),
+        (["--lineage-mode", "specific"], "sample_species_odb12"),
+        (["--lineage-map", "mapping"], "custom_odb12"),
+    ] {
+        let mut args = vec!["--db-dir", ".", "--require-markers"];
+        args.extend(flags);
+        let full = format!("full-{lineage}");
+        let small = format!("small-{lineage}");
+        invoke(d, &full, &args, true);
+        with_dump(d, &small, "compact", &args, true);
+        let a = summary(d, &full);
+        let b = summary(d, &small);
+        let mut taxonomy = a["provenance"]["taxonomy"].clone();
+        assert_eq!(taxonomy["selected"]["name"], lineage);
+        assert_eq!(taxonomy["genetic_code"], 11);
+        for file in ["nodes.dmp", "names.dmp", "merged.dmp"] {
+            assert_eq!(
+                taxonomy["snapshot_sha256"][file],
+                log["inputs"][file]["sha256"]
+            );
+            taxonomy["snapshot_sha256"][file] = log["outputs"][file]["sha256"].clone();
+        }
+        assert_eq!(taxonomy, b["provenance"]["taxonomy"]);
+        assert_eq!(a["assembly"]["runs"], b["assembly"]["runs"]);
+        for key in ["products", "quantification", "markers"] {
+            assert_eq!(a[key], b[key]);
+        }
+        for stage in ["assembly", "quant", "products", "markers"] {
+            let outputs = &a["stages"][stage]["outputs"];
+            for (name, meta) in outputs.as_object().unwrap() {
+                if name != "report.tsv" {
+                    assert_eq!(meta, &b["stages"][stage]["outputs"][name]);
+                }
+            }
+        }
+        args.push("--resume");
+        with_dump(d, &small, "compact", &args, true);
+        assert!(invoke(d, &small, &args, false).contains("stale sample"));
+    }
+    let names = d.join("compact/names.dmp");
+    fs::write(
+        &names,
+        fs::read_to_string(&names).unwrap() + "992|extra||synonym|\n",
+    )
+    .unwrap();
+    assert!(with_dump(
+        d,
+        "small-bacteria_odb12",
+        "compact",
+        &["--db-dir", ".", "--require-markers", "--resume"],
+        false
+    )
+    .contains("stale sample"));
+}
+
+#[test]
+fn compact_taxdump_fails_closed_and_preserves_destinations() {
+    let tmp = library();
+    let d = tmp.path();
+    fs::write(d.join("ids"), "990\n").unwrap();
+    fs::create_dir(d.join("existing")).unwrap();
+    fs::write(d.join("existing/nodes.dmp"), "keep").unwrap();
+    for name in [".", "nodes.dmp", "existing"] {
+        assert!(prepare_dump(d, name, false).contains("already exists"));
+    }
+    assert_eq!(
+        fs::read_to_string(d.join("existing/nodes.dmp")).unwrap(),
+        "keep"
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("missing", d.join("link")).unwrap();
+        assert!(prepare_dump(d, "link", false).contains("already exists"));
+        assert!(!d.join("missing").exists());
+    }
+    for (file, text, error) in [
+        ("ids", "", "empty"),
+        ("ids", "-1", "invalid taxid"),
+        ("ids", "0", "invalid taxid"),
+        ("ids", "990\x1c", "invalid taxid"),
+        ("ids", "4294967296", "invalid taxid"),
+        ("ids", "990\n555", "cannot resolve"),
+        ("merged.dmp", "990|991|\n991|990|", "cycle"),
+        ("merged.dmp", "990|991|\n990|993|", "duplicate"),
+        ("merged.dmp", "990|\x1d993|", "invalid taxid"),
+        ("nodes.dmp", "993|0|strain||0|0|0|1|", "parent"),
+        ("nodes.dmp", "993|1|strain||0|0|0|1|", "missing"),
+        (
+            "nodes.dmp",
+            "1|1|root||0|0|1|0|\n993|\x1f1|strain||0|0|0|1|",
+            "invalid parent",
+        ),
+        (
+            "nodes.dmp",
+            "1|1|root||0|0|1|0|\n993|1|strain||0|0|0|1\x1e|",
+            "inheritance",
+        ),
+        ("nodes.dmp", "993|1|strain||0|0|0|2|", "inheritance"),
+        ("nodes.dmp", "993|1|strain||0|0|x|1|", "nuclear code"),
+        (
+            "nodes.dmp",
+            "993|1|strain||0|0|0|1|\n1|993|root||0|0|1|0|",
+            "root",
+        ),
+        (
+            "nodes.dmp",
+            "993|992|strain||0|0|0|1|\n992|993|species||0|0|11|0|",
+            "cycle",
+        ),
+        (
+            "names.dmp",
+            "992|X||scientific name|\n992|Y||scientific name|",
+            "duplicate",
+        ),
+    ] {
+        let path = d.join(file);
+        let original = fs::read(&path).unwrap();
+        fs::write(&path, text).unwrap();
+        let err = prepare_dump(d, "bad", false);
+        assert!(err.contains(error), "{err}");
+        assert!(!d.join("bad").exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        fs::write(path, original).unwrap();
+    }
+    fs::remove_file(d.join("merged.dmp")).unwrap();
+    fs::write(d.join("ids"), "993").unwrap();
+    assert!(prepare_dump(d, "merged.dmp", false).contains("optional"));
+    prepare_dump(d, "compact", true);
+    assert!(!d.join("compact/merged.dmp").exists());
+}
+
+#[test]
+fn compact_taxdump_reserves_absent_merged_file_through_directory_alias() {
+    let tmp = library();
+    let d = tmp.path();
+    let full = d.join("full");
+    fs::create_dir(&full).unwrap();
+    for name in ["nodes.dmp", "names.dmp"] {
+        fs::rename(d.join(name), full.join(name)).unwrap();
+    }
+    fs::write(full.join("ids"), "993\n").unwrap();
+    let manifest = fs::read_to_string(d.join("sample.json")).unwrap();
+    fs::write(d.join("sample.json"), manifest.replace("990", "993")).unwrap();
+    with_dump(d, "run", "full", &[], true);
+
+    // Exercise a case alias where available and a symlink on case-sensitive Unix.
+    #[cfg(unix)]
+    if !d.join("FULL").exists() {
+        std::os::unix::fs::symlink("full", d.join("FULL")).unwrap();
+    }
+    let output = if d.join("FULL").exists() {
+        "../FULL/merged.dmp"
+    } else {
+        "../full/merged.dmp"
+    };
+    assert!(prepare_dump(&full, output, false).contains("optional"));
+    assert!(!full.join("merged.dmp").exists());
+    with_dump(d, "run", "full", &["--resume"], true);
+    with_dump(d, "fresh", "full", &[], true);
 }
 
 #[test]
@@ -831,6 +1070,35 @@ fn invalid_manifest_or_taxonomy_cannot_create_a_catalog() {
 }
 
 #[test]
+fn a_short_first_mate_does_not_hide_invalid_late_qualities() {
+    let tmp = library();
+    let d = tmp.path();
+    fs::write(
+        d.join("sample.json"),
+        json!({
+            "sample":"s", "library":"L", "library_type":"bulk-rna", "layout":"PE", "taxid":990,
+            "runs":[{"id":"r","left":"pairs","interleaved":true}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (name, score, trim) in [("flat", "?", "auto"), ("full", "I", "on")] {
+        let mut text = String::new();
+        for i in 0..1024 {
+            for mate in 1..=2 {
+                text += &format!("@{i}/{mate}\nACGTACGTACGTACGT\n+\n{}\n", score.repeat(16));
+            }
+        }
+        text += "@last/1\nACGTACGTACGTAC\n+\nIIIIIIIIIIIIII\n";
+        text += "@last/2\nACGTACGTACGTACGT\n+\nIIIIIII IIIIIIII\n";
+        fs::write(d.join("pairs"), text).unwrap();
+        let err = invoke(d, name, &["--trim", trim], false);
+        assert!(err.contains("invalid Phred+33"), "{err}");
+        assert!(!d.join(name).join("assembly").exists());
+    }
+}
+
+#[test]
 fn synthetic_quality_and_late_mate_errors_fail_closed() {
     let tmp = library();
     let d = tmp.path();
@@ -1114,6 +1382,16 @@ fn long_sample_matches_standalone_consensus_quantification_and_products() {
         assert_eq!(runs[0]["source"], "fastq");
         assert_eq!(runs[1]["source"], "fasta");
         assert_eq!(runs[0]["bases"], draft.len());
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::new()
+            .chain_update((draft.len() as u64).to_le_bytes())
+            .chain_update(draft.as_bytes())
+            .finalize();
+        assert_eq!(runs[0]["replay_sha256"], format!("{hash:x}"));
+        assert_eq!(
+            runs[0]["reads_with_ambiguity"],
+            u64::from(draft.contains('N'))
+        );
         assert_eq!(runs[1]["replay_sha256"].as_str().unwrap().len(), 64);
         assert_eq!(assembly["report"]["long_platform"], platform);
         assert!(assembly.get("runs").is_none() && assembly["report"].get("k").is_none());

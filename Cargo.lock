@@ -511,6 +511,7 @@ dependencies = [
  "mintx-v3",
  "noodles-bam",
  "noodles-sam",
+ "ring",
  "rustix",
  "rustls",
  "same-file",

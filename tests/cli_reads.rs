@@ -1925,6 +1925,65 @@ mod sra {
     }
 
     #[test]
+    fn dropped_archive_pairs_never_enter_retained_qc_or_replay() {
+        use sha2::{Digest, Sha256};
+        let tmp = setup();
+        let d = tmp.path();
+        library(d);
+        let mut bases = fs::read(d.join("bases")).unwrap();
+        bases[140..153].copy_from_slice(b"AGATCGGAAGAGC"); // 14 bases into R2
+        fs::write(d.join("bases"), &bases).unwrap();
+        for archive in ["full.sra", "lite.sralite"] {
+            fs::write(d.join(archive), "mixed").unwrap();
+        }
+        fs::write(
+            d.join("sample.json"),
+            serde_json::json!({
+                "sample":"S","library":"L","library_type":"bulk-rna","taxid":1,"layout":"PE",
+                "runs":[{"id":"C","left":"pairs.fq","interleaved":true},
+                        {"id":"B","left":"lite.sralite"},{"id":"A","left":"full.sra"}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        ok(mintx(
+            d,
+            &[
+                "sample",
+                "--manifest",
+                "sample.json",
+                "--organism",
+                "eukaryote",
+                "--genetic-code",
+                "1",
+                "-o",
+                "out",
+            ],
+        )
+        .output()
+        .unwrap());
+        let summary: serde_json::Value =
+            serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
+        for i in 0..2 {
+            let run = &summary["assembly"]["runs"][i];
+            assert_eq!(run["before"]["reads"], 17);
+            assert_eq!(run["before"]["adapter_reads"], 8);
+            assert_eq!(run["dropped_fragments"], 8);
+            assert_eq!(run["after"]["reads"], 1);
+            assert_eq!(run["after"]["adapter_reads"], 0);
+            let mut hash = Sha256::new();
+            hash.update([0]);
+            hash.update(124u64.to_le_bytes());
+            hash.update(&bases[..124]);
+            if i == 0 {
+                hash.update([b'I'; 124]);
+            }
+            assert_eq!(run["replay_sha256"], format!("{:x}", hash.finalize()));
+        }
+        assert_eq!(summary["quantification"]["fragments"], 10);
+    }
+
+    #[test]
     fn sample_replays_mixed_local_pairs_and_skips_lite_quality_cells() {
         let tmp = setup();
         let d = tmp.path();

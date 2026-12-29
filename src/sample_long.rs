@@ -1,8 +1,8 @@
 //! Bind an ordered long library to the standalone engines and audit every
 //! pass at the common insert boundary, before any consensus-only processing.
 use super::{
-    reads::{extension, LongLibrary, ShortLibrary},
-    Args, Taxonomy,
+    reads::{base_counts, extension, valid_phred, LongLibrary, ShortLibrary},
+    Args, SampleDigest, Taxonomy,
 };
 use anyhow::{ensure, Context, Result};
 use mintx_io::{
@@ -16,7 +16,6 @@ use mintx_v3::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{cell::RefCell, io::BufRead, path::Path, rc::Rc};
 
 #[derive(Default, PartialEq, Serialize)]
@@ -41,7 +40,7 @@ impl Report {
             ensure!(!r.id.is_empty(), "missing long insert ID");
             if let Some(q) = &r.qual {
                 ensure!(
-                    q.len() == n && q.iter().all(|v| (33..=126).contains(v)),
+                    q.len() == n && valid_phred(q),
                     "invalid long FASTQ qualities"
                 );
                 "fastq"
@@ -64,18 +63,18 @@ impl Report {
         self.max_length = self.max_length.max(n);
         self.reads += 1;
         self.bases += n as u64;
-        let before = self.acgtn[4];
-        for &b in &r.seq {
-            self.acgtn[match b {
-                b'A' => 0,
-                b'C' => 1,
-                b'G' => 2,
-                b'T' => 3,
-                b if b"NRYSWKMBDHV".contains(&b) => 4,
-                _ => anyhow::bail!("invalid nucleotide in long insert {}", self.reads),
-            }] += 1;
+        let counts = base_counts(&r.seq);
+        if counts[4] != 0 {
+            ensure!(
+                r.seq.iter().all(|b| b"ACGTNRYSWKMBDHV".contains(b)),
+                "invalid nucleotide in long insert {}",
+                self.reads
+            );
+            self.reads_with_ambiguity += 1;
         }
-        self.reads_with_ambiguity += u64::from(self.acgtn[4] != before);
+        for (sum, count) in self.acgtn.iter_mut().zip(counts) {
+            *sum += count;
+        }
         Ok(())
     }
 }
@@ -83,7 +82,7 @@ impl Report {
 #[derive(Default)]
 struct Replay {
     current: Report,
-    digest: Sha256,
+    digest: SampleDigest,
     reports: Vec<Report>,
     passes: usize,
     next: usize,
@@ -101,8 +100,7 @@ impl Replay {
         let (id, format) = &runs[i];
         if let Some(r) = record {
             self.current.observe(r, format)?;
-            self.digest.update((r.seq.len() as u64).to_le_bytes());
-            self.digest.update(&r.seq);
+            self.digest.sequence(&r.seq);
             return Ok(());
         }
         let mut report = std::mem::take(&mut self.current);
@@ -112,7 +110,7 @@ impl Replay {
         );
         report.run = id.clone();
         report.excluded_alignments = counts.excluded;
-        report.replay_sha256 = format!("{:x}", self.digest.finalize_reset());
+        report.replay_sha256 = std::mem::take(&mut self.digest).finish();
         if self.passes == 0 {
             self.reports.push(report);
         } else {
@@ -398,6 +396,23 @@ fn totals(path: &Path, group: bool, assigned: usize) -> Result<Totals> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_qc_counts_all_ambiguities_and_validates_the_whole_insert() -> Result<()> {
+        let mut read = Record {
+            id: "insert".into(),
+            seq: b"ACGTNRYSWKMBDHV".repeat(257),
+            qual: Some(vec![53; 15 * 257]),
+        };
+        let mut report = Report::default();
+        report.observe(&read, "fastx")?;
+        assert_eq!(report.acgtn, [257, 257, 257, 257, 11 * 257]);
+        assert_eq!(report.reads_with_ambiguity, 1);
+        *read.seq.last_mut().unwrap() = b'X';
+        let err = report.observe(&read, "fastx").unwrap_err();
+        assert!(err.to_string().contains("invalid nucleotide"));
+        Ok(())
+    }
 
     #[test]
     fn deep_three_way_ties_allow_roundoff_but_reject_changed_totals() -> Result<()> {

@@ -369,6 +369,42 @@ automatic policy. The summary records candidates, selected name, fingerprint,
 creation date, source checksum and estimator when available. Selection never
 uses the marker scores. These native estimates differ from official BUSCO.
 
+### Prepare one taxdump for a cohort
+
+Each start and resume reads and hashes the supplied snapshot. For repeated
+runs, you can prepare a smaller snapshot once with Python 3.11 and the
+standard library. Start from the frozen local dump. List every manifest's
+original taxid, one positive decimal ID per line, without a header. Repeated
+IDs are fine. Choose a new directory under an existing local parent.
+
+```bash
+printf '3702\n4530\n' > cohort.ids
+python3 -B scripts/prepare_sample_taxdump.py --taxdump taxdump-2026-12 \
+  --taxids cohort.ids -o cohort-taxdump
+mintx sample --manifest leaf.json --taxdump cohort-taxdump --db-dir db \
+  --require-markers --gzip -t 4 -o leaf-cohort
+mintx sample --manifest leaf.json --taxdump cohort-taxdump --db-dir db \
+  --require-markers --gzip -t 4 -o leaf-cohort --resume
+```
+
+The utility follows requested merges and retains the resolved nodes, every
+parent through root 1, and available scientific names. Original node rows
+preserve nuclear-code inheritance. Broad, specific and mapped selection
+use the same rules and local marker files. Missing names remain missing.
+The utility rejects unresolved IDs, cycles on requested paths, invalid
+fields and existing destinations. It keeps parent links in memory and
+reads `nodes.dmp` twice, checking both scans against the same SHA-256.
+Keep the source files fixed throughout preparation.
+
+Archive `provenance.json` with the subset. It records the requested-to-resolved
+mapping and counts, byte lengths and SHA-256 digests for the inputs and
+output dump files. MinTx itself still reads the standard dump files and
+binds their paths, identities and digests to the run. Switching snapshots
+requires a fresh sample output directory. Changes to the original snapshot
+do not propagate to a prepared copy. Prepare a new directory when the cohort
+or source changes. For unresolved IDs that need the ordinary override
+fallbacks, continue using the full snapshot or explicit overrides.
+
 ## Output contract
 
 All tables are tab-separated with headers except `assembly/report.tsv`
@@ -522,7 +558,8 @@ checks and failed attempts. `assembly.startup_us` includes initial planning.
 Peak memory is the process high-water mark (Linux or macOS, null elsewhere).
 Resumed runs retain the original committed measurements.
 
-The [0.8.0 short-read benchmark](sample_performance.md) covers only short preprocessing and the associated workflow.
+See the [0.9.0 throughput and taxdump measurements](sample_scaling.md) for
+reproduction commands and guidance on repeating the historical 0.8.0 study.
 
 ### Check resume across builds
 

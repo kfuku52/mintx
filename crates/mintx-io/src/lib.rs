@@ -114,7 +114,7 @@ impl Reader {
             }
             if let Some((used, header)) = fastq_record(buf, record) {
                 if let Some(expected) = mate {
-                    check_mate(header, expected)?;
+                    check_mate(header, &record.id, expected)?;
                 }
                 if let Some(prefix) = &mut self.prefix {
                     prefix.write_all(&buf[..used])?;
@@ -133,15 +133,17 @@ impl Reader {
             }
         }
         *record = if let Some(text) = self.line.strip_prefix('>') {
+            let id = first_token(text);
             if let Some(expected) = mate {
-                check_mate(text, expected)?;
+                check_mate(text, id, expected)?;
             }
-            self.read_fasta(first_token(text).to_owned())?
+            self.read_fasta(id.to_owned())?
         } else if let Some(text) = self.line.strip_prefix('@') {
+            let id = first_token(text);
             if let Some(expected) = mate {
-                check_mate(text, expected)?;
+                check_mate(text, id, expected)?;
             }
-            self.read_fastq(first_token(text).to_owned())?
+            self.read_fastq(id.to_owned())?
         } else {
             bail!(
                 "expected FASTA/FASTQ header at line {}, got {:?}",
@@ -267,17 +269,22 @@ enum MateCheck<'a> {
 // Check both conventions before discarding the FASTQ description. A lone
 // label is also common on SE reads. Only adjacent complementary labels
 // with the same normalized ID establish an interleaved pair.
-fn check_mate(header: &str, check: MateCheck<'_>) -> Result<()> {
-    let mut fields = header.split_whitespace();
-    let id = fields.next().unwrap_or_default();
+fn check_mate(header: &str, id: &str, check: MateCheck<'_>) -> Result<()> {
     let slash = match id.as_bytes() {
         [.., b'/', n @ b'1'..=b'2'] => Some(n - b'0'),
         _ => None,
     };
-    let casava = fields.next().and_then(|s| match s.as_bytes() {
+    // Both parsers supply first_token(header). Only the prefix of the
+    // next field matters, even for a long CASAVA description.
+    let description = if header.len() == id.len() {
+        ""
+    } else {
+        header.trim_start()[id.len()..].trim_start()
+    };
+    let casava = match description.as_bytes() {
         [n @ b'1'..=b'2', b':', b'Y' | b'N', b':', ..] => Some(n - b'0'),
         _ => None,
-    });
+    };
     if matches!((slash, casava), (Some(a), Some(b)) if a != b) {
         bail!("conflicting mate labels for {id}");
     }
@@ -321,11 +328,21 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
     let (header, rest) = text.split_once('\n')?;
     let (seq, rest) = rest.split_once('\n')?;
     let (plus, rest) = rest.split_once('\n')?;
-    let (qual, rest) = rest.split_once('\n')?;
     if !plus.starts_with('+') || seq.starts_with('+') {
         return None;
     }
-    let used = text.len() - rest.len();
+    let offset = text.len() - rest.len();
+    // A longer quality line can extend beyond the validated prefix.
+    // Check just that line (allowing CRLF) without enlarging the prefix
+    // scanned for every short record. Split or wrapped lines still fall back.
+    let rest = if rest.len() <= seq.len() && buf.len() > text.len() {
+        let bytes = &buf[offset..];
+        std::str::from_utf8(&bytes[..bytes.len().min(seq.len() + 2)]).ok()?
+    } else {
+        rest
+    };
+    let (qual, _) = rest.split_once('\n')?;
+    let used = offset + qual.len() + 1;
     let id = header[1..].trim_end_matches('\r');
     let bases = seq.trim().as_bytes();
     let quality = qual.trim_end_matches('\r').as_bytes();
@@ -343,7 +360,14 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
 }
 
 fn first_token(header: &str) -> &str {
-    header.split_whitespace().next().unwrap_or("")
+    // Instrument IDs usually end at a plain space or the end of the line.
+    // Validate that prefix in bulk, keeping Unicode whitespace semantics.
+    let (id, _) = header.split_once(' ').unwrap_or((header, ""));
+    if !id.is_empty() && id.bytes().fold(true, |ok, b| ok & b.is_ascii_graphic()) {
+        id
+    } else {
+        header.split_whitespace().next().unwrap_or("")
+    }
 }
 
 fn normalize_base(base: u8) -> u8 {
@@ -451,6 +475,63 @@ mod tests {
                 assert_eq!(reader.next_record().unwrap().unwrap().id, expected);
             }
         }
+    }
+
+    #[test]
+    fn mate_checks_use_the_first_two_whitespace_fields_on_both_paths() {
+        for (header, conflict) in [
+            ("a-long-instrument-id:1:2:3:4/1 1:N:0:AGTC 2:Y:0:", false),
+            ("a-long-instrument-id:1:2:3:4/1 2:N:0:AGTC", true),
+            ("  α/1\t\u{2003}2:Y:0:", true),
+            ("x/1\u{b}1:N:0: xx", false),
+            ("x/1\u{b}2:N:0: xx", true),
+            ("x/1 2:N :0:", false),
+        ] {
+            let id = header.split_whitespace().next().unwrap();
+            for input in [
+                format!("@{header}\nAC\n+\nII\n"),
+                format!("@{header}\nA\nC\n+\nII\n"),
+                format!(">{header}\nAC\n"),
+            ] {
+                let mut reader = Reader::from_bufread(Box::new(Cursor::new(input)));
+                let mut record = Record::default();
+                let result = reader.next_record_into(&mut record, Some(MateCheck::Paired(1)));
+                if conflict {
+                    assert_eq!(
+                        result.unwrap_err().to_string(),
+                        format!("conflicting mate labels for {id}")
+                    );
+                } else {
+                    assert!(result.unwrap());
+                    assert_eq!(record.id, id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn buffered_quality_crossing_prefix_matches_line_parser_and_checks_utf8() {
+        let seq = "acgu".repeat(75);
+        let qual = " !@+".repeat(75);
+        let text = format!("@read/1 1:N:0:\r\n{seq}\r\n+read\r\n{qual}\r\n");
+        let input = format!("{text}@next\nA\n+\n!\n");
+        let mut fast = Record::default();
+        let (used, _) = fastq_record(input.as_bytes(), &mut fast).unwrap();
+        assert_eq!(used, text.len());
+        assert_eq!(fast.seq, b"ACGT".repeat(75));
+        assert_eq!(fast.qual.as_deref(), Some(qual.as_bytes()));
+        for capacity in [1, 511, 512, 513, used - 1, used, input.len()] {
+            let stream = BufReader::with_capacity(capacity, Cursor::new(input.clone()));
+            let mut reader = Reader::from_bufread(Box::new(stream));
+            assert_eq!(reader.next_record().unwrap().unwrap(), fast);
+            assert_eq!(reader.next_record().unwrap().unwrap().id, "next");
+            assert!(reader.next_record().unwrap().is_none());
+        }
+        let mut bad = input.into_bytes();
+        bad[used - 3] = 0xff;
+        assert!(fastq_record(&bad, &mut fast).is_none());
+        let mut reader = Reader::from_bufread(Box::new(Cursor::new(bad)));
+        assert!(reader.next_record().is_err());
     }
 
     #[test]

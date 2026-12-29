@@ -26,6 +26,36 @@ use std::{
 };
 use taxonomy::{Mode, Taxonomy};
 
+// Streaming SHA-256 for the large sample inputs. Keep the read framing
+// and lowercase hex representation independent of the hash backend.
+struct SampleDigest(ring::digest::Context);
+
+impl Default for SampleDigest {
+    fn default() -> Self {
+        Self(ring::digest::Context::new(&ring::digest::SHA256))
+    }
+}
+
+impl SampleDigest {
+    fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    fn sequence(&mut self, bases: &[u8]) {
+        self.0.update(&(bases.len() as u64).to_le_bytes());
+        self.0.update(bases);
+    }
+
+    fn finish(self) -> String {
+        use std::fmt::Write;
+        let mut hex = String::with_capacity(64);
+        for byte in self.0.finish().as_ref() {
+            write!(hex, "{byte:02x}").unwrap();
+        }
+        hex
+    }
+}
+
 #[derive(clap::Args, Debug)]
 pub struct Args {
     /// Sample JSON. Run paths are relative to this file.
