@@ -12,7 +12,7 @@ pub(crate) trait Table: Default + Send {
     const BATCH: usize;
     fn insert(&mut self, key: Self::Key);
 
-    fn insert_batch(&mut self, keys: impl Iterator<Item = Self::Key>) {
+    fn insert_batch(&mut self, keys: std::vec::Drain<'_, Self::Key>) {
         for key in keys {
             self.insert(key);
         }

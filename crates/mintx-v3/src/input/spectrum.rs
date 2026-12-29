@@ -59,15 +59,26 @@ impl Table {
         }
     }
 
-    fn add(&mut self, keys: impl Iterator<Item = u32>, budgeted: bool) {
+    // Single-key callers pass [u32; 1] so lookahead compiles out for them.
+    fn add(&mut self, keys: impl AsRef<[u32]>, budgeted: bool) {
+        const PREFETCH_AHEAD: usize = 32;
+        let keys = keys.as_ref();
         // Defer the last doubling for moderately dense tables. Preserve
         // the 3/4 threshold for direct insertion and spill checkpoints.
         let load = if budgeted { 12 } else { 13 };
         let mut slots = &mut self.slots[..];
-        for key in keys {
+        // On small tables hashing each key twice costs more than a hint saves.
+        let prefetch = crate::graph::HAS_PREFETCH && !budgeted && size_of_val(slots) > 64 << 10;
+        for (index, &key) in keys.iter().enumerate() {
             if self.len >= slots.len() / 16 * load {
                 self.grow(budgeted);
                 slots = &mut self.slots[..];
+            }
+            // A resize can make a hint obsolete. Probe the current slots in order.
+            if prefetch {
+                if let Some(&next) = keys.get(index + PREFETCH_AHEAD) {
+                    crate::graph::prefetch(slots, Self::home(slots.len() - 1, next));
+                }
             }
             let i = Self::find(slots, key);
             let new = slots[i] == 0;
@@ -81,13 +92,13 @@ impl crate::counting::Table for Table {
     type Key = u32;
     const BATCH: usize = BATCH;
     fn insert(&mut self, key: u32) {
-        self.add(std::iter::once(key), false);
+        self.add([key], false);
     }
-    fn insert_batch(&mut self, keys: impl Iterator<Item = u32>) {
-        self.add(keys, false);
+    fn insert_batch(&mut self, keys: std::vec::Drain<'_, u32>) {
+        self.add(keys.as_slice(), false);
     }
     fn insert_bounded(&mut self, key: u32) {
-        self.add(std::iter::once(key), true);
+        self.add([key], true);
     }
 }
 
@@ -310,6 +321,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resident_batches_match_scalar_slots_across_growth_and_wrapped_probes() {
+        use crate::counting::Table as _;
+
+        let mut scalar = Table::default();
+        let mut batched = Table::default();
+        let mut check = |mut keys: Vec<u32>| {
+            for &key in &keys {
+                if scalar.len == scalar.slots.len() / 16 * 13 {
+                    scalar.grow(false);
+                }
+                let i = Table::find(&scalar.slots, key);
+                let slot = &mut scalar.slots[i];
+                scalar.len += usize::from(*slot == 0);
+                *slot = (key << 2) | ((*slot & 3) + 1).min(2);
+            }
+            let storage = keys.as_ptr();
+            batched.insert_batch(keys.drain(..));
+            assert!(keys.is_empty());
+            assert_eq!(keys.as_ptr(), storage);
+            assert_eq!(batched.len, scalar.len);
+            assert_eq!(batched.slots[..], scalar.slots[..]);
+            (batched.len, batched.slots.len())
+        };
+
+        assert_eq!(check(Vec::new()), (0, 0));
+        let unique: Vec<_> = (0..13 * BATCH as u32).collect();
+        for chunk in unique[..4 * BATCH].chunks(BATCH) {
+            check(chunk.to_vec());
+        }
+        // All these keys start at the last slot of the current table.
+        let mask = 8 * BATCH - 1;
+        let cluster: Vec<_> = (1_000_000..=KEY_MASK)
+            .filter(|&k| Table::home(mask, k) == mask)
+            .take(96)
+            .collect();
+        assert_eq!(cluster.len(), 96);
+        for n in [BATCH, 31, 32, 33] {
+            check(cluster.iter().copied().cycle().take(n).collect());
+        }
+        for chunk in unique[4 * BATCH..unique.len() - cluster.len()].chunks(BATCH) {
+            check(chunk.to_vec());
+        }
+        // An empty batch at the threshold must wait for the next observation,
+        // which triggers growth even if every key in the batch is a duplicate.
+        assert_eq!(check(Vec::new()), (13 * BATCH, 16 * BATCH));
+        assert_eq!(check(vec![0; BATCH]), (13 * BATCH, 32 * BATCH));
+        check(vec![KEY_MASK, 0, KEY_MASK, KEY_MASK]);
+    }
+
+    #[test]
     fn wrapped_collisions_preserve_the_unique_repair_and_the_tie() {
         use super::super::correct::Corrector;
 
@@ -356,7 +417,7 @@ mod tests {
             assert_eq!(counter.resident_bytes(), (4 * slots) as u64);
             assert_eq!(counter.replay_slots(), (2 * n) as u64);
             let mut table = counter.into_tables().remove(0);
-            table.add(std::iter::once(0), limit.bytes().is_some());
+            table.add([0], limit.bytes().is_some());
             assert_eq!(table.slots.len(), 2 * n);
             assert_eq!(table.len, 13 * BATCH);
             assert_eq!(table.slots[Table::find(&table.slots, 0)], 2);
