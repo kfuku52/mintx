@@ -40,6 +40,38 @@ impl Slot {
             forward: self.key_count & Self::FORWARD != 0,
         }
     }
+
+    fn repeat_index(self) -> usize {
+        usize::try_from(self.location).unwrap()
+    }
+}
+
+// Three sites fit in a 32-byte directory entry without Site's padding.
+// Read fields by value since the coordinates may be unaligned.
+#[repr(packed)]
+#[derive(Clone, Copy)]
+struct PackedSite(u32, u32, bool);
+
+impl From<Site> for PackedSite {
+    fn from(site: Site) -> Self {
+        Self(site.target, site.position, site.forward)
+    }
+}
+
+impl PackedSite {
+    fn site(self) -> Site {
+        Site {
+            target: self.0,
+            position: self.1,
+            forward: self.2,
+        }
+    }
+}
+
+enum Repeat {
+    Short([PackedSite; 3]),
+    Many(Vec<PackedSite>),
+    Free(usize),
 }
 
 // Carry the packed slot through anchor selection. Resolving the site
@@ -58,12 +90,15 @@ impl Sites<'_> {
         let (one, rest) = if self.len() == 1 {
             (Some(self.slot.site()), &[][..])
         } else {
-            (
-                None,
-                self.bucket.repeats[self.slot.location as usize].as_slice(),
-            )
+            let sites = match &self.bucket.repeats[self.slot.repeat_index()] {
+                Repeat::Short(sites) => &sites[..self.len()],
+                Repeat::Many(sites) => sites.as_slice(),
+                Repeat::Free(_) => unreachable!(),
+            };
+            (None, sites)
         };
-        one.into_iter().chain(rest.iter().copied())
+        one.into_iter()
+            .chain(rest.iter().copied().map(PackedSite::site))
     }
 }
 
@@ -71,7 +106,10 @@ impl Sites<'_> {
 pub(super) struct Bucket {
     slots: Vec<Slot>,
     used: usize,
-    repeats: Vec<Vec<Site>>,
+    repeats: Vec<Repeat>,
+    // Ignored keys give their directory entries back. The free list
+    // ends at repeats.len(), the index of the next new entry.
+    free: usize,
 }
 
 impl Bucket {
@@ -112,20 +150,38 @@ impl Bucket {
                 self.used += 1;
             }
             1 => {
-                let first = slot.site();
+                let second = PackedSite::from(site);
+                let pair = Repeat::Short([slot.site().into(), second, second]);
                 slot.key_count = (key << 8) | 2;
-                slot.location = self.repeats.len() as u64;
-                self.repeats.push(vec![first, site]);
+                slot.location = self.free as u64;
+                if let Some(entry) = self.repeats.get_mut(self.free) {
+                    let Repeat::Free(next) = *entry else {
+                        unreachable!()
+                    };
+                    self.free = next;
+                    *entry = pair;
+                } else {
+                    self.repeats.push(pair);
+                    self.free += 1;
+                }
             }
             Slot::IGNORED => {}
+            MAX_OCCURRENCES => {
+                // Keep the ignored key across resizes, but release its sites.
+                let i = slot.repeat_index();
+                self.repeats[i] = Repeat::Free(self.free);
+                self.free = i;
+                slot.key_count += 1;
+            }
             n => {
-                let sites = &mut self.repeats[slot.location as usize];
-                if n == MAX_OCCURRENCES {
-                    // Retain the key with count IGNORED so later copies
-                    // cannot revive it, including after a resize.
-                    *sites = Vec::new();
-                } else {
-                    sites.push(site);
+                let repeat = &mut self.repeats[slot.repeat_index()];
+                match repeat {
+                    Repeat::Short(sites) if n == 2 => sites[2] = site.into(),
+                    Repeat::Short([a, b, c]) => {
+                        *repeat = Repeat::Many(vec![*a, *b, *c, site.into()]);
+                    }
+                    Repeat::Many(sites) => sites.push(site.into()),
+                    Repeat::Free(_) => unreachable!(),
                 }
                 slot.key_count += 1;
             }
@@ -140,6 +196,98 @@ impl Bucket {
         match slot.count() {
             0 | Slot::IGNORED => None,
             _ => Some(Sites { bucket: self, slot }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(bucket: &Bucket, key: u64, expected: &[Site]) {
+        if expected.is_empty() || expected.len() > MAX_OCCURRENCES {
+            assert!(bucket.get(key).is_none(), "key {key}");
+            return;
+        }
+        let sites = bucket.get(key).unwrap();
+        assert_eq!(sites.len(), expected.len(), "key {key}");
+        let fields = |s: Site| (s.target, s.position, s.forward);
+        assert_eq!(
+            sites.iter().map(fields).collect::<Vec<_>>(),
+            expected.iter().copied().map(fields).collect::<Vec<_>>(),
+            "key {key}"
+        );
+    }
+
+    #[test]
+    fn colliding_lists_match_insertion_order_at_every_length() {
+        assert_eq!(size_of::<Slot>(), 16);
+        let mut bucket = Bucket::default();
+        let mut keys = vec![0, 1 << 49, (1 << 50) - 1];
+        // Force a cluster wrapping from the last slot to the first.
+        let empty = [Slot::default(); 128];
+        keys.extend(
+            (1u64..)
+                .map(|i| i << 8)
+                .filter(|&key| Bucket::find(&empty, key) == 127)
+                .take(MAX_OCCURRENCES + 1),
+        );
+        let mut lists = vec![Vec::new(); keys.len()];
+        // Interleave promotions. Key i ends with i + 1 occurrences.
+        for round in 0..keys.len() {
+            for (i, &key) in keys.iter().enumerate().skip(round) {
+                let j = u32::try_from(round).unwrap();
+                let id = u32::try_from(i).unwrap();
+                let site = Site {
+                    target: if j == 0 { u32::MAX } else { id },
+                    position: if j == 1 {
+                        u32::MAX
+                    } else {
+                        j.rotate_left(27) ^ id
+                    },
+                    forward: i & (1 << (round % 2)) != 0,
+                };
+                lists[i].push(site);
+                bucket.add(key, site);
+            }
+        }
+        for (&key, expected) in keys.iter().zip(&lists) {
+            check(&bucket, key, expected);
+        }
+        check(&bucket, 1 << 48, &[]);
+    }
+
+    #[test]
+    fn ignored_entries_can_be_reused_without_reviving_keys_after_growth() {
+        let mut bucket = Bucket::default();
+        let site = |target, position| Site {
+            target,
+            position,
+            forward: position % 2 == 0,
+        };
+        for position in 0..64 {
+            for key in 0..4 {
+                bucket.add(u64::from(key), site(key, position));
+            }
+        }
+        for key in [1, 3, 0] {
+            bucket.add(u64::from(key), site(key, 64));
+        }
+        // Reuse nonadjacent entries for a pair, a triple and a longer list.
+        for key in 4..1024 {
+            let count = if key <= 6 { key - 2 } else { 1 };
+            for position in 0..count {
+                bucket.add(u64::from(key), site(key, position));
+            }
+        }
+        assert_eq!(bucket.repeats.len(), 4);
+        for key in [0, 1, 3] {
+            bucket.add(u64::from(key), site(key, 65));
+            assert!(bucket.get(u64::from(key)).is_none());
+        }
+        for (key, count) in [(2, 64), (4, 2), (5, 3), (6, 4)] {
+            let expected: Vec<_> = (0..count).map(|p| site(key, p)).collect();
+            check(&bucket, u64::from(key), &expected);
         }
     }
 }
