@@ -328,6 +328,17 @@ impl Aligner {
         let lower = (band + n - m) / 2;
         let upper = (band + m - n) / 2;
         let reject = (band + 1) as u16;
+        // Traceback always takes an exact diagonal before any tied edit.
+        // Drop that suffix only after fixing the original limits and band.
+        // Keep prefixes to preserve indel placement in repeats.
+        let common = a
+            .iter()
+            .rev()
+            .zip(b.iter().rev())
+            .take_while(|(x, y)| x == y)
+            .count();
+        let (n, m) = (n - common, m - common);
+        let (a, b) = (&a[..n], &b[..m]);
         let stride = m + 1;
         // Each edge advances by at most one column per row. Reset the adjacent
         // guards for both the recurrence and traceback, even when the stride changes.
@@ -613,6 +624,28 @@ mod tests {
             check_gap(&mut aligner, &a, &b, 7, 18);
             check_gap(&mut aligner, &b, &a, 7, 18);
             check_gap(&mut aligner, &a, &b[..a.len()], 7, 18);
+        }
+    }
+
+    #[test]
+    fn matching_suffix_preserves_full_limits_and_leftmost_indels() {
+        let mut aligner = Aligner::default();
+        // One empty prefix. The original length allows six edits, including
+        // a leading insertion or deletion among repeated identical bytes.
+        for tail in [b'A', 0, u8::MAX] {
+            let a = [tail; 378];
+            let b = [tail; 385];
+            for n in [384, 385, 379, 380] {
+                check_gap(&mut aligner, &a, &b[..n], 7, 3);
+                check_gap(&mut aligner, &b[..n], &a, 7, 3);
+            }
+        }
+        // Keep the original budget when the remaining prefix alone would
+        // reject these five mismatches. An oversized gap must still fail.
+        let mut b = [b'A'; 385];
+        b[..5].fill(b'C');
+        for n in [385, 384, 15, 14, 5] {
+            check_gap(&mut aligner, &[b'A'; 385][..n], &b[..n], 4, 3);
         }
     }
 
