@@ -89,6 +89,22 @@ fn check_hits(dir: &Path, query: &str) {
 }
 
 #[test]
+fn native_annotation_gzip_round_trips_the_plain_tsv() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    run(dir, &[SHORT, NATIVE, LOCAL], true);
+    check_hits(dir, "full.fa.gz");
+    let plain = read(dir, "results/hits.tsv");
+
+    for path in ["results/hits.tsv.gz", "results/hits.TSV.GZ"] {
+        let flags = NATIVE.replace("results/hits.tsv", path);
+        run(dir, &[SHORT, &flags, LOCAL], true);
+        assert!(fs::read(dir.join(path)).unwrap().starts_with(b"\x1f\x8b"));
+        assert_eq!(read(dir, path), plain);
+    }
+}
+
+#[test]
 fn native_search_only_narrows_for_explicit_representatives() {
     let tmp = fixture();
     let dir = tmp.path();
@@ -176,6 +192,40 @@ fn native_matches_standalone_on_final_representatives_without_changing_assembly(
 }
 
 const OFFLINE_ANNOTATE: &str = "swissprot annotate --db-dir db --no-auto-download-db";
+
+#[test]
+fn standalone_gzip_round_trips_evidence_and_candidate_summary() {
+    let tmp = fixture();
+    let dir = tmp.path();
+    fs::write(dir.join("alt.fa"), format!(">alt\n{CODING}\n")).unwrap();
+    let annotate = |outputs: &str| {
+        run(
+            dir,
+            &[
+                OFFLINE_ANNOTATE,
+                "--mode native --query reads.fa --genetic-code 6 --candidate-fasta alt=alt.fa",
+                LOCAL,
+                outputs,
+            ],
+            true,
+        );
+    };
+    annotate("--evidence-out hits.tsv --candidate-summary summary.tsv");
+    let hits = read(dir, "hits.tsv");
+    let summary = read(dir, "summary.tsv");
+    assert!(hits.contains("sp|P12345|TEST"));
+    assert!(summary.contains("\talt.fa.swissprot.tsv\t"));
+
+    annotate("--evidence-out hits.tsv.gz");
+    assert_eq!(read(dir, "hits.tsv.gz"), hits);
+    assert_eq!(read(dir, "reads.fa.swissprot.candidates.tsv"), summary);
+
+    annotate("--evidence-out hits.TSV.GZ --candidate-summary summary.tsv.gz");
+    for (path, plain) in [("hits.TSV.GZ", hits), ("summary.tsv.gz", summary)] {
+        assert!(fs::read(dir.join(path)).unwrap().starts_with(b"\x1f\x8b"));
+        assert_eq!(read(dir, path), plain);
+    }
+}
 
 #[cfg(unix)]
 #[test]
@@ -330,12 +380,15 @@ fn skipped_candidates_are_protected_before_cache_or_output_writes() {
     let dir = tmp.path();
     fs::write(dir.join("empty.fa"), b"").unwrap();
     fs::hard_link(dir.join("empty.fa"), dir.join("alias")).unwrap();
+    fs::hard_link(dir.join("empty.fa"), dir.join("alias.tsv.gz")).unwrap();
     fs::write(dir.join("valid.fa"), format!(">alt\n{CODING}\n")).unwrap();
     let valid = "--candidate-fasta good=valid.fa";
     for (candidate, flags) in [
         ("missing.fa", "--evidence-out ./missing.fa"),
         ("empty.fa", "--candidate-summary empty.fa"),
         ("empty.fa", "--evidence-out alias"),
+        ("empty.fa", "--evidence-out alias.tsv.gz"),
+        ("empty.fa", "--candidate-summary alias.tsv.gz"),
         ("missing.fa", "--candidate-summary missing.fa"),
         ("reads.fa.swissprot.tsv", ""),
         ("reads.fa.swissprot.candidates.tsv", valid),
@@ -355,6 +408,7 @@ fn skipped_candidates_are_protected_before_cache_or_output_writes() {
         assert!(!dir.join("default-db").exists());
         assert_eq!(fs::read(dir.join("empty.fa")).unwrap(), b"");
         assert_eq!(fs::read(dir.join("alias")).unwrap(), b"");
+        assert_eq!(fs::read(dir.join("alias.tsv.gz")).unwrap(), b"");
         for path in [
             "missing.fa",
             "reads.fa.swissprot.tsv",
@@ -472,7 +526,7 @@ fn reject_unused_options_and_unavailable_sources() {
         ("--diamond-bin diamond", "--annotation-out"),
         ("--db-dir db", "--lineage"),
         ("--no-auto-download-db", "--annotation-out"),
-        ("--annotation-out hits.TSV.GZ", ".gz"),
+        ("--annotation-out -", "--annotation-out"),
         (
             "--annotation-out hits --annotation-mode sketch",
             "invalid value",
@@ -535,6 +589,8 @@ fn evidence_and_database_aliases_are_rejected_before_assembly_writes() {
     };
     for flags in [
         "--annotation-out reads.fa",
+        "--annotation-out proteins.fa.gz",
+        "--annotation-out ./full.fa.gz",
         "--annotation-out alias",
         "--annotation-out ./rep --representatives rep",
         "--annotation-out groups --representatives rep --representative-map groups",
@@ -622,7 +678,6 @@ fn cached_run_supplies_the_translation_table_and_protects_resolved_reads() {
     let err = run(dir, &[base, "sra/ena/ERR42/filereport.json", LOCAL], false);
     assert!(err.contains("overlaps"), "{err}");
     assert!(!dir.join("full.fa.gz").exists());
-    // Use a name without .gz so the extension check cannot mask an alias.
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&path, dir.join("alias")).unwrap();
@@ -1898,6 +1953,35 @@ fn diamond_zero_margin_allows_ties_and_identity_endpoints() {
         let expected = format!("\tA\tA\t50.000000\t50.000000\t0.000000\t{ambiguous}\t");
         assert!(summary.contains(&expected), "{summary}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn diamond_gzip_publishes_only_validated_annotation() {
+    let tmp = diamond_rows_fixture();
+    let dir = tmp.path();
+    let args = [
+        SHORT,
+        LOCAL,
+        "--diamond-bin ./tool --no-auto-download-db --annotation-out hits.tsv.gz",
+    ];
+    let rows = dir.join("full.fa.gz.tsv");
+    let dest = dir.join("hits.tsv.gz");
+    let hit = "tx1\tP1\t100\t20\t0\t0\t1\t60\t1\t20\t1e-20\t50\t1\tTest\n";
+    fs::write(&rows, hit).unwrap();
+    run(dir, &args, true);
+    assert_eq!(read(dir, "hits.tsv.gz"), hit);
+    let before = fs::read(&dest).unwrap();
+
+    fs::write(&rows, format!("{hit}invalid\n")).unwrap();
+    let err = run(dir, &args, false);
+    assert!(err.contains("failed to parse"), "{err}");
+    assert_eq!(fs::read(&dest).unwrap(), before);
+
+    fs::write(&rows, "").unwrap();
+    run(dir, &args, true);
+    assert!(fs::read(&dest).unwrap().starts_with(b"\x1f\x8b"));
+    assert_eq!(read(dir, "hits.tsv.gz"), "");
 }
 
 #[cfg(unix)]

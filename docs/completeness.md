@@ -82,7 +82,7 @@ The capped run took 2 min 45 s and produced 15,253 transcripts. Of the 13,264 re
 
 ### Adding Swiss-Prot annotation
 
-With `--annotation-out swissprot.tsv`, MinTx searches the full primary FASTA unless you explicitly supply `--representatives PATH`. With that option it searches only the final representatives. For example, marker-aware selection with an automatic representative path compares both sets for completeness and searches the full assembly for Swiss-Prot hits. Annotation runs afterwards, uses the assembly thread budget (`-t`) and genetic code, and leaves assembly, selection and marker calls unchanged. The evidence file must be plain TSV, even when the marker reports use gzip.
+With `--annotation-out swissprot.tsv`, MinTx searches the full primary FASTA unless you explicitly supply `--representatives PATH`. With that option it searches only the final representatives. For example, marker-aware selection with an automatic representative path compares both sets for completeness and searches the full assembly for Swiss-Prot hits. Annotation runs afterwards, uses the assembly thread budget (`-t`) and genetic code, and leaves assembly, selection and marker calls unchanged. Use `--annotation-out swissprot.tsv.gz` to compress the hits independently of the marker reports.
 
 The default `--annotation-mode diamond` requires DIAMOND. Use `--annotation-mode native` for built-in alignment with an in-memory index. Both `--db-dir` and `--no-auto-download-db` apply to the lineage and Swiss-Prot. For the offline example above, first cache Swiss-Prot with `mintx db ensure swissprot --db-dir db` or supply `--swissprot-fasta PATH`. See [search methods and limitations](protein_search.md).
 

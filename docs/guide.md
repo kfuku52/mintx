@@ -114,7 +114,7 @@ Use a fresh prefix. If any inferred path already exists, including a dangling sy
 
 Graph export, rejected sequences, the supported catalog, extra hybrid FASTAs, marker assessment, annotation, Phred weighting and bootstraps remain opt-in. If no transcript passes the filters, the default FASTAs are empty, the data tables contain headers and the report records zero transcripts.
 
-Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzip output for `assemble`, `completeness`, `quant`, `long-quant`, `select` and `representatives`, except that `--annotation-out` requires plain TSV. Other paths stay plain. MinTx finishes each file before replacing its destination.
+Run `mintx assemble --help` for the full option list. A `.gz` suffix selects gzip output for `assemble`, `completeness`, `quant`, `long-quant`, `select` and `representatives`. Other paths stay plain. MinTx finishes each file before replacing its destination.
 
 For each explicitly named output, choose a new path or an existing regular file. Before writing results, MinTx checks the resolved paths and rejects directories, named pipes (FIFOs), sockets and device files. If the destination is a symbolic link to a regular file, MinTx replaces the link and leaves its target unchanged. You can still use pipes and standard input (`-`) for commands that support streamed reads.
 
@@ -137,7 +137,7 @@ Give each output a distinct path. MinTx checks for aliases of inputs and other o
 | `--marker-out` | Per-marker calls and hits. Requires `--completeness-out`. |
 | `--quant-out` | Fragment counts and transcripts per million (TPM) for the final assembly. |
 | `--representative-quant` | Group totals and the representative's share of TPM. Requires enabled representatives. |
-| `--annotation-out` | [Swiss-Prot matches](#optional-swiss-prot-annotation) for the primary FASTA, or for the final subset if you specify `--representatives`. Plain TSV only. |
+| `--annotation-out` | [Swiss-Prot matches](#optional-swiss-prot-annotation) in plain or gzip-compressed TSV for the primary FASTA, or for the final subset if you specify `--representatives`. |
 
 To rename the per-transcript diagnostics, add `--component-confidence work/mintx-v3/confidence.tsv` to the assembly example. Transcripts can share graph segments, so mean depth alone is unreliable as an expression estimate.
 
@@ -216,7 +216,9 @@ Omit the last option for standard selection. [Marker-aware selection and replay]
 
 ## Optional Swiss-Prot annotation
 
-Add `--annotation-out swissprot.tsv` to `mintx assemble` to search the full `-o` FASTA. To search only the final representatives, explicitly supply `--representatives reps.fa`. Automatic representative files and marker-aware selection alone leave the search on the full catalog. Annotation runs after assembly and quantification and leaves transcript selection unchanged. Both `--annotation-out` and standalone `--evidence-out` require plain, headerless TSV. A `.gz` suffix is an error.
+Add `--annotation-out swissprot.tsv` to `mintx assemble` to search the full `-o` FASTA. To search only the final representatives, explicitly supply `--representatives reps.fa`. Automatic representative files and marker-aware selection alone leave the search on the full catalog. Annotation runs after assembly and quantification and leaves transcript selection unchanged.
+
+Use `--annotation-out swissprot.tsv.gz` with either search method to gzip the same headerless TSV. The suffix on the annotation path controls compression independently of `-o`.
 
 | Search | During assembly | On an existing FASTA |
 |---|---|---|
@@ -229,7 +231,7 @@ Assembly passes its `-t` budget and [genetic code](#alternative-transcripts-and-
 
 ```bash
 mintx swissprot annotate --query reps.fa --mode native \
-  --threads 4 --genetic-code 1 --evidence-out native.tsv
+  --threads 4 --genetic-code 1 --evidence-out native.tsv.gz
 mintx swissprot annotate --query reps.fa --mode annotate \
   --diamond-threads 4 --genetic-code 1 --evidence-out diamond.tsv
 ```
@@ -238,7 +240,9 @@ For `swissprot annotate`, `--threads` is an alias for `--diamond-threads` in bot
 
 Repeat `--candidate-fasta LABEL=PATH` to annotate optional FASTAs. If a candidate is missing, zero bytes long or not a regular file, MinTx reports its label, path and reason on standard error and continues with the query and remaining candidates. Skipped candidates produce no evidence files or summary rows.
 
-By default, MinTx appends `.swissprot.tsv` to each annotated FASTA path and writes `QUERY.swissprot.candidates.tsv` beside the query when at least one candidate is annotated. Use `--evidence-out PATH` for the query evidence and `--candidate-summary PATH` for the summary. Before downloading the database or writing results, MinTx rejects any output path, including a default sidecar, that aliases or overlaps a requested candidate path, even one it skips.
+By default, MinTx appends `.swissprot.tsv` to each annotated FASTA path and writes `QUERY.swissprot.candidates.tsv` beside the query when at least one candidate is annotated. Use `--evidence-out PATH` for the query evidence and `--candidate-summary PATH` for the summary. End either path in `.gz` to gzip that table independently. Candidate evidence sidecars remain plain TSV.
+
+Before downloading the database or writing results, MinTx rejects any output path, including a default sidecar, that aliases or overlaps a requested candidate path, even one it skips.
 
 MinTx passes nonstandard tables to [DIAMOND blastx](https://github.com/bbuchfink/diamond/wiki/3.-Command-line-options) with `--query-gencode`. If DIAMOND reports an invalid code (observed for 15 and 27–33 with DIAMOND 2.2.8), MinTx issues a warning, translates all six frames into a temporary protein FASTA and runs DIAMOND blastp. Other DIAMOND errors stop the run.
 

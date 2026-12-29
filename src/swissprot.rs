@@ -182,7 +182,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long, default_value = "1", value_name = "ID")]
     genetic_code: GeneticCode,
 
-    /// Optional plain DIAMOND outfmt6 TSV path for the primary query.
+    /// Swiss-Prot hits for the primary query (DIAMOND outfmt6 TSV[.gz]).
     #[arg(long)]
     evidence_out: Option<PathBuf>,
 
@@ -190,7 +190,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long = "candidate-fasta")]
     candidate_fastas: Vec<String>,
 
-    /// Optional compact TSV summarizing Swiss-Prot evidence for candidate FASTA records.
+    /// Summary of Swiss-Prot evidence for candidate FASTA records (TSV[.gz]).
     #[arg(long)]
     candidate_summary: Option<PathBuf>,
 
@@ -895,10 +895,6 @@ pub fn annotate_output_with_swissprot(
         .evidence_out
         .take()
         .unwrap_or_else(|| sidecar_path(query_fasta, "swissprot.tsv"));
-    ensure!(
-        !mintx_io::is_gzip(&evidence_path),
-        "Swiss-Prot evidence requires a plain TSV file path (no .gz)"
-    );
     let mut inputs = vec![("query FASTA", Some(query_fasta))];
     let mut annotations = vec![AnnotationInput {
         label: "primary_output".to_string(),
@@ -1013,7 +1009,7 @@ pub fn annotate_output_with_swissprot(
         })
         .transpose()?;
     for (input, path) in annotations.iter().zip(destinations).rev() {
-        rename(&input.evidence_path, &path)
+        publish_evidence(&input.evidence_path, &path)
             .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
     }
     Ok(Some(SwissProtAnnotationStats {
@@ -2482,6 +2478,19 @@ fn diamond_line_context(path: &Path, line_idx: usize) -> String {
         line_idx + 1,
         path.display()
     )
+}
+
+fn publish_evidence(staged: &Path, destination: &Path) -> Result<()> {
+    // Search and validation always use plain TSV. Compress only the finished hits.
+    if !mintx_io::is_gzip(destination) {
+        rename(staged, destination)?;
+        return Ok(());
+    }
+    let mut evidence = open_staged_evidence(staged)?;
+    mintx_io::output::atomic(destination, |out| {
+        std::io::copy(&mut evidence, out)?;
+        Ok(())
+    })
 }
 
 fn open_staged_evidence(path: &Path) -> Result<File> {

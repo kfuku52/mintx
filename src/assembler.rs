@@ -82,7 +82,7 @@ fn pass_limit(
                   Quantification options require an enabled transcript or group estimate.\n\
                   Integrated quantification buffers non-seekable FASTX in scratch for replay.\n\
                   Annotation runs after assembly and does not affect transcript selection.\n\
-                  Result paths ending in .gz are gzip-compressed except --annotation-out, which requires plain TSV."
+                  Result paths ending in .gz are gzip-compressed."
 )]
 pub struct AssembleArgs {
     #[command(flatten)]
@@ -426,7 +426,7 @@ pub struct AssembleArgs {
     #[arg(long, requires = "completeness_out", help_heading = "Completeness")]
     marker_out: Option<PathBuf>,
 
-    /// Swiss-Prot hits (plain TSV) for the full assembly, or the final subset with explicit --representatives.
+    /// Swiss-Prot hits (TSV[.gz]) for the full assembly, or the final subset with explicit --representatives.
     #[arg(long, value_name = "PATH", help_heading = "Swiss-Prot annotation")]
     annotation_out: Option<PathBuf>,
 
@@ -682,8 +682,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     );
     if let Some(path) = &args.annotation_out {
         ensure!(
-            path != Path::new("-") && !mintx_io::is_gzip(path),
-            "--annotation-out requires a plain TSV file path (no .gz)"
+            path != Path::new("-"),
+            "--annotation-out requires a file path"
         );
     }
     let features = args.quant.features(quantifying);

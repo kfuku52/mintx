@@ -64,7 +64,7 @@ Remove `--max-reads 2000000` to use all reads.
 
 Omitting `--read-source` is equivalent to `--read-source auto`. MinTx reuses a verified cache offline. Otherwise it estimates download time from small HTTPS samples of available ENA FASTQ.gz, DDBJ FASTQ.bz2 and SRA (with VDB) and can switch sources after failures. For a repeatable source choice, [pin the provider](docs/read_inputs.md#choosing-a-source) with `--read-source ena`, `ddbj` or `sra`.
 
-`groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports [marker completeness](docs/completeness.md) for both sets. `counts.tsv` gives fragment counts and TPM per transcript. `group-counts.tsv` sums both by group. `swissprot.tsv` lists [Swiss-Prot hits](docs/protein_search.md) for representatives only.
+`groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports [marker completeness](docs/completeness.md) for both sets. `counts.tsv` gives fragment counts and TPM per transcript. `group-counts.tsv` sums both by group. `swissprot.tsv` lists [Swiss-Prot hits](docs/protein_search.md) for representatives only. Use `--annotation-out swissprot.tsv.gz` to compress this table with gzip.
 
 The historical example used `--read-source ena`. With warm caches, this command took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
 

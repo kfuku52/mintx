@@ -38,7 +38,9 @@ MinTx checks that each staged DIAMOND output, including intermediate `blastp` hi
 
 Both alignment methods report up to five subjects per transcript at E ≤ `1e-5`. The [MinTx wrapper](../src/swissprot.rs) requests `--max-target-seqs 5` from DIAMOND. Native search keeps the best alignment per subject ID and ranks subjects by decreasing bit score, breaking ties by ID.
 
-Use plain TSV for `--annotation-out` or `--evidence-out`. There is no header and queries without hits have no rows. Each row has 14 fields in this order.
+`assemble --annotation-out` and `swissprot annotate --evidence-out` write the same headerless TSV. A `.gz` suffix (case-insensitive) enables gzip compression for either output and for `swissprot annotate --candidate-summary`. Other paths produce plain TSV.
+
+Queries without hits have no evidence rows. Each evidence row has 14 fields in this order.
 
 ```text
 qseqid  sseqid  pident  length  mismatch  gapopen  qstart  qend  sstart  send  evalue  bitscore  qframe  stitle

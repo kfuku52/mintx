@@ -1,6 +1,6 @@
 # Offline bulk RNA samples
 
-`mintx sample` (0.9.0) accepts one short library, one long library or a
+`mintx sample` (0.9.1) accepts one short library, one long library or a
 matched short and long pair from local files. Long and hybrid support
 is experimental. The workflow never resolves accessions, downloads
 databases, calls an external read converter or performs functional
