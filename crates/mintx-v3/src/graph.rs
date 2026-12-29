@@ -27,12 +27,12 @@ const NO_ROW: u8 = u8::MAX;
 // Overlap dependent loads in the resident writer. The distance counts
 // entries in the current pass (seeds, keys or links).
 const PREFETCH_AHEAD: usize = 32;
-const HAS_PREFETCH: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
+pub(crate) const HAS_PREFETCH: bool = cfg!(any(target_arch = "aarch64", target_arch = "x86_64"));
 
 // Missing edges and mismatched tags can give out-of-range indices. Only
 // hint at live elements and never keep an address across a resize.
 #[inline]
-fn prefetch<T>(items: &[T], index: usize) {
+pub(crate) fn prefetch<T>(items: &[T], index: usize) {
     let Some(value) = items.get(index) else {
         return;
     };

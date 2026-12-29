@@ -233,12 +233,17 @@ impl Spectrum {
     }
 
     pub(super) fn lookup(&self) -> Lookup<'_> {
-        let tables = match self {
+        let tables: Vec<_> = match self {
             Self::Tables(tables) => tables.iter().map(|t| &t.slots[..]).collect(),
             _ => Vec::new(),
         };
+        // Small, cache-resident spectra are faster with a single scan.
+        // Merged spectra have no slot directory and never receive hints.
+        let prefetch_tables = crate::graph::HAS_PREFETCH
+            && tables.iter().map(|s| size_of_val(*s)).sum::<usize>() > 4 << 20;
         Lookup {
             tables,
+            prefetch_tables,
             spectrum: self,
         }
     }
@@ -272,10 +277,20 @@ impl Spectrum {
 /// a small directory of slices and borrow the immutable slots in place.
 pub(super) struct Lookup<'a> {
     tables: Vec<&'a [u32]>,
+    pub(super) prefetch_tables: bool,
     pub(super) spectrum: &'a Spectrum,
 }
 
 impl Lookup<'_> {
+    #[inline]
+    pub(super) fn prefetch(&self, word: u64) {
+        let slots = self.tables[(word >> KEY_BITS) as usize];
+        if !slots.is_empty() {
+            let home = Table::home(slots.len() - 1, word as u32 & KEY_MASK);
+            crate::graph::prefetch(slots, home);
+        }
+    }
+
     #[inline]
     pub fn count(&self, word: u64) -> u8 {
         if self.tables.is_empty() {
@@ -293,6 +308,39 @@ impl Lookup<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_collisions_preserve_the_unique_repair_and_the_tie() {
+        use super::super::correct::Corrector;
+
+        // A^19 and A^18C have keys 0 and 1. Force both past their
+        // home slots with a cluster that wraps in a 16-slot table.
+        let home = Table::home(15, 1);
+        for rival in [false, true] {
+            let mut counter = Counter::new();
+            for key in (4..).filter(|&k| Table::home(15, k) == home).take(6) {
+                counter.add(u64::from(key));
+            }
+            for key in [0, 0, 1] {
+                counter.add(key);
+            }
+            if rival {
+                counter.add(2);
+                counter.add(2);
+            }
+            let spectrum = counter.finish();
+            let mut lookup = spectrum.lookup();
+            assert!(lookup.tables[0][home] >> 2 >= 4 && lookup.tables[0][0] >> 2 >= 4);
+            for prefetch in [false, true] {
+                lookup.prefetch_tables = prefetch;
+                let mut seq = [b'A'; K + 1];
+                seq[K] = b'C';
+                let edits = Corrector::default().apply(&mut seq, &lookup);
+                assert_eq!(edits, usize::from(!rival));
+                assert_eq!(seq[K], if rival { b'C' } else { b'A' });
+            }
+        }
+    }
 
     #[test]
     fn dense_table_defers_growth_without_shrinking_the_graph_hint() -> Result<()> {

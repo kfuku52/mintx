@@ -134,6 +134,8 @@ pub(super) struct Corrector {
 }
 
 impl Corrector {
+    const LOOKUP_BLOCK: usize = 256;
+
     /// Gather only the first pass over original reads. Substitution
     /// candidates and edited reads must still query their own keys.
     pub(super) fn prefetch(&mut self, batch: &super::Stored, spectrum: &Spectrum) {
@@ -185,22 +187,48 @@ impl Corrector {
         }
     }
 
+    // Give independent home slots time to arrive before following collision
+    // chains. Keep the K-1 bases of context at each block boundary.
+    fn resident_words(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
+        for (block, words) in self.words.chunks_mut(Self::LOOKUP_BLOCK).enumerate() {
+            let start = block * Self::LOOKUP_BLOCK;
+            windows::<K>(&seq[start..start + words.len() + K - 1], |i, f, r| {
+                spectrum.prefetch(f.min(r));
+                words[i] = Word {
+                    strands: [f, r],
+                    count: 1,
+                };
+            });
+            // Unvisited windows still have the zero gap marker.
+            for word in words {
+                if word.count != 0 {
+                    let [f, r] = word.strands;
+                    word.count = spectrum.count(f.min(r)).max(1);
+                }
+            }
+        }
+    }
+
     fn proposals(&mut self, seq: &[u8], spectrum: &Lookup<'_>, first: bool) {
         self.edits.clear();
         let n = seq.len() + 1 - K;
         if first {
             self.words.clear();
             self.words.resize(n, Word::default());
-            windows::<K>(seq, |i, f, r| {
-                self.words[i] = Word {
-                    strands: [f, r],
-                    count: self
-                        .prefetched
-                        .pop()
-                        .unwrap_or_else(|| spectrum.count(f.min(r)))
-                        .max(1),
-                };
-            });
+            if spectrum.prefetch_tables {
+                self.resident_words(seq, spectrum);
+            } else {
+                windows::<K>(seq, |i, f, r| {
+                    self.words[i] = Word {
+                        strands: [f, r],
+                        count: self
+                            .prefetched
+                            .pop()
+                            .unwrap_or_else(|| spectrum.count(f.min(r)))
+                            .max(1),
+                    };
+                });
+            }
         } else {
             // Substitutions preserve the positions of ambiguous bases. A
             // concrete window with identical strands still has its original
@@ -365,6 +393,55 @@ mod tests {
     }
 
     #[test]
+    fn resident_blocks_match_scalar_windows_across_gaps_and_partial_tails() {
+        let block = Corrector::LOOKUP_BLOCK;
+        let mut seq: Vec<_> = (0..32).flat_map(read).collect();
+        let mut counter = Counter::new();
+        // Include absent, singleton and repeated words in every full block.
+        windows::<K>(&seq, |i, f, r| {
+            for _ in 0..(i / 11) % 3 {
+                counter.add(f.min(r));
+            }
+        });
+        let spectrum = counter.finish();
+        let scalar = spectrum.lookup();
+        assert!(!scalar.prefetch_tables);
+        let mut hinted = spectrum.lookup();
+        hinted.prefetch_tables = true;
+        let mut reference = Corrector::default();
+        let mut worker = Corrector::default();
+        for gaps in [false, true] {
+            if gaps {
+                seq[0] = b'N';
+                seq[block - 1] = b'?';
+                seq[block + K - 2] = b'N';
+                seq[2 * block..3 * block].fill(b'N');
+            }
+            for n in [
+                4 * block + 7,
+                2,
+                17,
+                82,
+                132,
+                block - 1,
+                block,
+                block + 1,
+                2 * block + 3,
+            ] {
+                let bases = &seq[..n + K - 1];
+                reference.proposals(bases, &scalar, true);
+                worker.proposals(bases, &hinted, true);
+                assert_eq!(worker.edits, reference.edits);
+                assert_eq!(worker.words.len(), n);
+                for (word, expected) in worker.words.iter().zip(&reference.words) {
+                    assert_eq!(word.strands, expected.strands);
+                    assert_eq!(word.count, expected.count);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn noise_gate_requires_enough_repeated_contexts_and_disagreements() {
         let mut fragments = Vec::new();
         for n in 0..3000 {
@@ -455,10 +532,14 @@ mod tests {
             error[i] = alternative(seq[i], 1);
         }
         let spectrum = observed_spectrum(&[&seq, &seq, &error]);
-        let spectrum = spectrum.lookup();
+        let mut spectrum = spectrum.lookup();
+        let mut hinted = error.clone();
         let mut worker = Corrector::default();
         assert_eq!(worker.apply(&mut error, &spectrum), 2);
         assert_eq!(error, seq);
+        spectrum.prefetch_tables = true;
+        assert_eq!(worker.apply(&mut hinted, &spectrum), 2);
+        assert_eq!(hinted, error);
     }
 
     #[test]
