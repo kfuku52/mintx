@@ -4,7 +4,8 @@
 
 # MinTx
 
-[![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
+[![CI](https://github.com/kfuku52/mintx/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/kfuku52/mintx/actions/workflows/ci.yml)
+[![Rust stable](https://img.shields.io/badge/Rust-stable-blue.svg)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
