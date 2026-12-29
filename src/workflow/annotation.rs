@@ -11,7 +11,7 @@ pub struct Args {
     /// Finished sample. Alignments must refer to its full catalog.
     #[arg(long)]
     sample: PathBuf,
-    /// Native or DIAMOND 14-column TSV with a matching TSV.json from --bind-query.
+    /// Native or DIAMOND 14-column TSV[.gz] with a matching .json sidecar from --bind-query.
     #[arg(long)]
     hits: PathBuf,
     /// Curated accession, go, ec, pfam, source TSV.
@@ -173,7 +173,7 @@ pub fn run(a: Args) -> Result<()> {
                 "duplicate accession mapping"
             );
         }
-        let mut evidence = File::create_new(dir.join("alignments.tsv"))?;
+        let mut evidence = writer(&dir.join("alignments.tsv"))?;
         let mut hits: HashMap<String, Vec<DiamondHit>> = HashMap::new();
         for line in lines(&a.hits)? {
             let line = line?;
@@ -191,7 +191,8 @@ pub fn run(a: Args) -> Result<()> {
             hits.entry(h.qseqid.clone()).or_default().push(h);
             writeln!(evidence, "{line}")?;
         }
-        let mut out = File::create_new(dir.join("annotations.tsv"))?;
+        evidence.flush()?;
+        let mut out = writer(&dir.join("annotations.tsv"))?;
         writeln!(out, "{HEADER}")?;
         let (mut mapped, mut aligned) = (0, 0);
         for r in &catalog {
@@ -228,6 +229,7 @@ pub fn run(a: Args) -> Result<()> {
                 s.protein_guidance_class
             )?;
         }
+        out.flush()?;
         record["alignments_sha256"] = json!(digest(&dir.join("alignments.tsv"))?);
         record["annotations_sha256"] = json!(digest(&dir.join("annotations.tsv"))?);
         record["total"] = json!(catalog.len());

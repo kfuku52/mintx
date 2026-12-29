@@ -144,7 +144,11 @@ runs, duplicate IDs, unexpected identifiers, malformed rows or responses over
 Freeze `runs.tsv` for subsequent offline ranking. The service can change
 between requests.
 
-For offline work, `--input` accepts ENA TSV, including a previous `runs.tsv`.
+For offline work, `--input` accepts plain or gzip-compressed ENA TSV,
+including a previous `runs.tsv`. Columns can appear in any order. Each
+header must be unique, and every row must match the header width. The
+reader trims surrounding whitespace from recognized values and recomputes
+derived columns such as rank and score.
 Here is a reduced example `frozen.tsv` with two local files for one run.
 
 ```tsv
@@ -234,3 +238,110 @@ read_count base_count
 * [Export representative products and partial ORFs](workflow_outputs.md#representative-cds-proteins-and-incomplete-predictions)
 * [Check transcript confidence, contamination and saturation](workflow_outputs.md#confidence-taxonomic-flags-and-saturation)
 * [Add Swiss-Prot terms and update the report](workflow_outputs.md#re-annotate-a-finished-catalog)
+
+## Illustrative offline performance check
+
+The baseline is the unmodified workflow tree
+`18e0dde05a478a9b2271ab2dc9783ab8b0f86574` before optimization. It still
+reported 0.9.2 and included workflow commands absent from the published
+0.9.2 release. Both builds ran on Apple M2 Max, macOS 27.3.1, with
+rustc 1.100.1 and Python 3.9.6.
+
+The fixture has 51,200 frozen metadata rows across 800 taxa and 15,168
+ordered 591-base transcripts with 7,584 representatives. Screening uses one
+reference. Each build ran separately, with one warmup and five measured
+runs per case. The table shows medians and changes relative to the baseline.
+
+| Workflow | Files | Wall time in ms, baseline → 0.10.0 | Peak RSS in MiB, baseline → 0.10.0 |
+| --- | ---: | ---: | ---: |
+| `metadata --select 1` | 2 | 2843.15 → 94.37 (−96.7%) | 190.25 → 33.11 (−82.6%) |
+| `qc` | 2 | 1174.19 → 54.75 (−95.3%) | 29.64 → 6.58 (−77.8%) |
+| `qc` with screening | 2 | 1915.79 → 103.31 (−94.6%) | 30.11 → 6.62 (−78.0%) |
+| `products` | 7 | 147.87 → 109.48 (−26.0%) | 44.55 → 10.19 (−77.1%) |
+| `products --cds-only` | 1 | 130.42 → 102.19 (−21.6%) | 44.69 → 10.27 (−77.0%) |
+
+Every run matched the baseline file count and digest for its case. The
+digest covers every output filename and the SHA-256 of its exact bytes.
+Wall time includes process startup and excludes fixture creation and hashing
+of outputs. Peak RSS comes from the child process (bytes on macOS).
+
+These synthetic runs did not alternate builds. Product timing ranges overlap
+between builds, and reordered coding FASTAs can require more buffering.
+Real catalogs and larger reference sets may give different results.
+
+<details>
+<summary>Reproduce offline and check all five digests (macOS, Bash, cached crates)</summary>
+
+Run this block once from each source root. The script prints each case's
+arguments, file count, digest, five (ms, MiB) pairs and medians. It checks
+repeats against the warmup, then compares the counts and digests with the
+baseline below. A successful `diff` prints nothing.
+
+```bash
+(
+set -e
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0
+export CARGO_TARGET_DIR="$work/target"
+cargo build --release --locked
+cat > "$work/check.py" <<'PY'
+import pathlib,hashlib,sys,json,statistics as st,os,time,subprocess,tempfile
+P=pathlib.Path
+exe=P(sys.argv[1]).resolve()
+dig=lambda f:hashlib.sha256(f.read_bytes()).hexdigest()
+with tempfile.TemporaryDirectory() as tmp:
+ os.chdir(tmp)
+ plan=dict(taxonomy=dict(taxid=42,genetic_code=1),orf_starts="atg",mode="short")
+ P("run.json").write_text(json.dumps(plan))
+ stages={}
+ def part(path,header,row):
+  f=P(path); f.parent.mkdir(exist_ok=True)
+  with f.open("w") as w:
+   if header: print(header.replace(" ","\t"),file=w)
+   for i in range(15168): print(row(i),file=w)
+  stages.setdefault(f.parent.name,{"outputs":{}})["outputs"][f.name]={"sha256":dig(f)}
+ seq=lambda i:"ATG"+"GGAGCC"*90+"AAA"*(5+i%4)+"CCC"*(10-i%4)+"TAA"
+ for fn in ["assembly/full.fa","products/cds.fa"]:
+  part(fn,"",lambda i:f">t{i}\n"+seq(i))
+ part("products/proteins.fa","",lambda i:f">t{i}\nM"+"GA"*90+"K"*(5+i%4)+"P"*(10-i%4))
+ part("assembly/map.tsv","transcript representative length orf_aa",lambda i:f"t{i}\tt{i|1}\t591\t196")
+ part("products/orfs.tsv","transcript strand start end completeness genetic_code orf_starts aa uncertainty",lambda i:f"t{i}\t+\t1\t591\tcomplete\t1\tatg\t196\tpredicted")
+ part("assembly/confidence.tsv","transcript length segments fragment_bridges mean_depth",lambda i:f"t{i}\t591\t1\t0\t{i%7}")
+ part("quant/transcripts.tsv","Name Length EffectiveLength TPM NumReads UniqueFragments AmbiguousFragments",lambda i:f"t{i}\t591\t500\t{i%4}\t2\t2\t0")
+ P("summary.json").write_text(json.dumps(dict(schema=1,validation=dict(catalog_map="matched"),provenance=plan,stages=stages)))
+ P("ref.fa").write_text(">ref\n"+seq(0)+"\n"); P("labels.tsv").write_text("reference\ttaxid\tclass\nref\t42\tnuclear\n")
+ with P("runs.tsv").open("w") as w:
+  print("run_accession\ttax_id\tlibrary_layout\tlibrary_strategy\tlibrary_source\tinstrument_platform\tsample_title\tbase_count",file=w)
+  for i in range(51200):print(f"ERR{i:07}\t{i%800+1}\tPAIRED\tRNA-Seq\tTRANSCRIPTOMIC\tILLUMINA\tleaf {i}\t1500000000",file=w)
+ for args in ["metadata --input runs.tsv --select 1","qc --sample .","qc --sample . --references ref.fa --labels labels.tsv","products --sample .","products --sample . --cds-only"]:
+  results=[]
+  for it in range(6):
+   with tempfile.TemporaryDirectory(dir=tmp) as t:
+    out=P(t)/"out"
+    start=time.perf_counter()
+    p=subprocess.Popen([exe,"workflow",*args.split(),"-o",out],stdout=subprocess.DEVNULL)
+    _,status,r=os.wait4(p.pid,0); elapsed=(time.perf_counter()-start)*1000
+    p.returncode=os.waitstatus_to_exitcode(status); assert p.returncode==0
+    checks={f.name:dig(f) for f in out.iterdir()}
+    d=hashlib.sha256(json.dumps(checks,sort_keys=True).encode()).hexdigest()
+    if not it: gold=d
+    else:
+     assert d==gold
+     results.append((round(elapsed,2),round(r.ru_maxrss/1048576,2)))
+  print(args,len(checks),d,results,list(map(st.median,zip(*results))),flush=True)
+PY
+/usr/bin/python3 -B "$work/check.py" "$CARGO_TARGET_DIR/release/mintx" > "$work/results"
+cat "$work/results"
+sed 's/ \[.*$//' "$work/results" > "$work/digests"
+diff -u - "$work/digests" <<'EXPECTED'
+metadata --input runs.tsv --select 1 2 fa47eb0860a54ce35d223d15a1822f7146015457270135f73e4b57524f788c48
+qc --sample . 2 0e169004dc5bd3adcd9b7f05f4f02235512daac7202445f4daba38c5597dc95a
+qc --sample . --references ref.fa --labels labels.tsv 2 9c4a7ea13875ae98cc186b01ca4f8f760144ab87c138b854310fdd549664c2bc
+products --sample . 7 7fef81c5920c0678cd9e8dfd7781ea4f3284bc430fd2dfde6e1ef99f9be46b05
+products --sample . --cds-only 1 28e7004216eb70c19b6913746c34c667c8795f0fcd205a6903ac774de305b2db
+EXPECTED
+)
+```
+
+</details>

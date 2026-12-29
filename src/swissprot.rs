@@ -186,7 +186,7 @@ struct SwissProtAnnotateArgs {
     #[arg(long)]
     evidence_out: Option<PathBuf>,
 
-    /// Bind a new primary TSV to its query and code in TSV.json for workflow annotate.
+    /// Bind new TSV[.gz] hits to the query and code in a .json sidecar for workflow annotate.
     #[arg(long, requires = "evidence_out")]
     bind_query: bool,
 
@@ -953,11 +953,6 @@ fn annotate_search(
     });
     let receipt = bind_query.then(|| mintx_io::paths::append_suffix(&destinations[0], ".json"));
     let mut tracked = crate::sample::state::Inputs::default();
-    if let Some(path) = &receipt {
-        mintx_io::paths::require_absent("evidence-out", &destinations[0])?;
-        mintx_io::paths::require_absent("bind-query", path)?;
-        tracked.add(query_fasta)?;
-    }
     let mut outputs = vec![
         ("Swiss-Prot evidence", Some(destinations[0].as_path())),
         ("Swiss-Prot evidence manifest", receipt.as_deref()),
@@ -968,6 +963,18 @@ fn annotate_search(
             .iter()
             .map(|path| ("candidate evidence", Some(path.as_path()))),
     );
+    let check_new = || -> Result<()> {
+        for (_, path) in &outputs {
+            if let Some(path) = path {
+                mintx_io::paths::require_absent("bind-query", path)?;
+            }
+        }
+        Ok(())
+    };
+    if bind_query {
+        check_new()?;
+        tracked.add(query_fasta)?;
+    }
     options.validate_paths(mode, &inputs, &outputs)?;
     let resource = ensure_swissprot(options.ensure.clone())?;
     let mut reference = None;
@@ -1042,45 +1049,58 @@ fn annotate_search(
         options.top_hit_min_bitscore_margin,
     )?;
     let candidates = &annotations[1..];
-    let candidate_summary = summary_path
-        .map(|path| {
-            let final_paths = destinations[1..].iter().map(PathBuf::as_path);
-            write_candidate_summary(
-                &path,
-                candidates.iter().zip(final_paths),
-                options.top_hit_min_bitscore_margin,
-            )
-        })
-        .transpose()?;
-    for (index, (input, path)) in annotations.iter().zip(destinations).enumerate().rev() {
-        if let Some(sidecar) = receipt.as_ref().filter(|_| index == 0) {
-            let binding = serde_json::json!({
-                "schema":1, "genetic_code":options.genetic_code.number(),
-                "mintx_version":env!("CARGO_PKG_VERSION"),
-                "engine":if mode == SwissProtGuideMode::Native {"native"} else {"diamond"},
-                "database_sha256":crate::db::fingerprint(reference.context("missing search reference")?)?,
-                "top_hit_min_bitscore_margin":options.top_hit_min_bitscore_margin,
-                "catalog_sha256":crate::db::fingerprint(query_fasta)?,
-                "hits_sha256":crate::db::fingerprint(&input.evidence_path)?
-            });
-            tracked.verify()?;
-            // A bound pair is always new. A missing or stale manifest
-            // makes a partial publication unusable by the importer.
-            // Use exclusive creation also on filesystems without hard links.
-            crate::workflow::write_file(&path, None, |file| {
-                std::io::copy(&mut File::open(&input.evidence_path)?, file)?;
-                tracked.verify()
-            })?;
-            ensure!(
-                crate::db::fingerprint(&path)? == binding["hits_sha256"],
-                "changed Swiss-Prot evidence"
-            );
-            crate::workflow::save(sidecar, &binding)?;
-            continue;
+    let publish = |pins: Option<&crate::sample::state::Inputs>| -> Result<_> {
+        let summary = summary_path
+            .as_deref()
+            .map(|path| {
+                let final_paths = destinations[1..].iter().map(PathBuf::as_path);
+                write_candidate_summary(
+                    path,
+                    candidates.iter().zip(final_paths),
+                    options.top_hit_min_bitscore_margin,
+                )
+            })
+            .transpose()?;
+        for (input, path) in annotations.iter().zip(&destinations).rev() {
+            publish_evidence(&input.evidence_path, path, pins)
+                .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
         }
-        publish_evidence(&input.evidence_path, &path)
-            .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
-    }
+        Ok(summary)
+    };
+    let candidate_summary = if let Some(sidecar) = &receipt {
+        let database = crate::db::fingerprint(reference.context("missing search reference")?)?;
+        let catalog = crate::db::fingerprint(query_fasta)?;
+        tracked.verify()?;
+        check_new()?;
+        // The writer hashes stored bytes, including any gzip framing. Keep
+        // the files pinned during inventory and publish the binding last.
+        let cwd = std::env::current_dir()?;
+        let paths = destinations
+            .iter()
+            .chain(&summary_path)
+            .map(|p| cwd.join(p));
+        let ((summary, actual), hashes) = mintx_io::output::with_tracked_outputs(paths, || {
+            let summary = publish(Some(&tracked))?;
+            tracked.add(&destinations[0])?;
+            let actual = crate::db::fingerprint(&destinations[0])?;
+            tracked.verify()?;
+            Ok((summary, actual))
+        })?;
+        ensure!(actual == hashes[0], "changed Swiss-Prot evidence");
+        let binding = serde_json::json!({
+            "schema":1, "genetic_code":options.genetic_code.number(),
+            "mintx_version":env!("CARGO_PKG_VERSION"),
+            "engine":if mode == SwissProtGuideMode::Native {"native"} else {"diamond"},
+            "database_sha256":database,
+            "top_hit_min_bitscore_margin":options.top_hit_min_bitscore_margin,
+            "catalog_sha256":catalog,
+            "hits_sha256":actual
+        });
+        crate::workflow::save(sidecar, &binding)?;
+        summary
+    } else {
+        publish(None)?
+    };
     Ok(Some(SwissProtAnnotationStats {
         candidates: candidates.len(),
         candidate_summary,
@@ -2549,15 +2569,22 @@ fn diamond_line_context(path: &Path, line_idx: usize) -> String {
     )
 }
 
-fn publish_evidence(staged: &Path, destination: &Path) -> Result<()> {
+fn publish_evidence(
+    staged: &Path,
+    destination: &Path,
+    pins: Option<&crate::sample::state::Inputs>,
+) -> Result<()> {
     // Search and validation always use plain TSV. Compress only the finished hits.
-    if !mintx_io::is_gzip(destination) {
+    if pins.is_none() && !mintx_io::is_gzip(destination) {
         rename(staged, destination)?;
         return Ok(());
     }
     let mut evidence = open_staged_evidence(staged)?;
     mintx_io::output::atomic(destination, |out| {
         std::io::copy(&mut evidence, out)?;
+        if let Some(inputs) = pins {
+            inputs.verify()?;
+        }
         Ok(())
     })
 }

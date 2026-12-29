@@ -1,12 +1,7 @@
 use super::*;
 use std::{cmp::Reverse, num::NonZeroU32, time::Duration};
 
-const ENA: &str = concat!(
-    "study_accession,secondary_study_accession,sample_accession,secondary_sample_accession,",
-    "run_accession,tax_id,scientific_name,tissue_type,dev_stage,sample_title,library_strategy,",
-    "library_source,library_selection,library_layout,instrument_platform,read_count,base_count"
-);
-const EXTRA: &str = "species_tax_id,q30_fraction,left,right";
+const ENA_FIELDS: usize = 17;
 
 #[derive(clap::Args, Debug)]
 #[command(group(clap::ArgGroup::new("source").required(true).args(["input","runs","run_list","project","taxid"])))]
@@ -66,14 +61,59 @@ fn url(filter: &str) -> String {
             }
         })
         .collect();
-    format!("https://www.ebi.ac.uk/ena/portal/api/search?result=read_run&query={encoded}&fields={ENA}&format=tsv&limit=0")
+    let fields = COLUMNS[..ENA_FIELDS].join(",");
+    format!("https://www.ebi.ac.uk/ena/portal/api/search?result=read_run&query={encoded}&fields={fields}&format=tsv&limit=0")
 }
 
-type Row = BTreeMap<String, String>;
+// Keep one normalized line per run until ranking. The field names define
+// both the projection from the input header and the order in runs.tsv.
+macro_rules! columns {
+    ($($field:ident),+) => {
+        const COLUMNS: &[&str] = &[$(stringify!($field)),+];
+        struct Row<'a> { $($field: &'a str),+ }
+        impl<'a> Row<'a> {
+            fn from_values(mut values: impl Iterator<Item = &'a str>) -> Self {
+                // Only called with the complete projection in COLUMNS order.
+                Self { $($field: values.next().unwrap()),+ }
+            }
+            fn unpack(line: &'a str) -> Self {
+                Self::from_values(line.split('\t'))
+            }
+            fn pack(&self) -> String {
+                [$(self.$field),+].join("\t")
+            }
+        }
+    };
+}
+
+columns!(
+    study_accession,
+    secondary_study_accession,
+    sample_accession,
+    secondary_sample_accession,
+    run_accession,
+    tax_id,
+    scientific_name,
+    tissue_type,
+    dev_stage,
+    sample_title,
+    library_strategy,
+    library_source,
+    library_selection,
+    library_layout,
+    instrument_platform,
+    read_count,
+    base_count,
+    species_tax_id,
+    q30_fraction,
+    left,
+    right
+);
+
 fn parse(
     mut rows: impl Iterator<Item = std::io::Result<String>>,
     remote: bool,
-) -> Result<Vec<Row>> {
+) -> Result<Vec<String>> {
     let header = rows.next().context("missing ENA header")??;
     let names: Vec<_> = header.split('\t').collect();
     let mut seen = HashSet::new();
@@ -81,39 +121,39 @@ fn parse(
         label(key)?;
         ensure!(seen.insert(*key), "duplicate column {key}");
     }
-    for key in ENA.split(',') {
+    for &key in &COLUMNS[..ENA_FIELDS] {
         if remote || matches!(key, "run_accession" | "tax_id") {
             ensure!(seen.contains(key), "missing ENA column {key}");
         }
     }
+    let columns: Vec<_> = COLUMNS
+        .iter()
+        .enumerate()
+        .map(|(i, key)| {
+            if remote && i >= ENA_FIELDS {
+                None
+            } else {
+                names.iter().position(|name| name == key)
+            }
+        })
+        .collect();
     rows.map(|line| {
         let line = line?;
         let values = fields(&line, names.len())?;
-        let mut row: Row = ENA
-            .split(',')
-            .chain(EXTRA.split(','))
-            .map(|k| (k.to_owned(), String::new()))
-            .collect();
-        for (key, value) in names.iter().zip(values) {
-            if let Some(v) = row.get_mut(*key) {
-                if !remote || ENA.split(',').any(|k| k == *key) {
-                    *v = value.trim().to_string();
-                }
-            }
-        }
-        accession(&row["run_accession"])?;
-        Ok(row)
+        let row = Row::from_values(columns.iter().map(|i| i.map_or("", |i| values[i].trim())));
+        accession(row.run_accession)?;
+        Ok(row.pack())
     })
     .collect()
 }
 
-fn fetch(filter: &str) -> Result<Vec<Row>> {
+fn fetch(filter: &str) -> Result<Vec<String>> {
     let body = crate::http::get(&url(filter), 512 * 1024 * 1024, Duration::from_secs(300))
         .context("ENA read_run query failed")?;
     parse(std::io::Cursor::new(body).lines(), true)
 }
 
-fn collect(a: &Args) -> Result<Vec<Row>> {
+fn collect(a: &Args) -> Result<Vec<String>> {
     if let Some(p) = &a.input {
         return parse(lines(p)?, false);
     }
@@ -127,15 +167,17 @@ fn collect(a: &Args) -> Result<Vec<Row>> {
         ))?;
         ensure!(
             rows.iter()
-                .all(|r| &r["study_accession"] == p || &r["secondary_study_accession"] == p),
+                .map(|r| Row::unpack(r))
+                .all(|r| r.study_accession == p || r.secondary_study_accession == p),
             "ENA project mismatch"
         );
         return Ok(rows);
     }
     if let Some(id) = a.taxid {
         let rows = fetch(&format!("tax_eq({id})"))?;
+        let id = id.to_string();
         ensure!(
-            rows.iter().all(|r| r["tax_id"] == id.to_string()),
+            rows.iter().all(|r| Row::unpack(r).tax_id == id),
             "ENA TaxID mismatch"
         );
         return Ok(rows);
@@ -158,9 +200,9 @@ fn collect(a: &Args) -> Result<Vec<Row>> {
             .collect::<Vec<_>>()
             .join(" OR ");
         for row in fetch(&query)? {
+            let run = Row::unpack(&row).run_accession;
             ensure!(
-                group.contains(&row["run_accession"])
-                    && wanted.remove(row["run_accession"].as_str()),
+                group.iter().any(|id| id == run) && wanted.remove(run),
                 "unexpected ENA run"
             );
             rows.push(row);
@@ -238,85 +280,97 @@ fn quality(s: &str) -> Result<f64> {
     Ok(v)
 }
 
-struct Ranked {
-    row: Row,
+struct Ranked<'a> {
+    run: &'a str,
+    row: std::borrow::Cow<'a, str>,
+    project: &'a str,
+    biosample: &'a str,
     species: u32,
     score: i32,
     reason: String,
     components: String,
     job: Option<Selected>,
 }
-fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> Result<Ranked> {
-    for (name, prefix, primary, secondary) in [
-        (
-            "project",
-            "PRJ",
-            "study_accession",
-            "secondary_study_accession",
-        ),
-        (
-            "biosample",
-            "SAM",
-            "sample_accession",
-            "secondary_sample_accession",
-        ),
-    ] {
-        let id = if row[secondary].starts_with(prefix) || row[primary].is_empty() {
+fn rank<'a>(
+    line: &'a str,
+    input: Row<'a>,
+    measured: Option<String>,
+    base: &Path,
+    species_map: Option<&HashMap<u32, u32>>,
+) -> Result<Ranked<'a>> {
+    let run = input.run_accession;
+    fn preferred<'a>(prefix: &str, primary: &'a str, secondary: &'a str) -> &'a str {
+        if secondary.starts_with(prefix) || primary.is_empty() {
             secondary
         } else {
             primary
-        };
-        row.insert(name.into(), row[id].clone());
-    }
-    for key in ["left", "right"] {
-        if !row[key].is_empty() {
-            let p = Path::new(&row[key]);
-            absolute(p)?;
-            row.insert(
-                key.into(),
-                absolute(&base.join(p))?.to_str().unwrap().into(),
-            );
         }
     }
-    let taxid = optional::<NonZeroU32>(&row["tax_id"])?;
-    let supplied = optional::<NonZeroU32>(&row["species_tax_id"])?.map(NonZeroU32::get);
+    let project = preferred(
+        "PRJ",
+        input.study_accession,
+        input.secondary_study_accession,
+    );
+    let biosample = preferred(
+        "SAM",
+        input.sample_accession,
+        input.secondary_sample_accession,
+    );
+    let mut row = input;
+    if let Some(q) = &measured {
+        ensure!(row.q30_fraction.is_empty(), "duplicate Q30 for {run}");
+        row.q30_fraction = q;
+    }
+    let path = |s: &str| -> Result<Option<PathBuf>> {
+        if s.is_empty() {
+            return Ok(None);
+        }
+        absolute(Path::new(s))?;
+        Ok(Some(absolute(&base.join(s))?))
+    };
+    let (left, right) = (path(row.left)?, path(row.right)?);
+    let taxid = optional::<NonZeroU32>(row.tax_id)?;
+    let supplied = optional::<NonZeroU32>(row.species_tax_id)?.map(NonZeroU32::get);
+    let species_text;
     let group = match species_map {
         Some(map) => {
             let resolved = taxid.and_then(|v| map.get(&v.get()).copied());
             ensure!(
                 supplied.is_none() || supplied == resolved,
                 "species_tax_id conflicts with taxdump for {}",
-                row["run_accession"]
+                run
             );
             if let Some(id) = resolved {
-                row.insert("species_tax_id".into(), id.to_string());
+                species_text = id.to_string();
+                row.species_tax_id = &species_text;
             }
             resolved
         }
         None => supplied.or(taxid.map(NonZeroU32::get)),
     };
     let species = group.unwrap_or_default();
-    let bases = optional::<u64>(&row["base_count"])?;
-    let reads = optional::<u64>(&row["read_count"])?;
+    let bases = optional::<u64>(row.base_count)?;
+    let reads = optional::<u64>(row.read_count)?;
     let mut excluded = vec![];
     if taxid.is_none() {
         excluded.push("missing_taxid")
     } else if group.is_none() {
         excluded.push("unresolved_species")
     }
-    if !row["library_strategy"].eq_ignore_ascii_case("RNA-Seq") {
+    if !row.library_strategy.eq_ignore_ascii_case("RNA-Seq") {
         excluded.push("strategy")
     }
-    if !row["library_source"].eq_ignore_ascii_case("TRANSCRIPTOMIC") {
+    if !row.library_source.eq_ignore_ascii_case("TRANSCRIPTOMIC") {
         excluded.push("source")
     }
     if !matches!(
-        row["instrument_platform"].to_ascii_uppercase().as_str(),
+        row.instrument_platform.to_ascii_uppercase().as_str(),
         "ILLUMINA" | "DNBSEQ" | "BGISEQ" | "MGISEQ" | "ION_TORRENT"
     ) {
         excluded.push("unsupported_platform")
     }
-    let prep = format!("{} {}", row["library_selection"], row["sample_title"]).to_ascii_lowercase();
+    let mut prep = format!("{} {}", row.library_selection, row.sample_title);
+    prep.make_ascii_lowercase();
     if [
         "single cell",
         "single_cell",
@@ -344,7 +398,7 @@ fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> R
     {
         excluded.push("incompatible_prep")
     }
-    let layout = match row["library_layout"].to_ascii_uppercase().as_str() {
+    let layout = match row.library_layout.to_ascii_uppercase().as_str() {
         "PAIRED" | "PE" => "PE",
         "SINGLE" | "SE" => "SE",
         _ => {
@@ -355,8 +409,6 @@ fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> R
     if reads == Some(0) || bases == Some(0) {
         excluded.push("zero_depth")
     }
-    let path = |k: &str| (!row[k].is_empty()).then(|| PathBuf::from(&row[k]));
-    let (left, right) = (path("left"), path("right"));
     if let Some(reason) = layout_error(layout, left.as_deref(), right.as_deref()) {
         excluded.push(reason);
     }
@@ -374,22 +426,25 @@ fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> R
         ((1. + b as f64 / 1e6).log2() * 3.).min(45.).round() as i32
     });
     let keys = [
-        "project",
-        "biosample",
-        "scientific_name",
-        "tissue_type",
-        "dev_stage",
-        "library_selection",
-        "sample_title",
-        "read_count",
-        "base_count",
+        ("project", project),
+        ("biosample", biosample),
+        ("scientific_name", row.scientific_name),
+        ("tissue_type", row.tissue_type),
+        ("dev_stage", row.dev_stage),
+        ("library_selection", row.library_selection),
+        ("sample_title", row.sample_title),
+        ("read_count", row.read_count),
+        ("base_count", row.base_count),
     ];
-    let missing: Vec<_> = keys.into_iter().filter(|k| row[*k].is_empty()).collect();
+    let missing: Vec<_> = keys
+        .into_iter()
+        .filter_map(|(key, value)| value.is_empty().then_some(key))
+        .collect();
     let completeness = (keys.len() - missing.len()) as i32;
-    let q = if row["q30_fraction"].is_empty() {
+    let q = if row.q30_fraction.is_empty() {
         None
     } else {
-        Some((quality(&row["q30_fraction"])? * 20.).round() as i32)
+        Some((quality(row.q30_fraction)? * 20.).round() as i32)
     };
     let components = format!(
         "library={library} depth={d} ({}) fields={completeness} Q30={} missing={}",
@@ -404,9 +459,21 @@ fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> R
         missing.join(",")
     );
     let score = library + d + completeness + q.unwrap_or_default();
+    if let Some(path) = &left {
+        row.left = path.to_str().context("expected UTF-8 path")?;
+    }
+    if let Some(path) = &right {
+        row.right = path.to_str().context("expected UTF-8 path")?;
+    }
+    // Most public runs have no local overrides. Reuse the projected line.
+    let row = if measured.is_some() || species_map.is_some() || left.is_some() || right.is_some() {
+        row.pack().into()
+    } else {
+        line.into()
+    };
     let job = if excluded.is_empty() {
         let s = Selected {
-            run: row["run_accession"].clone(),
+            run: run.to_owned(),
             taxid: taxid.unwrap(),
             layout: layout.into(),
             left,
@@ -419,7 +486,10 @@ fn rank(mut row: Row, base: &Path, species_map: Option<&HashMap<u32, u32>>) -> R
         None
     };
     Ok(Ranked {
+        run,
         row,
+        project,
+        biosample,
         species,
         score,
         reason: excluded.join(","),
@@ -434,7 +504,7 @@ pub fn run(a: Args) -> Result<()> {
     let species_map = if let Some(dir) = &a.taxdump {
         let mut ids = HashSet::new();
         for row in &rows {
-            if let Some(id) = optional::<NonZeroU32>(&row["tax_id"])? {
+            if let Some(id) = optional::<NonZeroU32>(Row::unpack(row).tax_id)? {
                 ids.insert(id.get());
             }
         }
@@ -444,10 +514,11 @@ pub fn run(a: Args) -> Result<()> {
     };
     let mut evidence = HashMap::new();
     if let Some(path) = &a.quality {
-        for r in table(path, "run_accession\tq30_fraction")? {
-            quality(&r[1])?;
+        let mut quality_rows = Table::open(path, "run_accession\tq30_fraction")?;
+        while let Some(r) = quality_rows.next_row()? {
+            quality(r[1])?;
             ensure!(
-                evidence.insert(r[0].clone(), r[1].clone()).is_none(),
+                evidence.insert(r[0].to_owned(), r[1].to_owned()).is_none(),
                 "duplicate quality evidence"
             );
         }
@@ -457,35 +528,30 @@ pub fn run(a: Args) -> Result<()> {
         .as_deref()
         .and_then(Path::parent)
         .unwrap_or(Path::new("."));
-    let mut ids = HashSet::new();
-    let mut ranked = vec![];
-    for mut row in rows {
-        let id = &row["run_accession"];
-        ensure!(ids.insert(id.clone()), "duplicate run {id}");
-        if let Some(q) = evidence.remove(id) {
-            ensure!(row["q30_fraction"].is_empty(), "duplicate Q30 for {id}");
-            row.insert("q30_fraction".into(), q);
-        }
-        ranked.push(rank(row, base, species_map.as_ref())?);
+    let mut ids = HashSet::with_capacity(rows.len());
+    let mut ranked = Vec::with_capacity(rows.len());
+    for line in &rows {
+        let row = Row::unpack(line);
+        let id = row.run_accession;
+        ensure!(ids.insert(id), "duplicate run {id}");
+        ranked.push(rank(
+            line,
+            row,
+            evidence.remove(id),
+            base,
+            species_map.as_ref(),
+        )?);
     }
     ensure!(evidence.is_empty(), "quality data for unknown run");
-    ranked.sort_by(|a, b| {
-        let priority = |r: &Ranked| (r.species, r.job.is_none(), Reverse(r.score));
-        priority(a)
-            .cmp(&priority(b))
-            .then_with(|| a.row["run_accession"].cmp(&b.row["run_accession"]))
-    });
+    drop(ids);
+    // Unique run IDs make the ordering total.
+    ranked.sort_unstable_by_key(|r| (r.species, r.job.is_none(), Reverse(r.score), r.run));
     publish(&a.output, |dir| {
-        let mut out = File::create_new(dir.join("runs.tsv"))?;
-        let keys: Vec<_> = ENA
-            .split(',')
-            .chain(EXTRA.split(','))
-            .chain(["project", "biosample"])
-            .collect();
+        let mut out = writer(&dir.join("runs.tsv"))?;
         writeln!(
             out,
-            "{}\tgroup_taxid\trank\tscore\tcomponents\texclusions\tselected",
-            keys.join("\t")
+            "{}\tproject\tbiosample\tgroup_taxid\trank\tscore\tcomponents\texclusions\tselected",
+            COLUMNS.join("\t")
         )?;
         let mut selected = vec![];
         let mut counts = HashMap::new();
@@ -496,17 +562,13 @@ pub fn run(a: Args) -> Result<()> {
             if choose {
                 selected.push(r.job.unwrap())
             }
-            let row = keys
-                .iter()
-                .map(|k| r.row[*k].as_str())
-                .collect::<Vec<_>>()
-                .join("\t");
             writeln!(
                 out,
-                "{row}\t{}\t{count}\t{}\t{}\t{}\t{choose}",
-                r.species, r.score, r.components, r.reason
+                "{}\t{}\t{}\t{}\t{count}\t{}\t{}\t{}\t{choose}",
+                r.row, r.project, r.biosample, r.species, r.score, r.components, r.reason
             )?;
         }
+        out.flush()?;
         save(&dir.join("selection.json"), &selected)
     })
 }

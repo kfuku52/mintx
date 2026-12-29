@@ -114,6 +114,55 @@ fn frozen_ranking_and_verified_public_cache() {
 const PUBLIC: [&str; 4] = ["--selection", "selected.json", "--sra-cache", "cache"];
 
 #[test]
+fn reordered_frozen_columns_normalize_and_rank_stably() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let header = "tax_id\tignored\tlibrary_source\tsecondary_sample_accession\tstudy_accession\tinstrument_platform\tlibrary_strategy\trun_accession\tlibrary_layout\tsecondary_study_accession\tq30_fraction\tsample_accession\tread_count\tproject";
+    let row = " 42 \tfoo\ttranscriptomic\t SAMN7 \tSRP5\tillumina\tRNA-Seq\t ERR2 \tpe\tPRJNA6\t0.90\tSRS1\t10000\tignored";
+    let text = format!("{header}\r\n{row}\r\n{}", row.replace("ERR2", "ERR10"));
+    fs::write(d.join("in.tsv"), &text).unwrap();
+    fs::write(d.join("in.tsv.gz"), gzip(d, "in.tsv")).unwrap();
+    let rank = |input: &str, out: &str, ok| {
+        cli(
+            d,
+            &["metadata", "--input", input, "--select", "1", "-o", out],
+            ok,
+        )
+    };
+    rank("in.tsv.gz", "rank", true);
+    let table = get(d, "rank/runs.tsv");
+    let first = table.lines().nth(1).unwrap();
+    assert_eq!(first, concat!(
+        "SRP5\tPRJNA6\tSRS1\tSAMN7\tERR10\t42\t\t\t\t\tRNA-Seq\ttranscriptomic\t\tpe\tillumina\t10000\t\t\t0.90\t\t\tPRJNA6\tSAMN7\t42\t1\t49\t",
+        "library=25 depth=3 (reads_x100) fields=3 Q30=18 missing=scientific_name,tissue_type,dev_stage,library_selection,sample_title,base_count\t\ttrue"
+    ));
+    assert_eq!(
+        data(d, "rank/selection.json"),
+        json!([{
+            "run":"ERR10","taxid":42,"layout":"PE","left":null,"right":null,"bases":null
+        }])
+    );
+    rank("rank/runs.tsv", "again", true);
+    for name in ["runs.tsv", "selection.json"] {
+        assert_eq!(
+            get(d, &format!("rank/{name}")),
+            get(d, &format!("again/{name}"))
+        );
+    }
+    for bad in [
+        text.replace("ignored\tlibrary", "tax_id\tlibrary"),
+        text.replace("foo", "f\u{7f}oo"),
+        format!("{text}\textra"),
+        format!("{text}\n42\ttoo short"),
+        format!("{text}\n{row}"),
+    ] {
+        fs::write(d.join("bad.tsv"), bad).unwrap();
+        rank("bad.tsv", "bad", false);
+        assert!(!d.join("bad").exists());
+    }
+}
+
+#[test]
 fn public_resolution_binds_taxon_provider_and_bytes_before_assembly() {
     let tmp = fixture();
     let d = tmp.path();

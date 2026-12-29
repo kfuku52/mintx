@@ -110,8 +110,10 @@ The input can be an earlier finished `mintx sample`. The reader checks
 `run.json`, `summary.json` and recorded SHA-256 values for consumed files,
 including gzip files. Short and hybrid samples use `assembly/map.tsv`.
 Long-only samples use `long-quant/map.tsv`. A selected transcript maps to
-itself. The exporter requires matching transcript IDs, membership, length
-and ORF records. Missing or inconsistent products fail.
+itself. Map and ORF rows must match the full catalog in order, including
+transcript IDs and lengths. CDS and protein FASTAs may be in different
+orders. The exporter matches each complete call by ID and checks both
+lengths, even with `--cds-only`. Missing, duplicate or extra records fail.
 
 * `representatives.cds.fa` and `representatives.proteins.fa` have identical
   ordered IDs. Only selected representatives with existing complete CDS
@@ -150,6 +152,9 @@ mintx workflow saturation --manifest leaf1.json --depths 100000,500000,1000000 \
   --organism eukaryote --genetic-code 1 --lineage db/eukaryota_odb12 \
   -t 4 -o curve
 ```
+
+QC reads the catalog, support, abundance and ORF records together. Each
+table must contain exactly one row per transcript in catalog order.
 
 `confidence.tsv` gives `transcript score support_metric support support_points
 units expression expression_points orf uncertainty orf_points`. The score
@@ -215,15 +220,17 @@ catalog compression and translation code. Sketch output is unsuitable.
 ```bash
 mintx swissprot annotate --mode native --query batch/0001/assembly/full.fa.gz \
   --genetic-code 1 --swissprot-fasta uniprot_sprot.fasta.gz \
-  --no-auto-download-db --evidence-out hits.tsv --bind-query
-mintx workflow annotate --sample batch/0001 --hits hits.tsv \
+  --no-auto-download-db --evidence-out hits.tsv.gz --bind-query
+mintx workflow annotate --sample batch/0001 --hits hits.tsv.gz \
   --mapping terms.tsv --source native-sprot-2026_01 -o functions
 mintx workflow report --batch batch --annotation functions -o updated-report
 ```
 
-The opt-in `--bind-query` flag creates a new primary TSV and a new
-`hits.tsv.json` beside it. Both names must be free. The importer requires
-that JSON file, named by appending `.json` to the hits path.
+With `--bind-query`, use `hits.tsv.gz` for compressed evidence or
+`hits.tsv` for plain text. The importer requires the adjacent sidecar
+`hits.tsv.gz.json` or `hits.tsv.json`, respectively. All output names
+must be free, including any candidate evidence and summary files. Keep the
+hits file unchanged. Recompressing the same rows can change the checksum.
 
 | Field | Value |
 | --- | --- |

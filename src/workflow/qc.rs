@@ -19,43 +19,43 @@ pub struct Args {
     output: PathBuf,
 }
 
-fn keys(seq: &[u8]) -> HashSet<u64> {
-    let mut set = HashSet::new();
-    for_each_canonical_kmer(seq, 21, |_, k| {
-        set.insert(k.bits as u64);
-    });
-    set
-}
 type Group = (u32, &'static str);
 type Index = HashMap<u64, Vec<Group>>;
 fn index(refs: &Path, labels: &Path) -> Result<Index> {
     let mut groups = HashMap::new();
-    for r in table(labels, "reference\ttaxid\tclass")? {
+    let mut labels = Table::open(labels, "reference\ttaxid\tclass")?;
+    while let Some(r) = labels.next_row()? {
         let id = r[1].parse::<std::num::NonZeroU32>()?.get();
         let class = ["nuclear", "rRNA", "mitochondrial", "plastid"]
             .into_iter()
             .find(|&value| value == r[2])
             .context("unexpected control class")?;
         ensure!(
-            groups.insert(r[0].clone(), (id, class)).is_none(),
+            groups.insert(r[0].to_owned(), (id, class)).is_none(),
             "duplicate control label"
         );
     }
     let mut index = Index::new();
-    for r in fasta(refs)? {
+    let mut records = Fasta::open(refs)?;
+    while let Some(r) = records.next_record()? {
         let group = groups.remove(&r.id).context("missing reference label")?;
         ensure!(
             r.seq.iter().all(|b| b"ACGTRYSWKMBDHVN".contains(b)),
             "invalid control sequence"
         );
-        let words = keys(&r.seq);
-        ensure!(!words.is_empty(), "no usable 21-mers for {}", r.id);
-        for word in words {
-            let entries = index.entry(word).or_default();
+        let mut usable = false;
+        for_each_canonical_kmer(&r.seq, 21, |_, k| {
+            usable = true;
+            // Most words belong to one group. Deduplicate across both
+            // repeated words and multiple references with the same label.
+            let entries = index
+                .entry(k.bits as u64)
+                .or_insert_with(|| Vec::with_capacity(1));
             if !entries.contains(&group) {
                 entries.push(group)
             }
-        }
+        });
+        ensure!(usable, "no usable 21-mers for {}", r.id);
     }
     ensure!(
         groups.is_empty() && !index.is_empty(),
@@ -65,14 +65,18 @@ fn index(refs: &Path, labels: &Path) -> Result<Index> {
 }
 
 fn screen(
-    out: &mut File,
+    out: &mut impl Write,
     tx: &mintx_io::Record,
     index: &Index,
     expected: &HashSet<u32>,
+    words: &mut Vec<u64>,
 ) -> Result<()> {
-    let words = keys(&tx.seq);
+    words.clear();
+    for_each_canonical_kmer(&tx.seq, 21, |_, k| words.push(k.bits as u64));
+    words.sort_unstable();
+    words.dedup();
     let mut hits = BTreeMap::new();
-    for k in &words {
+    for k in words.iter() {
         if let Some(groups) = index.get(k) {
             for group in groups {
                 *hits.entry(group).or_insert(0usize) += 1
@@ -124,26 +128,20 @@ pub fn run(a: Args) -> Result<()> {
         }
     }
     ensure!(!expected.is_empty(), "no expected taxon");
-    let catalog = fasta(&sample.catalog()?)?;
-    let orfs = sample.orfs()?;
-    let abundance = sample.abundance()?;
-    let support = if long {
-        table(
+    let mut catalog = Fasta::open(&sample.catalog()?)?;
+    let mut orfs = sample.orfs()?;
+    let mut abundance = sample.abundance_rows()?;
+    let mut support = if long {
+        Table::open(
             &sample.path("assembly", "long-evidence.tsv")?,
             "transcript\tcluster_reads\tconsensus_reads",
         )?
     } else {
-        table(
+        Table::open(
             &sample.path("assembly", "confidence.tsv")?,
             "transcript\tlength\tsegments\tfragment_bridges\tmean_depth",
         )?
     };
-    ensure!(
-        [orfs.len(), abundance.len(), support.len()]
-            .iter()
-            .all(|n| *n == catalog.len()),
-        "missing sample evidence"
-    );
     let controls = a
         .references
         .as_deref()
@@ -151,23 +149,26 @@ pub fn run(a: Args) -> Result<()> {
         .map(|(r, l)| index(r, l))
         .transpose()?;
     publish(&a.output, |dir| {
-        let mut scores = File::create_new(dir.join("confidence.tsv"))?;
-        let mut flags = File::create_new(dir.join("screen.tsv"))?;
+        let mut scores = writer(&dir.join("confidence.tsv"))?;
+        let mut flags = writer(&dir.join("screen.tsv"))?;
+        let mut words = Vec::new();
         writeln!(scores,"transcript\tscore\tsupport_metric\tsupport\tsupport_points\tunits\texpression\texpression_points\torf\tuncertainty\torf_points")?;
         writeln!(
             flags,
             "transcript\ttaxid\tclass\tmatched_21mers\tdistinct_21mers\tfraction\tstrength\tflag"
         )?;
-        for (i, tx) in catalog.iter().enumerate() {
-            let (s, q, o) = (&support[i], &abundance[i], &orfs[i]);
+        while let Some(tx) = catalog.next_record()? {
+            let s = support.next_row()?.context("missing sample evidence")?;
+            let q = abundance.next_row()?.context("missing sample evidence")?;
+            let o = orfs.next_row()?.context("missing sample evidence")?;
             ensure!(
                 s[0] == tx.id && q[0] == tx.id && o[0] == tx.id,
                 "mismatched transcript evidence"
             );
             let (metric, units, depth, expression) = if long {
-                ("consensus_reads", "CPM", &s[2], &q[2])
+                ("consensus_reads", "CPM", s[2], q[2])
             } else {
-                ("mean_depth", "TPM", &s[4], &q[3])
+                ("mean_depth", "TPM", s[4], q[3])
             };
             let depth = number(depth)?;
             let expression = number(expression)?;
@@ -199,11 +200,16 @@ pub fn run(a: Args) -> Result<()> {
                 o[8]
             )?;
             if let Some(index) = &controls {
-                screen(&mut flags, tx, index, &expected)?
+                screen(&mut flags, &tx, index, &expected, &mut words)?
             } else {
                 writeln!(flags, "{}\t.\t.\t.\t.\t.\tunknown\tnot_screened", tx.id)?
             }
         }
+        for rows in [&mut support, &mut abundance, &mut orfs] {
+            ensure!(rows.next_row()?.is_none(), "trailing sample evidence");
+        }
+        scores.flush()?;
+        flags.flush()?;
         Ok(())
     })
 }

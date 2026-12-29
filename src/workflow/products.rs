@@ -114,6 +114,43 @@ fn write_pair(pair: &mut [Writer; 2], id: &str, dna: &[u8], protein: &[u8]) -> R
     Ok(())
 }
 
+// Coding FASTAs are keyed by ID, independently of catalog order. Only
+// retain records encountered before their corresponding complete call.
+struct Coding {
+    records: Fasta,
+    pending: HashMap<String, Vec<u8>>,
+}
+
+impl Coding {
+    fn open(sample: &Sample, name: &str) -> Result<Self> {
+        Ok(Self {
+            records: Fasta::open(&sample.path("products", name)?)?,
+            pending: HashMap::new(),
+        })
+    }
+
+    fn take(&mut self, tx: &str) -> Result<Option<Vec<u8>>> {
+        if let Some(seq) = self.pending.remove(tx) {
+            return Ok(Some(seq));
+        }
+        while let Some(r) = self.records.next_record()? {
+            if r.id == tx {
+                return Ok(Some(r.seq));
+            }
+            self.pending.insert(r.id, r.seq);
+        }
+        Ok(None)
+    }
+
+    fn finish(mut self) -> Result<()> {
+        ensure!(
+            self.pending.is_empty() && self.records.next_record()?.is_none(),
+            "unmatched coding products"
+        );
+        Ok(())
+    }
+}
+
 pub fn run(a: Args) -> Result<()> {
     let sample = Sample::open(&a.sample)?;
     let prefix = if let Some(p) = a.prefix {
@@ -142,22 +179,12 @@ pub fn run(a: Args) -> Result<()> {
     } else {
         "assembly"
     };
-    let map = table(&sample.path(stage, "map.tsv")?, MAP_HEADER)?;
-    let orfs = sample.orfs()?;
-    let catalog = fasta(&sample.catalog()?)?;
-    ensure!(
-        !map.is_empty() && map.len() == catalog.len() && orfs.len() == map.len(),
-        "incomplete catalog map"
-    );
-    let reps: HashSet<_> = map.iter().filter(|r| r[0] == r[1]).map(|r| &r[0]).collect();
-    let products = |file| -> Result<HashMap<String, Vec<u8>>> {
-        Ok(fasta(&sample.path("products", file)?)?
-            .into_iter()
-            .map(|r| (r.id, r.seq))
-            .collect())
-    };
-    let mut cds = products("cds.fa")?;
-    let mut proteins = products("proteins.fa")?;
+    let mut map = Table::open(&sample.path(stage, "map.tsv")?, MAP_HEADER)?;
+    let mut orfs = sample.orfs()?;
+    let mut catalog = Fasta::open(&sample.catalog()?)?;
+    let mut cds = Coding::open(&sample, "cds.fa")?;
+    let mut proteins = Coding::open(&sample, "proteins.fa")?;
+    let code_number = code.number().to_string();
     publish(&a.output, |dir| {
         let file = |name: &str| -> Result<Writer> {
             let out: Box<dyn Write> = if a.cds_only && name != "representatives.cds.fa" {
@@ -183,30 +210,38 @@ pub fn run(a: Args) -> Result<()> {
             "id\ttranscript\tstrand\tstart\tend\tmissing\taa\tgenetic_code\torf_starts"
         )?;
         let (mut exported, mut predicted) = (0, 0);
-        for ((r, m), o) in catalog.iter().zip(&map).zip(orfs) {
+        let mut total = 0;
+        let mut reps = HashSet::new();
+        let mut self_mapped = 0;
+        while let Some(r) = catalog.next_record()? {
+            let m = map.next_row()?.context("incomplete catalog map")?;
+            let o = orfs.next_row()?.context("incomplete catalog map")?;
             let tx = &r.id;
             ensure!(
                 m[0] == *tx
                     && o[0] == *tx
-                    && reps.contains(&m[1])
                     && m[2].parse::<usize>()? == r.seq.len()
                     && m[3] == o[7]
-                    && o[5] == code.number().to_string()
+                    && o[5] == code_number
                     && o[6] == plan["orf_starts"],
                 "inconsistent membership or ORF for {tx}"
             );
+            total += 1;
+            let representative = m[0] == m[1];
+            reps.insert(m[1].to_owned());
+            self_mapped += usize::from(representative);
             let id = format!("{prefix}{tx}");
             let mut complete_id = ".";
             let mut partial_id = ".";
             let mut status = "non_representative";
             if o[4] == "complete" {
-                let dna = cds.remove(tx).context("missing complete CDS")?;
-                let aa = proteins.remove(tx).context("missing protein")?;
+                let dna = cds.take(tx)?.context("missing complete CDS")?;
+                let aa = proteins.take(tx)?.context("missing protein")?;
                 ensure!(
                     aa.len() == o[7].parse::<usize>()? && dna.len() == (aa.len() + 1) * 3,
                     "coding product length mismatch"
                 );
-                if reps.contains(tx) {
+                if representative {
                     write_pair(&mut complete, &id, &dna, &aa)?;
                     complete_id = &id;
                     status = "exported";
@@ -214,7 +249,7 @@ pub fn run(a: Args) -> Result<()> {
                 }
             } else {
                 ensure!(o[4] == "uncalled", "unexpected ORF status");
-                if reps.contains(tx) {
+                if representative {
                     status = "representative_uncalled"
                 }
                 if a.cds_only {
@@ -240,9 +275,17 @@ pub fn run(a: Args) -> Result<()> {
             writeln!(ids, "{tx}\t{}\t{complete_id}\t{status}\t{partial_id}", m[1])?;
         }
         ensure!(
-            cds.is_empty() && proteins.is_empty(),
-            "unmatched coding products"
+            total > 0 && map.next_row()?.is_none() && orfs.next_row()?.is_none(),
+            "incomplete catalog map"
         );
+        // Representatives can follow their members. Catalog IDs are unique,
+        // so each self-map accounts for one distinct target in the set.
+        ensure!(
+            self_mapped == reps.len(),
+            "inconsistent membership in catalog map"
+        );
+        cds.finish()?;
+        proteins.finish()?;
         for mut writer in complete.into_iter().chain(partial).chain([ids, calls]) {
             writer.flush()?;
         }
@@ -253,7 +296,7 @@ pub fn run(a: Args) -> Result<()> {
         save(
             &dir.join("counts.json"),
             &json!({"representatives":reps.len(),"exported":exported,
-            "uncalled_representatives":reps.len()-exported,"non_representatives":map.len()-reps.len(),"partial_predictions":predicted}),
+            "uncalled_representatives":reps.len()-exported,"non_representatives":total-reps.len(),"partial_predictions":predicted}),
         )
     })
 }

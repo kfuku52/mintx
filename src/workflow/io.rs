@@ -1,6 +1,7 @@
 use super::*;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
+use std::io::{BufReader, BufWriter};
 
 pub fn absolute(path: &Path) -> Result<PathBuf> {
     crate::sample::require_local(path)?;
@@ -27,12 +28,20 @@ pub fn seal(v: &impl Serialize) -> Result<String> {
 }
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    serde_json::from_reader(File::open(input(path)?)?)
+    serde_json::from_reader(BufReader::new(File::open(input(path)?)?))
         .with_context(|| format!("invalid JSON {}", path.display()))
 }
 
 pub fn save(path: &Path, value: &impl Serialize) -> Result<()> {
-    write_file(path, None, |f| Ok(serde_json::to_writer_pretty(f, value)?))
+    write_file(path, None, |f| {
+        let mut out = BufWriter::new(f);
+        serde_json::to_writer_pretty(&mut out, value)?;
+        Ok(out.flush()?)
+    })
+}
+
+pub fn writer(path: &Path) -> Result<BufWriter<File>> {
+    Ok(BufWriter::new(File::create_new(path)?))
 }
 
 // Only replace an entry tracked before writing. A moved temporary file
@@ -175,7 +184,8 @@ pub fn lines(path: &Path) -> Result<impl Iterator<Item = std::io::Result<String>
 }
 
 pub fn fields(line: &str, n: usize) -> Result<Vec<&str>> {
-    let row: Vec<_> = line.split('\t').collect();
+    let mut row = Vec::with_capacity(n);
+    row.extend(line.split('\t'));
     ensure!(
         row.len() == n && row.iter().all(|v| !v.contains(char::is_control)),
         "expected {n} TSV columns"
@@ -183,16 +193,60 @@ pub fn fields(line: &str, n: usize) -> Result<Vec<&str>> {
     Ok(row)
 }
 
+pub struct Table {
+    input: Box<dyn BufRead>,
+    line: String,
+    width: usize,
+}
+
+impl Table {
+    pub fn open(path: &Path, header: &str) -> Result<Self> {
+        let mut rows = Self {
+            input: mintx_io::open_text(&input(path)?)?,
+            line: String::new(),
+            width: header.split('\t').count(),
+        };
+        ensure!(
+            rows.read_line()? == Some(header),
+            "invalid header in {}",
+            path.display()
+        );
+        Ok(rows)
+    }
+
+    fn read_line(&mut self) -> Result<Option<&str>> {
+        self.line.clear();
+        if self.input.read_line(&mut self.line)? == 0 {
+            return Ok(None);
+        }
+        // Match BufRead::lines, including a bare CR at EOF.
+        if self.line.ends_with('\n') {
+            self.line.pop();
+            if self.line.ends_with('\r') {
+                self.line.pop();
+            }
+        }
+        Ok(Some(&self.line))
+    }
+
+    pub fn next_row(&mut self) -> Result<Option<Vec<&str>>> {
+        let width = self.width;
+        self.read_line()?
+            .map(|line| fields(line, width))
+            .transpose()
+    }
+
+    fn collect(mut self) -> Result<Vec<Vec<String>>> {
+        let mut rows = Vec::new();
+        while let Some(row) = self.next_row()? {
+            rows.push(row.into_iter().map(str::to_owned).collect());
+        }
+        Ok(rows)
+    }
+}
+
 pub fn table(path: &Path, header: &str) -> Result<Vec<Vec<String>>> {
-    let mut rows = lines(path)?;
-    ensure!(
-        rows.next().transpose()?.as_deref() == Some(header),
-        "invalid header in {}",
-        path.display()
-    );
-    let n = header.split('\t').count();
-    rows.map(|line| Ok(fields(&line?, n)?.into_iter().map(str::to_owned).collect()))
-        .collect()
+    Table::open(path, header)?.collect()
 }
 
 pub fn number(s: &str) -> Result<f64> {
@@ -212,17 +266,37 @@ pub fn label(s: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn fasta(path: &Path) -> Result<Vec<mintx_io::Record>> {
-    let mut reader = mintx_io::Reader::from_path(&input(path)?)?;
-    let mut ids = HashSet::new();
-    let mut records = vec![];
-    while let Some(r) = reader.next_record()? {
+pub struct Fasta {
+    reader: mintx_io::Reader,
+    ids: HashSet<String>,
+}
+
+impl Fasta {
+    pub fn open(path: &Path) -> Result<Self> {
+        Ok(Self {
+            reader: mintx_io::Reader::from_path(&input(path)?)?,
+            ids: HashSet::new(),
+        })
+    }
+
+    pub fn next_record(&mut self) -> Result<Option<mintx_io::Record>> {
+        let Some(r) = self.reader.next_record()? else {
+            return Ok(None);
+        };
         label(&r.id)?;
         ensure!(
-            r.qual.is_none() && !r.seq.is_empty() && ids.insert(r.id.clone()),
+            r.qual.is_none() && !r.seq.is_empty() && self.ids.insert(r.id.clone()),
             "empty, duplicate or non-FASTA record: {}",
             r.id
         );
+        Ok(Some(r))
+    }
+}
+
+pub fn fasta(path: &Path) -> Result<Vec<mintx_io::Record>> {
+    let mut reader = Fasta::open(path)?;
+    let mut records = vec![];
+    while let Some(r) = reader.next_record()? {
         records.push(r);
     }
     Ok(records)
@@ -272,6 +346,9 @@ impl Sample {
         self.path("assembly", "full.fa")
     }
     pub fn abundance(&self) -> Result<Vec<Vec<String>>> {
+        self.abundance_rows()?.collect()
+    }
+    pub fn abundance_rows(&self) -> Result<Table> {
         let (stage, header) = if self.long_only() {
             (
                 "long-quant",
@@ -280,10 +357,10 @@ impl Sample {
         } else {
             ("quant", quant::HEADER)
         };
-        table(&self.path(stage, "transcripts.tsv")?, header)
+        Table::open(&self.path(stage, "transcripts.tsv")?, header)
     }
-    pub fn orfs(&self) -> Result<Vec<Vec<String>>> {
-        table(&self.path("products","orfs.tsv")?,"transcript\tstrand\tstart\tend\tcompleteness\tgenetic_code\torf_starts\taa\tuncertainty")
+    pub fn orfs(&self) -> Result<Table> {
+        Table::open(&self.path("products","orfs.tsv")?,"transcript\tstrand\tstart\tend\tcompleteness\tgenetic_code\torf_starts\taa\tuncertainty")
     }
 }
 

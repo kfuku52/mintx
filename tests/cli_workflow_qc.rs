@@ -186,6 +186,145 @@ fn compressed_long_and_hybrid_map_and_partial_products() {
     );
 }
 
+// Recompute the inventory for malformed fixtures so failures exercise
+// record validation after the stored-byte checksum has passed.
+fn product(d: &Path, file: &str, bytes: &[u8]) {
+    use sha2::{Digest, Sha256};
+    let (stage, name) = file.split_once('/').unwrap();
+    fs::create_dir_all(d.join(stage)).unwrap();
+    fs::write(d.join(file), bytes).unwrap();
+    let mut summary = data(d, "summary.json");
+    summary["stages"][stage]["outputs"][name]["sha256"] =
+        json!(format!("{:x}", Sha256::digest(bytes)));
+    write(d, "summary.json", summary);
+}
+
+fn evidence_sample(d: &Path) {
+    let plan = json!({"taxonomy":{"taxid":42,"genetic_code":1},"orf_starts":"atg","mode":"short"});
+    write(d, "run.json", plan.clone());
+    write(
+        d,
+        "summary.json",
+        json!({
+            "schema":1,"provenance":plan,"validation":{"catalog_map":"matched"}
+        }),
+    );
+    for (file, text) in [
+        ("assembly/full.fa", ">a\nATGAAATAA\n>b\nATGGGGTAA\n>c\nATGCCCTAA\n"),
+        ("assembly/map.tsv", "transcript\trepresentative\tlength\torf_aa\na\tb\t9\t2\nb\tb\t9\t2\nc\tc\t9\t2\n"),
+        ("products/orfs.tsv", concat!(
+            "transcript\tstrand\tstart\tend\tcompleteness\tgenetic_code\torf_starts\taa\tuncertainty\n",
+            "a\t+\t1\t9\tcomplete\t1\tatg\t2\tpredicted\nb\t+\t1\t9\tcomplete\t1\tatg\t2\tpredicted\nc\t+\t1\t9\tcomplete\t1\tatg\t2\ttie\n"
+        )),
+        ("products/cds.fa", ">c\nATGCCCTAA\n>a\nATGAAATAA\n>b\nATGGGGTAA\n"),
+        ("products/proteins.fa", ">b\nMG\n>a\nMK\n>c\nMP\n"),
+        ("assembly/confidence.tsv", "transcript\tlength\tsegments\tfragment_bridges\tmean_depth\r\na\t9\t1\t0\t0\r\nb\t9\t1\t0\t2\r\nc\t9\t1\t0\t5\r\n"),
+        ("quant/transcripts.tsv", "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments\na\t9\t9\t0\t0\t0\t0\nb\t9\t9\t0.5\t1\t1\t0\nc\t9\t9\t1\t2\t2\t0\n"),
+    ] {
+        product(d, file, text.as_bytes());
+    }
+}
+
+#[test]
+fn reordered_coding_pairs_and_forward_references_preserve_catalog_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    evidence_sample(d);
+    cli(d, &["products", "--sample", ".", "-o", "all"], true);
+    cli(
+        d,
+        &["products", "--sample", ".", "--cds-only", "-o", "only"],
+        true,
+    );
+    for dir in ["all", "only"] {
+        assert_eq!(
+            get(d, &format!("{dir}/representatives.cds.fa")),
+            ">b\nATGGGGTAA\n>c\nATGCCCTAA\n"
+        );
+    }
+    assert_eq!(
+        get(d, "all/representatives.proteins.fa"),
+        ">b\nMG\n>c\nMP\n"
+    );
+    cli(d, &["qc", "--sample", ".", "-o", "qc"], true);
+    assert_eq!(
+        get(d, "qc/confidence.tsv").split_once('\n').unwrap().1,
+        concat!(
+            "a\t2\tmean_depth\t0\t0\tTPM\t0\t0\tcomplete\tpredicted\t2\n",
+            "b\t4\tmean_depth\t2\t1\tTPM\t0.5\t1\tcomplete\tpredicted\t2\n",
+            "c\t5\tmean_depth\t5\t2\tTPM\t1\t2\tcomplete\ttie\t1\n"
+        )
+    );
+    let reject = || {
+        cli(
+            d,
+            &["products", "--sample", ".", "--cds-only", "-o", "bad"],
+            false,
+        );
+        assert!(!d.join("bad").exists());
+    };
+    for (file, bad) in [
+        ("products/proteins.fa", ">a\nMK\n>b\nMG\n"),
+        ("products/proteins.fa", ">a\nM\n>b\nMG\n>c\nMP\n"),
+        ("products/proteins.fa", ">a\nMK\n>b\nMG\n>c\nMP\n>a\nMK\n"),
+        (
+            "products/cds.fa",
+            ">x\nATGAAATAA\n>c\nATGCCCTAA\n>a\nATGAAATAA\n>b\nATGGGGTAA\n",
+        ),
+    ] {
+        let original = get(d, file);
+        product(d, file, bad.as_bytes());
+        reject();
+        product(d, file, original.as_bytes());
+    }
+    let map = "assembly/map.tsv";
+    product(d, map, get(d, map).replace("a\tb", "a\tx").as_bytes());
+    reject();
+}
+
+#[test]
+fn catalog_and_tables_must_end_together_with_matching_ids() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    evidence_sample(d);
+    for (file, commands) in [
+        ("assembly/confidence.tsv", &["qc"][..]),
+        ("quant/transcripts.tsv", &["qc"]),
+        ("assembly/map.tsv", &["products"]),
+        ("products/orfs.tsv", &["products", "qc"]),
+    ] {
+        let original = get(d, file);
+        let (prefix, last) = original.trim_end().rsplit_once('\n').unwrap();
+        for bad in [
+            prefix.to_owned(),
+            format!("{original}{last}\n"),
+            format!("{prefix}\n{}", last.replacen('c', "z", 1)),
+            format!("{prefix}\n{last}\textra"),
+            format!("{prefix}\n{last}\r"),
+        ] {
+            product(d, file, bad.as_bytes());
+            for command in commands {
+                let err = cli(d, &[command, "--sample", ".", "-o", "bad"], false);
+                assert!(!err.contains("damaged sample product"), "{err}");
+                assert!(!d.join("bad").exists());
+            }
+        }
+        product(d, file, original.as_bytes());
+    }
+    let catalog = "assembly/full.fa";
+    fs::write(d.join(catalog), ">a\nATG\n").unwrap();
+    for command in ["qc", "products"] {
+        assert!(cli(d, &[command, "--sample", ".", "-o", "bad"], false)
+            .contains("damaged sample product"));
+        assert!(!d.join("bad").exists());
+    }
+    product(d, catalog, b">a\nATGAAATAA\n>b\nATGGGGTAA\n>b\nATGCCCTAA\n");
+    for command in ["qc", "products"] {
+        assert!(cli(d, &[command, "--sample", ".", "-o", "bad"], false).contains("duplicate"));
+        assert!(!d.join("bad").exists());
+    }
+}
+
 fn bind(d: &Path, query: &str, code: u32) {
     use sha2::{Digest, Sha256};
     let sha = |name: &str| format!("{:x}", Sha256::digest(fs::read(d.join(name)).unwrap()));
@@ -220,6 +359,8 @@ fn screening_and_independent_reannotation() {
         refs += &format!(">r{i}\n{}\n", sequence());
         labels += &format!("r{i}\t{}\t{class}\n", 42 + i);
     }
+    refs += &format!(">duplicate_control\n{}\n", sequence());
+    labels += "duplicate_control\t42\tnuclear\n";
     fs::write(d.join("refs.fa"), refs).unwrap();
     fs::write(d.join("labels.tsv"), &labels).unwrap();
     let mut qc = [
@@ -235,6 +376,17 @@ fn screening_and_independent_reannotation() {
     ];
     cli(d, &qc, true);
     let flags = get(d, "qc/screen.tsv");
+    let tied: Vec<_> = flags
+        .lines()
+        .skip(1)
+        .filter(|line| line.split('\t').next() == Some(tx))
+        .map(|line| line.split('\t').collect::<Vec<_>>())
+        .collect();
+    assert_eq!(
+        tied.iter().map(|r| r[1]).collect::<Vec<_>>(),
+        ["42", "43", "44", "45"]
+    );
+    assert!(tied.iter().all(|r| r[3..6] == tied[0][3..6]));
     for text in [
         "possible_contaminant",
         "expected",
@@ -411,7 +563,7 @@ fn native_search_binds_catalog_and_evidence_before_import() {
         "accession\tgo\tec\tpfam\tsource\nP001\tGO:0000001\t.\t.\tdemo\n",
     )
     .unwrap();
-    let search = || {
+    let search = |hits: &str, extra: &[&str]| {
         std::process::Command::new(env!("CARGO_BIN_EXE_mintx"))
             .current_dir(d)
             .env("MINTX_CURL", d.join("no-network"))
@@ -426,38 +578,42 @@ fn native_search_binds_catalog_and_evidence_before_import() {
                 "proteins.fa",
                 "--no-auto-download-db",
                 "--evidence-out",
-                "hits.tsv",
+                hits,
                 "--bind-query",
                 "--top-hit-min-bitscore-margin",
                 "1000",
             ])
+            .args(extra)
             .output()
             .unwrap()
     };
-    let out = search();
+    let out = search("hits.tsv", &[]);
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(get(d, "hits.tsv").contains("P001"));
-    cli(
-        d,
-        &[
-            "annotate",
-            "--sample",
-            "batch/0001",
-            "--hits",
-            "hits.tsv",
-            "--source",
-            "demo",
-            "--mapping",
-            "map.tsv",
-            "-o",
-            "ann",
-        ],
-        true,
-    );
+    let import = |hits: &str, dest: &str, ok| {
+        cli(
+            d,
+            &[
+                "annotate",
+                "--sample",
+                "batch/0001",
+                "--hits",
+                hits,
+                "--source",
+                "demo",
+                "--mapping",
+                "map.tsv",
+                "-o",
+                dest,
+            ],
+            ok,
+        )
+    };
+    import("hits.tsv", "ann", true);
     let record = data(d, "ann/annotation.json");
     assert_eq!(record["mapped"], 1);
     assert_eq!(record["search"]["engine"], "native");
@@ -477,11 +633,86 @@ fn native_search_binds_catalog_and_evidence_before_import() {
         record["hits_sha256"],
         data(d, "hits.tsv.json")["hits_sha256"]
     );
+    let plain = fs::read(d.join("hits.tsv")).unwrap();
+    assert_eq!(
+        record["hits_sha256"],
+        format!("{:x}", sha2::Sha256::digest(&plain))
+    );
+    let gz = "hits.tsv.gz";
+    let sidecar = "hits.tsv.gz.json";
+    let out = search(gz, &[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut stored = fs::read(d.join(gz)).unwrap();
+    assert!(stored.starts_with(b"\x1f\x8b"));
+    let mut decoded = Vec::new();
+    use std::io::Read;
+    flate2::read::MultiGzDecoder::new(stored.as_slice())
+        .read_to_end(&mut decoded)
+        .unwrap();
+    assert_eq!(decoded, plain);
+    let receipt = data(d, sidecar);
+    assert_eq!(
+        receipt["hits_sha256"],
+        format!("{:x}", sha2::Sha256::digest(&stored))
+    );
+    import(gz, "compressed", true);
+    let compressed = data(d, "compressed/annotation.json");
+    assert_eq!(compressed["search"], receipt);
+    assert_eq!(compressed["hits_sha256"], receipt["hits_sha256"]);
+    for name in ["alignments", "annotations"] {
+        let bytes = fs::read(d.join(format!("compressed/{name}.tsv"))).unwrap();
+        assert_eq!(bytes, fs::read(d.join(format!("ann/{name}.tsv"))).unwrap());
+        assert_eq!(
+            compressed[format!("{name}_sha256")],
+            format!("{:x}", sha2::Sha256::digest(bytes))
+        );
+    }
+    // Even a change to just the gzip timestamp invalidates the binding.
+    stored[4] ^= 1;
+    fs::write(d.join(gz), &stored).unwrap();
+    assert!(import(gz, "changed", false).contains("hits checksum mismatch"));
+    assert!(!d.join("changed").exists());
+    fs::remove_file(d.join(sidecar)).unwrap();
+    assert!(!search(gz, &[]).status.success());
+    assert_eq!(fs::read(d.join(gz)).unwrap(), stored);
+    assert!(!d.join(sidecar).exists());
+    fs::remove_file(d.join(gz)).unwrap();
+    fs::write(d.join(sidecar), "keep").unwrap();
+    assert!(!search(gz, &[]).status.success());
+    assert_eq!(get(d, sidecar), "keep");
+    assert!(!d.join(gz).exists());
     fs::write(d.join("hits.tsv.json"), "unrelated").unwrap();
     fs::remove_file(d.join("hits.tsv")).unwrap();
-    assert!(!search().status.success());
+    assert!(!search("hits.tsv", &[]).status.success());
     assert_eq!(get(d, "hits.tsv.json"), "unrelated");
     assert!(!d.join("hits.tsv").exists());
+
+    let extra = [
+        "--candidate-fasta",
+        "other=catalog.fa",
+        "--candidate-summary",
+        "summary.tsv",
+    ];
+    for name in ["catalog.fa.swissprot.tsv", "summary.tsv"] {
+        fs::write(d.join(name), "sentinel").unwrap();
+        assert!(!search("new.tsv.gz", &extra).status.success());
+        assert_eq!(get(d, name), "sentinel");
+        assert!(!d.join("new.tsv.gz").exists());
+        assert!(!d.join("new.tsv.gz.json").exists());
+        fs::remove_file(d.join(name)).unwrap();
+    }
+    let result = search("new.tsv.gz", &extra);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(get(d, "summary.tsv").contains("catalog.fa.swissprot.tsv"));
+    assert!(get(d, "catalog.fa.swissprot.tsv").contains("P001"));
 }
 
 #[test]
