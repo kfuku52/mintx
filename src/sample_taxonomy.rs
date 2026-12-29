@@ -100,8 +100,11 @@ fn rows(
     Ok(digest.finish())
 }
 
-fn ancestry(root: &Path, mut id: u32, memory: MemoryLimit) -> Result<Ancestry> {
-    let mut result = Ancestry::default();
+fn read_merged(
+    root: &Path,
+    memory: MemoryLimit,
+    result: &mut Ancestry,
+) -> Result<HashMap<u32, u32>> {
     let mut merged = HashMap::new();
     let path = root.join("merged.dmp");
     if path.try_exists()? {
@@ -114,13 +117,14 @@ fn ancestry(root: &Path, mut id: u32, memory: MemoryLimit) -> Result<Ancestry> {
         })?;
         result.digests.insert("merged.dmp".into(), hash);
     }
-    let mut seen = HashSet::new();
-    while let Some(&next) = merged.get(&id) {
-        ensure!(seen.insert(id), "cycle in merged IDs");
-        result.merged.push(id);
-        id = next;
-    }
-    drop(merged);
+    Ok(merged)
+}
+
+fn read_nodes(
+    root: &Path,
+    memory: MemoryLimit,
+    result: &mut Ancestry,
+) -> Result<HashMap<u32, Node>> {
     let mut nodes = HashMap::new();
     let hash = rows(&root.join("nodes.dmp"), memory, |line| {
         let mut fields = line.split('|').map(str::trim);
@@ -147,6 +151,50 @@ fn ancestry(root: &Path, mut id: u32, memory: MemoryLimit) -> Result<Ancestry> {
         Ok(())
     })?;
     result.digests.insert("nodes.dmp".into(), hash);
+    Ok(nodes)
+}
+
+// Resolve a batch with one scan. An unresolved TaxID does not imply species rank.
+pub(crate) fn species_ids(root: &Path, ids: &HashSet<u32>) -> Result<HashMap<u32, u32>> {
+    let mut snapshot = Ancestry::default();
+    let merged = read_merged(root, MemoryLimit::default(), &mut snapshot)?;
+    let nodes = read_nodes(root, MemoryLimit::default(), &mut snapshot)?;
+    let mut species = HashMap::new();
+    let mut seen = HashSet::new();
+    for &original in ids {
+        seen.clear();
+        let mut id = original;
+        loop {
+            ensure!(seen.insert(id), "taxonomy cycle for TaxID {original}");
+            if let Some(&next) = merged.get(&id) {
+                id = next;
+                continue;
+            }
+            let Some(node) = nodes.get(&id) else { break };
+            if node.species {
+                species.insert(original, id);
+                break;
+            }
+            if node.parent == id {
+                break;
+            }
+            id = node.parent;
+        }
+    }
+    Ok(species)
+}
+
+fn ancestry(root: &Path, mut id: u32, memory: MemoryLimit) -> Result<Ancestry> {
+    let mut result = Ancestry::default();
+    let merged = read_merged(root, memory, &mut result)?;
+    let mut seen = HashSet::new();
+    while let Some(&next) = merged.get(&id) {
+        ensure!(seen.insert(id), "cycle in merged IDs");
+        result.merged.push(id);
+        id = next;
+    }
+    drop(merged);
+    let nodes = read_nodes(root, memory, &mut result)?;
     if !nodes.contains_key(&id) {
         return Ok(result);
     }

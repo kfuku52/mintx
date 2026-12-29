@@ -186,6 +186,10 @@ struct SwissProtAnnotateArgs {
     #[arg(long)]
     evidence_out: Option<PathBuf>,
 
+    /// Bind a new primary TSV to its query and code in TSV.json for workflow annotate.
+    #[arg(long, requires = "evidence_out")]
+    bind_query: bool,
+
     /// Candidate FASTA to annotate as LABEL=PATH. May be repeated.
     #[arg(long = "candidate-fasta")]
     candidate_fastas: Vec<String>,
@@ -505,7 +509,7 @@ pub fn run_db(args: DbArgs) -> Result<()> {
 }
 
 fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
-    let stats = annotate_output_with_swissprot(
+    let stats = annotate_search(
         &args.query,
         args.mode,
         SwissProtAnnotationOptions {
@@ -527,6 +531,7 @@ fn run_annotate(args: SwissProtAnnotateArgs) -> Result<()> {
             top_hit_min_bitscore_margin: args.top_hit_min_bitscore_margin,
             sketch_max_query_fanout: args.sketch_max_query_fanout,
         },
+        args.bind_query,
     )?;
     if let Some(stats) = stats {
         eprintln!(
@@ -863,8 +868,25 @@ fn ensure_cached_fasta(
 pub fn annotate_output_with_swissprot(
     query_fasta: &Path,
     mode: SwissProtGuideMode,
-    mut options: SwissProtAnnotationOptions,
+    options: SwissProtAnnotationOptions,
 ) -> Result<Option<SwissProtAnnotationStats>> {
+    annotate_search(query_fasta, mode, options, false)
+}
+
+fn annotate_search(
+    query_fasta: &Path,
+    mode: SwissProtGuideMode,
+    mut options: SwissProtAnnotationOptions,
+    bind_query: bool,
+) -> Result<Option<SwissProtAnnotationStats>> {
+    ensure!(
+        !bind_query
+            || matches!(
+                mode,
+                SwissProtGuideMode::Native | SwissProtGuideMode::Annotate
+            ),
+        "--bind-query requires native or DIAMOND alignment evidence"
+    );
     if mode == SwissProtGuideMode::Off {
         return Ok(None);
     }
@@ -929,8 +951,16 @@ pub fn annotate_output_with_swissprot(
     let summary_path = options.candidate_summary_out.take().or_else(|| {
         (annotations.len() > 1).then(|| sidecar_path(query_fasta, "swissprot.candidates.tsv"))
     });
+    let receipt = bind_query.then(|| mintx_io::paths::append_suffix(&destinations[0], ".json"));
+    let mut tracked = crate::sample::state::Inputs::default();
+    if let Some(path) = &receipt {
+        mintx_io::paths::require_absent("evidence-out", &destinations[0])?;
+        mintx_io::paths::require_absent("bind-query", path)?;
+        tracked.add(query_fasta)?;
+    }
     let mut outputs = vec![
         ("Swiss-Prot evidence", Some(destinations[0].as_path())),
+        ("Swiss-Prot evidence manifest", receipt.as_deref()),
         ("candidate summary", summary_path.as_deref()),
     ];
     outputs.extend(
@@ -940,6 +970,12 @@ pub fn annotate_output_with_swissprot(
     );
     options.validate_paths(mode, &inputs, &outputs)?;
     let resource = ensure_swissprot(options.ensure.clone())?;
+    let mut reference = None;
+    if bind_query && mode == SwissProtGuideMode::Native {
+        tracked.add(&resource.fasta_path)?;
+        reference = Some(&resource.fasta_path);
+    }
+    let diamond;
     // A search can leave a partial TSV or exit successfully without producing
     // a file. Start with absent paths and publish only after parsing the hits.
     let mut staging_dirs = Vec::new();
@@ -969,17 +1005,21 @@ pub fn annotate_output_with_swissprot(
             options.genetic_code,
         )?;
     } else {
-        let db = ensure_diamond_db(
+        diamond = ensure_diamond_db(
             &resource,
             &options.diamond_bin,
             options.diamond_threads,
             lock_timeout,
             lock_poll,
         )?;
+        if bind_query {
+            tracked.add(&diamond.db_path)?;
+            reference = Some(&diamond.db_path);
+        }
         for input in &annotations {
             run_diamond_blastx(
                 &input.query_fasta,
-                &db.db_prefix_path,
+                &diamond.db_prefix_path,
                 &input.evidence_path,
                 &options.diamond_bin,
                 options.diamond_threads,
@@ -991,6 +1031,10 @@ pub fn annotate_output_with_swissprot(
         options.validate_paths(mode, &inputs, &outputs)?;
     }
 
+    if bind_query {
+        tracked.add(&annotations[0].evidence_path)?;
+        tracked.verify()?;
+    }
     // Validate the primary evidence even when no candidate summary was requested.
     summarize_query_annotation_guidance(
         query_fasta,
@@ -1008,7 +1052,32 @@ pub fn annotate_output_with_swissprot(
             )
         })
         .transpose()?;
-    for (input, path) in annotations.iter().zip(destinations).rev() {
+    for (index, (input, path)) in annotations.iter().zip(destinations).enumerate().rev() {
+        if let Some(sidecar) = receipt.as_ref().filter(|_| index == 0) {
+            let binding = serde_json::json!({
+                "schema":1, "genetic_code":options.genetic_code.number(),
+                "mintx_version":env!("CARGO_PKG_VERSION"),
+                "engine":if mode == SwissProtGuideMode::Native {"native"} else {"diamond"},
+                "database_sha256":crate::db::fingerprint(reference.context("missing search reference")?)?,
+                "top_hit_min_bitscore_margin":options.top_hit_min_bitscore_margin,
+                "catalog_sha256":crate::db::fingerprint(query_fasta)?,
+                "hits_sha256":crate::db::fingerprint(&input.evidence_path)?
+            });
+            tracked.verify()?;
+            // A bound pair is always new. A missing or stale manifest
+            // makes a partial publication unusable by the importer.
+            // Use exclusive creation also on filesystems without hard links.
+            crate::workflow::write_file(&path, None, |file| {
+                std::io::copy(&mut File::open(&input.evidence_path)?, file)?;
+                tracked.verify()
+            })?;
+            ensure!(
+                crate::db::fingerprint(&path)? == binding["hits_sha256"],
+                "changed Swiss-Prot evidence"
+            );
+            crate::workflow::save(sidecar, &binding)?;
+            continue;
+        }
         publish_evidence(&input.evidence_path, &path)
             .with_context(|| format!("publishing Swiss-Prot evidence {}", path.display()))?;
     }
@@ -2410,39 +2479,39 @@ fn write_candidate_summary<'a>(
 }
 
 #[derive(Debug, Clone)]
-struct DiamondHit {
-    qseqid: String,
-    sseqid: String,
-    pident: f64,
-    length: usize,
-    qstart: usize,
-    qend: usize,
-    sstart: usize,
-    send: usize,
-    bitscore: f64,
-    qframe: i32,
+pub(crate) struct DiamondHit {
+    pub(crate) qseqid: String,
+    pub(crate) sseqid: String,
+    pub(crate) pident: f64,
+    pub(crate) length: usize,
+    pub(crate) qstart: usize,
+    pub(crate) qend: usize,
+    pub(crate) sstart: usize,
+    pub(crate) send: usize,
+    pub(crate) bitscore: f64,
+    pub(crate) qframe: i32,
 }
 
 #[derive(Debug)]
-struct QueryHitSummary {
-    hits: usize,
+pub(crate) struct QueryHitSummary {
+    pub(crate) hits: usize,
     accessions: Vec<String>,
-    top_accession: String,
+    pub(crate) top_accession: String,
     top_subject: String,
-    top_bitscore: f64,
+    pub(crate) top_bitscore: f64,
     second_bitscore: f64,
-    top_bitscore_margin: f64,
+    pub(crate) top_bitscore_margin: f64,
     top_hit_ambiguous: bool,
     top_hsps: usize,
     top_query_span_nt: usize,
-    top_query_cover_fraction: f64,
+    pub(crate) top_query_cover_fraction: f64,
     top_subject_span_aa: usize,
     top_subject_start: usize,
     top_subject_end: usize,
     top_subject_monotonic: bool,
     top_frame: i32,
     top_frame_consistent: bool,
-    protein_guidance_class: &'static str,
+    pub(crate) protein_guidance_class: &'static str,
 }
 
 fn fasta_query_lengths(path: &Path) -> Result<Vec<(String, usize)>> {
@@ -2534,7 +2603,7 @@ fn parse_diamond_scores(fields: &[&str]) -> Result<(f64, f64)> {
     Ok((pident, bitscore))
 }
 
-fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
+pub(crate) fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
     let fields: Vec<_> = line.splitn(14, '\t').collect();
     let (pident, bitscore) = parse_diamond_scores(&fields)?;
     Ok(DiamondHit {
@@ -2551,7 +2620,7 @@ fn parse_diamond_hit(line: &str) -> Result<DiamondHit> {
     })
 }
 
-fn summarize_query_hits(
+pub(crate) fn summarize_query_hits(
     query_len: usize,
     hits: &[DiamondHit],
     top_hit_min_bitscore_margin: f64,
@@ -2680,7 +2749,7 @@ fn summarize_query_hits(
     }
 }
 
-fn swissprot_accession(subject: &str) -> String {
+pub(crate) fn swissprot_accession(subject: &str) -> String {
     let parts = subject.split('|').collect::<Vec<_>>();
     if parts.len() >= 2 {
         parts[1].to_string()
@@ -2740,29 +2809,24 @@ fn subject_span(hits: &[&DiamondHit]) -> (usize, usize, usize) {
 }
 
 fn subject_coords_monotonic(hits: &[&DiamondHit]) -> bool {
-    if hits.len() <= 1 {
-        return !hits.is_empty();
+    let Some(first) = hits.first() else {
+        return false;
+    };
+    // Compare protein intervals in translation order. A negative query
+    // frame traverses the nucleotide sequence from high to low.
+    let mut ordered = hits.to_vec();
+    ordered.sort_unstable_by_key(|h| (h.qstart, h.qend));
+    if first.qframe < 0 {
+        ordered.reverse();
     }
-    let mut mids = hits
-        .iter()
-        .map(|hit| {
-            let q_mid = (hit.qstart.min(hit.qend) + hit.qstart.max(hit.qend)) as f64 / 2.0;
-            let subject_mid = (hit.sstart.min(hit.send) + hit.sstart.max(hit.send)) as f64 / 2.0;
-            (q_mid, subject_mid)
-        })
-        .collect::<Vec<_>>();
-    mids.sort_by(|left, right| {
-        left.0
-            .partial_cmp(&right.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    let nondecreasing = mids
-        .windows(2)
-        .all(|pair| pair[0].1 <= pair[1].1 + f64::EPSILON);
-    let nonincreasing = mids
-        .windows(2)
-        .all(|pair| pair[0].1 + f64::EPSILON >= pair[1].1);
-    nondecreasing || nonincreasing
+    ordered.windows(2).all(|pair| {
+        let (a, b) = (pair[0], pair[1]);
+        a.sseqid == b.sseqid
+            && a.sstart <= b.sstart
+            && a.send <= b.send
+            && (a.qstart == b.qstart) == (a.sstart == b.sstart)
+            && (a.qend == b.qend) == (a.send == b.send)
+    })
 }
 
 fn sanitize_tsv(value: &str) -> String {

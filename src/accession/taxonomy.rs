@@ -37,10 +37,17 @@ fn nuclear_code(taxon: &Value) -> Result<GeneticCode> {
         .map_err(anyhow::Error::msg)
 }
 
-fn lookup_id(run: &str) -> Result<u32> {
-    let report = ena(&format!(
+fn run_url(run: &str) -> String {
+    format!(
         "https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run&fields=run_accession,tax_id&format=json"
-    ))?;
+    )
+}
+
+fn lookup_id(run: &str) -> Result<u32> {
+    parse_run_id(ena(&run_url(run))?, run)
+}
+
+fn parse_run_id(report: Value, run: &str) -> Result<u32> {
     let [row] = report.as_array().map(Vec::as_slice).unwrap_or_default() else {
         bail!("expected exactly one run in the ENA file report");
     };
@@ -119,4 +126,45 @@ pub(super) fn genetic_code(
         Err(_) => {} // A remote taxonomy failure is only a warning.
     }
     Ok(report(run, result))
+}
+
+// On selected runs a TaxID is useful even if the subsequent code query
+// fails. A cached run ID must agree with any new ENA offer.
+pub(super) const RUN: &str = "workflow-taxon.json";
+
+pub(super) fn workflow_code(
+    cache: &mut Cache,
+    run: &str,
+    observed: Option<u32>,
+) -> Result<Option<GeneticCode>> {
+    if let Some(size) = regular_size(&cache.dir.join(FILE))? {
+        return Ok(Some(cached(&cache.dir.join(FILE), size, run, observed)?.1));
+    }
+    let path = cache.dir.join(RUN);
+    let id = if let Some(size) = regular_size(&path)? {
+        ensure!(size <= 1024, "oversized run taxonomy record");
+        let row: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let id = run_tax_id(&row, run)?;
+        ensure!(
+            observed.is_none_or(|v| v == id),
+            "conflicting provider TaxIDs"
+        );
+        id
+    } else {
+        let id = match observed {
+            Some(id) => id,
+            None => match crate::http::get(&run_url(run), MAX_RESPONSE, Duration::from_secs(5)) {
+                Ok(bytes) => parse_run_id(serde_json::from_slice(&bytes)?, run)?,
+                Err(e) if http::local_failure(&e) => return Err(e),
+                Err(e) => {
+                    eprintln!("mintx: warning: no ENA TaxID for {run}: {e:#}");
+                    return Ok(None);
+                }
+            },
+        };
+        cache.recheck()?;
+        crate::workflow::save(&path, &json!({"run_accession":run,"tax_id":id}))?;
+        id
+    };
+    genetic_code(cache, run, Some(id))
 }

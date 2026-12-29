@@ -28,6 +28,10 @@ Benchmark scripts require Python 3.10 or newer. CI tests them with Python 3.11. 
 
 ## Resumable offline samples
 
+See [Bulk RNA workflows](workflow.md) for run discovery, batch execution,
+offline replay, common-catalog matrices, coding products, quality checks,
+saturation and independent annotation.
+
 Use [`mintx sample`](sample.md) for a local bulk RNA library or matched
 short and long libraries. Keep the original flat short manifest or use
 [long and hybrid JSON](sample.md#long-inserts-and-matched-hybrid-libraries).

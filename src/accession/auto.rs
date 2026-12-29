@@ -215,7 +215,11 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
         caches.push(cache);
     }
 
-    let mut options = candidates(caches, download, run, auto)?.into_iter();
+    let offers = candidates(caches, download, run, auto)?;
+    // A failed transfer must not discard the taxonomy observed during
+    // discovery. Keep the evidence scoped to this run, not to a thread.
+    let observed = offers.iter().find_map(|c| c.offer.tax_id);
+    let mut options = offers.into_iter();
     // Lookups, probes and failed transfers can introduce output aliases
     // outside the caches still locked here, including a hybrid's long run.
     download.recheck_outputs(plan)?;
@@ -258,7 +262,9 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
             );
             continue;
         }
-        let genetic_code = if source == ReadSource::Ena && c.offer.tax_id.is_none() {
+        let genetic_code = if !download.workflow_inputs.is_empty() && source != ReadSource::Ena {
+            taxonomy::workflow_code(&mut c.cache, run, observed)?
+        } else if source == ReadSource::Ena && c.offer.tax_id.is_none() {
             None
         } else {
             taxonomy::genetic_code(&mut c.cache, run, c.offer.tax_id)?

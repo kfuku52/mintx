@@ -128,6 +128,11 @@ impl GeneticCode {
         self as u8
     }
 
+    /// Whether the selected translation table marks this triplet as a start.
+    pub fn is_start(self, codon: &[u8]) -> bool {
+        index(codon).is_some_and(|i| self.table().signals[i] == b'M')
+    }
+
     /// Translate one internal codon. Ambiguous or incomplete codons return None.
     /// A definite stop returns '*'. A dual-use codon returns its amino acid.
     pub fn translate(self, codon: &[u8]) -> Option<u8> {

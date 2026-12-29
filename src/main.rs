@@ -6,6 +6,7 @@ mod http;
 mod sample;
 mod simulate;
 mod swissprot;
+mod workflow;
 
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
@@ -99,6 +100,9 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
+    /// Discover, run and compare bulk RNA samples. See docs/workflow.md.
+    #[command(subcommand)]
+    Workflow(workflow::Command),
     /// Run an offline bulk RNA sample (short, experimental long or matched hybrid).
     #[command(
         after_help = r#"Use local files only. Run paths are relative to the manifest. Example long library:
@@ -474,6 +478,7 @@ fn validate_run_outputs(
 
 fn main() -> Result<()> {
     match Cli::parse().command {
+        Command::Workflow(command) => workflow::run(command),
         Command::Sample(args) => sample::run(*args),
         Command::Completeness(args) => completeness::run(args),
         Command::Assemble(args) => assembler::run(*args),

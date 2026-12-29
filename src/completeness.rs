@@ -298,11 +298,11 @@ pub fn sample(
             output,
             marker_out: Some(markers),
         },
-        Some(db),
+        Some(&db),
     )
 }
 
-fn evaluate(args: Args, offline: Option<db::Resource>) -> Result<()> {
+pub(crate) fn evaluate(args: Args, offline: Option<&db::Resource>) -> Result<()> {
     let memory = args.max_memory.unwrap_or_default();
     let paths = if offline.is_some() {
         // The resource is already open. Its name is a label, never a path
@@ -374,9 +374,13 @@ fn evaluate(args: Args, offline: Option<db::Resource>) -> Result<()> {
         }
         ensure!(!subset.is_empty(), "empty representative FASTA");
     }
+    let loaded;
     let db = match offline {
         Some(resource) => resource,
-        None => plan.load()?,
+        None => {
+            loaded = plan.load()?;
+            &loaded
+        }
     };
     let mut evidence =
         Evidence::with_codon_rescue(&db.index, args.genetic_code, !args.no_codon_rescue);
@@ -424,7 +428,7 @@ fn evaluate(args: Args, offline: Option<db::Resource>) -> Result<()> {
     let staged = replay
         .map(|catalog| catalog.select(&args, &mut evidence, &plan))
         .transpose()?;
-    plan.report(&db, &evidence)?;
+    plan.report(db, &evidence)?;
     if let Some((fasta, map)) = staged {
         fasta.finish()?;
         map.finish()?;

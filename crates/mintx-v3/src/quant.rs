@@ -897,6 +897,28 @@ pub fn quantify_sample(
     memory: MemoryLimit,
     organism: crate::Organism,
 ) -> Result<StreamFit> {
+    quantify_catalog(
+        fasta,
+        (library, reads),
+        out,
+        threads,
+        Some((map, group_out)),
+        memory,
+        organism,
+    )
+}
+
+/// Run the native sample fit with optional aggregation. A shared transcript
+/// catalog does not require an artificial singleton membership file.
+pub fn quantify_catalog(
+    fasta: &Path,
+    (library, reads): (Library<'_>, mintx_io::reads::Reads),
+    out: &Path,
+    threads: usize,
+    groups: Option<(&Path, &Path)>,
+    memory: MemoryLimit,
+    organism: crate::Organism,
+) -> Result<StreamFit> {
     crate::input::validate_sample_stream(&reads)?;
     let settings = Settings {
         options: Options {
@@ -916,7 +938,7 @@ pub fn quantify_sample(
         library,
         Some(out),
         settings,
-        Some((Membership::File(map), group_out)),
+        groups.map(|(map, path)| (Membership::File(map), path)),
         Some(reads),
         Some(organism),
     )

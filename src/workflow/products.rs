@@ -1,0 +1,298 @@
+use super::*;
+use mintx_kmer::reverse_complement_sequence;
+use mintx_v3::representatives::{GeneticCode, OrfStarts, MAP_HEADER};
+
+#[derive(clap::Args, Debug)]
+pub struct Args {
+    /// Finished sample directory (plain or gzip).
+    #[arg(long)]
+    sample: PathBuf,
+    /// Optional species prefix for orthogroup IDs.
+    #[arg(long)]
+    prefix: Option<String>,
+    /// Write just representatives.cds.fa, skipping partial ORF prediction.
+    #[arg(long, conflicts_with = "min_aa")]
+    cds_only: bool,
+    /// Minimum predicted partial peptide length.
+    #[arg(long, default_value = "50")]
+    min_aa: NonZeroUsize,
+    #[arg(short, long)]
+    output: PathBuf,
+}
+
+fn start(c: &[u8], code: GeneticCode, policy: OrfStarts) -> bool {
+    c == b"ATG" || (policy == OrfStarts::Table && code.is_start(c))
+}
+
+#[derive(Debug)]
+struct Partial {
+    start: usize,
+    end: usize,
+    reverse: bool,
+    missing: &'static str,
+    dna: Vec<u8>,
+    protein: Vec<u8>,
+}
+
+// Only open ends at a physical transcript boundary count. Ambiguities
+// break a segment without supplying an end or a stop.
+fn predict(seq: &[u8], code: GeneticCode, policy: OrfStarts, min: usize) -> Option<Partial> {
+    let mut best = None;
+    let mut rank = (false, 0);
+    let rc = reverse_complement_sequence(seq);
+    for (reverse, strand) in [(false, seq), (true, rc.as_slice())] {
+        for frame in 0..3.min(seq.len()) {
+            let mut edge = true;
+            let mut first = None;
+            let end = frame + (seq.len() - frame) / 3 * 3;
+            for pos in (frame..=end).step_by(3) {
+                let boundary = pos == end;
+                let aa = if boundary {
+                    None
+                } else {
+                    code.translate(&strand[pos..pos + 3])
+                };
+                if aa.is_some() && aa != Some(b'*') {
+                    if first.is_none() && start(&strand[pos..pos + 3], code, policy) {
+                        first = Some(pos)
+                    }
+                    continue;
+                }
+                let missing = match (first, boundary, edge, aa) {
+                    (Some(_), true, _, _) => "3prime",
+                    (None, false, true, Some(b'*')) => "5prime",
+                    (None, true, true, _) => "both",
+                    _ => {
+                        edge = false;
+                        first = None;
+                        continue;
+                    }
+                };
+                let begin = first.unwrap_or(frame);
+                let len = (pos - begin) / 3;
+                let score = (missing != "both", len);
+                if len >= min && score > rank {
+                    let stop = if boundary { pos } else { pos + 3 };
+                    let mut protein = strand[begin..pos]
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|c| code.translate(c).unwrap())
+                        .collect::<Vec<_>>();
+                    if first.is_some() {
+                        protein[0] = b'M'
+                    }
+                    let (lo, hi) = if reverse {
+                        (seq.len() - stop, seq.len() - begin)
+                    } else {
+                        (begin, stop)
+                    };
+                    best = Some(Partial {
+                        start: lo + 1,
+                        end: hi,
+                        reverse,
+                        missing,
+                        dna: strand[begin..stop].to_vec(),
+                        protein,
+                    });
+                    rank = score;
+                }
+                edge = false;
+                first = None;
+            }
+        }
+    }
+    best
+}
+
+type Writer = std::io::BufWriter<Box<dyn Write>>;
+
+fn write_pair(pair: &mut [Writer; 2], id: &str, dna: &[u8], protein: &[u8]) -> Result<()> {
+    for (f, seq) in pair.iter_mut().zip([dna, protein]) {
+        writeln!(f, ">{id}\n{}", std::str::from_utf8(seq)?)?;
+    }
+    Ok(())
+}
+
+pub fn run(a: Args) -> Result<()> {
+    let sample = Sample::open(&a.sample)?;
+    let prefix = if let Some(p) = a.prefix {
+        ensure!(
+            !p.is_empty()
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)),
+            "invalid species prefix"
+        );
+        format!("{p}_")
+    } else {
+        String::new()
+    };
+    let plan = &sample.summary["provenance"];
+    let code: GeneticCode = plan["taxonomy"]["genetic_code"]
+        .to_string()
+        .parse()
+        .map_err(anyhow::Error::msg)?;
+    let policy: OrfStarts = plan["orf_starts"]
+        .as_str()
+        .context("missing start policy")?
+        .parse()
+        .map_err(anyhow::Error::msg)?;
+    let stage = if sample.long_only() {
+        "long-quant"
+    } else {
+        "assembly"
+    };
+    let map = table(&sample.path(stage, "map.tsv")?, MAP_HEADER)?;
+    let orfs = sample.orfs()?;
+    let catalog = fasta(&sample.catalog()?)?;
+    ensure!(
+        !map.is_empty() && map.len() == catalog.len() && orfs.len() == map.len(),
+        "incomplete catalog map"
+    );
+    let reps: HashSet<_> = map.iter().filter(|r| r[0] == r[1]).map(|r| &r[0]).collect();
+    let products = |file| -> Result<HashMap<String, Vec<u8>>> {
+        Ok(fasta(&sample.path("products", file)?)?
+            .into_iter()
+            .map(|r| (r.id, r.seq))
+            .collect())
+    };
+    let mut cds = products("cds.fa")?;
+    let mut proteins = products("proteins.fa")?;
+    publish(&a.output, |dir| {
+        let file = |name: &str| -> Result<Writer> {
+            let out: Box<dyn Write> = if a.cds_only && name != "representatives.cds.fa" {
+                Box::new(std::io::sink())
+            } else {
+                Box::new(File::create_new(dir.join(name))?)
+            };
+            Ok(std::io::BufWriter::new(out))
+        };
+        let mut complete = [
+            file("representatives.cds.fa")?,
+            file("representatives.proteins.fa")?,
+        ];
+        let mut partial = [file("partial.cds.fa")?, file("partial.proteins.fa")?];
+        let mut ids = file("mapping.tsv")?;
+        let mut calls = file("partial.tsv")?;
+        writeln!(
+            ids,
+            "transcript\trepresentative\tcomplete_id\tstatus\tpartial_id"
+        )?;
+        writeln!(
+            calls,
+            "id\ttranscript\tstrand\tstart\tend\tmissing\taa\tgenetic_code\torf_starts"
+        )?;
+        let (mut exported, mut predicted) = (0, 0);
+        for ((r, m), o) in catalog.iter().zip(&map).zip(orfs) {
+            let tx = &r.id;
+            ensure!(
+                m[0] == *tx
+                    && o[0] == *tx
+                    && reps.contains(&m[1])
+                    && m[2].parse::<usize>()? == r.seq.len()
+                    && m[3] == o[7]
+                    && o[5] == code.number().to_string()
+                    && o[6] == plan["orf_starts"],
+                "inconsistent membership or ORF for {tx}"
+            );
+            let id = format!("{prefix}{tx}");
+            let mut complete_id = ".";
+            let mut partial_id = ".";
+            let mut status = "non_representative";
+            if o[4] == "complete" {
+                let dna = cds.remove(tx).context("missing complete CDS")?;
+                let aa = proteins.remove(tx).context("missing protein")?;
+                ensure!(
+                    aa.len() == o[7].parse::<usize>()? && dna.len() == (aa.len() + 1) * 3,
+                    "coding product length mismatch"
+                );
+                if reps.contains(tx) {
+                    write_pair(&mut complete, &id, &dna, &aa)?;
+                    complete_id = &id;
+                    status = "exported";
+                    exported += 1;
+                }
+            } else {
+                ensure!(o[4] == "uncalled", "unexpected ORF status");
+                if reps.contains(tx) {
+                    status = "representative_uncalled"
+                }
+                if a.cds_only {
+                    continue;
+                }
+                if let Some(p) = predict(&r.seq, code, policy, a.min_aa.get()) {
+                    let strand = if p.reverse { "-" } else { "+" };
+                    write_pair(&mut partial, &id, &p.dna, &p.protein)?;
+                    writeln!(
+                        calls,
+                        "{id}\t{tx}\t{strand}\t{}\t{}\t{}\t{}\t{}\t{}",
+                        p.start,
+                        p.end,
+                        p.missing,
+                        p.protein.len(),
+                        o[5],
+                        o[6]
+                    )?;
+                    partial_id = &id;
+                    predicted += 1;
+                }
+            }
+            writeln!(ids, "{tx}\t{}\t{complete_id}\t{status}\t{partial_id}", m[1])?;
+        }
+        ensure!(
+            cds.is_empty() && proteins.is_empty(),
+            "unmatched coding products"
+        );
+        for mut writer in complete.into_iter().chain(partial).chain([ids, calls]) {
+            writer.flush()?;
+        }
+        if a.cds_only {
+            eprintln!("mintx: exported {exported} representative CDS, {} representatives lack complete calls",reps.len()-exported);
+            return Ok(());
+        }
+        save(
+            &dir.join("counts.json"),
+            &json!({"representatives":reps.len(),"exported":exported,
+            "uncalled_representatives":reps.len()-exported,"non_representatives":map.len()-reps.len(),"partial_predictions":predicted}),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn partial_boundaries_and_code() {
+        let bacterial = "11".parse().unwrap();
+        let dna = format!("GTG{}", "CCC".repeat(20));
+        let p = predict(
+            &reverse_complement_sequence(dna.as_bytes()),
+            bacterial,
+            OrfStarts::Table,
+            20,
+        )
+        .unwrap();
+        assert!(p.reverse && p.missing == "3prime" && p.protein[0] == b'M');
+        assert_eq!((p.start, p.end), (1, dna.len()));
+        assert_eq!(
+            predict(dna.as_bytes(), bacterial, OrfStarts::Atg, 20)
+                .unwrap()
+                .missing,
+            "both"
+        );
+        let end = format!("{}TGA", "CCC".repeat(20));
+        assert_eq!(
+            predict(end.as_bytes(), bacterial, OrfStarts::Table, 20)
+                .unwrap()
+                .missing,
+            "5prime"
+        );
+        assert_eq!(
+            predict(end.as_bytes(), "2".parse().unwrap(), OrfStarts::Atg, 20)
+                .unwrap()
+                .missing,
+            "both"
+        );
+        assert!(predict(b"CCCNCCC", bacterial, OrfStarts::Atg, 2).is_none());
+    }
+}

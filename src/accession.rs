@@ -49,6 +49,9 @@ pub struct Download {
     // after the first plan has resolved and released its run lock.
     #[arg(skip)]
     protected_dirs: std::sync::Mutex<Vec<PathBuf>>,
+    // Unlike output files, local inputs may be shared between selected jobs.
+    #[arg(skip)]
+    workflow_inputs: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq)]
@@ -120,8 +123,32 @@ pub(crate) struct RunCache {
 }
 
 impl Download {
+    fn check_paths(&self, dir: &Path, outputs: &[(&str, Option<&Path>)]) -> Result<()> {
+        crate::validate_cache_outputs(dir, outputs)?;
+        if !self.workflow_inputs.is_empty() {
+            let inputs: Vec<_> = self
+                .workflow_inputs
+                .iter()
+                .map(|p| ("batch input", Some(p.as_path())))
+                .collect();
+            let check = |path: &Path| {
+                mintx_io::paths::validate_paths(&inputs, &[], Some(("run cache", path)))
+            };
+            // create_dir_all can materialize an absent input even if ".."
+            // later leaves that component out of the final cache path.
+            let resolved = crate::walk_directories(dir, |p| {
+                if !p.try_exists()? {
+                    check(p)?;
+                }
+                Ok(())
+            })?;
+            check(&resolved)?;
+        }
+        Ok(())
+    }
+
     fn protect(&self, dir: PathBuf, outputs: &[(&str, Option<&Path>)]) -> Result<()> {
-        crate::validate_cache_outputs(&dir, outputs)?;
+        self.check_paths(&dir, outputs)?;
         self.protected_dirs.lock().unwrap().push(dir);
         Ok(())
     }
@@ -133,7 +160,7 @@ impl Download {
             .map(|(label, path)| (*label, Some(path.as_path())))
             .collect();
         for dir in self.protected_dirs.lock().unwrap().iter() {
-            crate::validate_cache_outputs(dir, &outputs)?;
+            self.check_paths(dir, &outputs)?;
         }
         Ok(())
     }
@@ -174,7 +201,114 @@ impl ReadPlan {
     }
 }
 
+// Keep the verified cache locked until the sample has tracked both read files.
+pub(crate) struct WorkflowReads {
+    pub reads: Resolved,
+    cache: cache::Cache,
+    evidence: crate::sample::state::Inputs,
+}
+
+impl WorkflowReads {
+    pub fn recheck(&self) -> Result<()> {
+        self.evidence.verify()?;
+        self.cache.recheck()
+    }
+}
+
 impl ShortDownload {
+    /// Resolve an explicit metadata accession even when a local namesake exists.
+    /// A previously published path pins its provider and must verify offline.
+    pub(crate) fn workflow(
+        run: &str,
+        taxid: u32,
+        root: &Path,
+        saved: Option<&Path>,
+        output: &Path,
+        inputs: &[PathBuf],
+    ) -> Result<WorkflowReads> {
+        let download = Download {
+            sra_cache: Some(root.to_owned()),
+            sra_lite: false,
+            protected_dirs: Default::default(),
+            workflow_inputs: inputs
+                .iter()
+                .cloned()
+                .chain(output.parent().map(Path::to_owned))
+                .collect(),
+        };
+        let candidate = Run {
+            name: accession(Path::new(run)).context("invalid public run")?,
+            directory: None,
+        };
+        let plan = download.plan_run(candidate, ReadSource::Auto, &[("workflow", Some(output))])?;
+        let left = match saved {
+            Some(path) => path.to_owned(),
+            None => plan.resolve(&download)?.path,
+        };
+        let source = [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra]
+            .into_iter()
+            .find(|s| left.parent() == Some(s.dir(root, run).as_path()))
+            .context("resolved path outside the selected run cache")?;
+        // Even a pinned provider goes through the same path checks as a
+        // fresh transfer, including SRA when the VDB runtime is unavailable.
+        download.check_paths(&source.dir(root, run), &[("workflow", Some(output))])?;
+        let mut cache = cache::Cache::open(root, source, run, download.extension())?;
+        cache.watch_taxonomy()?;
+        let dir = &cache.dir;
+        let reads = match source {
+            ReadSource::Ena => ena::cached(dir, run)?,
+            ReadSource::Ddbj => ddbj::cached(dir, run)?,
+            ReadSource::Sra => download.cached_sra(dir, run)?,
+            ReadSource::Auto => unreachable!(),
+        }
+        .context("stale or unverified public reads")?;
+        ensure!(left == reads.path, "stale resolved public path");
+
+        // The normal assembler consumes only the genetic code. A selected
+        // sample also needs the run TaxID, even if code lookup failed.
+        let check_taxon = |row: &Value, optional: bool| -> Result<()> {
+            ensure!(row["run_accession"] == run, "mismatched taxonomy run");
+            let field = &row["tax_id"];
+            if optional && (field.is_null() || field == "") {
+                return Ok(());
+            }
+            let id = taxonomy::positive_id(field).context("invalid provider TaxID")?;
+            ensure!(
+                id == taxid,
+                "{run} provider TaxID {id} differs from selection {taxid}"
+            );
+            Ok(())
+        };
+        // A run's taxon is independent of which provider supplied its
+        // reads. Check available records even on a pinned offline retry.
+        let mut evidence = crate::sample::state::Inputs::default();
+        let report = ReadSource::Ena.dir(root, run).join("filereport.json");
+        if let Some(size) = regular_size(&report)? {
+            ensure!(size <= 64 * 1024, "oversized ENA file report");
+            evidence.add(&report)?;
+            let rows: Vec<Value> = serde_json::from_slice(&fs::read(report)?)?;
+            ensure!(rows.len() == 1, "expected one ENA run");
+            check_taxon(&rows[0], true)?;
+        }
+        for provider in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
+            let dir = provider.dir(root, run);
+            for tax in [taxonomy::FILE, taxonomy::RUN].map(|name| dir.join(name)) {
+                if let Some(size) = regular_size(&tax)? {
+                    ensure!(size <= 1024, "oversized ENA taxonomy record");
+                    evidence.add(&tax)?;
+                    check_taxon(&serde_json::from_slice(&fs::read(tax)?)?, false)?;
+                }
+            }
+        }
+        let result = WorkflowReads {
+            reads,
+            cache,
+            evidence,
+        };
+        result.recheck()?;
+        Ok(result)
+    }
+
     pub fn plan(
         &self,
         input: PathBuf,

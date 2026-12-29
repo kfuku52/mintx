@@ -429,7 +429,7 @@ pub(crate) fn directory(dir: &Path, memory: MemoryLimit, expected: &str) -> Resu
     builder.build(memory)
 }
 
-fn archive(path: &Path, memory: MemoryLimit) -> Result<Index> {
+pub(crate) fn archive(path: &Path, memory: MemoryLimit) -> Result<Index> {
     let reader = MultiGzDecoder::new(BufReader::new(File::open(path)?));
     let mut tar = tar::Archive::new(reader);
     let mut builder = Builder::default();

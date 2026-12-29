@@ -4,11 +4,11 @@ mod long;
 #[path = "sample_products.rs"]
 mod products;
 #[path = "sample_reads.rs"]
-mod reads;
+pub(crate) mod reads;
 #[path = "sample_state.rs"]
-mod state;
+pub(crate) mod state;
 #[path = "sample_taxonomy.rs"]
-mod taxonomy;
+pub(crate) mod taxonomy;
 
 use anyhow::{ensure, Context, Result};
 use mintx_io::open_text;
@@ -19,6 +19,7 @@ use mintx_v3::{
 use reads::{Manifest, ShortLibrary, Trim};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     io::BufRead,
     num::NonZeroUsize,
     path::{Path, PathBuf},
@@ -175,7 +176,7 @@ fn assembly_field(key: &str, value: &str) -> Result<Value> {
     })
 }
 
-fn assembly_report(path: &Path) -> Result<Value> {
+pub(crate) fn assembly_report(path: &Path) -> Result<Value> {
     let mut report = json!({});
     for line in open_text(path)?.lines() {
         let line = line?;
@@ -389,7 +390,7 @@ fn assess(args: &Args, tax: &Taxonomy, dir: &Path, selection: &str) -> Result<Va
 // Check the spelling before even a metadata lookup. Windows accepts either
 // separator for UNC paths, and verbatim UNC bypasses normal path parsing.
 // Keep verbatim local drives such as those returned by canonicalize().
-fn require_local(path: &Path) -> Result<()> {
+pub(crate) fn require_local(path: &Path) -> Result<()> {
     let bytes = path.as_os_str().as_encoded_bytes();
     if let [b'/' | b'\\', b'/' | b'\\', ..] = bytes {
         ensure!(
@@ -400,7 +401,74 @@ fn require_local(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn run(mut args: Args) -> Result<()> {
+pub fn run(args: Args) -> Result<()> {
+    run_checked(args, None, false, None)
+}
+
+pub(crate) fn replay_hashes(assembly: &Value) -> Result<BTreeMap<String, String>> {
+    let mut hashes = BTreeMap::new();
+    for key in ["runs", "long_runs"] {
+        for report in assembly[key].as_array().into_iter().flatten() {
+            let run = report["run"].as_str().context("missing replay run")?;
+            let hash = report["replay_sha256"]
+                .as_str()
+                .context("missing read digest")?;
+            ensure!(
+                hashes.insert(run.into(), hash.into()).is_none(),
+                "duplicate replay run"
+            );
+        }
+    }
+    ensure!(!hashes.is_empty(), "missing read digests");
+    Ok(hashes)
+}
+
+// VDB may consult indirect local references. A stable archive and library
+// identity do not guarantee that the same biological inserts are decoded.
+fn verify_vdb_reads(
+    m: &Manifest,
+    trim: Trim,
+    hashes: &BTreeMap<String, String>,
+    short_reports: &Value,
+) -> Result<()> {
+    use mintx_io::reads::{is_archive, Fragment, Reads};
+    if let Some(short) = m
+        .short()
+        .filter(|s| s.runs.iter().any(|r| is_archive(&r.left)))
+    {
+        let (mut stream, reports) = reads::stream(short, trim);
+        let mut fragment = Fragment::default();
+        while stream.next_fragment_into(&mut fragment)? {}
+        // The retained-fragment digest excludes clipped tails and dropped
+        // fragments. They still contribute to the pre-trim QC report.
+        ensure!(
+            &json!(*reports.borrow()) == short_reports,
+            "decoded reads changed: short-run reports differ"
+        );
+    }
+    if let Some(long) = m.long() {
+        for run in long.runs.iter().filter(|r| is_archive(&r.path)) {
+            let mut stream = Reads::long(&run.path)?;
+            let mut digest = SampleDigest::default();
+            while let Some(seq) = stream.next_sequence()? {
+                digest.sequence(&seq);
+            }
+            ensure!(
+                hashes.get(&run.id) == Some(&digest.finish()),
+                "decoded reads changed for run {}",
+                run.id
+            );
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn run_checked(
+    mut args: Args,
+    expected: Option<(&Value, &BTreeMap<String, String>, &Value)>,
+    verify_resumed_reads: bool,
+    prepared: Option<&state::Inputs>,
+) -> Result<()> {
     let start = Instant::now();
     Config::validate_lengths(args.k, args.min_len)?;
     args.memory().check("sample startup")?;
@@ -432,6 +500,11 @@ pub fn run(mut args: Args) -> Result<()> {
     };
     reference(&args.manifest, &mut inputs)?;
     let m = Manifest::load(&args.manifest, args.trim, &mut inputs)?;
+    // The workflow already reserved and hashed these files. Bridge its
+    // snapshot to the sample's own input tracking before using the plan.
+    if let Some(prepared) = prepared {
+        prepared.verify()?;
+    }
     let short = m.short();
     let mut long = m
         .long()
@@ -544,6 +617,16 @@ pub fn run(mut args: Args) -> Result<()> {
     if long.is_some() {
         plan["stage_order"] = json!(stages);
     }
+    if let Some((saved, hashes, reports)) = expected {
+        // Check resolved options, taxonomy, selected lineage and library identities
+        // before spending time on an offline replay. State adds file stamps below.
+        for (key, value) in plan.as_object().unwrap() {
+            ensure!(saved.get(key) == Some(value), "stale replay field: {key}");
+        }
+        if m.needs_vdb() {
+            verify_vdb_reads(&m, args.trim, hashes, reports)?;
+        }
+    }
     let mut state = state::State::open(&args.output, args.resume, inputs, plan, &stages)?;
     let startup_us = start.elapsed().as_micros();
     if short.is_none() {
@@ -569,6 +652,15 @@ pub fn run(mut args: Args) -> Result<()> {
         result["startup_us"] = json!(startup_us);
         Ok(result)
     })?;
+    if let Some((_, hashes, reports)) = expected {
+        ensure!(
+            &replay_hashes(&assembly)? == hashes && &assembly["runs"] == reports,
+            "decoded reads differ from replay"
+        );
+    } else if verify_resumed_reads && m.needs_vdb() {
+        // An interrupted workflow may have an assembly but no replay file yet.
+        verify_vdb_reads(&m, args.trim, &replay_hashes(&assembly)?, &assembly["runs"])?;
+    }
     let mut summary = json!({"schema":1});
     if let Some(l) = &long {
         let mut files = args.files(&["transcripts.tsv"]);
