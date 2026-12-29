@@ -470,6 +470,11 @@ pub(super) struct Weights {
     factors: [Vec<f64>; 3],
 }
 
+fn clamp_weight(weight: f64) -> f64 {
+    const MAX_WEIGHT: f64 = 148.413_159_102_576_6; // exp(5)
+    weight.clamp(1. / MAX_WEIGHT, MAX_WEIGHT)
+}
+
 impl Weights {
     pub(super) fn weight(&self, c: Context) -> f64 {
         let mut weight = 1.;
@@ -478,8 +483,7 @@ impl Weights {
                 weight *= x;
             }
         }
-        const MAX_WEIGHT: f64 = 148.413_159_102_576_6; // exp(5)
-        weight.clamp(1. / MAX_WEIGHT, MAX_WEIGHT)
+        clamp_weight(weight)
     }
 
     fn adjust(
@@ -496,6 +500,15 @@ impl Weights {
         let prior = (forward as f64 + 1.) / (total as f64 + 2.);
         let sequence = !self.factors[0].is_empty() || !self.factors[1].is_empty();
         let gc = !self.factors[GC].is_empty();
+        // Pad every u8 code once per fit. Missing factors and unsupported
+        // codes (including UNKNOWN) contribute unity, as in weight().
+        let mut table = [[1.; 256]; 3];
+        for (row, factor) in table.iter_mut().zip(&self.factors) {
+            row[..factor.len()].copy_from_slice(factor);
+        }
+        let weight = |a: u8, b: u8, gc_weight: f64| {
+            clamp_weight(table[0][a as usize] * table[1][b as usize] * gc_weight)
+        };
         let mut prefix = Vec::new();
         let mut triplets = Vec::new();
         for (i, seq) in targets.iter().enumerate() {
@@ -575,11 +588,11 @@ impl Weights {
                     } else {
                         percent((prefix[start + span] - prefix[start]) as usize, span)
                     };
-                    let plus = self.weight(Context([a, b, g]));
-                    let minus = if sequence {
-                        self.weight(Context([b, a, g]))
+                    let gc_weight = table[GC][g as usize];
+                    let [plus, minus] = if sequence {
+                        [weight(a, b, gc_weight), weight(b, a, gc_weight)]
                     } else {
-                        plus
+                        [clamp_weight(gc_weight); 2]
                     };
                     sums[0] += scale * plus;
                     sums[1] += scale * minus;
@@ -856,6 +869,110 @@ mod tests {
         assert!((effective[0] - 5.25).abs() < 1e-10);
         assert_eq!(effective[1], 2.);
         Ok(())
+    }
+
+    #[test]
+    fn exposure_multiplies_both_ends_before_gc() -> Result<()> {
+        // One window with codes [0, 0, 0] on both strands. Multiplying
+        // either end by GC first changes the result by one ulp.
+        let weights = Weights {
+            factors: [vec![1.1], vec![0.83], vec![2.7]],
+        };
+        let mut effective = [1.];
+        weights.adjust(
+            &[b"AAATTT".to_vec()],
+            &[0, 0, 0, 0, 0, 0, 1],
+            &[],
+            &mut effective,
+            MemoryLimit::default(),
+        )?;
+        let expected = 1.1_f64 * 0.83 * 2.7;
+        assert_eq!(effective[0].to_bits(), expected.to_bits());
+        Ok(())
+    }
+
+    fn check_exposure_against_scalar_weights(len: usize, sampled: bool) -> Result<()> {
+        let features = Features {
+            seq_bias: true,
+            gc_bias: true,
+            ..Default::default()
+        };
+        let mut bases = Random(17);
+        let targets = [(0..len)
+            .map(|_| b"ACGTACGTACGTACGTN"[bases.below(17) as usize])
+            .collect::<Vec<_>>()];
+        let (a, b) = (len - 12, len - 14);
+        let mut hist = [0; 16];
+        hist[13] = b as u64 * 1_000_000;
+        hist[14] = u64::from(sampled);
+        hist[15] = a as u64 * 1_000_000;
+        for mask in 0..8 {
+            let mut weights = Weights::default();
+            // Include truncated factors, asymmetric ends and both clamp limits.
+            for (i, size) in [64, 47, 83].into_iter().enumerate() {
+                if mask & (1 << i) != 0 {
+                    weights.factors[i] = (0..size)
+                        .map(|j| [0.001, 0.83, 1.1, 2.7, 200.][(i + j) % 5])
+                        .collect();
+                }
+            }
+
+            // Equal mass gives each span half the weight and, when
+            // sampled, 4096 draws. Evaluate both orientations directly.
+            let mut rng = Random(314159);
+            let mut sums = [0.; 2];
+            for (span, starts) in [(13, a), (15, b)] {
+                let count = if sampled { starts.min(4096) } else { starts };
+                let scale = 0.5 / count as f64;
+                for j in 0..count {
+                    let start = if count == starts {
+                        j
+                    } else {
+                        rng.below(starts as u64) as usize
+                    };
+                    for (sum, reverse) in sums.iter_mut().zip([false, true]) {
+                        let h = Hit {
+                            start,
+                            span,
+                            ..hit(0, reverse)
+                        };
+                        *sum += scale * weights.weight(Context::at(&targets[0], h, features));
+                    }
+                }
+            }
+            let mut effective = effective_lengths(&targets, &hist);
+            // Counts [5, 1] give a prior of 3/4 and a strand mix of 13/16.
+            let expected = (effective[0] / (0.8125 / sums[0] + 0.1875 / sums[1])).max(1.);
+            weights.adjust(
+                &targets,
+                &hist,
+                &[[5, 1]],
+                &mut effective,
+                MemoryLimit::default(),
+            )?;
+            assert_eq!(
+                effective[0].to_bits(),
+                expected.to_bits(),
+                "mask={mask} len={len}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn direct_exposure_is_bit_exact_for_all_factor_masks() -> Result<()> {
+        check_exposure_against_scalar_weights(20, false)?;
+        // At length 4109 the two spans have exactly 8192 starts together.
+        check_exposure_against_scalar_weights(4109, false)
+    }
+
+    #[test]
+    fn sampled_exposure_is_bit_exact_for_all_factor_masks() -> Result<()> {
+        // A rare middle span crosses the budget but gets zero draws.
+        check_exposure_against_scalar_weights(4109, true)?;
+        check_exposure_against_scalar_weights(5000, true)?;
+        // Beyond both the triplet cache and the GC prefix limit.
+        check_exposure_against_scalar_weights(1_000_001, true)
     }
 
     #[test]
