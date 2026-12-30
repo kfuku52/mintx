@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use crate::accession::{ReadPlan, Resolved};
-use crate::completeness::{Database, Selection, Settings};
+use crate::completeness::{Database, Settings};
 use crate::swissprot::{
     self, SwissProtAnnotationOptions, SwissProtEnsureOptions, SwissProtGuideMode,
 };
@@ -14,6 +14,13 @@ use mintx_v3::representatives::{GeneticCode, Grouping, OrfStarts};
 use mintx_v3::{
     Config, Correction, FragmentStorage, HighDepth, Organism, ReadLimit, RepresentativeOutput,
 };
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum Selection {
+    Standard,
+    MarkerAware,
+    Phase,
+}
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum LongSetting {
@@ -400,7 +407,8 @@ pub struct AssembleArgs {
     )]
     representative_grouping: Option<Grouping>,
 
-    /// Keep standard choices or recover complete markers within groups (marker-aware requires --lineage).
+    /// Keep standard choices, recover complete markers (marker-aware requires --lineage),
+    /// or use existing fragment links (phase, experimental, standard grouping and eukaryotic short reads only).
     #[arg(long, requires = "left", help_heading = "Representative transcripts")]
     representative_selection: Option<Selection>,
 
@@ -509,6 +517,11 @@ pub struct AssembleArgs {
         requires = "left"
     )]
     filtered: Option<PathBuf>,
+
+    #[command(flatten)]
+    profile: crate::profile::ProfileArgs,
+    #[command(flatten)]
+    phase: crate::phase::PhaseArgs,
 }
 
 impl AssembleArgs {
@@ -633,6 +646,12 @@ fn check_read_path(flag: &str, path: &Path) -> Result<()> {
 }
 
 pub fn run(mut args: AssembleArgs) -> Result<()> {
+    args.profile.check(args.left.is_some())?;
+    args.phase.check(
+        args.left.is_some(),
+        args.long.is_some(),
+        args.max_memory.unwrap_or_default(),
+    )?;
     // Automatic sidecars must not change which catalogs the user asked to analyze.
     let explicit_representatives = args.representatives.clone();
     let implicit = args.resolve_outputs();
@@ -713,7 +732,16 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         uses_orfs || args.orf_starts.is_none(),
         "--orf-starts requires --representatives, --extend-orfs or --orf-branches"
     );
-    let aware = args.representative_selection == Some(Selection::MarkerAware);
+    let aware = matches!(args.representative_selection, Some(Selection::MarkerAware));
+    let phase = matches!(args.representative_selection, Some(Selection::Phase));
+    let grouping = args.representative_grouping.unwrap_or_default();
+    if phase {
+        grouping.validate_phase(
+            organism,
+            args.long.is_some(),
+            args.representatives.is_some(),
+        )?;
+    }
     ensure!(
         !aware || args.lineage.is_some(),
         "--representative-selection marker-aware requires --lineage"
@@ -767,6 +795,8 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         ("completeness-out", args.completeness_out.as_deref()),
         ("marker-out", args.marker_out.as_deref()),
         ("annotation-out", args.annotation_out.as_deref()),
+        ("profile-out", args.profile.profile_out.as_deref()),
+        ("phased-out", args.phase.phased_out.as_deref()),
     ];
     mintx_io::paths::validate_paths(&[], &outputs, None)?;
     let download = &args.download.common;
@@ -831,6 +861,20 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let configured_code = args.genetic_code.unwrap_or_default();
     let mut annotation = args.annotation(configured_code, threads);
     let validate_outputs = |short: Option<&Resolved>, long: Option<&Resolved>| {
+        if let Some(run) =
+            short.filter(|_| args.profile.profile_out.is_some() || args.phase.phased_out.is_some())
+        {
+            crate::profile::Run {
+                left: &run.path,
+                right: run.right.as_deref(),
+                interleaved: args.interleaved,
+            }
+            .validate(if args.phase.phased_out.is_some() {
+                "phased-out"
+            } else {
+                "profile-out"
+            })?;
+        }
         let mut inputs = Vec::new();
         for (label, requested, resolved) in [
             ("left", args.left.as_deref(), short),
@@ -984,8 +1028,9 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         ..defaults
     };
     let common = args.prefix.limit();
+    let assembly_limit = pass_limit(common, args.assembly_max_reads, args.assembly_max_bases);
     let stats = mintx_io::output::with_new_outputs(protected, || {
-        mintx_v3::assemble_with_representative_code(
+        mintx_v3::assemble_with_representative_policy(
             &config,
             mintx_v3::AssemblyOptions {
                 memory,
@@ -994,13 +1039,16 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 extend_orfs: args.extend_orfs,
                 orf_branches,
             },
-            pass_limit(common, args.assembly_max_reads, args.assembly_max_bases),
+            assembly_limit,
             pass_limit(common, args.quant_max_reads, args.quant_max_bases),
             features,
             plan.as_ref().map(|p| p as &dyn Assessment),
-            args.representative_grouping.unwrap_or_default(),
             args.supported_catalog.as_deref(),
-            genetic_code,
+            mintx_v3::representatives::Policy {
+                grouping,
+                code: genetic_code,
+                phase,
+            },
         )
     })?;
     eprintln!(
@@ -1015,6 +1063,33 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     }
     if let Some(q) = &stats.quantification {
         crate::report_quant(q);
+    }
+    if args.profile.profile_out.is_some() || args.phase.phased_out.is_some() {
+        let run = crate::profile::Run {
+            left: &config.left,
+            right: config.right.as_deref(),
+            interleaved: args.interleaved,
+        };
+        let sidecars = args.profile.prepare(
+            &[run],
+            crate::profile::Study {
+                fasta: &config.output,
+                code: genetic_code,
+                starts: args
+                    .orf_starts
+                    .unwrap_or_else(|| genetic_code.default_starts()),
+                memory,
+                assembly_limit,
+                paired: (!reads::is_archive(run.left))
+                    .then_some(run.right.is_some() || run.interleaved),
+                sample_products: None,
+            },
+            args.phase.phased_out.as_deref(),
+            threads,
+        )?;
+        for file in sidecars {
+            file.publish()?;
+        }
     }
     annotate(
         explicit_representatives

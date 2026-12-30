@@ -18,7 +18,7 @@ mod termination;
 use std::cmp::Reverse;
 
 use self::bridges::Bridges;
-use self::links::Links;
+pub(crate) use self::links::Links;
 use crate::compact::{Compact, Translation};
 use crate::filters::{Audit, Reason};
 use crate::graph::{Fragments, Handle, STEP};
@@ -233,8 +233,7 @@ pub(crate) struct Assembly {
     pub retry_paths: usize,
     pub orf_extensions: usize,
     pub orf_branch_paths: usize,
-    pub links: usize,
-    pub link_scratch_bytes: u64,
+    pub links: Links,
     pub bridges: Bridges,
 }
 
@@ -1022,8 +1021,7 @@ impl Extender<'_> {
             phased_paths,
             splice_paths,
             transcripts,
-            links: self.support.links.len(),
-            link_scratch_bytes: self.support.links.disk_bytes(),
+            links: self.support.links,
             bridges: self.bridges,
         })
     }

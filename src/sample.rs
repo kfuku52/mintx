@@ -16,6 +16,7 @@ use mintx_v3::{
     representatives::{GeneticCode, OrfStarts},
     Config, Library, MemoryLimit, Organism, RepresentativeOutput,
 };
+pub(crate) use reads::adapter;
 use reads::{Manifest, ShortLibrary, Trim};
 use serde_json::{json, Value};
 use std::{
@@ -119,6 +120,10 @@ pub struct Args {
     /// Worker thread budget.
     #[arg(short,long,default_value_t=NonZeroUsize::new(mintx_v3::DEFAULT_THREADS).unwrap())]
     threads: NonZeroUsize,
+    #[command(flatten)]
+    profile: crate::profile::ProfileArgs,
+    #[command(flatten)]
+    phase: crate::phase::PhaseArgs,
 }
 
 const GRAPH: &[&str] = &[
@@ -506,6 +511,9 @@ pub(crate) fn run_checked(
         prepared.verify()?;
     }
     let short = m.short();
+    args.profile.check(short.is_some())?;
+    args.phase
+        .check(short.is_some(), m.long().is_some(), args.memory())?;
     let mut long = m
         .long()
         .map(|l| long::Plan::new(l, short.is_some()))
@@ -577,6 +585,17 @@ pub(crate) fn run_checked(
         }
     }
     let tax = taxonomy::resolve(&args, m.taxid, &mut inputs)?;
+    let sidecars = [
+        ("profile-out", args.profile.profile_out.as_deref()),
+        ("phased-out", args.phase.phased_out.as_deref()),
+    ];
+    let requested = sidecars.iter().any(|(_, p)| p.is_some());
+    if requested {
+        for path in sidecars.iter().filter_map(|&(_, p)| p) {
+            require_local(path)?;
+        }
+        inputs.check_sidecars(&args.output, &sidecars, args.resume)?;
+    }
     ensure!(
         !args.require_markers || tax.markers.is_some(),
         "--require-markers needs a matching offline lineage in --db-dir"
@@ -694,5 +713,52 @@ pub(crate) fn run_checked(
     summary["markers"] = state.stage("markers", &outputs, |dir| {
         assess(&args, &tax, dir, selection)
     })?;
-    state.finish(summary)
+    // Recompute on request, including on resume. Neither the request nor
+    // the result belongs to the immutable plan or the checkpoint chain.
+    let prepared = short.filter(|_| requested).map(|library| -> Result<_> {
+        let runs: Vec<_> = library
+            .runs
+            .iter()
+            .map(|r| crate::profile::Run {
+                left: &r.left,
+                right: r.right.as_deref(),
+                interleaved: r.interleaved,
+            })
+            .collect();
+        let fasta = args.artifact("assembly", "full.fa");
+        args.profile.prepare(
+            &runs,
+            crate::profile::Study {
+                fasta: &fasta,
+                code: tax.code,
+                starts,
+                memory: args.memory(),
+                assembly_limit: None,
+                paired: Some(library.paired()),
+                sample_products: Some(&summary["products"]),
+            },
+            args.phase.phased_out.as_deref(),
+            args.threads.get(),
+        )
+    });
+    // Seal even if an optional replay failed. Never publish results of
+    // a failed sample validation or overwrite a different resumed file.
+    state.finish(summary)?;
+    if let Some(result) = prepared {
+        let mut pending = Vec::new();
+        for file in result? {
+            let exists = file
+                .verify_sample(args.resume)
+                .with_context(|| format!("checking --{} {}", file.flag, file.path.display()))?;
+            if !exists {
+                pending.push(file);
+            }
+        }
+        for file in pending {
+            mintx_io::output::with_new_outputs(std::iter::once(file.path.to_owned()), || {
+                file.publish()
+            })?;
+        }
+    }
+    Ok(())
 }

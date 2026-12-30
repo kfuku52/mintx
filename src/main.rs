@@ -3,6 +3,8 @@ mod assembler;
 mod completeness;
 mod db;
 mod http;
+mod phase;
+mod profile;
 mod sample;
 mod simulate;
 mod swissprot;
