@@ -1,12 +1,155 @@
 # Selecting an existing representative with local phase evidence
 
+Both experiments keep one unmodified primary sequence per original group.
+Use the native option to reuse fragment evidence during assembly or the
+[standalone selector](#standalone-selector) to compare against a phased FASTA.
+
+## Native phase selection
+
+```sh
+mintx assemble -1 r1.fq -2 r2.fq -o full.fa --representative-selection phase
+```
+
+This experimental mode requires enabled representatives, standard grouping
+and eukaryotic short reads. It uses the fragment links already collected
+during path inference. It keeps that index through selection, with no
+additional read pass, genotype, donor count, profile or phased FASTA.
+The primary catalog and group membership stay fixed. The representative
+FASTA, map and group totals follow the new winner. Group totals retain
+their values under the new ID. The default remains `standard`.
+
+* In groups of 2–64, examine a binary merge and fork separated by one
+  segment with graph span ≤600. Count whole fragments linking oriented
+  flanks. A conflict requires zero links across the winner's two flanks
+  and at least two linking either flank to the opposite branch.
+* A replacement needs at least two links across each conflicting segment
+  and zero competing links at every eligible junction on its path.
+  If none qualifies, retry with a threshold of one for both conflicts and
+  resolutions. This also requires another junction outside the conflicts
+  with at least two links each for the chosen and complementary pairings.
+* Both paths must have no repeated segments, equal transcript length,
+  equal complete ORF length (including zero) and ≥98% ungapped identity
+  on either strand. A replacement must still meet the [direct overlap
+  rule](v3.md#representative-transcripts) with every member. Prefer higher
+  mean graph depth, then primary order. Otherwise retain the original winner.
+
+Fragment counts can include duplicates. A local pairing need not establish
+the phase of the entire transcript or the sample's ploidy or pooling status.
+
+### Known-truth comparison
+
+The [per-library results](evidence/diversity_phase_simulations.tsv) use the
+[same matching criteria](#known-truth) for all three methods. The first
+two panels reuse the earlier evaluation inputs. The two-fragment rule alone
+(`strict_locus`) gained 68 compatible source transcripts there. We then
+tested the additional reciprocal rule on development seeds 31 and 79,
+fixed it and added six new seeds for a separate check. The offline column
+uses the standalone selector below. Counts sum across libraries.
+
+| Panel | Runs | Compatible sources, standard → phase | Offline | Exact, standard → phase | Incompatible pairs, standard → phase |
+|---|---:|---:|---:|---:|---:|
+| Col/Cvi projections | 36 | 4,572 → 4,592 | 4,587 | 640 → 642 | 2,915 → 2,877 |
+| Earlier random | 333 | 5,898 → 6,053 | 6,047 | 560 → 581 | 6,623 → 6,377 |
+| New single diploid | 150 | 3,024 → 3,082 | 3,097 | 239 → 241 | 4,073 → 3,978 |
+| New single 3x–6x | 36 | 303 → 303 | 303 | 23 → 23 | 227 → 227 |
+| New pools of 2–16 | 36 | 679 → 677 | 679 | 51 → 50 | 58 → 59 |
+
+Of 222 new runs, 43 gained compatible sources, 174 tied and five lost one
+each. The losses were in `donor_de`, `pool2`, `adapter`, `abundance` and
+`overdispersion`. All six seed totals improved, but only the diploid
+individuals improved in aggregate. The two-fragment rule alone gained 29
+with zero losses on these runs. The combined rule gained 56 net, below the
+offline gain of 73. These tradeoffs are why phase selection is opt-in.
+
+To reproduce the new random panel with Python 3.11 and a release binary,
+run the following from the repository root. The [comparison script](../bench/diversity_phase_selection.py)
+checks primary FASTA identity, unchanged groups and unmodified winners.
+Only the offline comparison needs a phased FASTA. The suffixes `_0` and
+`_1` indicate standard and native phase, respectively.
+
+```sh
+python3 bench/diversity_phase_selection.py --mintx target/release/mintx \
+  --seeds 912401,912402,912403,912404,912405,912406 --output comparison.tsv
+```
+
+### Native results on biological libraries
+
+Phase selection changed 249 of 974,242 winners in [67 libraries](evidence/diversity_phase_libraries.tsv).
+Each of the 63 scored libraries retained its bi90, bi95 and low90 reference
+counts. The four wheat libraries lack these scores. Using the [parental
+marker procedure](#biological-checks) on the changed winners gave mixed
+results. Each method can change a different set of winners, so shared-pair
+denominators apply only within the corresponding comparison.
+
+| Evaluation subset | Libraries | Swaps | Shared pairs | Switches | Resolved / introduced |
+|---|---:|---:|---:|---:|---:|
+| Single F1 | 6 | 21 | 125 | 29 → 23 | 16 / 10 |
+| Parental RNA pools | 3 | 4 | 10 | 2 → 1 | 2 / 1 |
+| Triploid embryo pools | 5 | 57 | 527 | 81 → 70 | 46 / 35 |
+| External crosses | 19 | 29 | 118 | 14 → 22 | 6 / 14 |
+
+Switches decreased in nine of the 14 main test libraries and increased in
+two. In external crosses they decreased in two libraries and increased in
+three. These are proxies for local consistency. In individual bank voles,
+reserved reads supported 6,983 → 7,313 of 14,447 exclusive 81-mers per
+arm, and all 749 shared genotype calls stayed compatible. In the physical
+ten-donor pool, support fell from 234 to 187 of 511 words per arm, with
+only four changed winners. Dots in the library table mark unavailable
+measurements.
+
+### Native runtime
+
+On a shared Apple M2 Max, macOS 27.3.1, Rust 1.100.1, use
+`cargo build --release --locked` and measure the following command with
+and without `--representative-selection phase` on the same release binary.
+Omit `-2` for single-end reads. Each run writes to its own directory.
+
+```sh
+mintx assemble -1 r1.fq.gz -2 r2.fq.gz -t 4 --no-default-outputs -o full.fa \
+  --representatives rep.fa --representative-map map.tsv --report report.tsv
+```
+
+The [measurements](evidence/diversity_phase_timings.tsv) exclude one warmup
+per mode and series. The first series cycles through all six orders of the
+pre-change build (`base`), current default (`normal`) and `phase`. The second
+alternates normal and phase eight times. After adding the memory-budget
+fallback, a third series (`final`) repeats the same comparison four times.
+None of the timing runs specifies a memory budget. Primary FASTA hashes and non-resource
+report fields agreed. Maps and representatives matched the corresponding
+selection in repeat runs. Values below are medians of 18 runs per mode.
+
+| Input | Wall seconds, normal → phase | CPU seconds | Peak MiB |
+|---|---:|---:|---:|
+| Col/Cvi, 114 balanced, 100k pairs | 0.629 → 0.712 | 0.787 → 0.765 | 41.0 → 40.3 |
+| Col/Cvi, 451 deep, 300k pairs | 2.163 → 2.233 | 2.339 → 2.379 | 74.7 → 75.5 |
+| SRR649738, 1M reads | 2.618 → 2.977 | 2.910 → 2.871 | 176.2 → 176.6 |
+| SRR5120188, 1M pairs | 4.015 → 3.753 | 5.464 → 5.334 | 273.8 → 273.6 |
+
+Across 72 pairs, summed wall time rose from 193.05 to 200.49 seconds
+(+3.9%). The final series alone took 65.93 → 67.61 seconds (+2.5%).
+The median paired ratio across all series was 0.998, with an interquartile
+range of 0.859–1.231. CPU time totaled 205.94 → 204.59 seconds. The spread
+precludes a reliable upper bound on overhead. Retaining links may cost
+more memory or scratch reads on larger assemblies. These runs exclude
+quantification and the separate offline phasing pass.
+
+With `--max-memory`, phase selection can spill the finished link index
+to scratch when memory is tight. In a separate two-thread check on
+SRR5120188, budgets of 160 and 170 MiB used 8,947,632 bytes of link
+scratch and gave identical primary FASTA, representatives and map to
+unlimited phase selection. At 205 MiB the index stayed in memory.
+At 155 MiB the standard run succeeded but both phase attempts exhausted
+the budget. A budget that works with standard selection may need raising.
+
+## Standalone selector
+
 The experimental [selector](../bench/diversity_representatives.py) uses
 [short-read phasing](phasing.md) to flag an original winner for reconsideration.
 It writes one **unmodified primary** sequence per original group. It improved
 haplotype consistency in simulations, mostly in single diploids. Full-length
 reference recovery in biological samples stayed flat.
 
-## Try it
+### Try it
 
 Run from the checkout with Python 3.11 or later. Use one short-read assembly
 and a fresh output directory. The map must be a plain TSV. Either FASTA can

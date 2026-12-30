@@ -8,8 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 if __package__:
+    from .diversity_panel import Locus
+    from .diversity_phase_selection import Scorer, score, validate
     from .diversity_representatives import choose, comparable, read_fasta, reverse, run
 else:
+    from diversity_panel import Locus
+    from diversity_phase_selection import Scorer, score, validate
     from diversity_representatives import choose, comparable, read_fasta, reverse, run
 
 
@@ -57,6 +61,26 @@ class Selection(unittest.TestCase):
         self.assertFalse(comparable(SEQ, change(SEQ, *range(9))))
         self.assertFalse(comparable(SEQ, SEQ[10:] + "TTTTTTTTTT"))
         self.assertFalse(comparable(SEQ, SEQ))
+
+    def test_native_map_requires_the_same_partition_and_rank_class(self):
+        before = dict(self.catalog, z=("z", 400, 0))
+        after = dict(before, x=("y", 400, 0), y=("y", 400, 0))
+        self.assertEqual(validate(self.primary, before, after), {"x": "y", "z": "z"})
+        for invalid in [dict(after, x=before["x"]), dict(after, z=after["y"]),
+                        dict(after, y=("y", 400, 105))]:
+            with self.assertRaises(ValueError):
+                validate(self.primary, before, invalid)
+        with self.assertRaises(ValueError):
+            validate(self.primary, dict(before, y=("x", 400, 105)), dict(after, y=("y", 400, 105)))
+
+    def test_native_score_counts_sources_once_and_rejects_mosaics(self):
+        other = change(SEQ, 80, 260)
+        scorer = Scorer([Locus(0, 0, (SEQ, other), (0.5, 0.5), 15)], 100)
+        records = {"a": SEQ, "b": reverse(other), "c": change(SEQ, 80)}
+        placements = scorer.layout(records)
+        self.assertEqual(score(scorer, records, placements),
+                         dict(locus=1, exact_locus=1, switches=1, pairs=3))
+        self.assertEqual(score(scorer, {"c": records["c"]}, placements)["locus"], 0)
 
 
 class FileContract(unittest.TestCase):

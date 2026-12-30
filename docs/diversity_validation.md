@@ -1,4 +1,8 @@
-# Short-read diversity and phasing in MinTx 0.9.2
+# Short-read diversity and phasing in MinTx
+
+The profile and phased FASTA options ship in MinTx 0.11.0. The measurements
+below used development builds based on 0.9.2. For the cost of selecting
+representatives directly from fragment links, see [native phase selection](diversity_representatives.md#native-runtime).
 
 **Keep the primary catalog and defaults.** The [profile](profile.md)
 describes expressed RNA. The [phased FASTA](phasing.md) resolved some

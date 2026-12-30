@@ -41,7 +41,7 @@ parent. Keep it separate from all three taxdump filenames, even when
 
 ### Optional short-read profile and phased FASTA
 
-In MinTx 0.9.2, add [`--profile-out leaf.raw.json`](profile.md) to profile
+In MinTx 0.11.0, add [`--profile-out leaf.raw.json`](profile.md) to profile
 raw short reads, including those in a hybrid sample. With a profile you may
 supply `--profile-individuals`, `--profile-ploidy` or `--profile-strand`.
 Omit unknown metadata. The heterozygosity (H) proxy requires

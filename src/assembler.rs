@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use crate::accession::{ReadPlan, Resolved};
-use crate::completeness::{Database, Selection, Settings};
+use crate::completeness::{Database, Settings};
 use crate::swissprot::{
     self, SwissProtAnnotationOptions, SwissProtEnsureOptions, SwissProtGuideMode,
 };
@@ -14,6 +14,13 @@ use mintx_v3::representatives::{GeneticCode, Grouping, OrfStarts};
 use mintx_v3::{
     Config, Correction, FragmentStorage, HighDepth, Organism, ReadLimit, RepresentativeOutput,
 };
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+enum Selection {
+    Standard,
+    MarkerAware,
+    Phase,
+}
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 enum LongSetting {
@@ -400,7 +407,8 @@ pub struct AssembleArgs {
     )]
     representative_grouping: Option<Grouping>,
 
-    /// Keep standard choices or recover complete markers within groups (marker-aware requires --lineage).
+    /// Keep standard choices, recover complete markers (marker-aware requires --lineage),
+    /// or use existing fragment links (phase, experimental, standard grouping and eukaryotic short reads only).
     #[arg(long, requires = "left", help_heading = "Representative transcripts")]
     representative_selection: Option<Selection>,
 
@@ -724,7 +732,16 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         uses_orfs || args.orf_starts.is_none(),
         "--orf-starts requires --representatives, --extend-orfs or --orf-branches"
     );
-    let aware = args.representative_selection == Some(Selection::MarkerAware);
+    let aware = matches!(args.representative_selection, Some(Selection::MarkerAware));
+    let phase = matches!(args.representative_selection, Some(Selection::Phase));
+    let grouping = args.representative_grouping.unwrap_or_default();
+    if phase {
+        grouping.validate_phase(
+            organism,
+            args.long.is_some(),
+            args.representatives.is_some(),
+        )?;
+    }
     ensure!(
         !aware || args.lineage.is_some(),
         "--representative-selection marker-aware requires --lineage"
@@ -1013,7 +1030,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let common = args.prefix.limit();
     let assembly_limit = pass_limit(common, args.assembly_max_reads, args.assembly_max_bases);
     let stats = mintx_io::output::with_new_outputs(protected, || {
-        mintx_v3::assemble_with_representative_code(
+        mintx_v3::assemble_with_representative_policy(
             &config,
             mintx_v3::AssemblyOptions {
                 memory,
@@ -1026,9 +1043,12 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             pass_limit(common, args.quant_max_reads, args.quant_max_bases),
             features,
             plan.as_ref().map(|p| p as &dyn Assessment),
-            args.representative_grouping.unwrap_or_default(),
             args.supported_catalog.as_deref(),
-            genetic_code,
+            mintx_v3::representatives::Policy {
+                grouping,
+                code: genetic_code,
+                phase,
+            },
         )
     })?;
     eprintln!(

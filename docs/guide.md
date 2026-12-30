@@ -76,6 +76,10 @@ For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-qu
 
 ### Optional short-read profile and phased FASTA
 
+To choose representatives using existing short-read links, use
+[`--representative-selection phase`](diversity_representatives.md#native-phase-selection).
+It needs neither of the optional files below.
+
 Use either option or both with regular, re-readable short-read files. This
 paired example requests each output explicitly.
 

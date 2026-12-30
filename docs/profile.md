@@ -6,7 +6,7 @@ measurements describe **expressed sequence in a prefix of the library**.
 Genome-wide diversity, DNA genotypes, the number of chromosome sets and the
 number of contributors cannot be recovered from these measurements alone.
 See the [biological comparisons, simulations and costs](diversity_validation.md)
-for MinTx 0.9.2.
+from the development build.
 
 ## Request a report
 

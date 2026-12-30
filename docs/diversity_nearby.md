@@ -143,7 +143,8 @@ differ because of rounding per locus. The blind biallelic fraction can
 be scored against H here because the donor and diploid design are known
 independently.
 
-The following results use **only seeds 98501–98512**, MinTx 0.9.2 release,
+The following results use **only seeds 98501–98512**, a release-mode
+development build based on MinTx 0.9.2,
 Rust 1.100.1 on macOS arm64 and CPython 3.11.17. There were **0 missing
 values for each of the four estimates in all 288 libraries**, including
 all controls. The individual proxy was withheld in all 288 blind runs

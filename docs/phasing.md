@@ -14,7 +14,7 @@ The derived sequences have no new graph paths or abundance estimates. No
 joins, splits, deletions, indels, extensions or extra isoforms are attempted.
 Omitting the option adds no phasing pass or index. The [raw profile](profile.md)
 is independently optional. See the [biological comparisons, simulations
-and costs](diversity_validation.md) for MinTx 0.9.2.
+and costs](diversity_validation.md) from the development build.
 To use local phase evidence to choose an existing primary sequence per
 group, see the [representative selection experiment](diversity_representatives.md).
 

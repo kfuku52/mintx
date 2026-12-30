@@ -777,6 +777,34 @@ pub fn assemble_with_representative_code(
     supported_catalog: Option<&Path>,
     representative_code: representatives::GeneticCode,
 ) -> Result<Stats> {
+    assemble_with_representative_policy(
+        config,
+        options,
+        assembly_limit,
+        quant_limit,
+        features,
+        assessment,
+        supported_catalog,
+        representatives::Policy {
+            grouping,
+            code: representative_code,
+            phase: false,
+        },
+    )
+}
+
+/// Like [assemble_with_representative_code], with optional short-read fragment linkage.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_with_representative_policy(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    supported_catalog: Option<&Path>,
+    policy: representatives::Policy,
+) -> Result<Stats> {
     assemble_core(
         config,
         options,
@@ -784,9 +812,8 @@ pub fn assemble_with_representative_code(
         quant_limit,
         features,
         assessment,
-        grouping,
         supported_catalog,
-        representative_code,
+        policy,
         None,
     )
 }
@@ -844,9 +871,12 @@ pub fn assemble_stream_with_long(
         None,
         Default::default(),
         None,
-        representatives::Grouping::Standard,
         None,
-        config.genetic_code,
+        representatives::Policy {
+            grouping: representatives::Grouping::Standard,
+            code: config.genetic_code,
+            phase: false,
+        },
         Some(reads),
     )
 }
@@ -859,11 +889,22 @@ fn assemble_core(
     quant_limit: Option<ReadLimit>,
     features: quant::Features<'_>,
     assessment: Option<&dyn Assessment>,
-    grouping: representatives::Grouping,
     supported_catalog: Option<&Path>,
-    representative_code: representatives::GeneticCode,
+    policy: representatives::Policy,
     stream: Option<mintx_io::reads::Reads>,
 ) -> Result<Stats> {
+    let representatives::Policy {
+        grouping,
+        code: representative_code,
+        phase,
+    } = policy;
+    if phase {
+        grouping.validate_phase(
+            config.organism,
+            options.long.is_some(),
+            config.representatives.is_some(),
+        )?;
+    }
     ensure!(
         grouping == representatives::Grouping::Standard || config.representatives.is_some(),
         "--representative-grouping distinct requires --representatives"
@@ -957,6 +998,14 @@ fn assemble_core(
         config,
         &options,
     )?;
+    let mut links = std::mem::take(&mut assembly.links);
+    if phase {
+        links = links.for_selection(memory, config.scratch_dir.as_deref())?;
+    }
+    let link_count = links.len();
+    let link_scratch_bytes = links.disk_bytes();
+    // Drop the existing index at the original boundary unless selection needs it.
+    let phase_links = phase.then_some(links);
     memory.check("path inference")?;
     let long_stats = long
         .map(|r| long::map(r, &graph, &mut assembly, config.min_len, threads, memory))
@@ -970,8 +1019,13 @@ fn assemble_core(
             orf_starts,
             grouping,
             config.organism == Organism::Prokaryote && paired_read_len.is_some() && long.is_none(),
+            phase_links.as_ref(),
         )
     });
+    if let Some(index) = phase_links {
+        // Spilled link lookups can report a deferred read error.
+        index.release()?;
+    }
     memory.check("representative selection")?;
     if let Some(assessment) = assessment {
         assessment.evaluate(
@@ -1008,7 +1062,7 @@ fn assemble_core(
         filtered,
         scratch_bytes,
         translation_scratch_bytes,
-        link_scratch_bytes: assembly.link_scratch_bytes,
+        link_scratch_bytes,
         supported_records: supported
             .as_ref()
             .map(|(_, keep)| keep.iter().filter(|&&v| v).count()),
@@ -1035,7 +1089,7 @@ fn assemble_core(
         pruned,
         completed_ends,
         completed_bases,
-        links: assembly.links,
+        links: link_count,
         bridges: assembly.bridges.len() - assembly.bridges.overlap_only,
         overlap_bridges: assembly.bridges.overlap_only,
         phased_paths: assembly.phased_paths,

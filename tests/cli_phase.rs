@@ -737,3 +737,156 @@ fn parallel_sample_crosses_runs_and_checks_the_same_sidecar_on_resume() {
     assert_eq!(fs::read(d.join("derived.fa.gz")).unwrap(), derived);
     assert_eq!(snapshot(&d.join("run")), sealed);
 }
+
+#[test]
+fn phase_selection_picks_an_existing_haplotype_and_updates_group_products() {
+    let root = tempfile::tempdir().unwrap();
+    let d = root.path();
+    let mut state = 1u64;
+    let mut draw = || {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (state >> 32) as usize
+    };
+    let a: Vec<_> = (0..1000).map(|_| b"ACGT"[draw() % 4]).collect();
+    let mut b = a.clone();
+    for i in [53, 306, 406, 420, 468, 536, 635, 687, 747, 950] {
+        b[i] = decode_base((encode_base(a[i]).unwrap() + 1) % 4);
+    }
+    let mut mates = [Vec::new(), Vec::new()];
+    for i in 0..280 {
+        let hap = [&a, &b][draw() % 2];
+        let span = 160 + draw() % 131;
+        let start = draw() % (1001 - span);
+        let end = start + span;
+        for (side, bases) in [hap[start..start + 100].to_vec(), rc(&hap[end - 100..end])]
+            .iter()
+            .enumerate()
+        {
+            writeln!(mates[side], ">r{i}/{}", side + 1).unwrap();
+            mates[side].extend_from_slice(bases);
+            mates[side].push(b'\n');
+        }
+    }
+    fs::write(d.join("r1"), &mates[0]).unwrap();
+    fs::write(d.join("r2"), &mates[1]).unwrap();
+    for (prefix, mode, threads, storage) in [
+        ("orig", "standard", "1", "memory"),
+        ("light", "phase", "1", "memory"),
+        ("repeat", "phase", "3", "disk"),
+    ] {
+        let log = run(
+            d,
+            &[
+                "assemble",
+                "-1",
+                "r1",
+                "-2",
+                "r2",
+                "-o",
+                &format!("{prefix}.fa"),
+                "--gfa",
+                &format!("{prefix}.gfa"),
+                "--representative-selection",
+                mode,
+                "-t",
+                threads,
+                "--fragment-storage",
+                storage,
+            ],
+            true,
+        );
+        assert!(!log.contains("mintx phase:"));
+    }
+    for suffix in ["fa", "gfa", "quant.tsv", "component-confidence.tsv"] {
+        assert_eq!(
+            read(d, &format!("orig.{suffix}")),
+            read(d, &format!("light.{suffix}"))
+        );
+    }
+    for suffix in [
+        "representatives.fa",
+        "representative-map.tsv",
+        "representative-quant.tsv",
+    ] {
+        assert_eq!(
+            read(d, &format!("repeat.{suffix}")),
+            read(d, &format!("light.{suffix}"))
+        );
+    }
+    let original = records(d, "orig.representatives.fa");
+    let selected = records(d, "light.representatives.fa");
+    let matches_haplotype = |s: &[u8]| {
+        [&a, &b]
+            .iter()
+            .any(|hap| hap.windows(s.len()).any(|part| part == s || part == rc(s)))
+    };
+    assert_eq!((original.len(), selected.len()), (1, 1));
+    assert!(!matches_haplotype(&original[0]));
+    assert!(matches_haplotype(&selected[0]));
+    let full = records(d, "orig.fa");
+    assert_eq!(full.len(), 3);
+    assert_eq!(selected[0], full[1]);
+    let map = String::from_utf8(read(d, "light.representative-map.tsv")).unwrap();
+    assert_eq!(
+        map.lines()
+            .skip(1)
+            .map(|r| r.split('\t').nth(1).unwrap())
+            .collect::<Vec<_>>(),
+        ["tx2"; 3]
+    );
+    let totals = String::from_utf8(read(d, "light.representative-quant.tsv")).unwrap();
+    assert_eq!(totals.lines().count(), 2);
+    assert!(totals
+        .lines()
+        .nth(1)
+        .unwrap()
+        .starts_with("tx2\t997\t3\t280.000000\t1000000.000000\t"));
+}
+
+#[test]
+fn phase_selection_rejects_incompatible_modes_before_writing() {
+    let root = tempfile::tempdir().unwrap();
+    let d = root.path();
+    fs::write(d.join("reads"), ">x\nACGT\n").unwrap();
+    for (extra, expected) in [
+        (
+            ["--representative-grouping", "distinct"],
+            "standard grouping",
+        ),
+        (["--long", "reads"], "short reads only"),
+        (["--organism", "prokaryote"], "short reads only"),
+    ] {
+        let log = run(
+            d,
+            &[
+                "assemble",
+                "-i",
+                "reads",
+                "-o",
+                "out.fa",
+                "--representative-selection",
+                "phase",
+                extra[0],
+                extra[1],
+            ],
+            false,
+        );
+        assert!(log.contains(expected), "{log}");
+    }
+    let log = run(
+        d,
+        &[
+            "assemble",
+            "-i",
+            "reads",
+            "-o",
+            "out.fa",
+            "--no-default-outputs",
+            "--representative-selection",
+            "phase",
+        ],
+        false,
+    );
+    assert!(log.contains("--representatives"), "{log}");
+    assert_eq!(fs::read_dir(d).unwrap().count(), 1);
+}

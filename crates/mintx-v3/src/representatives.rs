@@ -9,8 +9,18 @@ use mintx_kmer::reverse_complement_sequence;
 use crate::{compact::Compact, graph::Handle, paths::Transcript};
 
 mod mapped;
+mod phase;
 pub use crate::genetic_code::GeneticCode;
 pub use mapped::{from_gene_map, from_gene_map_with_code, from_gene_map_with_starts, MappedStats};
+
+/// Selection policy applied to the final graph paths before marker assessment.
+#[derive(Clone, Copy, Debug)]
+pub struct Policy {
+    pub grouping: Grouping,
+    pub code: GeneticCode,
+    /// Use local fragment links to resolve otherwise comparable paths.
+    pub phase: bool,
+}
 
 /// How graph paths are grouped before choosing representative transcripts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,6 +30,30 @@ pub enum Grouping {
     Standard,
     /// Protect supported coding paths with different branches or segment order.
     Distinct,
+}
+
+impl Grouping {
+    /// Check that graph-based phase selection is available for this assembly.
+    pub fn validate_phase(
+        self,
+        organism: crate::Organism,
+        long: bool,
+        enabled: bool,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            enabled,
+            "--representative-selection phase requires enabled representatives"
+        );
+        anyhow::ensure!(
+            !long && organism == crate::Organism::Eukaryote,
+            "--representative-selection phase requires eukaryotic short reads only"
+        );
+        anyhow::ensure!(
+            self == Grouping::Standard,
+            "--representative-selection phase requires standard grouping"
+        );
+        Ok(())
+    }
 }
 
 impl std::str::FromStr for Grouping {
@@ -229,6 +263,7 @@ pub(crate) fn select(
     starts: OrfStarts,
     grouping: Grouping,
     length_first: bool,
+    phase_links: Option<&crate::paths::Links>,
 ) -> Vec<Choice> {
     group(
         tx,
@@ -236,6 +271,7 @@ pub(crate) fn select(
         Rules { code, starts },
         grouping,
         length_first,
+        phase_links.map(|links| (g, links)),
         |id| g.span(id),
     )
 }
@@ -289,12 +325,17 @@ fn distinct_branches(
     }
 }
 
+fn overlaps(shared: usize, a: usize, b: usize) -> bool {
+    shared >= a.min(b).div_ceil(2) && shared >= a.max(b).div_ceil(4)
+}
+
 fn group(
     tx: &[Transcript],
     k: usize,
     rules: Rules,
     grouping: Grouping,
     length_first: bool,
+    phase_links: Option<(&Compact, &crate::paths::Links)>,
     span: impl Fn(Handle) -> usize,
 ) -> Vec<Choice> {
     let mut choices: Vec<_> = tx
@@ -363,7 +404,7 @@ fn group(
             .filter_map(|(&(other, strand), &n)| {
                 let j = order[other];
                 let (a, b) = (length(i), length(j));
-                if n < a.min(b).div_ceil(2) || n < a.max(b).div_ceil(4) {
+                if !overlaps(n, a, b) {
                     return None;
                 }
                 if grouping == Grouping::Distinct
@@ -387,6 +428,10 @@ fn group(
             }
         }
     }
+    if let Some((graph, links)) = phase_links {
+        drop(index);
+        phase::rerank(graph, links, tx, &mut choices, &paths);
+    }
     choices
 }
 
@@ -408,7 +453,7 @@ mod tests {
         let mut tx = tx(&[0, 1]);
         tx.sequence = seq;
         let rules = GeneticCode::Ciliate.into();
-        let choices = group(&[tx], 25, rules, Grouping::Standard, false, |_| 100);
+        let choices = group(&[tx], 25, rules, Grouping::Standard, false, None, |_| 100);
         assert_eq!(choices[0].orf_aa, 100);
     }
 
@@ -438,7 +483,7 @@ mod tests {
             t.sequence = format!("ATG{}{stop}", "GCT".repeat(99)).into_bytes();
             let rules = Rules::from(id.parse::<GeneticCode>().unwrap());
             assert_eq!(
-                group(&[t], 25, rules, Grouping::Standard, false, |_| 100)[0].orf_aa,
+                group(&[t], 25, rules, Grouping::Standard, false, None, |_| 100)[0].orf_aa,
                 100
             );
         }
@@ -497,6 +542,7 @@ mod tests {
             GeneticCode::Standard.into(),
             grouping,
             false,
+            None,
             |_| 100,
         )
         .iter()
@@ -556,7 +602,7 @@ mod tests {
             .collect();
         paths.push(coding_path(&[0, 1, 2]));
         let rules = GeneticCode::Standard.into();
-        let choices = group(&paths, 25, rules, Grouping::Distinct, false, |id| {
+        let choices = group(&paths, 25, rules, Grouping::Distinct, false, None, |id| {
             assert_ne!(
                 id.index(),
                 0,
@@ -583,6 +629,7 @@ mod tests {
                 GeneticCode::Standard.into(),
                 Grouping::Distinct,
                 false,
+                None,
                 |h| {
                     if h.index() < 2 {
                         common / 2
@@ -631,6 +678,7 @@ mod tests {
             GeneticCode::Standard.into(),
             Grouping::Standard,
             true,
+            None,
             |_| 100,
         );
         assert_eq!(choices[1].representative, 0);

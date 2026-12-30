@@ -111,18 +111,7 @@ impl Counter {
         self.push(a.index() / SEGMENTS_PER_BLOCK, pack(a, b));
     }
     pub(super) fn spill(&mut self, runs: &mut Runs<u128>) -> Result<()> {
-        let mut values = Vec::with_capacity(16384);
-        for (i, block) in self.drain().enumerate() {
-            for &slot in block.slots.iter().filter(|&&v| v != 0) {
-                let key = ((i as u128) << (BLOCK_BITS + 1 + 32)) | u128::from(slot >> COUNT_BITS);
-                values.push((key << 32) | u128::from(block.count(slot)));
-                if values.len() == values.capacity() {
-                    runs.write(&mut values)?;
-                    values.clear();
-                }
-            }
-        }
-        runs.write(&mut values)
+        spill_blocks(self.drain(), runs)
     }
 
     pub(super) fn finish(self) -> Links {
@@ -133,13 +122,40 @@ impl Counter {
     }
 }
 
+fn spill_blocks(blocks: impl Iterator<Item = Block>, runs: &mut Runs<u128>) -> Result<()> {
+    let mut values = Vec::with_capacity(16384);
+    for (i, block) in blocks.enumerate() {
+        for &slot in block.slots.iter().filter(|&&v| v != 0) {
+            let key = ((i as u128) << (BLOCK_BITS + 1 + 32)) | u128::from(slot >> COUNT_BITS);
+            values.push((key << 32) | u128::from(block.count(slot)));
+            if values.len() == values.capacity() {
+                runs.write(&mut values)?;
+                values.clear();
+            }
+        }
+    }
+    runs.write(&mut values)
+}
+
 #[derive(Default)]
-pub(super) struct Links {
+pub(crate) struct Links {
     blocks: Vec<Block>,
     disk: Option<Sorted<u128>>,
 }
 
 impl Links {
+    // Inference normally drops the index before representative selection.
+    // Under pressure, drain finished blocks into the same exact disk index
+    // used when counting spills, freeing them as we go.
+    pub fn for_selection(self, memory: crate::MemoryLimit, dir: Option<&Path>) -> Result<Self> {
+        if self.disk.is_some() || !memory.pressure(0)? {
+            return Ok(self);
+        }
+        let mut runs = Runs::new(dir)?;
+        spill_blocks(self.blocks.into_iter(), &mut runs)?;
+        Self::merge(runs, dir)
+    }
+
     pub(super) fn merge(runs: Runs<u128>, dir: Option<&Path>) -> Result<Self> {
         let disk = runs.index(dir, |prev, next| {
             if *prev >> 32 != next >> 32 {
@@ -252,6 +268,30 @@ impl Links {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn selection_can_spill_finished_blocks_without_losing_votes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = Some(dir.path());
+        let mut counter = Counter::new(3000);
+        let a = (Handle::new(7), Handle::new(19).rev());
+        let b = (Handle::new(2100).rev(), Handle::new(2910));
+        for pair in [a, b, a] {
+            counter.add(pair);
+        }
+        let links = counter.finish().for_selection(Default::default(), path)?;
+        assert_eq!(links.disk_bytes(), 0);
+        // Pressure compares free bytes against one eighth of the budget.
+        let budget = "1KiB".parse::<crate::MemoryLimit>().unwrap();
+        assert!(budget.pressure(0)?);
+        let links = links.for_selection(budget, path)?;
+        assert!(links.disk_bytes() > 0);
+        assert_eq!((links.len(), links.get(a), links.get(b)), (2, 2, 1));
+        links.release()?;
+        assert_eq!(links.get(a), 2);
+        links.release()
+    }
 
     #[cfg(unix)]
     #[test]
