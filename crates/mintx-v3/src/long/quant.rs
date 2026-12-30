@@ -12,7 +12,7 @@ use mintx_io::{paths::validate_paths, reads::Reads, Reader, Record};
 use mintx_kmer::reverse_complement_sequence;
 
 use super::align::Aligner;
-use super::denovo::{seed_length, sketch, MAX_POSTINGS};
+use super::denovo::{seed_length, sketch, SeedIndex, MAX_POSTINGS};
 use super::{batches, Platform};
 use crate::output::{atomic, fasta_record};
 use crate::representatives::{orf_aa, GeneticCode, OrfStarts};
@@ -61,13 +61,13 @@ struct Index<'a> {
     targets: &'a [Record],
     platform: Platform,
     k: usize,
-    postings: HashMap<u64, Vec<(u32, u32)>>,
+    postings: SeedIndex,
 }
 
 impl<'a> Index<'a> {
     fn new(targets: &'a [Record], platform: Platform, memory: MemoryLimit) -> Result<Self> {
         let k = seed_length(platform);
-        let mut postings = HashMap::<_, Vec<_>>::new();
+        let mut postings = SeedIndex::default();
         for (i, record) in targets.iter().enumerate() {
             if i % 256 == 0 {
                 memory.check("long quantification index")?;
@@ -78,13 +78,9 @@ impl<'a> Index<'a> {
                 "transcript too long"
             );
             for s in sketch(&record.seq, k) {
-                let list = postings.entry(s.key()).or_default();
-                if list.len() <= MAX_POSTINGS {
-                    list.push((id, 2 * s.offset as u32 + u32::from(s.forward())));
-                }
+                postings.insert(id, s);
             }
         }
-        postings.retain(|_, v| v.len() <= MAX_POSTINGS);
         memory.check("long quantification index")?;
         Ok(Self {
             targets,
@@ -100,18 +96,15 @@ impl<'a> Index<'a> {
         let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
         let k = self.k;
         for s in sketch(seq, k) {
-            let Some(hits) = self.postings.get(&s.key()) else {
-                continue;
-            };
-            for &(id, position) in hits {
-                let id = id as usize;
+            for hit in self.postings.get(s.key()) {
+                let id = hit.id();
                 let len = self.targets[id].seq.len();
                 let limit = seq.len().max(len) / 10;
                 if len > seq.len() + limit {
                     continue;
                 }
-                let reverse = (position & 1 != 0) != s.forward();
-                let a = (position >> 1) as usize;
+                let reverse = hit.forward() != s.forward();
+                let a = hit.offset();
                 let b = if reverse {
                     seq.len() - k - s.offset
                 } else {

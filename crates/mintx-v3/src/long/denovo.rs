@@ -154,10 +154,76 @@ pub(super) fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
 }
 
 #[derive(Clone, Copy)]
-struct Posting {
-    cluster: u32,
-    /// Low bit is the orientation of the seed in the template.
+pub(super) struct Posting {
+    id: u32,
+    /// Low bit is the orientation of the seed in the indexed sequence.
     position: u32,
+}
+
+impl Posting {
+    pub(super) fn id(self) -> usize {
+        self.id as usize
+    }
+
+    pub(super) fn offset(self) -> usize {
+        (self.position >> 1) as usize
+    }
+
+    pub(super) fn forward(self) -> bool {
+        self.position & 1 != 0
+    }
+}
+
+// Keep up to two hits in the space of the Vec. A masked key must stay
+// present so that later insertions cannot make it eligible again.
+enum Postings {
+    One(Posting),
+    Two([Posting; 2]),
+    Many(Vec<Posting>),
+    Masked,
+}
+
+impl Postings {
+    fn push(&mut self, hit: Posting) {
+        match self {
+            Self::One(first) => *self = Self::Two([*first, hit]),
+            Self::Two([a, b]) => {
+                let mut hits = Vec::with_capacity(4);
+                hits.extend([*a, *b, hit]);
+                *self = Self::Many(hits);
+            }
+            Self::Many(hits) if hits.len() < MAX_POSTINGS => hits.push(hit),
+            Self::Many(_) => *self = Self::Masked,
+            Self::Masked => {}
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SeedIndex {
+    by_key: HashMap<u64, Postings>,
+}
+
+impl SeedIndex {
+    pub(super) fn insert(&mut self, id: u32, seed: Seed) {
+        let hit = Posting {
+            id,
+            position: 2 * seed.offset as u32 + u32::from(seed.forward()),
+        };
+        self.by_key
+            .entry(seed.key())
+            .and_modify(|list| list.push(hit))
+            .or_insert(Postings::One(hit));
+    }
+
+    pub(super) fn get(&self, key: u64) -> &[Posting] {
+        match self.by_key.get(&key) {
+            Some(Postings::One(hit)) => std::slice::from_ref(hit),
+            Some(Postings::Two(hits)) => hits,
+            Some(Postings::Many(hits)) => hits,
+            Some(Postings::Masked) | None => &[],
+        }
+    }
 }
 
 type CandidateKey = (usize, bool);
@@ -199,7 +265,7 @@ impl Candidates {
 
 #[derive(Default)]
 struct Groups {
-    index: HashMap<u64, Vec<Posting>>,
+    index: SeedIndex,
     clusters: Vec<Cluster>,
     aligner: Aligner,
     overlap: bool,
@@ -242,19 +308,13 @@ impl Groups {
     ) -> Option<(usize, Overlap)> {
         let mut candidates = Candidates::default();
         for seed in sketch {
-            let Some(list) = self.index.get(&seed.key()) else {
-                continue;
-            };
-            if list.len() > MAX_POSTINGS {
-                continue;
-            }
-            for hit in list {
-                let id = hit.cluster as usize;
-                let reverse = seed.forward() != (hit.position & 1 != 0);
+            for hit in self.index.get(seed.key()) {
+                let id = hit.id();
+                let reverse = seed.forward() != hit.forward();
                 if reverse && platform == Platform::OntDrna {
                     continue;
                 }
-                let a = (hit.position >> 1) as usize;
+                let a = hit.offset();
                 let b = if reverse {
                     seq.len() - k - seed.offset
                 } else {
@@ -324,13 +384,7 @@ impl Groups {
             "long read exceeds positional range"
         );
         for s in sketch {
-            let postings = self.index.entry(s.key()).or_default();
-            if postings.len() <= MAX_POSTINGS {
-                postings.push(Posting {
-                    cluster,
-                    position: 2 * s.offset as u32 + u32::from(s.forward()),
-                });
-            }
+            self.index.insert(cluster, s);
         }
         self.clusters.push(Cluster {
             template: seq,
@@ -759,6 +813,47 @@ pub(super) fn supplement(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seed_index_matches_ordered_lists_and_never_revives_masked_keys() {
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            std::mem::size_of::<Postings>(),
+            std::mem::size_of::<Vec<Posting>>()
+        );
+        let mut index = SeedIndex::default();
+        let mut expected = HashMap::<_, Vec<_>>::new();
+        assert!(index.get(0).is_empty());
+        for round in 0..=2 * MAX_POSTINGS {
+            for key in 0..=257u64 {
+                if round > (key as usize % (2 * MAX_POSTINGS + 1)) {
+                    continue;
+                }
+                let id = u32::MAX - round as u32;
+                let offset = u32::MAX as usize / 2 - key as usize;
+                let forward = (round + key as usize) & 1 == 0;
+                index.insert(id, Seed::new(key, offset, forward));
+                let list = expected.entry(key).or_default();
+                list.push((id as usize, offset, forward));
+                let hits = index.get(key);
+                if list.len() <= MAX_POSTINGS {
+                    assert!(hits
+                        .iter()
+                        .map(|h| (h.id(), h.offset(), h.forward()))
+                        .eq(list.iter().copied()));
+                } else {
+                    assert!(hits.is_empty());
+                }
+            }
+        }
+        assert!(matches!(index.by_key[&0], Postings::One(_)));
+        assert!(matches!(index.by_key[&1], Postings::Two(_)));
+        assert!(matches!(index.by_key[&2], Postings::Many(_)));
+        assert!(matches!(
+            index.by_key[&(MAX_POSTINGS as u64)],
+            Postings::Masked
+        ));
+    }
 
     #[test]
     fn ranked_lists_match_the_original_map_including_anchor_order() {
