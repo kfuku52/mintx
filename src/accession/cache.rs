@@ -49,7 +49,7 @@ pub(super) fn prepare_output_parent(dir: &Path, outputs: &[(&str, PathBuf)]) -> 
     Ok(())
 }
 
-fn private_metadata(dir: &Path) -> Result<fs::Metadata> {
+pub(super) fn private_metadata(dir: &Path) -> Result<fs::Metadata> {
     let meta = dir
         .symlink_metadata()
         .with_context(|| format!("failed to inspect cache directory {}", dir.display()))?;
@@ -250,7 +250,16 @@ impl Cache {
     }
 
     pub fn watch_taxonomy(&mut self) -> Result<()> {
-        let path = self.dir.join(taxonomy::FILE);
+        self.watch(taxonomy::FILE)
+    }
+
+    pub fn watch_workflow_taxon(&mut self) -> Result<()> {
+        self.watch(taxonomy::IDENTITY)?;
+        self.watch(taxonomy::RUN)
+    }
+
+    fn watch(&mut self, name: &str) -> Result<()> {
+        let path = self.dir.join(name);
         let before = http::regular_metadata(&path)?;
         self.destinations.push((path, before));
         Ok(())
@@ -322,7 +331,19 @@ impl Cache {
         Ok(progress)
     }
 
-    pub fn install(&mut self, offer: &Offer, quick: bool, progress: &[Progress]) -> Result<()> {
+    pub fn install(
+        &mut self,
+        offer: &Offer,
+        quick: bool,
+        progress: &[Progress],
+        evidence: Option<impl FnOnce(&mut Self) -> Result<()>>,
+    ) -> Result<()> {
+        // Restoring even one missing mate can make an old marker valid
+        // again. Hold repairs at their watched partial paths until all
+        // transfers and the provider evidence commit have succeeded.
+        let marker = self.marker.clone();
+        let repair = evidence.is_some() && self.destination(&marker).is_some();
+        let mut pending = Vec::new();
         let mut digests = Vec::new();
         for (i, (name, archive)) in offer.files.iter().enumerate() {
             match &progress[i] {
@@ -372,21 +393,48 @@ impl Cache {
                 http::regular_metadata(&partial)?.as_ref(),
             )?;
             validation?;
-            fs::rename(&partial, &path)?;
-            self.destinations.push((partial, None));
-            *self.destination(&path) = Some(receipt.installed(&path)?);
+            self.destinations
+                .push((partial.clone(), Some(meta.clone())));
             if self.source == ReadSource::Ddbj {
-                if i == 0 && offer.files.len() == 2 {
+                digests.push((name, meta.len(), receipt.sha256.clone()));
+            }
+            let install = move |cache: &mut Self| -> Result<()> {
+                cache.recheck()?;
+                fs::rename(&partial, &path)?;
+                *cache.destination(&partial) = None;
+                *cache.destination(&path) = Some(receipt.installed(&path)?);
+                if cache.source == ReadSource::Ddbj && i == 0 && offer.files.len() == 2 {
                     if let Some(tag) = receipt.tag {
-                        let saved = (&archive.urls[0], tag, meta.len(), &receipt.sha256);
-                        self.publish(&self.dir.join(ddbj::PROGRESS), &serde_json::to_vec(&saved)?)?;
+                        let saved = (
+                            &archive.urls[0],
+                            tag,
+                            receipt.metadata.len(),
+                            &receipt.sha256,
+                        );
+                        cache.publish(
+                            &cache.dir.join(ddbj::PROGRESS),
+                            &serde_json::to_vec(&saved)?,
+                        )?;
                     }
                 }
-                digests.push((name, meta.len(), receipt.sha256));
+                Ok(())
+            };
+            if repair {
+                pending.push(install);
+            } else {
+                // Standalone downloads and new caches can still keep
+                // the first mate if the second transfer fails.
+                install(self)?;
             }
         }
-        // Publish the record last, even when all payloads were already in place.
-        let marker = self.marker.clone();
+        // Recheck evidence held outside this provider even if all the
+        // payload files were already in place. Publish the receipt last.
+        if let Some(commit) = evidence {
+            commit(self)?;
+        }
+        for install in pending {
+            install(self)?;
+        }
         if self.source == ReadSource::Ddbj {
             self.publish(&marker, &serde_json::to_vec(&digests)?)?;
             self.recheck()?;
@@ -400,5 +448,79 @@ impl Cache {
         } else {
             self.publish(&marker, &offer.record)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::accession::ena;
+    use serde_json::json;
+
+    #[test]
+    fn paired_repair_watches_both_partials_until_evidence_is_committed() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let run = "ERR123456";
+        let open = || Cache::open(root.path(), ReadSource::Ena, run, "sra");
+        let prefix = format!("ftp.sra.ebi.ac.uk/vol1/fastq/ERR123/{run}/{run}");
+        let mut row = json!([{
+            "run_accession":run, "tax_id":42, "library_layout":"PAIRED",
+            "fastq_ftp":format!("{prefix}_1.fastq.gz;{prefix}_2.fastq.gz"),
+            "fastq_bytes":"4;5",
+            "fastq_md5":format!("{:x};{:x}",md5::compute("left"),md5::compute("right"))
+        }]);
+        let old = serde_json::to_vec(&row)?;
+        row[0]["sample_accession"] = json!("SAMEA7");
+        let offer = ena::offer(serde_json::to_vec(&row)?, run)?;
+        let cache = open()?;
+        fs::write(&cache.marker, &old)?;
+        // Complete MD5-matching partials take the local recovery path.
+        let parts: Vec<_> = offer
+            .files
+            .iter()
+            .map(|(name, file)| cache.partial(name, file))
+            .collect();
+        fs::write(&parts[0], "left")?;
+        fs::write(&parts[1], "right")?;
+        drop(cache);
+
+        for tamper in [false, true] {
+            let mut cache = open()?;
+            let progress = cache.track_progress(&offer)?;
+            let error = cache
+                .install(
+                    &offer,
+                    false,
+                    &progress,
+                    Some(|active: &mut Cache| {
+                        for (name, _) in &offer.files {
+                            assert!(!active.dir.join(name).exists());
+                        }
+                        if !tamper {
+                            anyhow::bail!("interrupted evidence publication");
+                        }
+                        fs::write(&parts[1], "changed")?;
+                        Ok(())
+                    }),
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains(if tamper {
+                "cached file changed"
+            } else {
+                "interrupted evidence"
+            }));
+            assert_eq!(fs::read(&cache.marker)?, old);
+            assert_eq!(fs::read(&parts[0])?, b"left");
+            assert!(ena::cached(&cache.dir, run)?.is_none());
+        }
+        fs::write(&parts[1], "right")?;
+        let mut cache = open()?;
+        let progress = cache.track_progress(&offer)?;
+        cache.install(&offer, false, &progress, Some(|_: &mut Cache| Ok(())))?;
+        cache.recheck()?;
+        assert_eq!(fs::read(&cache.marker)?, offer.record);
+        assert!(ena::cached(&cache.dir, run)?.is_some());
+        assert!(parts.iter().all(|path| !path.exists()));
+        Ok(())
     }
 }

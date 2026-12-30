@@ -118,10 +118,19 @@ fn with_evidence(
             .context("expected sample, mapping and hits with a --bind-query manifest")?;
     }
     let sample = Sample::open(&a.sample)?;
+    let guard = sample.guard(&a.output)?;
     let path = sample.artifact("assembly", "full.fa");
     inputs.add(&path)?;
-    let binding: Value = read_json(&receipt)?;
-    let catalog_hash = digest(&sample.catalog()?)?;
+    let binding = evidence(&receipt)?;
+    let catalog_hash = if guard.is_some() {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        sample.summary["stages"]["assembly"]["outputs"][name]["sha256"]
+            .as_str()
+            .context("missing catalog digest")?
+            .to_owned()
+    } else {
+        digest(&sample.catalog()?)?
+    };
     let hits_hash = digest(&a.hits)?;
     let mapping_hash = digest(&a.mapping)?;
     ensure!(
@@ -148,7 +157,7 @@ fn with_evidence(
     let mut record = json!({"top_hit_min_bitscore_margin":margin,"sample":sample.root.canonicalize()?,"catalog_sha256":catalog_hash,
             "hits_sha256":hits_hash,"mapping_sha256":mapping_hash,"source":a.source,
             "genetic_code":binding["genetic_code"],"search":binding});
-    publish(&a.output, |dir| {
+    publish_catalog(&a.output, guard.as_ref(), |dir| {
         write(dir, &path, &mut record)?;
         save(&dir.join("annotation.json"), &record)?;
         inputs.verify()
@@ -157,13 +166,18 @@ fn with_evidence(
 
 pub fn run(a: Args) -> Result<()> {
     with_evidence(&a, |dir, path, record| {
-        let catalog = fasta(path)?;
+        let mut reader = Fasta::open(path)?;
+        let mut catalog = Vec::new();
+        while let Some(r) = reader.next_record()? {
+            catalog.push((r.id, r.seq.len()));
+        }
+        drop(reader);
         let margin = record["top_hit_min_bitscore_margin"]
             .as_f64()
             .context("missing margin")?;
         let lengths: HashMap<_, _> = catalog
             .iter()
-            .map(|r| (r.id.as_str(), r.seq.len()))
+            .map(|(id, len)| (id.as_str(), *len))
             .collect();
         let mut map = HashMap::new();
         for r in table(&a.mapping, "accession\tgo\tec\tpfam\tsource")? {
@@ -195,9 +209,9 @@ pub fn run(a: Args) -> Result<()> {
         let mut out = writer(&dir.join("annotations.tsv"))?;
         writeln!(out, "{HEADER}")?;
         let (mut mapped, mut aligned) = (0, 0);
-        for r in &catalog {
-            let list = hits.get(&r.id).map_or(&[][..], Vec::as_slice);
-            let s = summarize_query_hits(r.seq.len(), list, margin);
+        for (tx, len) in &catalog {
+            let list = hits.get(tx).map_or(&[][..], Vec::as_slice);
+            let s = summarize_query_hits(*len, list, margin);
             let (id, status, values) = if s.hits == 0 {
                 (".", "no_hit", ".\t.\t.\t.".into())
             } else {
@@ -220,7 +234,7 @@ pub fn run(a: Args) -> Result<()> {
             writeln!(
                 out,
                 "{}\t{}\t{}\t{id}\t{}\t{}\t{:.6}\t{}\t{status}\t{values}",
-                r.id,
+                tx,
                 a.source,
                 s.hits,
                 s.top_bitscore,

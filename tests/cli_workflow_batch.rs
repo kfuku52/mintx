@@ -558,3 +558,548 @@ fn report_rejects_a_replaced_summary() {
     assert!(error.contains("changed batch summary"), "{error}");
     assert!(!d.join("new").exists());
 }
+
+#[test]
+fn adjacent_se_mates_across_libraries() {
+    use catalog::*;
+    for (left, right) in [("/1", "/2"), (" 2:N:0:AC", " 1:N:0:AC")] {
+        for capped in [false, true] {
+            let t = mixed();
+            let d = t.path();
+            let mut plan = data(d, "plan.json");
+            let template = sequence();
+            let record = |label, offset| {
+                format!(
+                    "@spot{label}\n{}\n+\n{}\n",
+                    &template[offset..offset + 100],
+                    "I".repeat(100)
+                )
+            };
+            let mut first = get(d, "a.fq") + &record(left, 0);
+            let second = record(right, 100) + &get(d, "root.fq");
+            let mut leaf = library("leaf", "leaf", "SE", json!([se_run("a.fq")]));
+            if capped {
+                leaf["input_bases"] = json!(100 * first.lines().count() / 4);
+                first += &record(left, 200).replace("@spot", "@tail");
+            }
+            fs::write(d.join("a.fq"), first).unwrap();
+            fs::write(d.join("root.fq"), &second).unwrap();
+            plan["libraries"] = json!([leaf, plan["libraries"][2]]);
+            write(d, "plan.json", plan);
+            let err = run(d, &[], false);
+            assert!(err.contains("paired FASTQ"), "{err}");
+            assert!(!d.join("out").exists());
+            fs::write(d.join("root.fq"), second.replace("@spot", "@other")).unwrap();
+            run(d, &["--quant"], true);
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn interrupted_ddbj_repair_cannot_revive_legacy_receipt() {
+    use catalog::*;
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::DirBuilderExt;
+    let tmp = public();
+    let d = tmp.path();
+    mock(d);
+    let dir = d.join(DDBJ);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .unwrap();
+    let payload = format!("{RUN}.fastq.bz2");
+    let bytes = fs::read(d.join("reads.bz2")).unwrap();
+    let marker = "fastq.verified.json";
+    write(
+        &dir,
+        marker,
+        json!([[
+            payload,
+            bytes.len(),
+            format!("{:x}", Sha256::digest(&bytes))
+        ]]),
+    );
+    let taxon = json!({"run_accession":RUN,"tax_id":42,"geneticCode":1});
+    write(&dir, "ena-taxonomy.json", taxon.clone());
+    let legacy = get(&dir, marker);
+    fs::write(dir.join(&payload), &bytes).unwrap();
+    fs::remove_file(dir.join(&payload)).unwrap();
+
+    let mut offer = fresh_ena(d);
+    fs::remove_file(d.join(format!("cache/ena/{RUN}/{RUN}.fastq.gz"))).unwrap();
+    offer[0]["sample_accession"] = json!("SAMD7");
+    write(d, "offer", offer);
+    write(d, "inject", json!({"run_accession":RUN,"tax_id":43}));
+    let err = run(d, DOWNLOAD, false);
+    assert!(err.contains("workflow-taxon.json"), "{err}");
+    assert_eq!(get(d, "transfers"), "full\n");
+    assert_eq!(get(&dir, marker), legacy);
+    assert_eq!(data(&dir, "ena-taxonomy.json"), taxon);
+    assert!(!dir.join(&payload).exists());
+    assert!(!d.join("out").exists());
+    fs::remove_file(d.join(format!("cache/ena/{RUN}/workflow-taxon.json"))).unwrap();
+    fs::remove_file(d.join("inject")).unwrap();
+
+    let requests = get(d, "requests");
+    let mut plan = data(d, "plan.json");
+    let peer = "ERR123456";
+    ena(d, peer);
+    let report = format!("cache/ena/{peer}/filereport.json");
+    let mut row = data(d, &report);
+    row[0]["secondary_sample_accession"] = json!("SAMD8");
+    write(d, &report, row.clone());
+    plan["libraries"][2]["runs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":peer,"taxid":42,"source":"accession"}));
+    write(d, "plan.json", plan);
+    run(d, CACHE, false);
+    assert!(!d.join("out").exists());
+    assert_eq!(get(d, "requests"), requests);
+    assert!(run(d, DOWNLOAD, false).contains("sample_accession"));
+    assert_eq!(get(&dir, marker), legacy);
+    row[0]["secondary_sample_accession"] = json!("SAMD7");
+    write(d, &report, row);
+    run(d, DOWNLOAD, true);
+    assert_eq!(
+        data(&dir, "workflow-identity.json")["sample_accession"],
+        "SAMD7"
+    );
+    assert_eq!(fs::read(dir.join(&payload)).unwrap(), bytes);
+    run(d, RESUME, true);
+    fs::remove_file(dir.join(&payload)).unwrap();
+    products(d, "models", true);
+}
+
+#[cfg(unix)]
+mod catalog_acquisition {
+    use super::*;
+    use catalog::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn repair_keeps_ena_run_evidence_when_code_is_ambiguous() {
+        interrupted_repair(false);
+    }
+
+    #[test]
+    fn repair_keeps_ena_run_evidence_when_tax_id_is_missing() {
+        interrupted_repair(true);
+    }
+
+    fn interrupted_repair(missing_id: bool) {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let dir = d.join(DDBJ);
+        let report = |id| json!([{"run_accession":RUN,"tax_id":42,"sample_accession":id}]);
+        let mut expected =
+            json!({"run_accession":RUN,"library_layout":"SINGLE","sample_accession":"SAMD7"});
+        if missing_id {
+            write(d, "taxon", json!([expected]));
+            assert!(run(d, DOWNLOAD, false).contains("missing provider TaxID"));
+            assert!(!get(d, "requests").contains("/tax-id/"));
+        } else {
+            expected["tax_id"] = json!(42);
+            write(d, "taxon", report("SAMD7"));
+            fs::write(
+                d.join("code"),
+                r#"{"taxId":42,"geneticCode":6,"geneticCode":1}"#,
+            )
+            .unwrap();
+            assert!(run(d, DOWNLOAD, false).contains("duplicate provider field"));
+            fs::remove_file(d.join("code")).unwrap();
+        }
+        let marker = get(&dir, "fastq.verified.json");
+        let identity = || get(&dir, "workflow-identity.json");
+        expected["experiment_accession"] = json!("DRX014496");
+        let pin = identity();
+        assert_eq!(pin, expected.to_string());
+        write(d, "taxon", report("SAMD8"));
+        assert!(run(d, DOWNLOAD, false).contains("sample_accession"));
+        assert_eq!(identity(), pin);
+        assert!(!dir.join("workflow-taxon.json").exists());
+        assert!(!dir.join("ena-taxonomy.json").exists());
+        assert!(!d.join("out").exists());
+        let requests = get(d, "requests");
+        assert!(run(d, CACHE, false).contains("missing provider TaxID"));
+        assert_eq!(requests, get(d, "requests"));
+        write(d, "taxon", report("SAMD7"));
+        run(d, DOWNLOAD, true);
+        assert_eq!(get(&dir, "fastq.verified.json"), marker);
+        expected["tax_id"] = json!(42);
+        assert_eq!(identity(), expected.to_string());
+        assert_eq!(get(d, "transfers"), "full\n");
+        let requests = get(d, "requests");
+        run(d, RESUME, true);
+        fs::remove_file(dir.join(format!("{RUN}.fastq.bz2"))).unwrap();
+        products(d, "repaired", true);
+        assert_eq!(get(d, "requests"), requests);
+    }
+
+    #[test]
+    fn catalog_checks_optional_platform_on_offline_hits() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        ena(d, RUN);
+        let mut row = data(d, REPORT);
+        for platform in ["OXFORD_NANOPORE", "pacbio_smrt"] {
+            row[0]["instrument_platform"] = json!(platform);
+            write(d, REPORT, row.clone());
+            for args in [CACHE, DOWNLOAD] {
+                assert!(run(d, args, false).contains("instrument_platform"));
+                assert!(!d.join("out").exists());
+                assert_eq!(data(d, REPORT), row);
+            }
+        }
+        row[0]["instrument_platform"] = json!("illumina");
+        write(d, REPORT, row);
+        // Two technical runs need not use the same short-read platform.
+        let peer = "ERR123456";
+        ena(d, peer);
+        let report = format!("cache/ena/{peer}/filereport.json");
+        let mut row = data(d, &report);
+        row[0]["instrument_platform"] = json!("DNBSEQ");
+        write(d, &report, row);
+        let mut plan = data(d, "plan.json");
+        plan["libraries"][2]["runs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":peer,"source":"accession","taxid":42}));
+        write(d, "plan.json", plan);
+        run(d, CACHE, true);
+        run(d, RESUME, true);
+        assert!(!d.join("requests").exists());
+    }
+
+    #[test]
+    fn catalog_requests_platform_on_discovery_and_repair() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let mut offer = inventory(false);
+        offer[0]["instrument_platform"] = json!("PACBIO_SMRT");
+        write(d, "offer", offer);
+        assert!(run(d, DOWNLOAD, false).contains("instrument_platform"));
+        assert!(!d.join("transfers").exists());
+        assert!(!d.join(REPORT).exists());
+        fs::remove_file(d.join("offer")).unwrap();
+        let report = |platform| {
+            json!([{"run_accession":RUN,"tax_id":42,
+            "instrument_platform":platform}])
+        };
+        write(d, "taxon", report("OXFORD_NANOPORE"));
+        assert!(run(d, DOWNLOAD, false).contains("instrument_platform"));
+        let dir = d.join(DDBJ);
+        assert!(!dir.join("workflow-taxon.json").exists());
+        assert!(!d.join("out").exists());
+        write(d, "taxon", report("dnbseq"));
+        run(d, DOWNLOAD, true);
+        assert_eq!(get(d, "transfers"), "full\n");
+        let calls = get(d, "requests");
+        for url in calls.lines().filter(|s| s.contains("filereport")) {
+            assert!(url.contains(",instrument_platform"), "{url}");
+        }
+        let mut record = data(&dir, "workflow-identity.json");
+        assert_eq!(record["instrument_platform"], "DNBSEQ");
+        fs::remove_file(dir.join(format!("{RUN}.fastq.bz2"))).unwrap();
+        products(d, "accepted", true);
+        record["instrument_platform"] = json!("PACBIO_SMRT");
+        write(&dir, "workflow-identity.json", record);
+        assert!(fallback(d, "out", "rejected", false).contains("instrument_platform"));
+        assert!(!d.join("rejected").exists());
+        assert_eq!(get(d, "requests"), calls);
+    }
+
+    fn ncbi(d: &std::path::Path) {
+        build_vdb(d);
+        archive_pair(d);
+        fs::remove_file(d.join("entry")).unwrap();
+        let mut plan = data(d, "plan.json");
+        plan["libraries"][2]["layout"] = json!("PE");
+        write(d, "plan.json", plan);
+        let mut file = ncbi_file();
+        file["taxid"] = json!("42");
+        write(
+            d,
+            "locate",
+            json!({"result":[{"bundle":RUN,"status":200,"files":[file]}]}),
+        );
+        let wrapper = get(d, "no-network").replace(
+            "case \"$url\" in",
+            r#"case "$url" in
+  https://a.ncbi.nlm.nih.gov/DRR016127)
+    echo full >> transfers
+    printf 'abcdef' ;;"#,
+        );
+        fs::write(d.join("no-network"), wrapper).unwrap();
+    }
+
+    fn interrupted_taxon(archive: bool) {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let (dir, marker, payload) = if archive {
+            ncbi(d);
+            (
+                d.join("cache").join(RUN),
+                "DRR016127.sra.verified",
+                "DRR016127.sra",
+            )
+        } else {
+            let mut entry = data(d, "entry");
+            entry["taxId"] = json!(42);
+            entry["library_strategy"] = json!("RNA-Seq");
+            entry["library_source"] = json!("transcriptomic");
+            entry["secondary_sample_accession"] = json!("samd7");
+            write(d, "entry", entry);
+            (d.join(DDBJ), "fastq.verified.json", "DRR016127.fastq.bz2")
+        };
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("missing provider TaxID"), "{err}");
+        let receipt = get(&dir, marker);
+        let identity = "workflow-identity.json";
+        let pin = get(&dir, identity);
+        let requests = get(d, "requests");
+        assert!(run(d, CACHE, false).contains("missing provider TaxID"));
+        let original = data(d, "plan.json");
+        let mut other = original.clone();
+        other["taxid"] = json!(43);
+        for library in other["libraries"].as_array_mut().unwrap() {
+            library["taxid"] = json!(43);
+            for run in library["runs"].as_array_mut().unwrap() {
+                run["taxid"] = json!(43);
+            }
+        }
+        write(d, "plan.json", other);
+        write(d, "taxon", json!([{"run_accession":RUN,"tax_id":43}]));
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("provider TaxID 42"), "{err}");
+        assert!(run(d, CACHE, false).contains("provider TaxID 42"));
+        assert_eq!(get(d, "requests"), requests);
+        assert!(!d.join("out").exists());
+        assert!(!dir.join("workflow-taxon.json").exists());
+        assert_eq!(get(&dir, marker), receipt);
+        assert_eq!(get(&dir, identity), pin);
+        let evidence = data(&dir, identity);
+        assert_eq!(evidence["tax_id"], 42);
+        if !archive {
+            assert_eq!(evidence["sample_accession"], "SAMD7");
+            assert_eq!(evidence["library_strategy"], "RNA-SEQ");
+            assert_eq!(evidence["library_source"], "TRANSCRIPTOMIC");
+        }
+
+        write(d, "plan.json", original);
+        assert!(run(d, DOWNLOAD, false).contains("provider TaxID 43"));
+        assert!(!dir.join("workflow-taxon.json").exists());
+        assert_eq!(get(&dir, identity), pin);
+        write(d, "taxon", json!([{"run_accession":RUN,"tax_id":42}]));
+        run(d, DOWNLOAD, true);
+        assert_eq!(data(&dir, "workflow-taxon.json")["tax_id"], 42);
+        assert_eq!(get(&dir, marker), receipt);
+        assert_eq!(get(&dir, identity), pin);
+        let requests = get(d, "requests");
+        run(d, RESUME, true);
+        fs::remove_file(dir.join(payload)).unwrap();
+        products(d, "models", true);
+        let mut changed = evidence;
+        changed["tax_id"] = json!(43);
+        write(&dir, identity, changed);
+        products(d, "stale", false);
+        assert_eq!(get(d, "requests"), requests);
+        assert_eq!(get(d, "transfers"), "full\n");
+    }
+
+    #[test]
+    fn interrupted_ddbj_taxon() {
+        interrupted_taxon(false);
+    }
+
+    #[test]
+    fn interrupted_ncbi_taxon() {
+        interrupted_taxon(true);
+    }
+
+    fn replace_decoder(public_archive: bool) {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        if public_archive {
+            ncbi(d);
+        } else {
+            build_vdb(d);
+            archive_pair(d);
+            let mut plan = data(d, "plan.json");
+            plan["libraries"][1] = archive(d, "flower");
+            write(d, "plan.json", plan);
+        }
+        write(d, "taxon", json!([{"run_accession":RUN,"tax_id":42}]));
+        let image = d.join("test-vdb");
+        let replacement = d.join("replacement");
+        let source = d.join("alternate.c");
+        fs::write(
+            &source,
+            fs::read_to_string("tests/fixtures/vdb.c").unwrap() + "\nint alternate = 1;\n",
+        )
+        .unwrap();
+        fs::rename(&image, &replacement).unwrap();
+        compile_vdb(d, &source);
+        let digest = |p| format!("{:x}", Sha256::digest(fs::read(p).unwrap()));
+        let expected = digest(&replacement);
+        assert_ne!(digest(&image), expected);
+        let request = if public_archive {
+            "/bin/cat locate"
+        } else {
+            "/bin/cat entry"
+        };
+        let wrapper = get(d, "no-network").replace(
+            request,
+            &format!("if [ -f replacement ]; then /bin/mv replacement test-vdb; fi\n    {request}"),
+        );
+        fs::write(d.join("no-network"), wrapper).unwrap();
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("test-vdb"), "{err}");
+        assert_eq!(digest(&image), expected);
+        assert!(!d.join("out").exists());
+        run(d, DOWNLOAD, true);
+        let saved = data(d, "out/run.json");
+        assert_eq!(
+            saved["vdb"]["library_path"],
+            json!(image.canonicalize().unwrap())
+        );
+        assert_eq!(saved["input_sha256"][image.to_str().unwrap()], expected);
+        let calls = get(d, "requests");
+        run(d, RESUME, true);
+        products(d, "models", true);
+        assert_eq!(get(d, "requests"), calls);
+        assert_eq!(get(d, "transfers"), "full\n");
+    }
+
+    #[test]
+    fn decoder_replaced_during_acquisition() {
+        replace_decoder(false);
+    }
+
+    #[test]
+    fn decoder_replaced_while_discovering_public_archive() {
+        replace_decoder(true);
+    }
+
+    #[test]
+    fn scratch_alias_rejected_before_provider_work() {
+        use std::os::unix::fs::symlink;
+        let t = public();
+        let d = t.path();
+        mock(d);
+        build_vdb(d);
+        write(d, "taxon", json!([{"run_accession":RUN,"tax_id":42}]));
+        fs::create_dir(d.join("cache")).unwrap();
+        symlink("cache", d.join("scratch")).unwrap();
+        let args = [
+            "--sra-cache",
+            "cache",
+            "--download",
+            "--scratch-dir",
+            "scratch",
+        ];
+        let err = run(d, &args, false);
+        assert!(err.contains("overlaps"), "{err}");
+        assert!(!d.join("requests").exists());
+        assert!(!d.join("out").exists());
+        assert_eq!(fs::read_dir(d.join("cache")).unwrap().count(), 0);
+
+        fs::remove_file(d.join("scratch")).unwrap();
+        fs::create_dir(d.join("spill")).unwrap();
+        symlink("spill", d.join("scratch")).unwrap();
+        let mut nested = vec!["coassemble", "--plan", "plan.json", "-o", "spill/out"];
+        nested.extend(args);
+        assert!(cli(d, &nested, false).contains("overlaps"));
+        assert!(!d.join("requests").exists());
+        assert!(!d.join("spill/out").exists());
+        run(d, &args, true);
+        let saved = data(d, "out/run.json");
+        assert_eq!(
+            saved["scratch_path"],
+            json!(d.join("spill").canonicalize().unwrap())
+        );
+        assert!(saved.get("vdb").is_none());
+        fs::remove_file(d.join("test-vdb")).unwrap();
+        let calls = get(d, "requests");
+        let mut resume = args.to_vec();
+        resume.push("--resume");
+        run(d, &resume, true);
+        assert_eq!(calls, get(d, "requests"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn ordinary_fallback_checks_each_surviving_archive_after_partial_retirement() {
+    use catalog::*;
+    use std::os::unix::fs::symlink;
+    let tmp = fixture();
+    let d = tmp.path();
+    build_vdb(d);
+    let bases = archive_pair(d);
+    fs::write(d.join("inserts"), "mixed").unwrap();
+    symlink("inserts", d.join("reads.sralite")).unwrap();
+    fs::write(d.join("peer.sra"), "mixed").unwrap();
+    fs::write(d.join("long.sra"), "long").unwrap();
+    write(
+        d,
+        "hybrid.json",
+        json!({"sample":"both","library_type":"bulk-rna","taxid":42,
+        "short":{"library":"S","layout":"PE","runs":[{"id":"A","left":"peer.sra"},{"id":"B","left":"reads.sralite"}]},
+        "long":{"library":"L","platform":"ont-drna","runs":[{"id":"C","path":"long.sra"}]}}),
+    );
+    batch(d, &["--manifest", "hybrid.json", "-l", "75"], true);
+    let root = "batch/0001";
+    fs::remove_file(d.join("peer.sra")).unwrap();
+    fs::remove_file(d.join("reads.sralite")).unwrap();
+    let other_decoder = || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .args([
+                "workflow",
+                "products",
+                "--sample",
+                root,
+                "--complete-fallback",
+                "-o",
+                "other-decoder",
+            ])
+            .env("MINTX_VDB_LIBRARY", d.join("missing-vdb"))
+            .env("MINTX_CURL", d.join("no-network"))
+            .current_dir(d)
+            .output()
+            .unwrap()
+    };
+    let failed = other_decoder();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("changed VDB library override"));
+    assert!(!d.join("other-decoder").exists());
+    for (id, retire, out) in [
+        ("B", "inserts", "short-export"),
+        ("C", "long.sra", "long-export"),
+    ] {
+        let mut changed = bases.clone().into_bytes();
+        changed[0] = b'C';
+        fs::write(d.join("bases"), changed).unwrap();
+        let err = fallback(d, root, out, false);
+        assert!(
+            err.contains(&format!("decoded reads changed for run {id}")),
+            "{err}"
+        );
+        assert!(!d.join(out).exists());
+        fs::write(d.join("bases"), &bases).unwrap();
+        fallback(d, root, out, true);
+        fs::remove_file(d.join(retire)).unwrap();
+    }
+    fs::remove_file(d.join("bases")).unwrap();
+    fallback(d, root, "retired", true);
+    let retired = other_decoder();
+    assert!(retired.status.success(), "{retired:?}");
+}

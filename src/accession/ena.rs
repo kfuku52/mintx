@@ -15,6 +15,39 @@ struct Report {
     tax_id: Option<u32>,
 }
 
+// An absent column cannot provide a download. A supplied column still
+// declares the number of files, even if a different column is unavailable.
+pub(super) fn check_listing(row: &Value, run: &str, paired: bool) -> Result<()> {
+    let suffixes: &[&str] = if paired { &["_1", "_2"] } else { &[""] };
+    for key in ["fastq_bytes", "fastq_md5"] {
+        if !row[key].is_null() && row[key] != "" {
+            column(row, key, suffixes.len())
+                .with_context(|| format!("conflicting ENA FASTQ layout for {run}"))?;
+        }
+    }
+    let paths = &row["fastq_ftp"];
+    if paths.is_null() || paths == "" {
+        return Ok(());
+    }
+    let mut names = Vec::new();
+    for path in paths.as_str().context("invalid ENA fastq_ftp")?.split(';') {
+        let (dir, name) = path.rsplit_once('/').context("invalid ENA FASTQ path")?;
+        ensure!(
+            dir.rsplit('/').next() == Some(run),
+            "conflicting ENA directory for {run}"
+        );
+        names.push(name);
+    }
+    names.sort_unstable();
+    ensure!(
+        names.iter().copied().eq(suffixes
+            .iter()
+            .map(|suffix| format!("{run}{suffix}.fastq.gz"))),
+        "conflicting ENA FASTQ layout for {run}"
+    );
+    Ok(())
+}
+
 fn column<'a>(row: &'a Value, key: &str, count: usize) -> Result<Vec<&'a str>> {
     let values: Vec<_> = row[key].as_str().unwrap_or_default().split(';').collect();
     ensure!(
@@ -26,7 +59,8 @@ fn column<'a>(row: &'a Value, key: &str, count: usize) -> Result<Vec<&'a str>> {
 
 impl Report {
     fn parse(bytes: &[u8], run: &str) -> Result<Self> {
-        let report: Value = serde_json::from_slice(bytes).context("invalid ENA file report")?;
+        let super::Receipt(report) =
+            serde_json::from_slice(bytes).context("invalid ENA file report")?;
         let [row] = report.as_array().map(Vec::as_slice).unwrap_or_default() else {
             bail!("expected exactly one ENA file report for {run}");
         };
@@ -126,9 +160,13 @@ pub(super) fn cached(dir: &Path, run: &str) -> Result<Option<Resolved>> {
     Ok(None)
 }
 
-pub(super) fn lookup(run: &str, timeout: Duration) -> Result<Offer> {
-    let url = format!("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,tax_id&format=json");
-    let bytes = crate::http::get(&url, MAX_REPORT, timeout).context("ENA FASTQ lookup failed")?;
+pub(super) fn fetch(run: &str, timeout: Duration, catalog: bool) -> Result<Vec<u8>> {
+    let ids = if catalog { taxonomy::ID_FIELDS } else { "" };
+    let url = format!("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={run}&result=read_run&fields=run_accession,library_layout,fastq_ftp,fastq_md5,fastq_bytes,tax_id{ids}&format=json");
+    crate::http::get(&url, MAX_REPORT, timeout).context("ENA FASTQ lookup failed")
+}
+
+pub(super) fn offer(bytes: Vec<u8>, run: &str) -> Result<Offer> {
     let report = Report::parse(&bytes, run)?;
     Ok(Offer {
         files: report.files,
@@ -141,6 +179,87 @@ pub(super) fn lookup(run: &str, timeout: Duration) -> Result<Offer> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn declared_bulk_rna_rejects_conflicting_run_metadata() {
+        let run = "ERR123456";
+        let policy = super::super::CatalogPolicy {
+            taxid: 42,
+            ..Default::default()
+        };
+        let row = json!({"run_accession":run,"tax_id":"42","library_layout":"SINGLE",
+            "library_strategy":"RNA-Seq","library_source":"TRANSCRIPTOMIC",
+            "sample_accession":"SRS1","secondary_sample_accession":"SAMN7"});
+        let observe =
+            |item: &Value| taxonomy::observe(json!([item]).to_string().as_bytes(), run, &policy);
+        assert_eq!(observe(&row).unwrap(), Some(42));
+        for (key, value) in [
+            ("library_source", "GENOMIC"),
+            ("library_strategy", "WGS"),
+            ("taxid", "43"),
+        ] {
+            let mut bad = row.clone();
+            bad[key] = json!(value);
+            assert!(observe(&bad).is_err(), "{key}");
+        }
+    }
+
+    #[test]
+    fn taxon_observation_requires_consistent_inventory_even_without_a_download() {
+        let run = "ERR123456";
+        let path = format!("{FASTQ}ERR123/{run}/{run}");
+        let hash = "e80b5017098950fc58aad83c8c14978e";
+        for paired in [false, true] {
+            let policy = super::super::CatalogPolicy {
+                taxid: 42,
+                paired,
+                download: true,
+                ..Default::default()
+            };
+            let observe =
+                |row: &Value| taxonomy::observe(json!([row]).to_string().as_bytes(), run, &policy);
+            let layout = if paired { "PAIRED" } else { "SINGLE" };
+            let mut row = json!({"run_accession":run,"tax_id":42,"library_layout":layout});
+            assert_eq!(observe(&row).unwrap(), Some(42));
+            let single = [format!("{path}.fastq.gz"), "6".to_owned(), hash.to_owned()];
+            let pair = [
+                format!("{path}_2.fastq.gz;{path}_1.fastq.gz"),
+                "6;7".to_owned(),
+                format!("{hash};{hash}"),
+            ];
+            let (good, bad) = if paired {
+                (pair, single)
+            } else {
+                (single, pair)
+            };
+            let fields = ["fastq_ftp", "fastq_bytes", "fastq_md5"];
+            for (field, value) in fields.into_iter().zip(good) {
+                row[field] = json!(value);
+            }
+            assert_eq!(observe(&row).unwrap(), Some(42));
+            assert!(Report::parse(json!([row]).to_string().as_bytes(), run).is_ok());
+            for (field, value) in fields.into_iter().zip(bad) {
+                let mut broken = row.clone();
+                broken[field] = json!(value);
+                assert!(observe(&broken).is_err(), "{field}: {broken}");
+                broken["fastq_ftp"] = json!("");
+                if field != "fastq_ftp" {
+                    assert!(observe(&broken).is_err(), "{field}: {broken}");
+                }
+            }
+            for (field, value) in [
+                ("identifier", json!("ERR123457")),
+                ("accession", json!("ERR123457")),
+                ("bundle", json!("ERR123457")),
+                ("taxId", json!("43")),
+                ("geneticCode", json!(6)),
+            ] {
+                let mut broken = row.clone();
+                broken[field] = value;
+                assert!(observe(&broken).is_err(), "{field}: {broken}");
+            }
+        }
+    }
 
     #[test]
     fn reject_wrong_run_unsafe_paths_and_incomplete_or_ambiguous_mates() {

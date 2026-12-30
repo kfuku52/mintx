@@ -1,3 +1,5 @@
+mod export;
+mod selection;
 use super::*;
 use mintx_kmer::reverse_complement_sequence;
 use mintx_v3::representatives::{GeneticCode, OrfStarts, MAP_HEADER};
@@ -10,6 +12,10 @@ pub struct Args {
     /// Optional species prefix for orthogroup IDs.
     #[arg(long)]
     prefix: Option<String>,
+    /// Keep complete baseline calls, otherwise select a complete member of that group.
+    /// Export matched representative and all-isoform cDNA, CDS and protein sets.
+    #[arg(long, conflicts_with = "cds_only")]
+    complete_fallback: bool,
     /// Write just representatives.cds.fa, skipping partial ORF prediction.
     #[arg(long, conflicts_with = "min_aa")]
     cds_only: bool,
@@ -153,7 +159,7 @@ impl Coding {
 
 pub fn run(a: Args) -> Result<()> {
     let sample = Sample::open(&a.sample)?;
-    let prefix = if let Some(p) = a.prefix {
+    let prefix = if let Some(p) = &a.prefix {
         ensure!(
             !p.is_empty()
                 && p.bytes()
@@ -179,13 +185,18 @@ pub fn run(a: Args) -> Result<()> {
     } else {
         "assembly"
     };
+    if a.complete_fallback {
+        let verified = sample.verified(&a.output)?;
+        return export::run(&a, &sample, &prefix, code, policy, stage, &verified);
+    }
+    let guard = sample.guard(&a.output)?;
     let mut map = Table::open(&sample.path(stage, "map.tsv")?, MAP_HEADER)?;
     let mut orfs = sample.orfs()?;
     let mut catalog = Fasta::open(&sample.catalog()?)?;
     let mut cds = Coding::open(&sample, "cds.fa")?;
     let mut proteins = Coding::open(&sample, "proteins.fa")?;
     let code_number = code.number().to_string();
-    publish(&a.output, |dir| {
+    publish_catalog(&a.output, guard.as_ref(), |dir| {
         let file = |name: &str| -> Result<Writer> {
             let out: Box<dyn Write> = if a.cds_only && name != "representatives.cds.fa" {
                 Box::new(std::io::sink())

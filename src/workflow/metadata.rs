@@ -363,10 +363,7 @@ fn rank<'a>(
     if !row.library_source.eq_ignore_ascii_case("TRANSCRIPTOMIC") {
         excluded.push("source")
     }
-    if !matches!(
-        row.instrument_platform.to_ascii_uppercase().as_str(),
-        "ILLUMINA" | "DNBSEQ" | "BGISEQ" | "MGISEQ" | "ION_TORRENT"
-    ) {
+    if !crate::accession::short_read_platform(row.instrument_platform) {
         excluded.push("unsupported_platform")
     }
     let mut prep = format!("{} {}", row.library_selection, row.sample_title);

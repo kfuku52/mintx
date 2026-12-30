@@ -57,6 +57,7 @@ pub struct Reads {
     remaining: Option<ReadLimit>,
     check_mates: bool,
     previous_mate: Option<(String, u8)>,
+    paired_labels: [bool; 2],
     pub counts: Counts,
 }
 
@@ -228,6 +229,7 @@ impl Reads {
             remaining: None,
             check_mates: false,
             previous_mate: None,
+            paired_labels: [false; 2],
             counts: Counts::default(),
         }
     }
@@ -255,6 +257,7 @@ impl Reads {
                 remaining: None,
                 check_mates: false,
                 previous_mate: None,
+                paired_labels: [false; 2],
                 counts: Counts::default(),
             });
         }
@@ -270,6 +273,25 @@ impl Reads {
         Self::open(path, right, interleaved, scratch, false)
     }
 
+    /// Open an explicitly identified archive, including the canonical
+    /// target of a removed .sra or .sralite symlink without that suffix.
+    pub fn sra(path: &Path) -> Result<Self> {
+        let source =
+            sra::Sra::open(path).with_context(|| format!("open SRA {}", path.display()))?;
+        Ok(Self::from_data(Data::Sra(Box::new(source))))
+    }
+
+    /// Read a known long-read BAM without collation, even if the retained
+    /// target of a removed .bam symlink has a different suffix.
+    pub fn long_bam(path: &Path) -> Result<Self> {
+        Self::bam(path, None, true)
+    }
+
+    fn bam(path: &Path, scratch: Option<&Path>, long: bool) -> Result<Self> {
+        let source = bam::Bam::open(path, scratch, long)?;
+        Ok(Self::from_data(Data::Bam(Box::new(source))))
+    }
+
     fn open(
         path: &Path,
         right: Option<&Path>,
@@ -278,30 +300,46 @@ impl Reads {
         long: bool,
     ) -> Result<Self> {
         validate_layout(path, right, interleaved)?;
-        let data = if is_archive(path) {
+        if is_archive(path) {
             if extension(path, "bam") {
-                Data::Bam(Box::new(bam::Bam::open(path, scratch, long)?))
-            } else {
-                Data::Sra(Box::new(
-                    sra::Sra::open(path).with_context(|| format!("open SRA {}", path.display()))?,
-                ))
+                return Self::bam(path, scratch, long);
             }
-        } else {
-            Data::Fastx(fastx(path)?, right.map(fastx).transpose()?, interleaved)
-        };
-        Ok(Self {
+            return Self::sra(path);
+        }
+        Ok(Self::from_data(Data::Fastx(
+            fastx(path)?,
+            right.map(fastx).transpose()?,
+            interleaved,
+        )))
+    }
+
+    fn from_data(data: Data) -> Self {
+        Self {
             data,
             remaining: None,
             check_mates: false,
             previous_mate: None,
+            paired_labels: [false; 2],
             counts: Counts::default(),
-        })
+        }
     }
 
     /// Require explicit FASTQ mate labels, when present, to agree with
     /// their position in paired inputs. Reject labeled pairs in SE inputs.
     pub fn check_mate_order(&mut self) {
         self.check_mates = true;
+    }
+
+    /// Slash or CASAVA label (1 or 2) of the last successfully read SE
+    /// FASTQ record, when mate checking is enabled. Unlabeled reads clear it.
+    pub fn single_mate_label(&self) -> Option<u8> {
+        self.previous_mate.as_ref().map(|&(_, label)| label)
+    }
+
+    /// Which ends of the last successfully checked FASTQ pair had an
+    /// explicit slash or CASAVA label agreeing with their position.
+    pub fn paired_mate_labels(&self) -> [bool; 2] {
+        self.paired_labels
     }
 
     /// Apply an independent budget to this pass. None reads to EOF.
@@ -338,6 +376,7 @@ impl Reads {
             ),
             check_mates: self.check_mates,
             previous_mate: None,
+            paired_labels: [false; 2],
             counts: Counts::default(),
             remaining: None,
         }))
@@ -469,7 +508,7 @@ impl Reads {
                 let left = &mut fragment.left;
                 let check = self.check_mates.then(|| {
                     if mate.is_some() || *interleaved {
-                        MateCheck::Paired(1)
+                        MateCheck::Paired(1, &mut self.paired_labels[0])
                     } else {
                         MateCheck::Single(&mut self.previous_mate)
                     }
@@ -485,7 +524,11 @@ impl Reads {
                 if let Some(second) = mate {
                     let right = fragment.right.get_or_insert_with(Record::default);
                     let has_mate = second
-                        .next_record_into(right, self.check_mates.then_some(MateCheck::Paired(2)))
+                        .next_record_into(
+                            right,
+                            self.check_mates
+                                .then_some(MateCheck::Paired(2, &mut self.paired_labels[1])),
+                        )
                         .with_context(second_mate)?;
                     ensure!(
                         present == has_mate,
@@ -497,7 +540,8 @@ impl Reads {
                         reader
                             .next_record_into(
                                 right,
-                                self.check_mates.then_some(MateCheck::Paired(2))
+                                self.check_mates
+                                    .then_some(MateCheck::Paired(2, &mut self.paired_labels[1]))
                             )
                             .with_context(second_mate)?,
                         "missing interleaved mate at pair {pair}"

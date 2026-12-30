@@ -93,6 +93,10 @@ to gene mapping.
 
 ## Representative CDS, proteins and incomplete predictions
 
+The following describes the default export. For within-group rescue and
+matched cDNA, CDS and proteins for all complete isoforms, see
+[products --complete-fallback](coassemble.md#choose-complete-products).
+
 ```bash
 mintx workflow products --sample batch/0001 --prefix Ath --min-aa 50 -o coding
 mintx workflow products --sample batch/0001 --prefix Ath --cds-only -o cds

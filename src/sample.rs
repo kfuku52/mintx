@@ -1,4 +1,6 @@
 //! Offline, per-sample workflow. This command never resolves accessions.
+#[path = "sample_coassembly.rs"]
+pub(crate) mod coassembly;
 #[path = "sample_long.rs"]
 mod long;
 #[path = "sample_products.rs"]
@@ -139,6 +141,97 @@ const PRODUCTS: &[&str] = &["orfs.tsv", "cds.fa", "proteins.fa", "contamination.
 const QUANT: &[&str] = &["transcripts.tsv", "groups.tsv"];
 const MARKERS: &[&str] = &["completeness.tsv", "markers.tsv"];
 
+fn expect_sample_layout(state: &mut state::State<'_>, short: bool, long: bool) {
+    if !short {
+        state.expect_absent("assembly", GRAPH);
+        state.expect_no_stage("quant");
+    } else if long {
+        state.expect_absent("long-quant", LONG_GROUPS);
+    } else {
+        state.expect_absent("assembly", EVIDENCE);
+        state.expect_no_stage("long-quant");
+    }
+}
+
+/// Replay only committed artifacts of an ordinary sample. Reconstruct
+/// the expected inventory from the mode, never from untrusted filenames
+/// in a summary. Only raw reads can be retired.
+pub(crate) fn completed_sample<'a>(root: &'a Path, saved: &Value) -> Result<state::State<'a>> {
+    let plan = &saved["provenance"];
+    let (short, long) = match plan["mode"].as_str() {
+        None | Some("short") => (true, false),
+        Some("hybrid") => (true, true),
+        Some("long") => (false, true),
+        _ => anyhow::bail!("unexpected sample mode"),
+    };
+    let markers = !plan["taxonomy"]["selected"].is_null();
+    let mut assembly = vec!["full.fa", "report.tsv"];
+    if short {
+        assembly.extend_from_slice(GRAPH);
+    }
+    if long {
+        assembly.extend_from_slice(EVIDENCE);
+    }
+    let mut stages = vec![("assembly", "assembly", assembly)];
+    if long {
+        let mut outputs = vec!["transcripts.tsv"];
+        if !short {
+            outputs.extend_from_slice(LONG_GROUPS);
+        }
+        stages.push(("long-quant", "long_quantification", outputs));
+    }
+    stages.push(("products", "products", PRODUCTS.to_vec()));
+    if short {
+        stages.push(("quant", "quantification", QUANT.to_vec()));
+    }
+    stages.push((
+        "markers",
+        "markers",
+        if markers { MARKERS.to_vec() } else { vec![] },
+    ));
+    let names: Vec<_> = stages.iter().map(|s| s.0).collect();
+    let mut state = state::State::completed(root, plan.clone(), &names)?;
+    expect_sample_layout(&mut state, short, long);
+    if !markers {
+        state.expect_absent("markers", MARKERS);
+    }
+    let mut summary = json!({"schema":1});
+    for (stage, key, names) in stages {
+        let files = names
+            .into_iter()
+            .map(|name| {
+                if plan["gzip"] == true {
+                    format!("{name}.gz")
+                } else {
+                    name.into()
+                }
+            })
+            .collect::<Vec<_>>();
+        summary[key] = state.stage(stage, &files, |_| anyhow::bail!("incomplete sample"))?;
+    }
+    let mut state = state.finalize(summary)?;
+    let manifest: Manifest = serde_json::from_value(plan["manifest"].clone())?;
+    let mut raw = std::collections::HashSet::new();
+    if let Some(short) = manifest.short() {
+        for run in &short.runs {
+            raw.insert(run.left.clone());
+            raw.extend(run.right.iter().cloned());
+        }
+    }
+    if let Some(long) = manifest.long() {
+        raw.extend(long.runs.iter().map(|run| run.path.clone()));
+    }
+    state.retained(&raw)?;
+    if manifest.needs_vdb() {
+        verify_retained_vdb(&manifest, plan, &saved["assembly"], &state)?;
+    }
+    ensure!(
+        state::read_record(std::fs::File::open(root.join("summary.json"))?)? == *saved,
+        "sample changed during verification"
+    );
+    Ok(state)
+}
+
 impl Args {
     fn filename(&self, name: &str) -> String {
         if self.gzip {
@@ -192,15 +285,9 @@ pub(crate) fn assembly_report(path: &Path) -> Result<Value> {
     Ok(report)
 }
 
-fn assemble_graph(
-    args: &Args,
-    m: &ShortLibrary,
-    tax: &Taxonomy,
-    dir: &Path,
-    long: Option<&mintx_v3::long::LongReads>,
-) -> Result<Value> {
+fn graph_config(args: &Args, left: &Path, tax: &Taxonomy, dir: &Path) -> Config {
     let path = |name| dir.join(args.filename(name));
-    let mut cfg = Config::new(&m.runs[0].left, path("full.fa"));
+    let mut cfg = Config::new(left, path("full.fa"));
     cfg.representatives = Some(RepresentativeOutput {
         fasta: path("representatives.fa"),
         map: Some(path("map.tsv")),
@@ -216,6 +303,18 @@ fn assemble_graph(
     cfg.organism = tax.organism;
     cfg.genetic_code = tax.code;
     cfg.orf_starts = args.orf_starts;
+    cfg
+}
+
+fn assemble_graph(
+    args: &Args,
+    m: &ShortLibrary,
+    tax: &Taxonomy,
+    dir: &Path,
+    long: Option<&mintx_v3::long::LongReads>,
+) -> Result<Value> {
+    let path = |name| dir.join(args.filename(name));
+    let cfg = graph_config(args, &m.runs[0].left, tax, dir);
     let (stream, reports) = reads::stream(m, args.trim);
     let stats = mintx_v3::assemble_stream_with_long(&cfg, stream, long, args.memory())?;
     ensure!(
@@ -283,6 +382,22 @@ fn quantify(
     let tx = dir.join(args.filename("transcripts.tsv"));
     let groups = dir.join(args.filename("groups.tsv"));
     let (stream, reports) = reads::stream(m, args.trim);
+    quantify_stream(args, m, organism, assembly, (tx, groups), (stream, reports))
+}
+
+type Stream = (
+    mintx_io::reads::Reads,
+    std::rc::Rc<std::cell::RefCell<Vec<reads::Report>>>,
+);
+
+fn quantify_stream(
+    args: &Args,
+    m: &ShortLibrary,
+    organism: Organism,
+    assembly: &Value,
+    (tx, groups): (PathBuf, PathBuf),
+    (stream, reports): Stream,
+) -> Result<Value> {
     let mut library = Library::new(&m.runs[0].left, None);
     library.scratch = args.scratch_dir.as_deref();
     let fit = mintx_v3::quant::quantify_sample(
@@ -428,6 +543,85 @@ pub(crate) fn replay_hashes(assembly: &Value) -> Result<BTreeMap<String, String>
     Ok(hashes)
 }
 
+// Share the same pinned paths, decoder identity and offline lifetime for
+// both saved formats. A fully retired set does not need a working decoder.
+fn retained_archive<'a>(
+    plan: &'a Value,
+    state: &'a state::State<'a>,
+) -> impl FnMut(&Path) -> Result<Option<mintx_io::reads::Reads>> + 'a {
+    let mut offline = None;
+    move |declared| {
+        let Some(path) = state.retained_read(state::utf8(declared)?) else {
+            return Ok(None);
+        };
+        // Ordinary VDB replay also checks long BAMs in mixed samples.
+        // They do not need VDB, even if all SRA peers have been retired.
+        if reads::extension(declared, "bam") {
+            return mintx_io::reads::Reads::long_bam(path).map(Some);
+        }
+        if offline.is_none() {
+            // retained() checked the file stamp and digest. Bind this load
+            // to that exact image, even if the original sample used discovery.
+            let decoder =
+                coassembly::Decoder::prepare(Some(plan))?.context(coassembly::REQUIRE_DECODER)?;
+            state.verify_decoder(&decoder.path)?;
+            decoder.probe()?;
+            decoder.loaded(&mut state::Inputs::default(), Some(plan))?;
+            offline = Some(mintx_io::reads::offline_vdb().context("catalog requires offline VDB")?);
+        }
+        mintx_io::reads::Reads::sra(path).map(Some)
+    }
+}
+
+fn long_digest(mut stream: mintx_io::reads::Reads) -> Result<String> {
+    let mut digest = SampleDigest::default();
+    while let Some(seq) = stream.next_sequence()? {
+        digest.sequence(&seq);
+    }
+    Ok(digest.finish())
+}
+
+// Ordinary samples recorded retained inserts and per-run short QC. Each
+// surviving archive must reproduce its own report even with missing peers.
+fn verify_retained_vdb(
+    manifest: &Manifest,
+    plan: &Value,
+    assembly: &Value,
+    state: &state::State<'_>,
+) -> Result<()> {
+    let mut open = retained_archive(plan, state);
+    if let Some(short) = manifest.short() {
+        let trim = serde_json::from_value(plan["trim"].clone())?;
+        for (i, run) in short.runs.iter().enumerate() {
+            if mintx_io::reads::is_archive(&run.left) {
+                if let Some(input) = open(&run.left)? {
+                    let report = reads::archive_report(run, input, trim, short.paired())?;
+                    ensure!(
+                        assembly["runs"][i] == json!(report),
+                        "decoded reads changed for run {}: short-run reports differ",
+                        run.id
+                    );
+                }
+            }
+        }
+    }
+    if let Some(long) = manifest.long() {
+        for (i, run) in long.runs.iter().enumerate() {
+            if mintx_io::reads::is_archive(&run.path) {
+                if let Some(input) = open(&run.path)? {
+                    let report = &assembly["long_runs"][i];
+                    ensure!(
+                        report["run"] == run.id && report["replay_sha256"] == long_digest(input)?,
+                        "decoded reads changed for run {}",
+                        run.id
+                    );
+                }
+            }
+        }
+    }
+    state.verify()
+}
+
 // VDB may consult indirect local references. A stable archive and library
 // identity do not guarantee that the same biological inserts are decoded.
 fn verify_vdb_reads(
@@ -453,19 +647,64 @@ fn verify_vdb_reads(
     }
     if let Some(long) = m.long() {
         for run in long.runs.iter().filter(|r| is_archive(&r.path)) {
-            let mut stream = Reads::long(&run.path)?;
-            let mut digest = SampleDigest::default();
-            while let Some(seq) = stream.next_sequence()? {
-                digest.sequence(&seq);
-            }
+            let digest = long_digest(Reads::long(&run.path)?)?;
             ensure!(
-                hashes.get(&run.id) == Some(&digest.finish()),
+                hashes.get(&run.id) == Some(&digest),
                 "decoded reads changed for run {}",
                 run.id
             );
         }
     }
     Ok(())
+}
+
+fn vdb_override() -> Result<Option<PathBuf>> {
+    let library = std::env::var_os("MINTX_VDB_LIBRARY").map(PathBuf::from);
+    if let Some(path) = &library {
+        require_local(path)?;
+        // A bare soname can resolve through the loader's search path
+        // to a different file from a same-named working-directory entry.
+        ensure!(
+            path.is_absolute() && path.is_file(),
+            "sample requires MINTX_VDB_LIBRARY to be an absolute path to a regular file"
+        );
+    }
+    Ok(library)
+}
+
+fn vdb_settings(library: Option<&Path>) -> Result<Value> {
+    let library = serde_json::to_value(library).context("non-UTF8 VDB library path")?;
+    let schema = serde_json::to_value(std::env::var_os("VDB_SCHEMA").map(PathBuf::from))
+        .context("non-UTF8 VDB schema path")?;
+    Ok(json!({"library_override":library,"schema":schema,"remote_access":false}))
+}
+
+// Automatic discovery can supply a second spelling through the loader.
+// Let each saved format pin that path alongside the canonical image.
+fn vdb_identity(mut reference: impl FnMut(&Path, Option<&Path>) -> Result<()>) -> Result<Value> {
+    let library = vdb_override()?;
+    if let Some(path) = &library {
+        reference(path, None)?;
+    }
+    #[cfg(unix)]
+    let loaded = mintx_io::reads::vdb_library_path()?;
+    #[cfg(not(unix))]
+    let loaded = library
+        .clone()
+        .context("sample requires an absolute MINTX_VDB_LIBRARY on this platform")?;
+    let library_path = loaded.canonicalize()?;
+    state::utf8(&library_path)?;
+    if let Some(path) = &library {
+        ensure!(
+            same_file::is_same_file(path, &library_path)?,
+            "loaded VDB library differs from MINTX_VDB_LIBRARY"
+        );
+    } else {
+        reference(&library_path, Some(&loaded))?;
+    }
+    let mut identity = vdb_settings(library.as_deref())?;
+    identity["library_path"] = json!(library_path);
+    Ok(identity)
 }
 
 pub(crate) fn run_checked(
@@ -525,46 +764,18 @@ pub(crate) fn run_checked(
     for p in args.lineage_map.iter().chain(&args.contaminants) {
         reference(p, &mut inputs)?;
     }
-    let vdb = if m.needs_vdb() {
-        let library = std::env::var_os("MINTX_VDB_LIBRARY").map(PathBuf::from);
-        if let Some(path) = &library {
-            require_local(path)?;
-            // A bare soname can resolve through the loader's search path
-            // to a different file from a same-named working-directory entry.
-            ensure!(
-                path.is_absolute() && path.is_file(),
-                "sample requires MINTX_VDB_LIBRARY to be an absolute path to a regular file"
-            );
-            reference(path, &mut inputs)?;
-        }
-        #[cfg(unix)]
-        let loaded = mintx_io::reads::vdb_library_path()?;
-        #[cfg(not(unix))]
-        let loaded = library
-            .clone()
-            .context("sample requires an absolute MINTX_VDB_LIBRARY on this platform")?;
-        let library_path = loaded.canonicalize()?;
-        state::utf8(&library_path)?;
-        if let Some(path) = &library {
-            ensure!(
-                same_file::is_same_file(path, &library_path)?,
-                "loaded VDB library differs from MINTX_VDB_LIBRARY"
-            );
-        } else {
-            reference(&library_path, &mut inputs)?;
-            // Also retain the loader's spelling if it traverses a symlink.
-            inputs.add(&loaded)?;
-        }
-        let library = serde_json::to_value(library).context("non-UTF8 VDB library path")?;
-        let schema = serde_json::to_value(std::env::var_os("VDB_SCHEMA").map(PathBuf::from))
-            .context("non-UTF8 VDB schema path")?;
-        Some(
-            json!({"library_override":library,"library_path":library_path,"schema":schema,
-            "remote_access":false}),
-        )
-    } else {
-        None
-    };
+    let vdb = m
+        .needs_vdb()
+        .then(|| {
+            vdb_identity(|path, loaded| {
+                reference(path, &mut inputs)?;
+                if let Some(alias) = loaded {
+                    inputs.add(alias)?;
+                }
+                Ok(())
+            })
+        })
+        .transpose()?;
     let _offline = vdb
         .as_ref()
         .map(|_| mintx_io::reads::offline_vdb().context("sample requires offline VDB access"))
@@ -648,15 +859,7 @@ pub(crate) fn run_checked(
     }
     let mut state = state::State::open(&args.output, args.resume, inputs, plan, &stages)?;
     let startup_us = start.elapsed().as_micros();
-    if short.is_none() {
-        state.expect_absent("assembly", GRAPH);
-        state.expect_no_stage("quant");
-    } else if long.is_some() {
-        state.expect_absent("long-quant", LONG_GROUPS);
-    } else {
-        state.expect_absent("assembly", EVIDENCE);
-        state.expect_no_stage("long-quant");
-    }
+    expect_sample_layout(&mut state, short.is_some(), long.is_some());
     let assembly = state.stage("assembly", &assembly_files, |dir| {
         let mut result = match &mut long {
             Some(l) => l.assemble(&args, short, &tax, dir)?,

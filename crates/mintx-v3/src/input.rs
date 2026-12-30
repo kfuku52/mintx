@@ -6,8 +6,10 @@ pub(crate) mod short_study;
 mod spectrum;
 mod stored;
 
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
+use std::sync::Arc;
 
 use crate::Library;
 use anyhow::{ensure, Context, Result};
@@ -44,6 +46,7 @@ pub(crate) struct InputStats {
     pub adapter_clipped_pairs: u64,
     pub adapter_clipped_bases: u64,
     pub overlap: overlap::Sample,
+    pub multiple_libraries: bool,
     pub sample: Sample,
     pub correction: bool,
     pub corrected_bases: u64,
@@ -272,47 +275,55 @@ impl Input {
     ) -> impl FnMut() -> Result<Option<Batch>> + '_ {
         debug_assert!(self.first.is_none());
         let mut sample = sample.into_iter();
+        move || self.next_batch(&mut sample, size, memory, pack_qualities)
+    }
+
+    fn next_batch(
+        &mut self,
+        sample: &mut std::vec::IntoIter<Fragment>,
+        size: usize,
+        memory: MemoryLimit,
+        pack_qualities: Option<bool>,
+    ) -> Result<Option<Batch>> {
         // Prepared seeds scale with bases, not just record count. End a
         // budgeted batch at a whole fragment, including both mates.
         let base_limit = memory.bytes().map_or(usize::MAX, |_| size * 256);
-        move || {
-            let mut records = Batch::default();
-            let mut bases = 0usize;
-            // Keep reusable FASTQ buffers local to this batch. Sampled
-            // fragments have already passed through prepare.
-            let mut record = Fragment::default();
-            for _ in 0..size {
-                if let Some(prepared) = sample.next() {
-                    record = prepared;
-                    // Release the sample's array of up to 65,536 fragments
-                    // before building the rest of the graph or mapping.
-                    if sample.len() == 0 {
-                        sample = Default::default();
-                    }
-                } else {
-                    if !self
-                        .reads
-                        .next_fragment_into(&mut record)
-                        .context("reading RNA fragments")?
-                    {
-                        break;
-                    }
-                    self.prepare(&mut record);
+        let mut records = Batch::default();
+        let mut bases = 0usize;
+        // Keep reusable FASTQ buffers local to this batch. Sampled
+        // fragments have already passed through prepare.
+        let mut record = Fragment::default();
+        for _ in 0..size {
+            if let Some(prepared) = sample.next() {
+                record = prepared;
+                // Release the sample's array of up to 65,536 fragments
+                // before building the rest of the graph or mapping.
+                if sample.len() == 0 {
+                    *sample = Default::default();
                 }
-                bases += record.left.seq.len() + record.right.as_ref().map_or(0, |r| r.seq.len());
-                if bases >= base_limit {
-                    // Never grow the packed buffer for an oversized fragment.
-                    records.direct.push(record);
+            } else {
+                if !self
+                    .reads
+                    .next_fragment_into(&mut record)
+                    .context("reading RNA fragments")?
+                {
                     break;
                 }
-                if let Some(keep) = pack_qualities {
-                    records.pack(&record, keep);
-                } else {
-                    records.direct.push(std::mem::take(&mut record));
-                }
+                self.prepare(&mut record);
             }
-            Ok((records.len() != 0).then_some(records))
+            bases += record.left.seq.len() + record.right.as_ref().map_or(0, |r| r.seq.len());
+            if bases >= base_limit {
+                // Never grow the packed buffer for an oversized fragment.
+                records.direct.push(record);
+                break;
+            }
+            if let Some(keep) = pack_qualities {
+                records.pack(&record, keep);
+            } else {
+                records.direct.push(std::mem::take(&mut record));
+            }
         }
+        Ok((records.len() != 0).then_some(records))
     }
 
     /// Reuse assembly's mate checks, adapter clipping and overlap consensus.
@@ -361,13 +372,40 @@ impl Input {
         )?;
         Ok(self.reads.counts.pairs + self.reads.counts.singles)
     }
+}
+
+impl Sampling for Input {
+    fn paired(&self) -> bool {
+        self.reads.counts.pairs != 0
+    }
+
+    fn next_for_sample(&mut self) -> Result<Option<Fragment>> {
+        self.next()
+    }
+
+    fn prepare_prefix(&mut self, fragments: &mut [Fragment], first_new: usize) {
+        // Detect on raw reads. Prepare each record once, including the
+        // extra batches requested by adaptive correction sampling.
+        if !self.paired() && first_new == 0 {
+            self.tag = InlineTag::detect(fragments).unwrap_or_default();
+        }
+        for fragment in &mut fragments[first_new..] {
+            self.prepare(fragment);
+        }
+    }
+}
+
+trait Sampling {
+    fn paired(&self) -> bool;
+    fn next_for_sample(&mut self) -> Result<Option<Fragment>>;
+    fn prepare_prefix(&mut self, _fragments: &mut [Fragment], _first_new: usize) {}
 
     /// Grow the prefix when repeated contexts are scarce or the disagreement
     /// rate is borderline. Bound both bases and record count.
     fn sample(&mut self, adaptive: bool) -> Result<(Vec<Fragment>, Sample)> {
         const MAX_BASES: usize = 4_000_000;
         const MAX_READS: usize = 65_536;
-        let paired = self.reads.counts.pairs != 0;
+        let paired = self.paired();
         let mut limit = if !paired {
             inline::SAMPLE
         } else if adaptive {
@@ -382,19 +420,14 @@ impl Input {
         loop {
             let first_new = fragments.len();
             while fragments.len() < limit && (fragments.len() < 256 || bases < MAX_BASES) {
-                let Some(fragment) = self.next()? else { break };
+                let Some(fragment) = self.next_for_sample()? else {
+                    break;
+                };
                 bases +=
                     fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
                 fragments.push(fragment);
             }
-            // Detect the tag on raw reads. Prepare each record once, including
-            // the extra batches requested by adaptive correction sampling.
-            if self.reads.counts.pairs == 0 && first_new == 0 {
-                self.tag = InlineTag::detect(&fragments).unwrap_or_default();
-            }
-            for fragment in &mut fragments[first_new..] {
-                self.prepare(fragment);
-            }
+            self.prepare_prefix(&mut fragments, first_new);
             if !adaptive || fragments.len() == estimate.fragments {
                 break;
             }
@@ -409,6 +442,139 @@ impl Input {
             limit *= 2;
         }
         Ok((fragments, estimate))
+    }
+}
+
+struct SampledLibrary {
+    input: Input,
+    prefix: std::vec::IntoIter<Fragment>,
+    pairs: Arc<overlap::Sample>,
+    sampled: usize,
+}
+
+impl SampledLibrary {
+    fn new(input: Input, prefix: Vec<Fragment>, pairs: overlap::Sample) -> Self {
+        Self {
+            input,
+            prefix: prefix.into_iter(),
+            pairs: Arc::new(pairs),
+            sampled: 0,
+        }
+    }
+}
+
+// A joint correction sample can span several small libraries. Only the
+// last one can still be reading. A batch always belongs to one library,
+// even when several policies are in flight on preparation workers.
+struct Libraries<'a> {
+    library: Library<'a>,
+    remaining: std::vec::IntoIter<Reads>,
+    ready: VecDeque<SampledLibrary>,
+    detect_tags: bool,
+    memory: MemoryLimit,
+    totals: InputStats,
+    replay: Option<Reads>,
+}
+
+impl Sampling for Libraries<'_> {
+    fn paired(&self) -> bool {
+        self.ready.front().unwrap().input.paired()
+    }
+
+    fn next_for_sample(&mut self) -> Result<Option<Fragment>> {
+        loop {
+            let lib = self.ready.back_mut().unwrap();
+            if let Some(f) = lib.prefix.next() {
+                lib.sampled += 1;
+                return Ok(Some(f));
+            }
+            if let Some(mut f) = lib.input.next()? {
+                lib.input.prepare(&mut f);
+                lib.sampled += 1;
+                return Ok(Some(f));
+            }
+            if !self.open_next()? {
+                return Ok(None);
+            }
+        }
+    }
+}
+
+impl Libraries<'_> {
+    fn open_next(&mut self) -> Result<bool> {
+        let Some(reads) = self.remaining.next() else {
+            return Ok(false);
+        };
+        let pass = Pass {
+            limit: None,
+            replay: Some(reads),
+        };
+        let mut input = Input::open(self.library, false, pass, false)?;
+        let (prefix, _) = input.sample(true)?;
+        let pairs = pair_policy(&prefix, true, self.detect_tags);
+        self.ready
+            .push_back(SampledLibrary::new(input, prefix, pairs));
+        self.memory.check("library sampling")?;
+        Ok(true)
+    }
+
+    fn joint_sample(&mut self, config: &crate::Config) -> Result<(Sample, usize)> {
+        // Apply the ordinary bounded k and correction sampling rules to
+        // already prepared fragments. Move the prefix back in plan order
+        // without cloning sequences or reopening a producer.
+        let (prefix, estimate) = self.sample(true)?;
+        let k = graph_k(config, &prefix, &estimate);
+        let mut prefix = prefix.into_iter();
+        for lib in &mut self.ready {
+            let local = std::mem::take(&mut lib.prefix);
+            lib.prefix = prefix
+                .by_ref()
+                .take(lib.sampled)
+                .chain(local)
+                .collect::<Vec<_>>()
+                .into_iter();
+        }
+        debug_assert!(prefix.next().is_none());
+        Ok((estimate, k))
+    }
+
+    fn next_batch(
+        &mut self,
+        threads: usize,
+        size: usize,
+    ) -> Result<Option<(Batch, Arc<overlap::Sample>)>> {
+        let pack = Source::Reads.workers(threads) != 0 || self.memory.bytes().is_none();
+        loop {
+            if self.ready.is_empty() && !self.open_next()? {
+                return Ok(None);
+            }
+            let lib = self.ready.front_mut().unwrap();
+            let handoff = pack.then(|| lib.pairs.mode() != overlap::Mode::Separate);
+            if let Some(batch) =
+                lib.input
+                    .next_batch(&mut lib.prefix, size, self.memory, handoff)?
+            {
+                return Ok(Some((batch, Arc::clone(&lib.pairs))));
+            }
+            let lib = self.ready.pop_front().unwrap();
+            self.replay = self.totals.finish_input(lib.input)?;
+            let total = &mut self.totals.overlap;
+            total.pairs += lib.pairs.pairs;
+            total.hits += lib.pairs.hits;
+            total.bases += lib.pairs.bases;
+            total.errors += lib.pairs.errors;
+            total.adapter_pairs += lib.pairs.adapter_pairs;
+        }
+    }
+
+    fn finish(self, stats: &mut InputStats) -> Option<Reads> {
+        stats.counts = self.totals.counts;
+        stats.inline_clipped_bases = self.totals.inline_clipped_bases;
+        stats.quality_clipped_reads = self.totals.quality_clipped_reads;
+        stats.quality_clipped_bases = self.totals.quality_clipped_bases;
+        stats.bases += self.totals.bases;
+        stats.overlap = self.totals.overlap;
+        self.replay
     }
 }
 
@@ -448,6 +614,22 @@ fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
     (floor.max(median / 4) | 1).clamp(15, 31)
 }
 
+fn correct_reads(config: &crate::Config, estimate: &Sample) -> bool {
+    match config.correction {
+        Correction::Auto => estimate.noisy(),
+        Correction::On => true,
+        Correction::Off => false,
+    }
+}
+
+fn graph_k(config: &crate::Config, sample: &[Fragment], estimate: &Sample) -> usize {
+    if config.k == 0 {
+        automatic_k(sample, correct_reads(config, estimate))
+    } else {
+        config.k
+    }
+}
+
 // Terminal poly(A) and reverse-strand poly(T) runs connect otherwise unrelated
 // molecules. Keep a short anchor at the start of a tail. Leave internal runs
 // untouched, including those spanning the interior of a long fragment.
@@ -474,7 +656,7 @@ pub(crate) fn load(
     memory: MemoryLimit,
     limit: Option<ReadLimit>,
 ) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
-    load_from(config, library, threads, memory, limit, None)
+    load_from(config, library, threads, memory, limit, vec![])
 }
 
 pub(crate) fn load_from(
@@ -483,38 +665,46 @@ pub(crate) fn load_from(
     threads: usize,
     memory: MemoryLimit,
     limit: Option<ReadLimit>,
-    replay: Option<Reads>,
+    streams: Vec<Reads>,
 ) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
     let record = (config.quant_out.is_some() || config.representative_quant.is_some())
         && std::iter::once(library.left)
             .chain(library.right)
             .any(|p| p == Path::new("-") || !p.is_file());
-    let stream = replay.is_some();
+    let stream = !streams.is_empty();
+    let multiple_libraries = streams.len() > 1;
+    let mut remaining = streams.into_iter();
+    let replay = remaining.next();
     let mut input = Input::open(library, config.trim_quality, Pass { limit, replay }, record)?;
     let replay;
     // A mixed stream may need a longer prefix to see the same pairs as
     // quantification, even when substitution correction is forced on or off.
     let (sample, estimate) = input.sample(stream || config.correction == Correction::Auto)?;
-    let mut stats = InputStats {
-        correction: match config.correction {
-            Correction::Auto => estimate.noisy(),
-            Correction::On => true,
-            Correction::Off => false,
-        },
-        sample: estimate,
-        ..InputStats::default()
-    };
     // Sample replay must use the same boundaries even if assembly later
     // corrects substitutions. Standalone correction still trims afterwards.
-    let pairs = pair_policy(
-        &sample,
-        stream || !stats.correction,
-        config.organism == crate::Organism::Eukaryote && !config.keep_short_fragments,
-    );
-    let k = if config.k == 0 {
-        automatic_k(&sample, stats.correction)
+    let clip_tails = stream || !correct_reads(config, &estimate);
+    let detect_tags = config.organism == crate::Organism::Eukaryote && !config.keep_short_fragments;
+    let pairs = pair_policy(&sample, clip_tails, detect_tags);
+    let mut inputs = Libraries {
+        library,
+        remaining,
+        ready: VecDeque::from([SampledLibrary::new(input, sample, pairs)]),
+        detect_tags,
+        memory,
+        totals: InputStats::default(),
+        replay: None,
+    };
+    let (estimate, k) = if multiple_libraries {
+        inputs.joint_sample(config)?
     } else {
-        config.k
+        let k = graph_k(config, inputs.ready[0].prefix.as_slice(), &estimate);
+        (estimate, k)
+    };
+    let mut stats = InputStats {
+        correction: correct_reads(config, &estimate),
+        sample: estimate,
+        multiple_libraries,
+        ..InputStats::default()
     };
     memory.check("sampling")?;
     let (threads, size) = memory.plan(threads)?;
@@ -533,8 +723,6 @@ pub(crate) fn load_from(
         .fragments
         .configure_storage(storage, config.scratch_dir.as_deref())?;
     let pool = PreparedPool::new(memory);
-    let handoff = (Source::Reads.workers(threads) != 0 || memory.bytes().is_none())
-        .then(|| pairs.mode() != overlap::Mode::Separate);
     if stats.correction {
         // Keep merged bases and read boundaries only. This avoids reopening
         // the input, decompressing it twice or retaining names and qualities.
@@ -562,8 +750,8 @@ pub(crate) fn load_from(
             .populate(count_workers, |counter| {
                 pipeline(
                     Source::Reads,
-                    input.batches(sample, size, memory, handoff),
-                    |records, worker| store(records, worker, &pairs),
+                    || inputs.next_batch(threads, size),
+                    |(records, pairs), worker| store(records, worker, &pairs),
                     |(batch, counts)| {
                         stats.add(counts);
                         batch.visit(|seq, _| counter.observe(seq));
@@ -585,7 +773,7 @@ pub(crate) fn load_from(
             })?;
         // Close input handles and release VDB/decompression buffers
         // before replay allocates the graph.
-        replay = stats.finish_input(input)?;
+        replay = inputs.finish(&mut stats);
         let spectrum = if let Some(mut runs) = runs {
             counter.spill(&mut runs)?;
             stats.spectrum_scratch_bytes = runs.written();
@@ -601,7 +789,7 @@ pub(crate) fn load_from(
             pipeline(
                 Source::Stored,
                 || stored.next(),
-                |batch, worker| batch.prepare(worker, &lookup, k, pool.take(), !pairs.clip_tails),
+                |batch, worker| batch.prepare(worker, &lookup, k, pool.take(), !clip_tails),
                 |(prepared, counts)| {
                     stats.add(counts);
                     spectrum.check()?;
@@ -618,8 +806,8 @@ pub(crate) fn load_from(
         builder.write(threads, &pool, |threads, consume| {
             pipeline(
                 Source::Reads,
-                input.batches(sample, size, memory, handoff),
-                |records, overlap| {
+                || inputs.next_batch(threads, size),
+                |(records, pairs), overlap| {
                     let mut prepared = pool.take();
                     let counts = merge(records, overlap, &pairs, |seq, last| {
                         prepared.push(seq, k, last)
@@ -633,10 +821,9 @@ pub(crate) fn load_from(
                 threads,
             )
         })?;
-        replay = stats.finish_input(input)?;
+        replay = inputs.finish(&mut stats);
     }
     drop(pool);
-    stats.overlap = pairs;
     stats.graph_scratch_bytes = builder.scratch_bytes();
 
     let (graph, fragments) = builder.try_finish()?;
@@ -644,11 +831,13 @@ pub(crate) fn load_from(
 }
 
 impl InputStats {
-    fn finish_input(&mut self, mut input: Input) -> Result<Option<Reads>> {
-        self.counts = std::mem::take(&mut input.reads.counts);
-        self.inline_clipped_bases = input.tag.clipped;
-        self.quality_clipped_reads = input.clipped_reads;
-        self.quality_clipped_bases = input.clipped_bases;
+    fn finish_input(&mut self, input: Input) -> Result<Option<Reads>> {
+        self.counts.pairs += input.reads.counts.pairs;
+        self.counts.singles += input.reads.counts.singles;
+        self.counts.excluded += input.reads.counts.excluded;
+        self.inline_clipped_bases += input.tag.clipped;
+        self.quality_clipped_reads += input.clipped_reads;
+        self.quality_clipped_bases += input.clipped_bases;
         self.bases += input.tag.clipped + input.clipped_bases;
         input.reads.into_replay()
     }

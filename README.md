@@ -88,6 +88,9 @@ MinTx had the shortest median assembly time and the lowest median peak memory us
 
 ## Documentation
 
+[Build a joint plant catalog](docs/coassemble.md) from a frozen set of short-read
+libraries, quantify each library and export matching cDNA, CDS and proteins.
+
 The [MinTx guide](docs/guide.md) covers outputs, memory limits, annotation, benchmarks and a [synthetic smoke test](docs/guide.md#synthetic-smoke-test).
 
 [Read inputs](docs/read_inputs.md) · [Assembly options](docs/v3.md) · [Quantification](docs/quantification.md) · [Experimental long reads](docs/long_reads.md)

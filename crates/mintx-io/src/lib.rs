@@ -262,7 +262,7 @@ pub fn normalized_pair_id(id: &str) -> &str {
 }
 
 enum MateCheck<'a> {
-    Paired(u8),
+    Paired(u8, &'a mut bool),
     Single(&'a mut Option<(String, u8)>),
 }
 
@@ -290,10 +290,11 @@ fn check_mate(header: &str, id: &str, check: MateCheck<'_>) -> Result<()> {
     }
     let label = slash.or(casava);
     match check {
-        MateCheck::Paired(expected) => {
+        MateCheck::Paired(expected, labeled) => {
             if label.is_some_and(|n| n != expected) {
                 bail!("reversed or duplicate mate label for {id}, expected R{expected}");
             }
+            *labeled = label.is_some();
         }
         MateCheck::Single(previous) => {
             let Some(label) = label else {
@@ -495,7 +496,9 @@ mod tests {
             ] {
                 let mut reader = Reader::from_bufread(Box::new(Cursor::new(input)));
                 let mut record = Record::default();
-                let result = reader.next_record_into(&mut record, Some(MateCheck::Paired(1)));
+                let mut labeled = false;
+                let result =
+                    reader.next_record_into(&mut record, Some(MateCheck::Paired(1, &mut labeled)));
                 if conflict {
                     assert_eq!(
                         result.unwrap_err().to_string(),
@@ -504,6 +507,7 @@ mod tests {
                 } else {
                     assert!(result.unwrap());
                     assert_eq!(record.id, id);
+                    assert!(labeled);
                 }
             }
         }

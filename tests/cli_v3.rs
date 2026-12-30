@@ -166,6 +166,355 @@ fn v3_learns_paired_adapters_and_clips_unmerged_mates_together() {
     }
 }
 
+fn fastq(name: &str, seq: &str) -> String {
+    format!("@{name}\n{seq}\n+\n{}\n", "I".repeat(seq.len()))
+}
+
+fn joint_graph(layout: &str, runs: &[String], prefix: &str) -> serde_json::Value {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let library = |id: &str, layout: &str, runs: &[String]| {
+        let files: Vec<_> = runs.iter().enumerate().map(|(i, data)| {
+            let name = format!("{id}{i}.fq");
+            fs::write(dir.join(&name), data).unwrap();
+            json!({"id":name, "taxid":42, "source":"fastq", "left":name, "interleaved":layout=="PE"})
+        }).collect();
+        json!({"sample":id, "tissue":id, "library":id, "library_type":"bulk-rna",
+               "taxid":42, "layout":layout, "orientation":"forward", "trim":"off",
+               "input_bases":0, "runs":files})
+    };
+    // A single nonoverlapping pair. Both ends are unique in this graph.
+    let left = format!("{prefix}{}", dna(42, 100));
+    let right = dna(33, 100);
+    let pair = fastq("b/1", &left) + &fastq("b/2", &right);
+    let control = fastq("c", &dna(78, 240)).repeat(5);
+    let plan = json!({"schema":1,"species":"Synthetic plant","taxid":42,"libraries":[
+        library("root", layout, runs), library("leaf","PE",&[pair]),
+        library("flower","SE",&[control])
+    ]});
+    fs::write(dir.join("plan.json"), plan.to_string()).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mintx"));
+    command.current_dir(dir).args([
+        "workflow",
+        "coassemble",
+        "--plan",
+        "plan.json",
+        "--quant",
+        "-o",
+        "out",
+    ]);
+    let result = command.output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let summary: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("out/summary.json")).unwrap()).unwrap();
+    assert_eq!(summary["quantification"][1]["fit"]["fragments"], 1);
+    let report = &summary["assembly"]["report"];
+    assert_eq!(report["mate_overlap"], "per_library");
+    let graph = fs::read_to_string(dir.join("out/assembly/graph.gfa")).unwrap();
+    for seq in [left, right] {
+        assert!(
+            graph.contains(&seq) || graph.contains(&reverse(&seq)),
+            "missing intact mate {seq}, clipped {} pairs and {} inline bases",
+            report["adapter_clipped_pairs"],
+            report["inline_clipped_bases"]
+        );
+    }
+    // A partial catalog made with the pooled policy must not accept a
+    // new quantification stage. Restore the original plan and retry.
+    let run = dir.join("out/run.json");
+    let original = fs::read(&run).unwrap();
+    let mut old = summary["provenance"].clone();
+    assert_eq!(old["fragment_clipping"], "per_library_post_overlap_v1");
+    old["fragment_clipping"] = json!("post_overlap_v1");
+    fs::remove_file(dir.join("out/summary.json")).unwrap();
+    for name in ["markers", "quant"] {
+        fs::remove_dir_all(dir.join("out").join(name)).unwrap();
+    }
+    fs::write(&run, old.to_string()).unwrap();
+    let stale = command.arg("--resume").output().unwrap();
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr)
+        .contains("stale coassembly setting: fragment_clipping"));
+    assert!(!dir.join("out/quant").exists());
+    fs::write(&run, original).unwrap();
+    let retry = command.output().unwrap();
+    assert!(
+        retry.status.success(),
+        "{}",
+        String::from_utf8_lossy(&retry.stderr)
+    );
+    let resumed: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("out/summary.json")).unwrap()).unwrap();
+    assert_eq!(summary["assembly"], resumed["assembly"]);
+    assert_eq!(summary["quantification"], resumed["quantification"]);
+    assert_eq!(
+        graph,
+        fs::read_to_string(dir.join("out/assembly/graph.gfa")).unwrap()
+    );
+    report.clone()
+}
+
+#[test]
+fn coassembly_adapter_shared_across_technical_runs_stops_at_next_library() {
+    let left = "ATCCTGGCACTACGCGTCTA";
+    let mut runs = [String::new(), String::new()];
+    for i in 0..16 {
+        let insert = &FRAGMENT[i..40 + i + i % 4];
+        runs[i / 8] += &fastq(&format!("a{i}/1"), &format!("{insert}{left}"));
+        runs[i / 8] += &fastq(
+            &format!("a{i}/2"),
+            &(reverse(insert) + "GTAGGGCCATGCTTATCGTT"),
+        );
+    }
+    let report = joint_graph("PE", &runs, left);
+    assert_eq!(report["sample_adapter_pairs"], 16);
+    assert_eq!(report["merged_pairs"], 16);
+    assert_eq!(report["adapter_clipped_pairs"], 0);
+}
+
+#[test]
+fn coassembly_inline_barcode_does_not_clip_matching_r1_in_next_library() {
+    let transcript = dna(71, 8192 + 53);
+    let reads = (0..8192)
+        .map(|i| fastq(&format!("a{i}"), &format!("GTAT{}", &transcript[i..i + 54])))
+        .collect();
+    let report = joint_graph("SE", &[reads], "GTAT");
+    assert_eq!(report["inline_clipped_bases"], 8192 * 4);
+}
+
+#[allow(dead_code)]
+mod workflow_support;
+
+mod catalog_boundaries {
+    use super::{fs, Path};
+    use crate::workflow_support::{catalog::*, *};
+    use serde_json::json;
+
+    #[cfg(unix)]
+    #[test]
+    fn fallback_layout_survives_archive_publication() {
+        use std::os::unix::fs::DirBuilderExt;
+        let t = public();
+        let d = t.path();
+        build_vdb(d);
+        archive_pair(d);
+        mock(d);
+        fs::remove_file(d.join("entry")).unwrap();
+        let dir = &d.join("cache").join(RUN);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+            .unwrap();
+        fs::write(dir.join(format!("{RUN}.sra")), "abcdef").unwrap();
+        write(
+            d,
+            "offer",
+            json!([{"run_accession":RUN,"library_layout":"SINGLE","tax_id":42,"fastq_ftp":""}]),
+        );
+        let full = ncbi_file();
+        write(
+            d,
+            "locate",
+            json!({"result":[{"bundle":RUN,"status":200,"files":[full]}]}),
+        );
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("paired spot"), "{err}");
+        let requests = get(d, "requests");
+        let receipts = || {
+            [
+                "DRR016127.sra.verified",
+                "workflow-taxon.json",
+                "ena-taxonomy.json",
+                "workflow-identity.json",
+            ]
+            .map(|name| get(dir, name))
+        };
+        let before = receipts();
+        let mut p = data(d, "plan.json");
+        p["libraries"][2]["layout"] = json!("PE");
+        write(d, "other.json", p);
+        let err = cli(
+            d,
+            &[
+                "coassemble",
+                "--plan",
+                "other.json",
+                "--sra-cache",
+                "cache",
+                "-o",
+                "other",
+            ],
+            false,
+        );
+        assert!(err.contains("layout"), "{err}");
+        assert!(!d.join("other").exists());
+        assert_eq!(receipts(), before);
+        assert_eq!(get(d, "requests"), requests);
+        assert_eq!(
+            data(dir, "workflow-identity.json")["library_layout"],
+            "SINGLE"
+        );
+    }
+
+    #[test]
+    fn damaged_catalog_cannot_be_read_as_a_legacy_sample() {
+        let t = mixed();
+        let d = t.path();
+        run(d, &[], true);
+        fs::remove_file(d.join("a.fq")).unwrap();
+        let original = data(d, "out/summary.json");
+        let mut changed = original.clone();
+        let p = changed["provenance"].as_object_mut().unwrap();
+        p.remove("resolved");
+        p.remove("mode");
+        write(d, "out/run.json", changed["provenance"].clone());
+        write(d, "out/summary.json", changed);
+        let args = ["products", "--sample", "out", "-o", "legacy"];
+        cli(d, &args, false);
+        assert!(!d.join("legacy").exists());
+        write(d, "out/run.json", original["provenance"].clone());
+        write(d, "out/summary.json", original);
+        cli(d, &args, true);
+    }
+
+    fn parts(d: &Path, names: &[&str], casava: bool, paired: bool) {
+        let template = sequence();
+        for (i, name) in names.iter().enumerate() {
+            let mut text = String::new();
+            for b in name.bytes() {
+                let start = (b - b'A') as usize * 70;
+                let side = if paired && i != 0 { 2 } else { 1 };
+                let label = if casava {
+                    format!(" {side}:N:0:AC")
+                } else {
+                    format!("/{side}")
+                };
+                let start = start + 20 * (side - 1);
+                text += &format!(
+                    "@spot{b}{label}\n{}\n+\n{}\n",
+                    &template[start..start + 80],
+                    "I".repeat(80)
+                );
+            }
+            fs::write(d.join(name), text).unwrap();
+        }
+    }
+
+    #[test]
+    fn adjacent_se_mates_across_runs() {
+        for casava in [false, true] {
+            for (left, budget) in [("AB", 0), ("ABD", 320)] {
+                let t = mixed();
+                let d = t.path();
+                let mut p = data(d, "plan.json");
+                parts(d, &[left, "BCD"], casava, true);
+                p["libraries"][2]["runs"] = json!([se_run(left), se_run("BCD")]);
+                p["libraries"][2]["input_bases"] = json!(budget);
+                write(d, "plan.json", p);
+                let err = run(d, &[], false);
+                assert!(err.contains("paired FASTQ"), "{err}");
+                assert!(!d.join("out").exists());
+                fs::write(d.join("BCD"), get(d, "BCD").replace("@spot66", "@other")).unwrap();
+                run(d, &["--quant"], true);
+            }
+        }
+    }
+
+    #[test]
+    fn whole_run_repeated_over_technical_boundaries() {
+        let t = mixed();
+        let d = t.path();
+        let mut p = data(d, "plan.json");
+        let ids = ["A", "BC", "AB", "C", "ABC"];
+        parts(d, &ids, false, false);
+        for names in [ids, ["ABC", "A", "BC", "AB", "C"]] {
+            p["libraries"][2]["runs"] = names.iter().map(|id| se_run(id)).collect();
+            write(d, "plan.json", p.clone());
+            assert!(run(d, &["--quant"], false).contains("duplicate"));
+            assert!(!d.join("out").exists());
+        }
+    }
+
+    #[test]
+    fn whole_labelled_library_opposed_by_other_se_libraries() {
+        for casava in [false, true] {
+            let t = mixed();
+            let d = t.path();
+            let mut p = data(d, "plan.json");
+            parts(d, &["ABC", "A", "BC"], casava, true);
+            for order in [["ABC", "A", "BC"], ["A", "BC", "ABC"], ["BC", "A", "ABC"]] {
+                let libs = p["libraries"].as_array_mut().unwrap();
+                libs.truncate(2);
+                libs.extend(order.map(|name| library(name, name, "SE", json!([se_run(name)]))));
+                write(d, "plan.json", p.clone());
+                assert!(run(d, &[], false).contains("complementary"));
+                assert!(!d.join("out").exists());
+            }
+        }
+    }
+
+    #[test]
+    fn distinct_named_libraries_and_incidental_overlap_are_valid() {
+        let t = mixed();
+        let d = t.path();
+        let mut p = data(d, "plan.json");
+        parts(d, &["ABC", "A", "BC"], true, true);
+        fs::write(d.join("BC"), get(d, "BC").replace("@spot67", "@other")).unwrap();
+        let libs = p["libraries"].as_array_mut().unwrap();
+        libs.extend(
+            ["ABC", "A", "BC"].map(|name| library(name, name, "SE", json!([se_run(name)]))),
+        );
+        write(d, "plan.json", p);
+        run(d, &["--quant"], true);
+    }
+
+    #[test]
+    fn capped_whole_declarations_match_but_incidental_endpoints_do_not() {
+        for mates in [false, true] {
+            let t = mixed();
+            let d = t.path();
+            let mut p = data(d, "plan.json");
+            let names = ["ABC", "A", "BC", "D"];
+            parts(d, &names, true, mates);
+            for name in names {
+                let full = get(d, name)
+                    + &format!(
+                        "@extra{name}\n{}\n+\n{}\n",
+                        "T".repeat(241),
+                        "I".repeat(241)
+                    );
+                fs::write(d.join(name), full).unwrap();
+            }
+            let libs = p["libraries"].as_array_mut().unwrap();
+            if mates {
+                for name in names {
+                    let mut l = library(name, name, "SE", json!([se_run(name)]));
+                    l["input_bases"] = json!(240);
+                    libs.push(l);
+                }
+            } else {
+                libs[2]["runs"] = names.iter().map(|n| se_run(n)).collect();
+                libs[2]["input_bases"] = json!(960);
+            }
+            write(d, "plan.json", p);
+            let err = run(d, &[], false);
+            assert!(
+                err.contains(if mates { "complementary" } else { "duplicate" }),
+                "{err}"
+            );
+            assert!(!d.join("out").exists());
+            fs::write(d.join("ABC"), get(d, "ABC").replace("@spot66", "@other")).unwrap();
+            run(d, &[], true);
+        }
+    }
+}
+
 #[test]
 fn v3_gfa_records_both_visits_to_a_supported_repeat() {
     let temp = tempfile::tempdir().unwrap();

@@ -9,19 +9,42 @@ use super::{
     ddbj, ena, http, locate, taxonomy, Download, Offer, ReadSource, Resolved, RunCache,
 };
 
-fn lookup(source: ReadSource, download: &Download, run: &str, timeout: Duration) -> Result<Offer> {
+// A transport or file-availability error permits another provider.
+// Conflicting identity evidence must survive that fallback boundary.
+#[derive(Debug)]
+pub(super) struct Conflict;
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("invalid provider identity evidence")
+    }
+}
+
+enum Discovery {
+    Ena(Vec<u8>),
+    Offer(Offer),
+}
+
+fn lookup(
+    source: ReadSource,
+    download: &Download,
+    run: &str,
+    timeout: Duration,
+) -> Result<Discovery> {
     match source {
-        ReadSource::Ena => ena::lookup(run, timeout),
-        ReadSource::Ddbj => ddbj::lookup(run, timeout),
+        ReadSource::Ena => ena::fetch(run, timeout, download.catalog.is_some()).map(Discovery::Ena),
+        ReadSource::Ddbj => {
+            ddbj::lookup(run, timeout, download.catalog.as_ref()).map(Discovery::Offer)
+        }
         ReadSource::Sra => {
-            let file = locate(run, download.sra_lite, timeout)?;
+            let file = locate(run, download.sra_lite, timeout, download.catalog.as_ref())?;
             let (size, md5) = file.expected.as_ref().unwrap();
             let record = format!("{size} {md5}\n").into_bytes();
-            Ok(Offer {
+            Ok(Discovery::Offer(Offer {
                 files: vec![(format!("{run}.{}", download.extension()), file)],
                 record,
                 tax_id: None,
-            })
+            }))
         }
         ReadSource::Auto => unreachable!(),
     }
@@ -116,23 +139,43 @@ fn candidates(
     download: &Download,
     run: &str,
     auto: bool,
-) -> Result<Vec<Candidate>> {
+) -> Result<(Vec<Candidate>, Option<u32>)> {
     let timeout = Duration::from_secs(if auto { 5 } else { 60 });
     for cache in &mut caches {
         cache.watch_taxonomy()?;
+        if download.catalog.is_some() {
+            cache.watch_workflow_taxon()?;
+        }
     }
     let results = parallel(&caches, |c| lookup(c.source, download, run, timeout));
     let mut candidates = Vec::new();
+    let mut observed = None;
     for (mut cache, result) in caches.into_iter().zip(results) {
         cache.recheck()?;
+        let result = match result {
+            Ok(Discovery::Ena(bytes)) => {
+                if let Some(policy) = &download.catalog {
+                    observed = taxonomy::observe(&bytes, run, policy)?;
+                }
+                ena::offer(bytes, run)
+            }
+            Ok(Discovery::Offer(offer)) => Ok(offer),
+            Err(e) => Err(e),
+        };
         let offer = match result {
             Ok(offer) => offer,
-            Err(e) if auto && !http::local_failure(&e) => {
+            Err(e) if auto && !http::local_failure(&e) && !e.is::<Conflict>() => {
                 eprintln!("mintx: {run} {} unavailable: {e:#}", cache.source.label());
                 continue;
             }
             Err(e) => return Err(e),
         };
+        observed = observed.or(offer.tax_id);
+        if let Some(policy) = &download.catalog {
+            if cache.source == ReadSource::Ddbj {
+                policy.check_ddbj_layout(run, offer.files.len())?;
+            }
+        }
         let progress = cache.track_progress(&offer)?;
         let pending = if cache.source == ReadSource::Ddbj {
             ddbj::pending_mate(&cache.dir, &offer)?
@@ -151,7 +194,7 @@ fn candidates(
     // marker is missing. Repair it without probing any file servers.
     if let Some(i) = candidates.iter().position(Candidate::verified) {
         candidates.swap(0, i);
-        return Ok(candidates);
+        return Ok((candidates, observed));
     }
     let compare = candidates.len() > 1;
     if compare || candidates.iter().any(|c| c.pending.is_some()) {
@@ -184,7 +227,7 @@ fn candidates(
                 .then_with(|| b.saved().cmp(&a.saved()))
         });
     }
-    Ok(candidates)
+    Ok((candidates, observed))
 }
 
 pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result<Resolved> {
@@ -215,10 +258,15 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
         caches.push(cache);
     }
 
-    let offers = candidates(caches, download, run, auto)?;
-    // A failed transfer must not discard the taxonomy observed during
-    // discovery. Keep the evidence scoped to this run, not to a thread.
-    let observed = offers.iter().find_map(|c| c.offer.tax_id);
+    // Inspect every existing record before any provider can replace
+    // one, including on a cache miss caused by a missing payload.
+    let mut prior = download
+        .catalog
+        .as_ref()
+        .map(|policy| taxonomy::Evidence::read(&plan.root, run, policy.taxid, Some(policy)))
+        .transpose()?;
+    let (offers, observed) = candidates(caches, download, run, auto)?;
+    let mut catalog_taxon = None;
     let mut options = offers.into_iter();
     // Lookups, probes and failed transfers can introduce output aliases
     // outside the caches still locked here, including a hybrid's long run.
@@ -234,6 +282,24 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
             Ok(())
         };
         recheck(&c.cache)?;
+        if let (Some(policy), Some(records)) = (&download.catalog, &mut prior) {
+            // Even a failed transfer can leave resumable bytes or a
+            // verified first mate. Bind them to all discovery observations
+            // before starting, including when switching providers.
+            records.record_identity(&plan.root, &mut c.cache, run, policy)?;
+            if catalog_taxon.is_none() && (observed.is_some() || records.has_taxon) {
+                let code = if records.has_code {
+                    None
+                } else {
+                    let code = taxonomy::catalog_code(run, policy)?;
+                    download.recheck_outputs(plan)?;
+                    recheck(&c.cache)?;
+                    records.record_identity(&plan.root, &mut c.cache, run, policy)?;
+                    code
+                };
+                catalog_taxon = Some((policy, code));
+            }
+        }
         let source = c.cache.source;
         if auto {
             let reason = if c.verified() {
@@ -249,7 +315,17 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
                 c.saved()
             );
         }
-        let result = c.cache.install(&c.offer, auto, &c.progress);
+        let evidence = prior.as_ref().map(|records| {
+            move |active: &mut Cache| {
+                recheck(active)?;
+                records.verify()?;
+                if let Some((policy, code)) = catalog_taxon {
+                    taxonomy::publish_catalog(active, run, policy, code)?;
+                }
+                Ok(())
+            }
+        });
+        let result = c.cache.install(&c.offer, auto, &c.progress, evidence);
         recheck(&c.cache)?;
         if let Err(e) = result {
             if !e.is::<http::Remote>() || options.len() == 0 {
@@ -262,7 +338,9 @@ pub(super) fn resolve(download: &Download, run: &str, plan: &RunCache) -> Result
             );
             continue;
         }
-        let genetic_code = if !download.workflow_inputs.is_empty() && source != ReadSource::Ena {
+        let genetic_code = if download.catalog.is_some() {
+            catalog_taxon.and_then(|(_, code)| code)
+        } else if !download.workflow_inputs.is_empty() && source != ReadSource::Ena {
             taxonomy::workflow_code(&mut c.cache, run, observed)?
         } else if source == ReadSource::Ena && c.offer.tax_id.is_none() {
             None

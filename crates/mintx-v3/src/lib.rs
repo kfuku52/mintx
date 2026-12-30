@@ -437,6 +437,7 @@ impl Stats {
         writeln!(out, "merged_pairs\t{}", self.input.merged)?;
         let sample = &self.input.overlap;
         let mode = match sample.mode() {
+            _ if self.input.multiple_libraries => "per_library",
             _ if sample.pairs == 0 => "single",
             overlap::Mode::Separate => "separate",
             overlap::Mode::Standard => "standard",
@@ -845,7 +846,30 @@ pub fn assemble_stream_with_long(
     long: Option<&long::LongReads>,
     memory: MemoryLimit,
 ) -> Result<Stats> {
-    input::validate_sample_stream(&reads)?;
+    assemble_streams(config, vec![reads], long, memory)
+}
+
+/// Build one short-read graph from ordered, independently preprocessed
+/// libraries. Each fresh producer follows the [`assemble_stream`] contract.
+/// Replay each library separately with [`quant::quantify_sample`].
+pub fn assemble_libraries(
+    config: &Config,
+    libraries: Vec<mintx_io::reads::Reads>,
+    memory: MemoryLimit,
+) -> Result<Stats> {
+    assemble_streams(config, libraries, None, memory)
+}
+
+fn assemble_streams(
+    config: &Config,
+    streams: Vec<mintx_io::reads::Reads>,
+    long: Option<&long::LongReads>,
+    memory: MemoryLimit,
+) -> Result<Stats> {
+    ensure!(!streams.is_empty(), "expected at least one library");
+    for reads in &streams {
+        input::validate_sample_stream(reads)?;
+    }
     ensure!(
         !config.trim_quality,
         "streamed assembly requires trim_quality=false, trim in the producer for both passes"
@@ -877,7 +901,7 @@ pub fn assemble_stream_with_long(
             code: config.genetic_code,
             phase: false,
         },
-        Some(reads),
+        Some(streams),
     )
 }
 
@@ -891,7 +915,7 @@ fn assemble_core(
     assessment: Option<&dyn Assessment>,
     supported_catalog: Option<&Path>,
     policy: representatives::Policy,
-    stream: Option<mintx_io::reads::Reads>,
+    streams: Option<Vec<mintx_io::reads::Reads>>,
 ) -> Result<Stats> {
     let representatives::Policy {
         grouping,
@@ -952,15 +976,8 @@ fn assemble_core(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, mut input, replay) = match stream {
-        Some(reads) => input::load_from(
-            config,
-            library,
-            threads,
-            memory,
-            assembly_limit,
-            Some(reads),
-        )?,
+    let (mut graph, mut fragments, mut input, replay) = match streams {
+        Some(reads) => input::load_from(config, library, threads, memory, assembly_limit, reads)?,
         None => input::load(config, library, threads, memory, assembly_limit)?,
     };
     memory.check("graph construction")?;

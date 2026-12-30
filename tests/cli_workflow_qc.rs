@@ -5,6 +5,569 @@ use serde_json::json;
 use std::{fs, path::Path};
 use workflow_support::*;
 
+#[cfg(unix)]
+fn redirect_fixture() -> tempfile::TempDir {
+    let tmp = catalog::mixed();
+    let d = tmp.path();
+    let source = d.join("redirect.c");
+    let code = fs::read_to_string("tests/fixtures/vdb.c").unwrap();
+    fs::write(
+        &source,
+        code.replace(
+            "mode[n] = 0;",
+            r#"mode[n] = 0; rename("switch", "parent");"#,
+        ),
+    )
+    .unwrap();
+    catalog::compile_vdb(d, &source);
+    catalog::archive_pair(d);
+    let mut plan = data(d, "plan.json");
+    plan["libraries"][1] = catalog::archive(d, "pairs");
+    write(d, "plan.json", plan);
+    fs::create_dir(d.join("safe")).unwrap();
+    std::os::unix::fs::symlink("safe", d.join("parent")).unwrap();
+    tmp
+}
+
+#[cfg(unix)]
+#[test]
+fn configured_decoder_in_cache_blocks_provider_work() {
+    let tmp = catalog::public();
+    let d = tmp.path();
+    catalog::mock(d);
+    catalog::traced_decoder(d);
+    let name = if cfg!(target_os = "macos") {
+        "libncbi-vdb.3.dylib"
+    } else {
+        "libncbi-vdb.so.3"
+    };
+    let lib = d.join("cache/lib");
+    fs::create_dir_all(&lib).unwrap();
+    fs::rename(d.join("test-vdb"), lib.join(name)).unwrap();
+    // Refuse both invalid settings and overlapping configured paths
+    // before the native constructor runs.
+    use std::os::unix::ffi::OsStrExt;
+    for (schema, reason) in [(b"".as_slice(), "overlaps"), (b"\xff", "VDB schema")] {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(d)
+            .env("MINTX_CURL", d.join("no-network"))
+            .env("MINTX_VDB_LIBRARY", lib.join(name))
+            .env("CONDA_PREFIX", d.join("cache"))
+            .env("VDB_SCHEMA", std::ffi::OsStr::from_bytes(schema))
+            .env("PATH", d)
+            .args(["workflow", "coassemble", "--plan", "plan.json", "-o", "out"])
+            .args(catalog::DOWNLOAD)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(result.stderr).unwrap();
+        assert!(!result.status.success() && err.contains(reason), "{err}");
+        assert!(!d.join("loaded").exists(), "{err}");
+        assert!(!d.join("requests").exists());
+        assert_eq!(fs::read_dir(d.join("cache")).unwrap().count(), 1);
+        assert!(!d.join("out").exists());
+    }
+    write(
+        d,
+        "taxon",
+        json!([{"run_accession":catalog::RUN,"tax_id":42}]),
+    );
+    // A FASTQ-only job never loads even a working automatic candidate.
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mintx"));
+    cmd.current_dir(d)
+        .env("MINTX_CURL", d.join("no-network"))
+        .env_remove("MINTX_VDB_LIBRARY")
+        .env("CONDA_PREFIX", d.join("cache"))
+        .env("PATH", d)
+        .args(["workflow", "coassemble", "--plan", "plan.json", "-o", "out"])
+        .args(catalog::DOWNLOAD);
+    let result = cmd.output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(!get(d, "requests").contains("retrieve?acc="));
+    let calls = get(d, "requests");
+    assert!(cmd.arg("--resume").output().unwrap().status.success());
+    assert_eq!(get(d, "requests"), calls);
+    assert!(!d.join("loaded").exists());
+    assert!(data(d, "out/run.json").get("vdb").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn later_accessions_do_not_retry_an_unavailable_decoder() {
+    let tmp = catalog::public();
+    let d = tmp.path();
+    catalog::mock(d);
+    catalog::traced_decoder(d);
+    fs::rename(d.join("test-vdb"), d.join("pending")).unwrap();
+    let script =
+        get(d, "no-network").replace("/bin/cat entry", "/bin/mv pending test-vdb; /bin/cat entry");
+    fs::write(d.join("no-network"), script).unwrap();
+    write(
+        d,
+        "taxon",
+        json!([{"run_accession":catalog::RUN,"tax_id":42}]),
+    );
+    let mut plan = data(d, "plan.json");
+    catalog::ena(d, "ERR123456");
+    plan["libraries"][2]["runs"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"ERR123456","taxid":42,"source":"accession"}));
+    write(d, "plan.json", plan);
+    catalog::run(d, catalog::DOWNLOAD, true);
+    assert!(d.join("test-vdb").is_file());
+    assert!(!d.join("loaded").exists());
+    assert!(!get(d, "requests").contains("retrieve?acc="));
+    assert!(data(d, "out/run.json").get("vdb").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn relative_decoder_in_cache_is_never_loaded_by_public_workflows() {
+    use catalog::{CACHE, DOWNLOAD, RESUME, RUN};
+    let tmp = catalog::public();
+    let d = tmp.path();
+    catalog::mock(d);
+    let mut plan = data(d, "plan.json");
+    plan["libraries"] = json!([plan["libraries"][2]]);
+    write(d, "plan.json", plan.clone());
+    write(
+        d,
+        "selected.json",
+        json!([{"run":RUN,"taxid":42,"layout":"SE"}]),
+    );
+    // Leave only an SRA offer. A dlopen alone runs the constructor, even
+    // if no manager is ever created and no provider request is made.
+    fs::remove_file(d.join("entry")).unwrap();
+    write(
+        d,
+        "locate",
+        json!({"result":[{"bundle":RUN,"status":200,
+        "files":[catalog::ncbi_file()]}]}),
+    );
+    catalog::traced_decoder(d);
+    let relative = "./cache/lib/test-vdb";
+    let image = d.join(relative);
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    fs::rename(d.join("test-vdb"), &image).unwrap();
+    let bytes = fs::read(&image).unwrap();
+    let invoke = |args: &[&str], more: &[&str], ok: bool| {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_mintx"))
+            .current_dir(d)
+            .env("MINTX_CURL", d.join("no-network"))
+            .env("MINTX_VDB_LIBRARY", relative)
+            .env("PATH", d)
+            .arg("workflow")
+            .args(args)
+            .args(more)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(result.stderr).unwrap();
+        assert!(!d.join("loaded").exists(), "{err}");
+        assert!(!d.join("requests").exists(), "{err}");
+        assert_eq!(result.status.success(), ok, "{err}");
+        assert_eq!(fs::read(&image).unwrap(), bytes);
+        assert_eq!(data(d, "plan.json"), plan);
+        err
+    };
+    let joint = ["coassemble", "--plan", "plan.json", "-o", "out", "-t", "1"];
+    let batch = ["run", "--selection", "selected.json", "-o", "batch"];
+    for (args, extra) in [(&joint[..], DOWNLOAD), (&batch[..], CACHE)] {
+        assert!(invoke(args, extra, false).contains("MINTX_VDB_LIBRARY"));
+        assert_eq!(fs::read_dir(d.join("cache")).unwrap().count(), 1);
+        assert!(!d.join("out").exists());
+        assert!(!d.join("batch/0001.input.json").exists());
+    }
+    catalog::ena(d, RUN);
+    let receipt = get(d, catalog::REPORT);
+    invoke(&joint, CACHE, true);
+    let saved = get(d, "out/run.json");
+    assert!(data(d, "out/run.json").get("vdb").is_none());
+    invoke(&joint, RESUME, true);
+    assert_eq!(get(d, "out/run.json"), saved);
+    assert_eq!(get(d, catalog::REPORT), receipt);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn relative_decoder_search_is_disabled_and_absolute_alias_is_replayable() {
+    use std::os::unix::fs::symlink;
+    let tmp = catalog::mixed();
+    let d = tmp.path();
+    catalog::build_vdb(d);
+    catalog::archive_pair(d);
+    let mut plan = data(d, "plan.json");
+    plan["libraries"][1] = catalog::archive(d, "pairs");
+    write(d, "plan.json", plan);
+    let (search, soname) = if cfg!(target_os = "macos") {
+        ("DYLD_LIBRARY_PATH", "libncbi-vdb.3.dylib")
+    } else {
+        ("LD_LIBRARY_PATH", "libncbi-vdb.so.3")
+    };
+    let lib = d.join("lib");
+    fs::create_dir(&lib).unwrap();
+    let alias = lib.canonicalize().unwrap().join(soname);
+    symlink("../test-vdb", &alias).unwrap();
+    let mut args = vec!["coassemble", "--plan", "plan.json", "-t", "1", "-o", "out"];
+    let command = || {
+        let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mintx"));
+        cmd.current_dir(d)
+            .env_remove("MINTX_VDB_LIBRARY")
+            .env_remove("CONDA_PREFIX")
+            .env("MINTX_CURL", d.join("no-network"))
+            .env("PATH", d)
+            .arg("workflow");
+        cmd
+    };
+    let result = command().env(search, "./lib").args(&args).output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("MINTX_VDB_LIBRARY"));
+    assert!(!d.join("out").exists());
+    let run = |args: &[&str], ok: bool| {
+        let output = command()
+            .env("MINTX_VDB_LIBRARY", &alias)
+            .env_remove(search)
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(if ok { 0 } else { 1 }),
+            "{args:?}: {err}"
+        );
+        assert!(!err.contains("panicked"), "{err}");
+        err
+    };
+    run(&args, true);
+    let saved = data(d, "out/run.json");
+    let image = alias.canonicalize().unwrap();
+    assert_eq!(saved["vdb"]["library_path"], json!(image));
+    assert_eq!(saved["vdb"]["library_override"], json!(alias));
+    assert_eq!(
+        saved["files"][alias.to_str().unwrap()]["path"],
+        json!(image)
+    );
+    for key in ["files", "input_sha256"] {
+        let inputs = saved[key].as_object().unwrap();
+        assert!(inputs.contains_key(alias.to_str().unwrap()));
+        for name in inputs.keys() {
+            assert!(Path::new(name).is_absolute(), "{key}: {name}");
+        }
+    }
+    args.push("--resume");
+    run(&args, true);
+    catalog::hits(d);
+    catalog::lineage(d);
+    for phase in ["live", "retired"] {
+        if phase == "retired" {
+            fs::remove_file(d.join("pairs.sra")).unwrap();
+            fs::remove_file(d.join("bases")).unwrap();
+        }
+        for mut task in [
+            vec!["products", "--sample", "out", "--complete-fallback"],
+            vec![
+                "annotate",
+                "--sample",
+                "out",
+                "--hits",
+                "hits.tsv",
+                "--mapping",
+                "terms.tsv",
+                "--source",
+                "toy",
+            ],
+            vec![
+                "postprocess",
+                "--catalog",
+                "out",
+                "--db-dir",
+                "db",
+                "--lineage",
+                "toy_odb12",
+            ],
+        ] {
+            let output = format!("{}-{phase}", task[0]);
+            task.extend(["-o", &output]);
+            run(&task, true);
+            assert!(d.join(output).is_dir());
+        }
+    }
+    let export = ["products", "--sample", "out", "-o", "retry"];
+    fs::copy(&image, d.join("different")).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("../different", &alias).unwrap();
+    assert!(run(&export, false).contains("retained input changed"));
+    assert!(!d.join("retry").exists());
+    fs::remove_file(&alias).unwrap();
+    symlink("../test-vdb", &alias).unwrap();
+    run(&export, true);
+}
+
+#[cfg(unix)]
+#[test]
+fn mixed_long_archive_replay_agrees_after_partial_retirement() {
+    use noodles_sam::{self as sam, alignment::io::Write};
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::symlink;
+
+    let tmp = fixture();
+    let d = tmp.path();
+    catalog::build_vdb(d);
+    catalog::archive_pair(d);
+    fs::write(d.join("spots"), "long").unwrap();
+    symlink("spots", d.join("long.sralite")).unwrap();
+    let sam = format!(
+        "@HD\tVN:1.6\tSO:coordinate\nread\t4\t*\t0\t0\t*\t*\t0\t0\t{}\t*\n",
+        sequence()
+    );
+    let mut reader = sam::io::Reader::new(sam.as_bytes());
+    let header = reader.read_header().unwrap();
+    let mut bam = noodles_bam::io::Writer::new(fs::File::create(d.join("inserts")).unwrap());
+    bam.write_header(&header).unwrap();
+    for record in reader.records() {
+        bam.write_alignment_record(&header, &record.unwrap())
+            .unwrap();
+    }
+    bam.try_finish().unwrap();
+    drop(bam);
+    symlink("inserts", d.join("long.BAM")).unwrap();
+    write(
+        d,
+        "long.json",
+        json!({"sample":"leaf","library_type":"bulk-rna","taxid":42,
+        "long":{"library":"L","platform":"ont-drna","runs":[
+            {"id":"A","path":"long.sralite"},{"id":"B","path":"long.BAM"}]}}),
+    );
+    let args = ["--manifest", "long.json", "-l", "75"];
+    batch(d, &args, true);
+    let root = d.join("batch/0001");
+    let summary = data(&root, "summary.json");
+    let runs = &summary["assembly"]["long_runs"];
+    assert_eq!(runs[0]["source"], "sra_lite");
+    assert_eq!(runs[1]["source"], "bam");
+    let products = |name, ok| catalog::fallback(d, "batch/0001", name, ok);
+    products("valid", true);
+
+    // Give the BAM the other run's digest in an otherwise sealed chain.
+    // Both ordinary resume and export must check it against the inserts.
+    let mut stale = summary.clone();
+    let mut originals = Vec::new();
+    let mut previous = summary["stages"]["assembly"]["previous"].clone();
+    for stage in ["assembly", "long-quant", "products", "markers"] {
+        let file = format!("{stage}/stage.json");
+        originals.push((root.join(&file), get(&root, &file)));
+        let mut record = data(&root, &file);
+        let body = &mut record["body"];
+        if stage == "assembly" {
+            body["result"]["long_runs"][1]["replay_sha256"] = runs[0]["replay_sha256"].clone();
+            stale["assembly"] = body["result"].clone();
+        }
+        body["previous"] = previous.clone();
+        stale["stages"][stage]["previous"] = previous;
+        previous = json!(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(body).unwrap())
+        ));
+        record["sha256"] = previous.clone();
+        write(&root, &file, record);
+    }
+    stale["validation"]["checkpoints_sha256"] = previous;
+    write(&root, "summary.json", stale.clone());
+    fs::remove_file(d.join("batch/0001.replay.json")).unwrap();
+    let mut resume = args.to_vec();
+    resume.push("--resume");
+    let expected = "decoded reads changed for run B";
+    let err = batch(d, &resume, false);
+    assert!(err.contains(expected), "{err}");
+    let reject = || {
+        let err = products("retry", false);
+        assert!(err.contains(expected), "{err}");
+        assert!(!d.join("retry").exists());
+        assert_eq!(data(&root, "summary.json"), stale);
+    };
+    reject();
+    fs::remove_file(d.join("long.sralite")).unwrap();
+    fs::remove_file(d.join("long.BAM")).unwrap();
+    fs::remove_file(d.join("spots")).unwrap();
+    fs::remove_file(d.join("bases")).unwrap();
+    reject();
+    for (file, original) in originals {
+        fs::write(file, original).unwrap();
+    }
+    write(&root, "summary.json", summary);
+    products("retry", true);
+    fs::remove_file(d.join("inserts")).unwrap();
+    products("retired", true);
+}
+
+#[cfg(unix)]
+#[test]
+fn saved_catalog_preserves_the_resolved_scratch_directory() {
+    let tmp = catalog::mixed();
+    let d = tmp.path();
+    fs::create_dir(d.join("spill")).unwrap();
+    std::os::unix::fs::symlink("spill", d.join("alias")).unwrap();
+    catalog::run(d, &["--scratch-dir", "alias"], true);
+    fs::remove_file(d.join("alias")).unwrap();
+    fs::remove_file(d.join("root.fq")).unwrap();
+    catalog::products(d, "spill/results", false);
+    assert_eq!(fs::read_dir(d.join("spill")).unwrap().count(), 0);
+    catalog::products(d, "results", true);
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_catalog_parent_never_creates_output_in_scratch_or_cache() {
+    use std::os::unix::fs::symlink;
+    for flag in ["--scratch-dir", "--sra-cache"] {
+        let tmp = redirect_fixture();
+        let d = tmp.path();
+        fs::create_dir(d.join("reserved")).unwrap();
+        let mut args = vec![
+            "coassemble",
+            "--plan",
+            "plan.json",
+            flag,
+            "reserved",
+            "-t",
+            "1",
+            "-o",
+            "parent/out",
+        ];
+        for resume in [false, true] {
+            if resume {
+                args.push("--resume");
+            }
+            symlink("reserved", d.join("switch")).unwrap();
+            let before = fs::read(d.join("safe/out/summary.json")).ok();
+            let err = cli(d, &args, false);
+            assert!(err.contains("output parent changed"), "{err}");
+            assert!(!d.join("switch").exists());
+            assert_eq!(fs::read_dir(d.join("reserved")).unwrap().count(), 0);
+            assert_eq!(d.join("safe/out").exists(), resume);
+            assert_eq!(fs::read(d.join("safe/out/summary.json")).ok(), before);
+            fs::remove_file(d.join("parent")).unwrap();
+            symlink("safe", d.join("parent")).unwrap();
+            cli(d, &args, true);
+            assert!(d.join("safe/out/summary.json").is_file());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn cache_retargeted_to_output_parent_is_rechecked_after_preflight() {
+    use std::os::unix::fs::symlink;
+    let tmp = redirect_fixture();
+    let d = tmp.path();
+    fs::create_dir(d.join("results")).unwrap();
+    symlink("results", d.join("switch")).unwrap();
+    let args = [
+        "coassemble",
+        "--plan",
+        "plan.json",
+        "--sra-cache",
+        "parent",
+        "-o",
+        "results/out",
+    ];
+    let err = cli(d, &args, false);
+    assert!(err.contains("overlaps cache"), "{err}");
+    assert_eq!(fs::read_dir(d.join("results")).unwrap().count(), 0);
+    fs::remove_file(d.join("parent")).unwrap();
+    symlink("safe", d.join("parent")).unwrap();
+    cli(d, &args, true);
+}
+
+#[cfg(unix)]
+#[test]
+fn ordinary_sample_fallback_also_checks_the_parent_after_archive_replay() {
+    use std::os::unix::fs::symlink;
+    let tmp = redirect_fixture();
+    let d = tmp.path();
+    let mut m = data(d, "a.json");
+    m["layout"] = json!("PE");
+    m["runs"][0]["left"] = json!("pairs.sra");
+    write(d, "ordinary.json", m);
+    batch(d, &["--manifest", "ordinary.json", "-l", "75"], true);
+    let stage = d.join("batch/0001/assembly");
+    let entries = || fs::read_dir(&stage).unwrap().count();
+    let before = entries();
+    symlink(&stage, d.join("switch")).unwrap();
+    let export = |ok| catalog::fallback(d, "batch/0001", "parent/models", ok);
+    let err = export(false);
+    assert!(err.contains("output parent changed"), "{err}");
+    assert_eq!(entries(), before);
+    fs::remove_file(d.join("parent")).unwrap();
+    symlink("safe", d.join("parent")).unwrap();
+    export(true);
+    assert!(d.join("safe/models/counts.json").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_export_parent_never_stages_in_the_verified_assembly() {
+    verify_redirected_exports(&["fallback", "products"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_annotation_and_marker_parents_preserve_the_verified_assembly() {
+    verify_redirected_exports(&["annotate", "postprocess"]);
+}
+
+#[cfg(unix)]
+fn verify_redirected_exports(tasks: &[&str]) {
+    use std::os::unix::fs::symlink;
+    let tmp = redirect_fixture();
+    let d = tmp.path();
+    catalog::run(d, &[], true);
+    catalog::hits(d);
+    catalog::lineage(d);
+    let entries = || {
+        fs::read_dir(d.join("out/assembly"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = entries();
+    let summary = get(d, "out/summary.json");
+    for &task in tasks {
+        let out = format!("parent/{task}");
+        let attempt = |ok| match task {
+            "fallback" => catalog::fallback(d, "out", &out, ok),
+            "annotate" => catalog::annotate(d, &out, ok),
+            "products" => cli(d, &["products", "--sample", "out", "-o", &out], ok),
+            _ => cli(
+                d,
+                &[
+                    "postprocess",
+                    "--catalog",
+                    "out",
+                    "--db-dir",
+                    "db",
+                    "--lineage",
+                    "toy_odb12",
+                    "-o",
+                    &out,
+                ],
+                ok,
+            ),
+        };
+        symlink("out/assembly", d.join("switch")).unwrap();
+        let err = attempt(false);
+        assert!(err.contains("output parent changed"), "{err}");
+        assert!(!d.join("switch").exists(), "{err}");
+        assert_eq!(entries(), before, "{task}: {err}");
+        assert!(!d.join("safe").join(task).exists());
+        fs::remove_file(d.join("parent")).unwrap();
+        symlink("safe", d.join("parent")).unwrap();
+        attempt(true);
+        assert!(d.join(out).is_dir());
+        assert_eq!(get(d, "out/summary.json"), summary);
+    }
+}
+
 fn lineage(d: &Path) {
     let root = d.join("toy_odb12");
     fs::create_dir_all(root.join("hmms")).unwrap();

@@ -294,20 +294,9 @@ esac
 #[cfg(unix)]
 #[test]
 fn replay_and_resume_reject_changed_indirect_vdb_bases() {
-    use std::process::Command;
-
     let tmp = fixture();
     let d = tmp.path();
-    let cc = Command::new("cc")
-        .args(["-shared", "-fPIC", "tests/fixtures/vdb.c", "-o"])
-        .arg(d.join("test-vdb"))
-        .output()
-        .unwrap();
-    assert!(
-        cc.status.success(),
-        "{}",
-        String::from_utf8_lossy(&cc.stderr)
-    );
+    catalog::build_vdb(d);
     let seq = sequence();
     let mut bases = seq.as_bytes()[..124].to_vec();
     bases[100..113].copy_from_slice(b"AGATCGGAAGAGC");
@@ -352,6 +341,9 @@ fn replay_and_resume_reject_changed_indirect_vdb_bases() {
         ),
         ("--manifest", "long.json", "long", "long_runs", "L"),
     ] {
+        let root = format!("{name}/0001");
+        let models = format!("{name}-models");
+        let export = |ok| catalog::fallback(d, &root, &models, ok);
         let mut args = vec![
             "run",
             flag,
@@ -392,6 +384,8 @@ fn replay_and_resume_reject_changed_indirect_vdb_bases() {
                     .contains("decoded reads changed")
             );
             assert!(!d.join("bad-qc").exists());
+            assert!(export(false).contains("short-run reports differ"));
+            assert!(!d.join(&models).exists());
             fs::write(d.join("bases"), &bases).unwrap();
         }
         let mut changed = bases.clone();
@@ -404,8 +398,20 @@ fn replay_and_resume_reject_changed_indirect_vdb_bases() {
         assert!(cli(d, &args, false).contains("decoded reads changed"));
         fs::remove_file(d.join(path)).unwrap();
         assert!(cli(d, &args, false).contains("decoded reads changed"));
+        assert!(export(false).contains("decoded reads changed"));
+        assert!(!d.join(&models).exists());
         fs::write(d.join("bases"), &bases).unwrap();
         cli(d, &args, true);
+        export(true);
+        fs::remove_file(d.join(if name == "short" {
+            "local.sra"
+        } else {
+            "long.sra"
+        }))
+        .unwrap();
+        fs::remove_file(d.join("bases")).unwrap();
+        catalog::fallback(d, &root, &format!("{name}-retired"), true);
+        fs::write(d.join("bases"), &bases).unwrap();
     }
 }
 
@@ -654,4 +660,494 @@ fn species_ranking_follows_merged_strains_and_excludes_unresolved_taxa() {
             .count(),
         2
     );
+}
+
+use workflow_support::catalog::*;
+
+mod catalog_boundaries {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn run_scoped_auxiliary_evidence_blocks_repair() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        build_vdb(d);
+        fresh_ena(d);
+        let full = ncbi_file();
+        let mut aux = json!({"type":"vdbcache","accession":RUN, "tax_id":42, "library_layout":"SINGLE", "geneticCode":1});
+        let locate = |extra: &Value| {
+            write(
+                d,
+                "locate",
+                json!({"result":[{"bundle":RUN,"status":200,"files":[full,extra]}]}),
+            )
+        };
+        for (k, v) in [
+            ("tax_id", json!(43)),
+            ("library_layout", json!("PAIRED")),
+            ("geneticCode", json!(6)),
+        ] {
+            let mut bad = aux.clone();
+            bad[k] = v;
+            locate(&bad);
+            assert!(run(d, DOWNLOAD, false).contains("provider identity"));
+            for path in [
+                REPORT,
+                "out",
+                "transfers",
+                "cache/ena/DRR016127/workflow-taxon.json",
+            ] {
+                assert!(!d.join(path).exists());
+            }
+        }
+        aux["taxId"] = json!("42");
+        locate(&aux);
+        run(d, DOWNLOAD, true);
+        run(d, RESUME, true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn malformed_distribution_cannot_hide_ambiguous_experiments() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        fresh_ena(d);
+        let original = data(d, "entry");
+        let mut row = original.clone();
+        let items = row["distribution"].as_array_mut().unwrap();
+        let mut other = items[0].clone();
+        other["contentUrl"] = json!(other["contentUrl"]
+            .as_str()
+            .unwrap()
+            .replace("DRX014496", "DRX014497"));
+        items.push(other);
+        items.push(json!({"type":"DataDownload","encodingFormat":"XML","contentUrl":7}));
+        write(d, "entry", row);
+        assert!(run(d, DOWNLOAD, false).contains("ambiguous DDBJ"));
+        for path in [
+            REPORT,
+            "out",
+            "transfers",
+            "cache/ena/DRR016127/workflow-taxon.json",
+        ] {
+            assert!(!d.join(path).exists());
+        }
+        write(d, "entry", original);
+        run(d, DOWNLOAD, true);
+        run(d, RESUME, true);
+    }
+
+    pub(super) fn identities() -> tempfile::TempDir {
+        let t = public();
+        let d = t.path();
+        let mut p = data(d, "plan.json");
+        p["libraries"][2]["runs"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"ERR123456","source":"accession","taxid":42}));
+        write(d, "plan.json", p);
+        for id in [RUN, "ERR123456"] {
+            ena(d, id);
+            let name = format!("cache/ena/{id}/filereport.json");
+            let mut row = data(d, &name);
+            row[0]["sample_accession"] = json!("SAMEA12345");
+            row[0]["secondary_sample_accession"] = json!("ERS12345");
+            row[0]["experiment_accession"] = json!("ERX12345");
+            write(d, &name, row);
+        }
+        t
+    }
+
+    const OTHER: &str = "cache/ena/ERR123456/filereport.json";
+
+    fn sample_ids(d: &Path, path: &str, first: &str, second: &str) {
+        let mut row = data(d, path);
+        let obj = row[0].as_object_mut().unwrap();
+        for (key, value) in [
+            ("sample_accession", first),
+            ("secondary_sample_accession", second),
+        ] {
+            obj.remove(key);
+            if !value.is_empty() {
+                obj.insert(key.into(), json!(value));
+            }
+        }
+        write(d, path, row);
+    }
+
+    #[test]
+    fn cross_column_biosample_technical_runs() {
+        let t = identities();
+        let d = t.path();
+        for (a, b) in [(REPORT, OTHER), (OTHER, REPORT)] {
+            sample_ids(d, a, "SAMN7", "");
+            sample_ids(d, b, "", "SAMN8");
+            assert!(run(d, CACHE, false).contains("sample_accession"));
+            assert!(!d.join("out").exists());
+        }
+        sample_ids(d, REPORT, "SRS9", "SAMN7");
+        sample_ids(d, OTHER, "SAMN7", "SRS9");
+        run(d, CACHE, true);
+        run(d, RESUME, true);
+        for id in [RUN, "ERR123456"] {
+            fs::remove_file(d.join(format!("cache/ena/{id}/{id}.fastq.gz"))).unwrap();
+        }
+        products(d, "models", true);
+        sample_ids(d, REPORT, "SRS9", "SAMN8");
+        products(d, "changed", false);
+    }
+
+    #[test]
+    fn cross_column_biosample_owners() {
+        let t = identities();
+        let d = t.path();
+        let mut p = data(d, "plan.json");
+        let r = p["libraries"][2]["runs"]
+            .as_array_mut()
+            .unwrap()
+            .pop()
+            .unwrap();
+        p["libraries"]
+            .as_array_mut()
+            .unwrap()
+            .push(library("other", "stem", "SE", json!([r])));
+        write(d, "plan.json", p);
+        let mut row = data(d, OTHER);
+        row[0]["experiment_accession"] = json!("ERX54321");
+        write(d, OTHER, row);
+        sample_ids(d, REPORT, "", "SAMN7");
+        sample_ids(d, OTHER, "SAMN7", "");
+        assert!(run(d, CACHE, false).contains("sample_accession"));
+        sample_ids(d, OTHER, "SAMN8", "");
+        run(d, CACHE, true);
+    }
+
+    #[test]
+    fn contradictory_provider_sample_or_experiment_cannot_be_technical_runs() {
+        let t = identities();
+        let d = t.path();
+        let original = data(d, REPORT);
+        for (field, value) in [
+            ("sample_accession", "SAMEA12346"),
+            ("secondary_sample_accession", "ERS12346"),
+            ("experiment_accession", "ERX12346"),
+        ] {
+            let mut row = original.clone();
+            row[0][field] = json!(value);
+            write(d, REPORT, row);
+            assert!(run(d, CACHE, false).contains(field));
+            assert!(!d.join("out").exists());
+        }
+        write(d, REPORT, original);
+        run(d, CACHE, true);
+    }
+
+    #[test]
+    fn matching_identity_is_pinned_after_retiring_public_reads() {
+        let t = identities();
+        let d = t.path();
+        run(d, CACHE, true);
+        run(d, RESUME, true);
+        let summary = data(d, "out/summary.json");
+        fs::remove_file(d.join(format!("cache/ena/{RUN}/{RUN}.fastq.gz"))).unwrap();
+        products(d, "models", true);
+        run(d, RESUME, false);
+        let mut row = data(d, REPORT);
+        row[0]["sample_accession"] = json!("SAMEA98765");
+        write(d, REPORT, row);
+        products(d, "edited", false);
+        assert_eq!(summary, data(d, "out/summary.json"));
+        assert!(!d.join("requests").exists());
+    }
+
+    #[test]
+    fn provider_sample_aliases_and_separate_library_experiments() {
+        let t = identities();
+        let d = t.path();
+        let mut p = data(d, "plan.json");
+        let mut other = p["libraries"][2].clone();
+        other["runs"] = json!([p["libraries"][2]["runs"]
+            .as_array_mut()
+            .unwrap()
+            .pop()
+            .unwrap()]);
+        other["library"] = json!("root-b");
+        p["libraries"].as_array_mut().unwrap().push(other);
+        write(d, "plan.json", p.clone());
+        assert!(run(d, CACHE, false).contains("experiment_accession"));
+        let mut row = data(d, REPORT);
+        row[0]["experiment_accession"] = json!("DRX014496");
+        write(d, REPORT, row);
+        p["libraries"][3]["sample"] = json!("another");
+        write(d, "plan.json", p.clone());
+        assert!(run(d, CACHE, false).contains("sample_accession"));
+        assert!(!d.join("out").exists());
+        p["libraries"][3]["sample"] = json!("s-root");
+        write(d, "plan.json", p);
+        run(d, CACHE, true);
+        run(d, RESUME, true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn later_cached_sample_constrains_first_run_receipt_repair() {
+        for cache in ["cache", "missing/../cache"] {
+            check_repair(cache);
+        }
+    }
+
+    #[cfg(unix)]
+    fn check_repair(cache: &str) {
+        let download = &["--sra-cache", cache, "--download"];
+        let t = identities();
+        let d = t.path();
+        mock(d);
+        fs::remove_file(d.join("entry")).unwrap();
+        let original = data(d, REPORT);
+        fs::remove_file(d.join(REPORT)).unwrap();
+        let mut conflict = original.clone();
+        conflict[0]["sample_accession"] = json!("SAMEA54321");
+        write(d, "offer", conflict);
+        let err = run(d, download, false);
+        assert!(err.contains("sample_accession"), "{err}");
+        assert!(!d
+            .join("cache/ena/DRR016127/workflow-identity.json")
+            .exists());
+        assert!(!d.join(REPORT).exists());
+        sample_ids(d, OTHER, "SAMEA12345", "");
+        sample_ids(d, "offer", "", "SAMEA54321");
+        assert!(run(d, download, false).contains("sample_accession"));
+        for name in [
+            REPORT,
+            "transfers",
+            "out",
+            "cache/ena/DRR016127/workflow-identity.json",
+        ] {
+            assert!(!d.join(name).exists());
+        }
+        write(d, "offer", original);
+        sample_ids(d, OTHER, "ERS12345", "SAMEA12345");
+        run(d, download, true);
+        let requests = get(d, "requests");
+        assert!(
+            requests.contains("sample_accession,secondary_sample_accession,experiment_accession")
+        );
+        run(d, &[download.as_slice(), &["--resume"]].concat(), true);
+        assert_eq!(requests, get(d, "requests"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn losing_ena_identity_is_pinned_for_ddbj_cache_and_saved_catalog() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let mut offer = fresh_ena(d);
+        let raw = format!("cache/ena/{RUN}/{RUN}.fastq.gz");
+        fs::remove_file(d.join(&raw)).unwrap();
+        offer[0]["sample_accession"] = json!("SAMD123456");
+        offer[0]["experiment_accession"] = json!("DRX014496");
+        write(d, "offer", offer);
+        run(d, DOWNLOAD, true);
+        let requests = get(d, "requests");
+        let pin = format!("{DDBJ}/workflow-identity.json");
+        let record = data(d, &pin);
+        assert_eq!(record["sample_accession"], "SAMD123456");
+        assert_eq!(record["experiment_accession"], "DRX014496");
+        let saved = get(d, "out/summary.json");
+        let second = [
+            "coassemble",
+            "--plan",
+            "plan.json",
+            "--sra-cache",
+            "cache",
+            "-o",
+            "second",
+        ];
+        let taxon = format!("{DDBJ}/workflow-taxon.json");
+        let original = data(d, &taxon);
+        let mut bad = original.clone();
+        bad["sample_accession"] = json!("SAMD987654");
+        write(d, &taxon, bad);
+        assert!(cli(d, &second, false).contains("sample_accession"));
+        assert!(!d.join("second").exists());
+        write(d, &taxon, original);
+        cli(d, &second, true);
+        let payload = format!("{DDBJ}/{RUN}.fastq.bz2");
+        fs::remove_file(d.join(&payload)).unwrap();
+        std::os::unix::fs::symlink(d.join(DDBJ), d.join("alias")).unwrap();
+        fallback(d, "second", "alias/DRR016127.fastq.bz2", false);
+        assert!(!d.join(&payload).exists());
+        fallback(d, "second", "models", true);
+        write(
+            d,
+            &pin,
+            json!({"run_accession":RUN,"sample_accession":"SAMD987654"}),
+        );
+        fallback(d, "second", "stale", false);
+        assert!(!d.join("stale").exists());
+        assert_eq!(saved, get(d, "out/summary.json"));
+        assert_eq!(get(d, "requests"), requests);
+        assert_eq!(get(d, "transfers"), "full\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn malformed_unrelated_distribution_cannot_hide_one_conflicting_experiment() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let mut offer = fresh_ena(d);
+        offer[0]["experiment_accession"] = json!("DRX014497");
+        write(d, "offer", offer.clone());
+        let mut row = data(d, "entry");
+        row["distribution"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"DataDownload","encodingFormat":"XML","contentUrl":7}));
+        write(d, "entry", row);
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("experiment_accession"), "{err}");
+        assert!(!d.join(REPORT).exists() && !d.join("out").exists());
+        offer[0]["experiment_accession"] = json!("DRX014496");
+        write(d, "offer", offer);
+        run(d, DOWNLOAD, true);
+    }
+}
+
+#[cfg(unix)]
+fn public_command(d: &Path, command: &str, out: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_mintx"));
+    cmd.current_dir(d)
+        .env_remove("MINTX_VDB_LIBRARY")
+        .env_remove("CONDA_PREFIX")
+        .env("MINTX_CURL", d.join("no-network"))
+        .env("PATH", d)
+        .args(["workflow", command, "-t", "1", "-o", out]);
+    cmd
+}
+
+#[cfg(unix)]
+#[test]
+fn public_batch_uses_the_first_working_decoder_and_resumes_without_discovery() {
+    let t = catalog_boundaries::identities();
+    let d = t.path();
+    mock(d);
+    traced_decoder(d);
+    let row = |id| json!({"run":id,"taxid":42,"layout":"SE"});
+    write(d, "selected.json", json!([row("ERR123456"), row(RUN)]));
+    let lib = d.join("lib");
+    fs::create_dir(&lib).unwrap();
+    let (first, next) = if cfg!(target_os = "macos") {
+        ("libncbi-vdb.3.dylib", "libncbi-vdb.dylib")
+    } else {
+        ("libncbi-vdb.so.3", "libncbi-vdb.so")
+    };
+    // The unused alias is a valid native path even with three leading slashes.
+    let image = lib.join(first);
+    fs::rename(d.join("test-vdb"), &image).unwrap();
+    std::os::unix::fs::symlink(format!("//{}", image.display()), lib.join(next)).unwrap();
+    let mut cmd = public_command(d, "run", "batch");
+    cmd.env("CONDA_PREFIX", d)
+        .env("LD_LIBRARY_PATH", "$ORIGIN/../lib")
+        .args(PUBLIC)
+        .args(["--organism", "eukaryote", "--genetic-code", "1"]);
+    for state in ["completed", "verified"] {
+        let result = cmd.output().unwrap();
+        assert_eq!(result.status.code(), Some(0), "{result:?}");
+        for job in data(d, "batch/status.json").as_array().unwrap() {
+            assert_eq!(job["state"], state);
+        }
+        assert_eq!(get(d, "loaded"), "loaded\n");
+        assert!(!d.join("requests").exists());
+        if state == "completed" {
+            fs::remove_file(&image).unwrap();
+            fs::create_dir(&image).unwrap();
+            cmd.arg("--resume");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn catalog_checks_later_cache_before_any_native_or_provider_work() {
+    use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
+    let t = catalog_boundaries::identities();
+    let d = t.path();
+    traced_decoder(d);
+    mock(d);
+    let snapshot = || {
+        [RUN, "ERR123456"].map(|id| {
+            let dir = d.join("cache/ena").join(id);
+            (
+                get(&dir, "filereport.json"),
+                fs::read(dir.join(format!("{id}.fastq.gz"))).unwrap(),
+            )
+        })
+    };
+    let cached = snapshot();
+    let variants = d.join("glibc-hwcaps");
+    let image = variants.join("x86-64-v2/libncbi-vdb.so.3");
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    fs::rename(d.join("test-vdb"), &image).unwrap();
+    let bytes = fs::read(&image).unwrap();
+    symlink(format!("//{}", d.join("cache").display()), d.join("via")).unwrap();
+    symlink("out/../cache", d.join("dangling")).unwrap();
+    let dir = d.join("cache/ddbj/ERR123456");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .unwrap();
+    let alias = dir.join("alias");
+    fs::hard_link(&image, &alias).unwrap();
+    let invoke = |root: &str, explicit: bool, resume: bool, code: i32| {
+        let mut cmd = public_command(d, "coassemble", "out");
+        if explicit {
+            cmd.env("MINTX_VDB_LIBRARY", &image);
+        }
+        let out = cmd
+            .env("LD_LIBRARY_PATH", d)
+            .args(["--plan", "plan.json", "--sra-cache", root, "--download"])
+            .args(resume.then_some("--resume"))
+            .output()
+            .unwrap();
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(code), "{err}");
+        assert_eq!(snapshot(), cached);
+        for name in ["requests", "transfers", "missing"] {
+            assert!(!d.join(name).exists());
+        }
+        err
+    };
+    // Search by name works even when listing is denied.
+    fs::set_permissions(&variants, fs::Permissions::from_mode(0o111)).unwrap();
+    let checks = std::panic::catch_unwind(|| {
+        assert_eq!(fs::read(&image).unwrap(), bytes);
+        for root in ["cache", "via", "missing/../cache", "dangling"] {
+            for explicit in [false, true] {
+                let err = invoke(root, explicit, false, 1);
+                let reason = if root == "dangling" {
+                    "unresolved cache link"
+                } else {
+                    "linked cache file"
+                };
+                assert!(err.contains(reason), "{err}");
+                for name in ["out", "loaded", "cache/ena/DRR016127/.lock"] {
+                    assert!(!d.join(name).exists());
+                }
+                assert_eq!(fs::read(&alias).unwrap(), bytes);
+            }
+        }
+        fs::remove_file(&alias).unwrap();
+        invoke("via", true, false, 0);
+        assert_eq!(get(d, "loaded"), "loaded\n");
+        invoke("via", false, true, 0);
+        assert_eq!(get(d, "loaded"), "loaded\n");
+    });
+    fs::set_permissions(&variants, fs::Permissions::from_mode(0o700)).unwrap();
+    checks.unwrap_or_else(|error| std::panic::resume_unwind(error));
 }

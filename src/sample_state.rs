@@ -155,15 +155,73 @@ enum Role {
     Reference,
 }
 
+// Resolve the parent once, before any decoder or transfer runs. Writers use
+// the physical path, but a change to the requested route must still abort
+// the job. Holding the directory also detects replacement at the same name.
+pub(crate) struct Destination {
+    requested_parent: PathBuf,
+    held: Handle,
+    path: PathBuf,
+}
+
+impl Destination {
+    pub(crate) fn bind(requested: &Path) -> Result<Self> {
+        let name = requested.file_name().context("missing output name")?;
+        let requested_parent = requested.parent().context("missing output parent")?;
+        let parent = requested_parent
+            .canonicalize()
+            .context("resolve output parent")?;
+        super::require_local(&parent)?;
+        ensure!(parent.is_dir(), "expected output parent directory");
+        let bound = Self {
+            requested_parent: requested_parent.to_owned(),
+            held: Handle::from_path(&parent)?,
+            path: parent.join(name),
+        };
+        bound.verify()?;
+        Ok(bound)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) fn verify(&self) -> Result<()> {
+        let parent = self.path.parent().context("missing output parent")?;
+        ensure!(
+            self.requested_parent.canonicalize()? == parent && same_directory(parent, &self.held)?,
+            "output parent changed: {}",
+            self.requested_parent.display()
+        );
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct Inputs {
     files: BTreeMap<PathBuf, Value>,
     roles: HashMap<FileKey, Role>,
     lineage: Option<(PathBuf, String)>,
     absent: Vec<PathBuf>,
+    cache_runs: Vec<(PathBuf, String)>,
     scratch: Option<(PathBuf, PathBuf, Handle)>,
+    destination: Option<Destination>,
 }
 impl Inputs {
+    pub(crate) fn bind_output(&mut self, requested: &Path) -> Result<PathBuf> {
+        let bound = Destination::bind(requested)?;
+        let path = bound.path.clone();
+        self.destination = Some(bound);
+        Ok(path)
+    }
+
+    pub(crate) fn fingerprints(&self) -> Result<BTreeMap<PathBuf, String>> {
+        self.files
+            .keys()
+            .map(|p| Ok((p.clone(), crate::db::fingerprint(p)?)))
+            .collect()
+    }
+
     pub fn check_sidecars(
         &self,
         root: &Path,
@@ -212,6 +270,26 @@ impl Inputs {
         self.register(path, Role::Reference, key, stamp)
     }
 
+    // A native reference must agree with the saved file before loading it.
+    // State::open still compares the entire reconstructed plan under lock.
+    pub(crate) fn add_saved_decoder(&mut self, plan: &Value) -> Result<()> {
+        let vdb = &plan["vdb"];
+        let name = vdb["library_override"]
+            .as_str()
+            .or_else(|| vdb["library_path"].as_str())
+            .context("missing VDB library")?;
+        let path = Path::new(name);
+        super::require_local(path)?;
+        ensure!(path.is_absolute(), "invalid VDB library");
+        self.add(path)?;
+        ensure!(
+            self.files[path] == plan["files"][name]
+                && plan["input_sha256"][name] == crate::db::fingerprint(path)?,
+            "changed VDB library: {name}"
+        );
+        self.verify_file(path)
+    }
+
     pub fn add_read(&mut self, path: &Path, run: &str) -> Result<()> {
         let (meta, key, stamp) =
             stamp(path).with_context(|| format!("run {run} input {}", path.display()))?;
@@ -251,7 +329,29 @@ impl Inputs {
     pub fn absent(&mut self, path: &Path) {
         self.absent.push(path.to_owned());
     }
+    pub(crate) fn pin_references(&mut self, snapshot: &Self) -> Result<()> {
+        for (root, run) in &snapshot.cache_runs {
+            self.cache_run(root, run)?;
+        }
+        for path in snapshot.files.keys() {
+            self.add(path)?;
+        }
+        self.absent.extend_from_slice(&snapshot.absent);
+        snapshot.verify()
+    }
+
+    pub(crate) fn cache_run(&mut self, root: &Path, run: &str) -> Result<()> {
+        crate::accession::check_cache_dirs(root, run)?;
+        self.cache_runs.push((root.to_owned(), run.into()));
+        Ok(())
+    }
     pub fn verify(&self) -> Result<()> {
+        if let Some(bound) = &self.destination {
+            bound.verify()?;
+        }
+        for (root, run) in &self.cache_runs {
+            crate::accession::check_cache_dirs(root, run)?;
+        }
         if let Some((requested, path, held)) = &self.scratch {
             ensure!(
                 requested.canonicalize()? == *path && same_directory(path, held)?,
@@ -273,13 +373,18 @@ impl Inputs {
                 dir.display()
             );
         }
-        for (p, old) in &self.files {
-            ensure!(
-                &stamp(p)?.2 == old,
-                "input changed during sample run: {}",
-                p.display()
-            );
+        for p in self.files.keys() {
+            self.verify_file(p)?;
         }
+        Ok(())
+    }
+
+    pub(super) fn verify_file(&self, p: &Path) -> Result<()> {
+        ensure!(
+            self.files.get(p) == Some(&stamp(p)?.2),
+            "input changed during sample run: {}",
+            p.display()
+        );
         Ok(())
     }
 }
@@ -440,6 +545,72 @@ fn publish_json(path: &Path, v: &Value, validate: impl FnOnce() -> Result<()>) -
     Ok(tmp.persist_noclobber(path)?)
 }
 
+// Reject ambiguous metadata before comparing settings or hashing a Value.
+// Visit nested objects too, including records inside arrays. Only the
+// diagnostic differs for provider records.
+pub(crate) struct CheckedJson<const PROVIDER: bool>(pub Value);
+
+impl<'de, const PROVIDER: bool> serde::Deserialize<'de> for CheckedJson<PROVIDER> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Fields<const PROVIDER: bool>;
+        impl<'de, const PROVIDER: bool> serde::de::Visitor<'de> for Fields<PROVIDER> {
+            type Value = CheckedJson<PROVIDER>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("unambiguous JSON")
+            }
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut m: M,
+            ) -> Result<CheckedJson<PROVIDER>, M::Error> {
+                let mut fields = serde_json::Map::new();
+                while let Some(key) = m.next_key::<String>()? {
+                    if fields.contains_key(&key) {
+                        let record = if PROVIDER { "provider" } else { "JSON" };
+                        return Err(serde::de::Error::custom(format!(
+                            "duplicate {record} field {key}"
+                        )));
+                    }
+                    fields.insert(key, m.next_value::<CheckedJson<PROVIDER>>()?.0);
+                }
+                Ok(CheckedJson(Value::Object(fields)))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<CheckedJson<PROVIDER>, A::Error> {
+                let mut values = Vec::new();
+                while let Some(CheckedJson(value)) = seq.next_element::<CheckedJson<PROVIDER>>()? {
+                    values.push(value);
+                }
+                Ok(CheckedJson(Value::Array(values)))
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(v.into()))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(v.into()))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(v.into()))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(v.into()))
+            }
+            fn visit_unit<E>(self) -> Result<CheckedJson<PROVIDER>, E> {
+                Ok(CheckedJson(Value::Null))
+            }
+        }
+        d.deserialize_any(Fields::<PROVIDER>)
+    }
+}
+
+pub(crate) fn read_record(reader: impl Read) -> Result<Value> {
+    Ok(serde_json::from_reader::<_, CheckedJson<false>>(std::io::BufReader::new(reader))?.0)
+}
+
 fn digest(v: &Value) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(v)?)))
 }
@@ -453,6 +624,7 @@ struct Tracked {
 // directory rename and until publication, including on checkpoint replay.
 #[derive(Default)]
 struct Committed {
+    strict_inventory: bool,
     files: BTreeMap<PathBuf, Tracked>,
     absent: Vec<PathBuf>,
 }
@@ -507,6 +679,27 @@ impl Committed {
             Some((dest, dir)) if path.parent() == Some(dest) => dir.join(path.file_name().unwrap()),
             _ => path.to_owned(),
         };
+        if self.strict_inventory {
+            for checkpoint in self.files.keys().filter(|p| p.ends_with("stage.json")) {
+                let stage = checkpoint.parent().unwrap();
+                let actual = location(checkpoint);
+                let dir = actual.parent().unwrap();
+                ensure!(
+                    dir.symlink_metadata()?.is_dir(),
+                    "invalid committed stage {}",
+                    dir.display()
+                );
+                for entry in fs::read_dir(dir)? {
+                    let entry = entry?;
+                    ensure!(
+                        entry.file_type()?.is_file()
+                            && self.files.contains_key(&stage.join(entry.file_name())),
+                        "unexpected file in committed stage {}",
+                        stage.display()
+                    );
+                }
+            }
+        }
         for name in &self.absent {
             let path = location(name);
             ensure!(
@@ -551,10 +744,35 @@ impl<'a> State<'a> {
         names: &[&str],
     ) -> Result<Self> {
         inputs.verify()?;
+        if plan["mode"] == "coassembly" {
+            plan["absent_inputs"] = serde_json::to_value(&inputs.absent)?;
+        }
         plan["files"] = serde_json::to_value(&inputs.files).context("non-UTF8 input path")?;
         if let Some((_, hash)) = &inputs.lineage {
             plan["lineage_inventory_sha256"] = json!(hash);
         }
+        Self::open_inner(root, resume, inputs, plan, names)
+    }
+
+    // Read-only replay. Keep the original plan intact, including stamps
+    // for raw files that may have been retired since completion.
+    pub(crate) fn completed(root: &'a Path, plan: Value, names: &[&str]) -> Result<Self> {
+        let mut state = Self::open_inner(root, true, Inputs::default(), plan, names)?;
+        state.committed.strict_inventory = true;
+        ensure!(
+            state.published && state.replay_count == names.len(),
+            "expected completed catalog"
+        );
+        Ok(state)
+    }
+
+    fn open_inner(
+        root: &'a Path,
+        resume: bool,
+        inputs: Inputs,
+        plan: Value,
+        names: &[&str],
+    ) -> Result<Self> {
         let path = root.join("run.json");
         let mut lock = if resume {
             ensure!(
@@ -570,8 +788,14 @@ impl<'a> State<'a> {
         lock.try_lock().context("sample already in use")?;
         let stamp = identity(&path, &lock.metadata()?, Some(&lock))?.1;
         lock.rewind()?;
-        let saved: Value = serde_json::from_reader(&lock)?;
-        let mut committed = Committed::default();
+        let saved = read_record(&lock)?;
+        let mut committed = Committed {
+            strict_inventory: matches!(
+                plan["mode"].as_str(),
+                Some("coassembly" | "catalog-markers")
+            ),
+            ..Default::default()
+        };
         committed.files.insert(
             path,
             Tracked {
@@ -646,7 +870,7 @@ impl<'a> State<'a> {
                 "incomplete stage {name}"
             );
             self.committed.track(&record, &record)?;
-            let checkpoint: Value = serde_json::from_reader(File::open(record)?)?;
+            let checkpoint = read_record(File::open(record)?)?;
             let body = &checkpoint["body"];
             ensure!(
                 checkpoint["sha256"] == digest(body)?
@@ -714,8 +938,170 @@ impl<'a> State<'a> {
         Ok(result)
     }
 
-    pub fn finish(self, mut summary: Value) -> Result<()> {
-        summary["provenance"] = self.plan;
+    pub fn finish(self, summary: Value) -> Result<()> {
+        self.finalize(summary).map(drop)
+    }
+
+    pub(crate) fn verify(&self) -> Result<()> {
+        self.inputs.verify()?;
+        self.committed.verify()
+    }
+
+    pub(crate) fn cache_run(&mut self, root: &Path, run: &str) -> Result<()> {
+        self.inputs.cache_run(root, run)
+    }
+
+    pub(super) fn verify_decoder(&self, image: &Path) -> Result<()> {
+        if self.plan["mode"] == "coassembly" {
+            let dirs = [
+                &self.plan["sra_cache"],
+                &self.plan["scratch_path"],
+                &self.plan["taxonomy"]["selected"]["path"],
+            ];
+            super::coassembly::check_decoder_lookup(
+                image,
+                dirs.into_iter()
+                    .filter_map(|v| v.as_str().map(Path::new))
+                    .chain([self.root]),
+                self.inputs.lineage.as_ref().map(|(dir, _)| dir.as_path()),
+            )?;
+        }
+        for (root, run) in &self.inputs.cache_runs {
+            crate::accession::preflight_catalog_cache(root, run, Some(image))?;
+        }
+        self.verify()
+    }
+
+    // Only return paths checked and pinned by retained(), including
+    // targets still present after the declared symlink was removed.
+    pub(super) fn retained_read(&self, name: &str) -> Option<&Path> {
+        let files = &self.inputs.files;
+        files
+            .get_key_value(Path::new(name))
+            .or_else(|| {
+                let target = self.plan["files"][name]["path"].as_str()?;
+                files.get_key_value(Path::new(target))
+            })
+            .map(|(p, _)| p.as_path())
+    }
+
+    // Ordinary samples store file identities for raw reads and byte
+    // digests for references. Coassemblies additionally hash every read.
+    pub(crate) fn retained(&mut self, raw: &std::collections::HashSet<PathBuf>) -> Result<()> {
+        let plan = &self.plan;
+        let catalog = plan["mode"] == "coassembly";
+        let files = plan["files"]
+            .as_object()
+            .context("missing catalog inputs")?;
+        let mut hashes = plan[if catalog {
+            "input_sha256"
+        } else {
+            "references_sha256"
+        }]
+        .as_object()
+        .context("missing catalog digests")?
+        .clone();
+        let db = &plan["taxonomy"]["selected"];
+        for entry in super::taxonomy::discovery_paths(plan)? {
+            if entry.must_be_absent {
+                self.inputs.absent(&entry.path);
+            }
+        }
+        if catalog {
+            ensure!(files.len() == hashes.len(), "catalog input count mismatch");
+            for path in serde_json::from_value::<Vec<PathBuf>>(plan["absent_inputs"].clone())? {
+                super::require_local(&path)?;
+                ensure!(path.is_absolute(), "invalid absent input");
+                self.inputs.absent(&path);
+            }
+        } else {
+            if let Some(dir) = plan["taxdump"].as_str() {
+                let dir = Path::new(dir);
+                super::require_local(dir)?;
+                for name in ["nodes.dmp", "names.dmp", "merged.dmp"] {
+                    let path = dir.join(name);
+                    if let Some(hash) = plan["taxonomy"]["snapshot_sha256"].get(name) {
+                        hashes.insert(utf8(&path)?.to_string(), hash.clone());
+                    }
+                }
+            }
+            if !db.is_null() && plan.get("lineage_inventory_sha256").is_none() {
+                hashes.insert(
+                    db["path"].as_str().context("missing lineage path")?.into(),
+                    db["sha256"].clone(),
+                );
+            }
+        }
+        ensure!(
+            hashes.keys().all(|p| files.contains_key(p)),
+            "missing recorded reference"
+        );
+        for path in raw {
+            ensure!(files.contains_key(utf8(path)?), "untracked run input");
+        }
+        for (name, old) in files {
+            let mut p = Path::new(name);
+            super::require_local(p)?;
+            ensure!(
+                !catalog || p.is_absolute(),
+                "expected absolute catalog path"
+            );
+            let hash = hashes.get(name);
+            if catalog {
+                ensure!(hash.is_some(), "missing input hash");
+            }
+            // Only reads may be retired. Resolving a missing relative
+            // reference by its old canonical path would check its contents
+            // in one directory and its absent siblings in another.
+            if raw.contains(p) && crate::db::entry_metadata(p)?.is_none() {
+                self.inputs.absent(p);
+                // Removing a symlink must not hide changes to its target.
+                p = Path::new(old["path"].as_str().context("missing canonical input")?);
+                super::require_local(p)?;
+                ensure!(p.is_absolute(), "invalid canonical input");
+                if crate::db::entry_metadata(p)?.is_none() {
+                    self.inputs.absent(p);
+                    continue;
+                }
+            }
+            self.inputs.add(p)?;
+            ensure!(
+                self.inputs.files[p] == *old,
+                "retained input changed: {name}"
+            );
+            if let Some(hash) = hash {
+                ensure!(
+                    *hash == crate::db::fingerprint(p)?,
+                    "retained input changed: {name}"
+                );
+            }
+        }
+        if !db.is_null() {
+            let path = Path::new(db["path"].as_str().context("missing database path")?);
+            super::require_local(path)?;
+            ensure!(!catalog || path.is_absolute(), "invalid lineage path");
+            if let Some(hash) = plan.get("lineage_inventory_sha256") {
+                self.inputs.add_lineage(path)?;
+                ensure!(
+                    self.inputs.lineage.as_ref().is_some_and(|(_, h)| hash == h),
+                    "changed lineage inventory"
+                );
+                ensure!(
+                    db["sha256"] == crate::db::fingerprint(path)?,
+                    "changed lineage"
+                );
+            } else {
+                ensure!(
+                    hashes.get(utf8(path)?) == Some(&db["sha256"]),
+                    "changed lineage index"
+                );
+            }
+        }
+        self.verify()
+    }
+
+    pub(crate) fn finalize(self, mut summary: Value) -> Result<Self> {
+        summary["provenance"] = self.plan.clone();
         let stages = self.stages.as_object().unwrap();
         let peak = stages
             .values()
@@ -726,9 +1112,16 @@ impl<'a> State<'a> {
             .filter_map(|s| s["elapsed_us"].as_u64())
             .sum::<u64>();
         summary["resources"] = json!({"stage_total_us":elapsed,"peak_rss_bytes":peak});
-        summary["stages"] = self.stages;
+        summary["stages"] = self.stages.clone();
         summary["validation"] = json!({"checkpoints_sha256":self.previous,"read_replay":"matched",
             "catalog_map":"matched","quantification_totals":"matched"});
+        if self.plan["mode"] == "coassembly" && self.plan["quant"] == false {
+            summary["validation"]["read_replay"] = json!("not_requested");
+            summary["validation"]["quantification_totals"] = json!("not_requested");
+        }
+        if self.plan["mode"] == "catalog-markers" {
+            summary["validation"] = json!({"checkpoints_sha256":self.previous});
+        }
         let path = self.root.join("summary.json");
         let validate = || {
             self.inputs.verify()?;
@@ -739,11 +1132,11 @@ impl<'a> State<'a> {
         } else {
             validate()?;
             ensure!(
-                serde_json::from_reader::<_, Value>(File::open(path)?)? == summary,
+                read_record(File::open(path)?)? == summary,
                 "damaged summary"
             );
         }
-        Ok(())
+        Ok(self)
     }
 }
 

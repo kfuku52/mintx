@@ -103,7 +103,7 @@ impl Job {
         dir: &Path,
         key: &str,
         cache: Option<&Path>,
-        inputs: &[PathBuf],
+        protected: &[PathBuf],
     ) -> Result<Local> {
         let (s, pinned_reads) = match (self, prepared) {
             (Self::Local(_), Prepared::Manifest(local)) => {
@@ -140,7 +140,8 @@ impl Job {
                 cache,
                 pinned,
                 &path,
-                inputs,
+                protected,
+                None,
             )?)
         } else {
             None
@@ -186,7 +187,7 @@ fn execute(
     job: (&Job, Result<Prepared>),
     options: &Options,
     cache: Option<&Path>,
-    inputs: &[PathBuf],
+    protected: &[PathBuf],
     exe: &str,
 ) -> Result<&'static str> {
     let (job, prepared) = job;
@@ -209,7 +210,7 @@ fn execute(
             "missing resolved manifest"
         );
     }
-    let local = job.resolve(prepared, dir, key, cache, inputs)?;
+    let local = job.resolve(prepared, dir, key, cache, protected)?;
     let hashes = local.hashes()?;
     if let Some(saved) = &previous {
         ensure!(

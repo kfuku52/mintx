@@ -1,4 +1,5 @@
 use super::*;
+use crate::sample::state::Destination;
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::io::{BufReader, BufWriter};
@@ -29,6 +30,11 @@ pub fn seal(v: &impl Serialize) -> Result<String> {
 
 pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     serde_json::from_reader(BufReader::new(File::open(input(path)?)?))
+        .with_context(|| format!("invalid JSON {}", path.display()))
+}
+
+pub fn evidence(path: &Path) -> Result<Value> {
+    crate::sample::state::read_record(File::open(input(path)?)?)
         .with_context(|| format!("invalid JSON {}", path.display()))
 }
 
@@ -302,15 +308,61 @@ pub fn fasta(path: &Path) -> Result<Vec<mintx_io::Record>> {
     Ok(records)
 }
 
+pub const ORF_HEADER: &str =
+    "transcript\tstrand\tstart\tend\tcompleteness\tgenetic_code\torf_starts\taa\tuncertainty";
+
 pub struct Sample {
     pub root: PathBuf,
     pub summary: Value,
 }
+
+pub(super) fn decoder_paths(vdb: &Value) -> impl Iterator<Item = &Path> {
+    ["library_override", "library_path"]
+        .into_iter()
+        .filter_map(|key| vdb[key].as_str().map(Path::new))
+}
+
+pub struct CatalogGuard<'a> {
+    sample: &'a Sample,
+    output: Destination,
+    state: crate::sample::state::State<'a>,
+}
+
+impl CatalogGuard<'_> {
+    pub fn output(&self) -> Result<&Path> {
+        self.output.verify()?;
+        self.sample.protect_output(self.output.path())?;
+        Ok(self.output.path())
+    }
+
+    pub fn verify(&self) -> Result<()> {
+        self.state.verify()?;
+        self.output().map(|_| ())
+    }
+}
+
+// Check separation again after retained archive replay, before even making
+// a staging entry. Keep all writes, cleanup and the exclusive rename on the
+// same resolved parent. Legacy exports without replay retain their old path.
+pub fn publish_catalog(
+    output: &Path,
+    guard: Option<&CatalogGuard<'_>>,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let Some(guard) = guard else {
+        return publish(output, write);
+    };
+    publish(guard.output()?, |dir| {
+        write(dir)?;
+        guard.verify()
+    })
+}
+
 impl Sample {
     pub fn open(root: &Path) -> Result<Self> {
         let root = absolute(root)?;
-        let summary: Value = read_json(&root.join("summary.json"))?;
-        let plan: Value = read_json(&root.join("run.json"))?;
+        let summary = evidence(&root.join("summary.json"))?;
+        let plan = evidence(&root.join("run.json"))?;
         ensure!(
             summary["schema"] == 1
                 && summary["validation"]["catalog_map"] == "matched"
@@ -318,6 +370,81 @@ impl Sample {
             "invalid finished sample"
         );
         Ok(Self { root, summary })
+    }
+    fn joint(&self) -> bool {
+        let plan = &self.summary["provenance"];
+        // Corrupted provenance must not route a joint assembly through
+        // the legacy path that verifies only the products being read.
+        plan["mode"] == "coassembly"
+            || plan.get("resolved").is_some()
+            || plan["manifest"].get("libraries").is_some()
+            || self.summary["assembly"].get("libraries").is_some()
+    }
+
+    pub fn guard(&self, output: &Path) -> Result<Option<CatalogGuard<'_>>> {
+        self.joint().then(|| self.verified(output)).transpose()
+    }
+
+    pub fn verified(&self, output: &Path) -> Result<CatalogGuard<'_>> {
+        let output = Destination::bind(&absolute(output)?)?;
+        self.protect_output(output.path())?;
+        let state = if self.joint() {
+            coassemble::verify(self)?
+        } else {
+            crate::sample::completed_sample(&self.root, &self.summary)?
+        };
+        Ok(CatalogGuard {
+            sample: self,
+            output,
+            state,
+        })
+    }
+
+    fn protect_output(&self, output: &Path) -> Result<()> {
+        let plan = &self.summary["provenance"];
+        let mut paths = vec![("catalog", Some(self.root.as_path()))];
+        if let Some(files) = plan["files"].as_object() {
+            for (name, stamp) in files {
+                paths.push(("catalog input", Some(Path::new(name))));
+                if let Some(p) = stamp["path"].as_str() {
+                    paths.push(("original input", Some(Path::new(p))));
+                }
+            }
+        }
+        if let Some(p) = plan["sra_cache"].as_str() {
+            paths.push(("public cache", Some(Path::new(p))));
+        }
+        if self.joint() {
+            for key in ["scratch_dir", "scratch_path"] {
+                if let Some(path) = plan[key].as_str() {
+                    paths.push(("scratch", Some(Path::new(path))));
+                }
+            }
+        }
+        paths.extend(decoder_paths(&plan["vdb"]).map(|p| ("VDB library", Some(p))));
+        if let Some(path) = plan["taxonomy"]["selected"]["path"].as_str() {
+            paths.push(("lineage", Some(Path::new(path))));
+        }
+        if let Some(absent) = plan["absent_inputs"].as_array() {
+            paths.extend(
+                absent
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .map(|p| ("absent input", Some(Path::new(p)))),
+            );
+        }
+        // validate_paths resolves existing ancestors. Reject UNC spellings
+        // in untrusted provenance before even a metadata lookup.
+        for path in paths.iter().filter_map(|(_, path)| *path).chain([output]) {
+            absolute(path)?;
+        }
+        let discovery = crate::sample::taxonomy::discovery_paths(plan)?;
+        paths.extend(
+            discovery
+                .iter()
+                .map(|entry| ("discovery input", Some(entry.path.as_path()))),
+        );
+        mintx_io::paths::validate_paths(&paths, &[], Some(("output", output)))
     }
     pub fn artifact(&self, stage: &str, file: &str) -> PathBuf {
         let name = if self.summary["provenance"]["gzip"] == true {
@@ -360,7 +487,7 @@ impl Sample {
         Table::open(&self.path(stage, "transcripts.tsv")?, header)
     }
     pub fn orfs(&self) -> Result<Table> {
-        Table::open(&self.path("products","orfs.tsv")?,"transcript\tstrand\tstart\tend\tcompleteness\tgenetic_code\torf_starts\taa\tuncertainty")
+        Table::open(&self.path("products", "orfs.tsv")?, ORF_HEADER)
     }
 }
 
@@ -420,6 +547,49 @@ mod tests {
         });
         assert!(result.is_err());
         assert_eq!(held.unwrap(), same_file::Handle::from_path(out)?);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn catalog_writer_stays_in_the_bound_parent_until_publication() -> Result<()> {
+        use crate::sample::state::{Inputs, State};
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("catalog");
+        let state = State::open(&root, false, Inputs::default(), json!({}), &[])?;
+        let sample = Sample {
+            root: root.clone(),
+            summary: json!({}),
+        };
+        let safe = tmp.path().join("safe");
+        let parent = tmp.path().join("parent");
+        fs::create_dir(&safe)?;
+        symlink(&safe, &parent)?;
+        let output = parent.join("models");
+        let guard = CatalogGuard {
+            sample: &sample,
+            output: Destination::bind(&output)?,
+            state,
+        };
+        let result = publish_catalog(&output, Some(&guard), |dir| {
+            fs::remove_file(&parent)?;
+            symlink(&root, &parent)?;
+            fs::write(dir.join("results"), "staged")?;
+            Ok(())
+        });
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("output parent changed"));
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        assert!(!safe.join("models").exists());
+        fs::remove_file(&parent)?;
+        symlink(&safe, &parent)?;
+        publish_catalog(&output, Some(&guard), |dir| {
+            Ok(fs::write(dir.join("results"), "complete")?)
+        })?;
+        assert_eq!(fs::read_to_string(output.join("results"))?, "complete");
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 use super::*;
 use graph::Builder;
+use mintx_io::reads::Reads;
 use paths::Assembly;
 
 fn bases(mut state: u64, n: usize) -> Vec<u8> {
@@ -22,6 +23,111 @@ fn rc(seq: &[u8]) -> Vec<u8> {
             _ => b'N',
         })
         .collect()
+}
+
+fn single_stream(mut count: usize) -> Reads {
+    Reads::from_fragments(move |f| {
+        if count == 0 {
+            return Ok(false);
+        }
+        count -= 1;
+        f.left.seq = b"ACGT".to_vec();
+        f.right = None;
+        Ok(true)
+    })
+}
+
+#[test]
+fn late_libraries_choose_overlap_modes_before_correction() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut config = Config::new("reads.fq", dir.path().join("out.fa"));
+    config.scratch_dir = Some(dir.path().into());
+    let pairs = |mut count: usize| {
+        Reads::from_fragments(move |f| {
+            if count == 0 {
+                return Ok(false);
+            }
+            count -= 1;
+            f.left.seq = bases(17, 60);
+            let mate = if count == 0 {
+                rc(&f.left.seq)
+            } else {
+                bases(35, 60)
+            };
+            f.right = Some(mintx_io::Record {
+                seq: mate,
+                ..Default::default()
+            });
+            Ok(true)
+        })
+    };
+    for (threads, correction) in [(1, Correction::Off), (4, Correction::On)] {
+        config.correction = correction;
+        // The joint prefix ends one fragment before the second SE
+        // library does. Both PE libraries start after sampling.
+        let streams = vec![
+            single_stream(1),
+            single_stream(65536),
+            pairs(1024),
+            pairs(1),
+        ];
+        let mut library = Library::new(&config.left, None);
+        library.scratch = config.scratch_dir.as_deref();
+        let (_, _, stats, replay) = input::load_from(
+            &config,
+            library,
+            threads,
+            "1G".parse().unwrap(),
+            None,
+            streams,
+        )?;
+        assert!(replay.is_none());
+        assert_eq!(stats.sample.fragments, 65536);
+        assert_eq!((stats.counts.singles, stats.counts.pairs), (65537, 1025));
+        assert_eq!(stats.records, 65537 + 2 * 1025);
+        assert_eq!((stats.overlap.pairs, stats.overlap.hits), (1025, 2));
+        // Identical overlapping pairs, separate in the first library
+        // (one hit in 1024 pairs), merged in the second (one in one).
+        assert_eq!(stats.merged, 1);
+        assert_eq!(
+            stats.correction_scratch_bytes > 0,
+            correction == Correction::On
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_or_interrupted_libraries_cannot_publish_a_partial_graph() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = Config::new("reads.fq", dir.path().join("out.fa"));
+    let mut started = single_stream(1);
+    started.next_fragment()?;
+    for (streams, reason) in [
+        (vec![], "at least one library"),
+        (vec![single_stream(1), started], "fresh preprocessed"),
+        (vec![single_stream(1), single_stream(0)], "no reads"),
+        (
+            vec![
+                single_stream(65537),
+                Reads::from_fragments(|_| anyhow::bail!("late failure")),
+            ],
+            "late failure",
+        ),
+    ] {
+        let error = assemble_libraries(&config, streams, MemoryLimit::default())
+            .err()
+            .expect("invalid stream");
+        assert!(format!("{error:#}").contains(reason), "{error:#}");
+        assert!(!config.output.exists());
+    }
+    assemble_libraries(
+        &config,
+        vec![single_stream(1), single_stream(1)],
+        MemoryLimit::default(),
+    )?;
+    assert!(config.output.is_file());
+    Ok(())
 }
 
 fn add(builder: &mut Builder, count: usize, reads: &[&[u8]]) {

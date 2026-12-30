@@ -9,9 +9,12 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use serde::{de::IgnoredAny, Deserialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{http, regular_size, taxonomy, Archive, Offer, Resolved};
+use super::{
+    auto::Conflict, http, regular_size, taxonomy, Archive, CatalogPolicy, Offer, Receipt, Resolved,
+};
 
 pub(super) const MARKER: &str = "fastq.verified.json";
 pub(super) const PROGRESS: &str = ".mate1.verified.json";
@@ -44,8 +47,62 @@ struct Distribution {
     _other: IgnoredAny,
 }
 
-fn directory(bytes: &[u8], run: &str) -> Result<String> {
-    let entry: Entry = serde_json::from_slice(bytes).context("invalid DDBJ entry")?;
+// Check declared evidence even when this offer cannot supply reads. A
+// matching DDBJ field never substitutes for the required taxon receipt.
+fn check_entry(bytes: &[u8], run: &str, policy: &CatalogPolicy) -> Result<Value> {
+    let Receipt(mut row) = serde_json::from_slice(bytes)?;
+    ensure!(
+        row.get("type").is_none_or(|kind| kind == "sra-run"),
+        "mismatched DDBJ run for {run}"
+    );
+    // The lookup URL alone cannot associate an anonymous response with
+    // this run. check_run validates every supplied ID before recording any
+    // evidence. Only then may a distribution inherit the run association.
+    let identified = CatalogPolicy::RUN_FIELDS
+        .iter()
+        .any(|&key| row.get(key).is_some());
+    if identified {
+        policy.check_run(run, &row, false)?;
+    }
+    // Count advertised directories before decoding optional attributes.
+    // A malformed unrelated item must not turn ambiguity into a lookup miss.
+    if let Some(items) = row.get_mut("distribution").and_then(Value::as_array_mut) {
+        let fastq =
+            |item: &Value| item["type"] == "DataDownload" && item["encodingFormat"] == "FASTQ";
+        for item in items.iter() {
+            if !fastq(item) && CatalogPolicy::run_file(item) {
+                policy.check_run(run, item, false)?;
+            }
+        }
+        // Decode only the advertised FASTQ offer. Unrelated distributions
+        // can use different URL schemas and supply no download locations.
+        items.retain(fastq);
+        ensure!(items.len() <= 1, "ambiguous DDBJ FASTQ directories");
+        if let Some(item) = items
+            .first()
+            .filter(|item| identified || CatalogPolicy::run_file(item))
+        {
+            policy.check_run(run, item, false)?;
+            // A recognized directory identifies the experiment even when
+            // access fields are missing or the offer cannot serve files.
+            if let Some(id) = item["contentUrl"]
+                .as_str()
+                .and_then(|url| experiment(url, run).ok())
+            {
+                policy.check_run(run, &serde_json::json!({"experiment_accession":id}), false)?;
+            }
+        }
+    }
+    Ok(row)
+}
+
+fn directory(bytes: &[u8], run: &str, policy: Option<&CatalogPolicy>) -> Result<String> {
+    let entry: Entry = if let Some(policy) = policy {
+        serde_json::from_value(check_entry(bytes, run, policy).context(Conflict)?)
+    } else {
+        serde_json::from_slice(bytes)
+    }
+    .context("invalid DDBJ entry")?;
     ensure!(
         entry.identifier == run
             && entry.kind == "sra-run"
@@ -56,11 +113,16 @@ fn directory(bytes: &[u8], run: &str) -> Result<String> {
     let mut links = entry.distribution.into_iter().filter(|item| {
         item.kind.as_deref() == Some("DataDownload") && item.format.as_deref() == Some("FASTQ")
     });
-    let url = links
-        .next()
+    let first = links.next();
+    ensure!(links.next().is_none(), "ambiguous DDBJ FASTQ directories");
+    let url = first
         .and_then(|item| item.url)
         .context("no DDBJ FASTQ directory")?;
-    ensure!(links.next().is_none(), "ambiguous DDBJ FASTQ directories");
+    experiment(&url, run)?;
+    Ok(url)
+}
+
+fn experiment<'a>(url: &'a str, run: &str) -> Result<&'a str> {
     let path = url
         .strip_prefix(ROOT)
         .context("unsupported DDBJ FASTQ host or path")?;
@@ -81,10 +143,10 @@ fn directory(bytes: &[u8], run: &str) -> Result<String> {
             && parts.next().is_none(),
         "invalid DDBJ FASTQ directory for {run}"
     );
-    Ok(url)
+    Ok(experiment)
 }
 
-fn layout(run: &str, names: &[String]) -> Result<()> {
+pub(super) fn layout(run: &str, names: &[String]) -> Result<()> {
     ensure!(
         names == [format!("{run}.fastq.bz2")]
             || names == [format!("{run}_1.fastq.bz2"), format!("{run}_2.fastq.bz2")],
@@ -143,7 +205,7 @@ fn next_anchor<'a>(html: &mut &'a str) -> Result<Option<&'a str>> {
 
 // Apache autoindex links are quoted basenames. Never follow arbitrary links,
 // including parent, sort, absolute, escaped and relative-path references.
-fn files(mut html: &str, run: &str) -> Result<Vec<String>> {
+fn links(mut html: &str, run: &str) -> Result<Vec<String>> {
     let mut names = Vec::new();
     while let Some(mut attrs) = next_anchor(&mut html)? {
         let mut seen_href = false;
@@ -209,20 +271,42 @@ fn files(mut html: &str, run: &str) -> Result<Vec<String>> {
         }
     }
     names.sort();
-    layout(run, &names)?;
+    if !names.is_empty() {
+        layout(run, &names)?;
+    }
     Ok(names)
 }
 
-pub(super) fn lookup(run: &str, timeout: Duration) -> Result<Offer> {
+// A well-formed index without this run permits provider fallback. A
+// malformed index or conflicting links for the run cannot establish layout.
+fn files(html: &str, run: &str, catalog: bool) -> Result<Vec<String>> {
+    let found = links(html, run);
+    let names = if catalog {
+        found.context(Conflict)?
+    } else {
+        found?
+    };
+    ensure!(
+        !names.is_empty(),
+        "missing, extra or ambiguous DDBJ FASTQ files for {run}"
+    );
+    Ok(names)
+}
+
+pub(super) fn lookup(
+    run: &str,
+    timeout: Duration,
+    policy: Option<&CatalogPolicy>,
+) -> Result<Offer> {
     let start = Instant::now();
     let url = format!("https://ddbj.nig.ac.jp/search/api/entries/sra-run/{run}");
     let bytes = http::get(&url, 1 << 20, timeout).context("DDBJ run lookup failed")?;
-    let dir = directory(&bytes, run)?;
+    let dir = directory(&bytes, run, policy)?;
     let time = timeout
         .checked_sub(start.elapsed())
         .context("DDBJ lookup timed out")?;
     let bytes = http::get(&dir, 2 << 20, time).context("DDBJ directory lookup failed")?;
-    let files = files(std::str::from_utf8(&bytes)?, run)?
+    let files = files(std::str::from_utf8(&bytes)?, run, policy.is_some())?
         .into_iter()
         .map(|name| {
             let url = format!("{dir}{name}");
@@ -351,12 +435,16 @@ mod tests {
     use serde_json::json;
     const RUN: &str = "DRR016127";
 
+    fn files(html: &str, run: &str) -> Result<Vec<String>> {
+        super::files(html, run, false)
+    }
+
     #[test]
     fn only_public_dra_directory_for_this_run() {
         let dir = format!("{ROOT}DRA001/DRA001688/DRX014496/");
         let entry = json!({"identifier":RUN, "type":"sra-run", "status":"public", "accessibility":"public-access",
             "distribution":[{"type":"DataDownload","encodingFormat":"FASTQ","contentUrl":dir}]});
-        let parse = |v: &serde_json::Value| directory(v.to_string().as_bytes(), RUN);
+        let parse = |v: &serde_json::Value| directory(v.to_string().as_bytes(), RUN, None);
         assert_eq!(parse(&entry).unwrap(), dir);
         for (field, wrong) in [
             ("identifier", "DRR016128"),
@@ -393,12 +481,38 @@ mod tests {
     }
 
     #[test]
+    fn distribution_identity_requires_its_own_run_or_a_matching_parent() {
+        let dir = format!("{ROOT}DRA001/DRA001688/DRX014496/");
+        let mut entry = json!({"type":"sra-run","status":"public","accessibility":"public-access",
+            "sample_accession":"SAMD7","distribution":[{"type":"DataDownload",
+            "encodingFormat":"FASTQ","contentUrl":dir,"sample_accession":"SAMD8"}]});
+        let parse =
+            |row: &Value, policy| directory(row.to_string().as_bytes(), RUN, policy).unwrap_err();
+        let policy = CatalogPolicy::default();
+        // An anonymous file cannot identify itself by a directory alone.
+        assert!(!parse(&entry, Some(&policy)).is::<Conflict>());
+        entry["distribution"][0]["run_accession"] = json!(RUN);
+        assert!(!parse(&entry, Some(&policy)).is::<Conflict>());
+        // The file now constrains the RUN, but cannot lend its ID to the
+        // parent or authorize transfer without the required identifier.
+        assert!(parse(&entry, None)
+            .to_string()
+            .contains("invalid DDBJ entry"));
+        let check = |row| policy.check_run(RUN, &row, false);
+        assert!(check(json!({"sample_accession":"SAMD7"})).is_err());
+        assert!(check(json!({"experiment_accession":"DRX014497"})).is_err());
+        check(json!({"sample_accession":"SAMD8","experiment_accession":"DRX014496"})).unwrap();
+        entry["distribution"][0]["run_accession"] = json!("DRR016128");
+        assert!(parse(&entry, Some(&policy)).is::<Conflict>());
+    }
+
+    #[test]
     fn conflicting_entry_and_distribution_keys_fail_before_url_selection() {
         let entry = r#"{"identifier":"DRR016127","type":"sra-run","status":"public",
             "accessibility":"public-access","other":{"key":1},"distribution":[
             {"type":"DataDownload","encodingFormat":"FASTQ","extra":true,
              "contentUrl":"https://ddbj.nig.ac.jp/public/ddbj_database/dra/fastq/DRA001/DRA001688/DRX014496/"}]}"#;
-        assert!(directory(entry.as_bytes(), RUN).is_ok());
+        assert!(directory(entry.as_bytes(), RUN, None).is_ok());
         for (key, conflict) in [
             ("identifier", r#""identifier":"DRR999999""#),
             ("type", r#""type":"sra-study""#),
@@ -411,12 +525,15 @@ mod tests {
         ] {
             let field = format!(r#""{key}":"#);
             let ambiguous = entry.replacen(&field, &format!("{conflict},{field}"), 1);
-            assert!(directory(ambiguous.as_bytes(), RUN).is_err(), "{conflict}");
+            assert!(
+                directory(ambiguous.as_bytes(), RUN, None).is_err(),
+                "{conflict}"
+            );
         }
-        let url = directory(entry.as_bytes(), RUN).unwrap();
+        let url = directory(entry.as_bytes(), RUN, None).unwrap();
         let array = format!(r#"["DataDownload","FASTQ","{url}"]"#);
         let (prefix, _) = entry.split_once('[').unwrap();
-        assert!(directory(format!("{prefix}[{array}]}}").as_bytes(), RUN).is_err());
+        assert!(directory(format!("{prefix}[{array}]}}").as_bytes(), RUN, None).is_err());
     }
 
     #[test]

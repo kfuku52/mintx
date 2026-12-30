@@ -2,7 +2,9 @@
 
 Use `mintx workflow --help` to list commands and add `--help` after any
 subcommand for options. Each `-o` below names a **new directory** under an
-existing parent. Only `run --resume` reuses a directory. Keep reads, references,
+existing parent. Use `--resume` with `run`, `coassemble` or `postprocess` to
+verify and continue an existing job. See [plant coassembly](coassemble.md)
+for a joint catalog and later analyses without reads. Keep reads, references,
 manifests, cache and outputs separate. Use regular local files and UTF-8 paths.
 TSVs are tab-separated with a header and no quoting unless specified. Input
 FASTA and TSV paths ending in `.gz` are decompressed. Sample and workflow
@@ -168,8 +170,15 @@ mintx workflow run --selection approved/selection.json --sra-cache cache \
 Only `--sra-cache` enables public resolution for a selected row lacking
 local paths. It reuses [verified caches and provider selection](read_inputs.md)
 and may download missing reads. The runner checks all selected local inputs
-against each provider's run directory before acquisition. A conflicting
-provider TaxID fails that job. This includes the TaxID in an ENA offer
+against each provider's run directory before acquisition.
+
+A fresh public selection uses the usual [VDB discovery](read_inputs.md#sra-setup)
+to check whether SRA is an option, even on a FASTQ cache hit. Keep native
+libraries and their search paths trusted and separate from caches. A pinned
+FASTQ resume skips discovery. For a single joint catalog, see
+[coassembly and its explicit decoder requirements](coassemble.md#assemble-and-quantify).
+
+A conflicting provider TaxID fails that job. This includes the TaxID in an ENA offer
 when another source wins or the ENA transfer fails. Offline verification
 also checks available run taxonomy records across provider caches.
 For new DDBJ and SRA downloads the workflow can save the ENA run

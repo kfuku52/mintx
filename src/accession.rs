@@ -52,6 +52,8 @@ pub struct Download {
     // Unlike output files, local inputs may be shared between selected jobs.
     #[arg(skip)]
     workflow_inputs: Vec<PathBuf>,
+    #[arg(skip)]
+    catalog: Option<CatalogPolicy>,
 }
 
 #[derive(Clone, Copy, Debug, clap::ValueEnum, PartialEq)]
@@ -79,7 +81,7 @@ pub struct ShortDownload {
     read_source: ReadSource,
 }
 
-fn accession(path: &Path) -> Option<String> {
+pub(crate) fn accession(path: &Path) -> Option<String> {
     let name = path.to_str()?.to_ascii_uppercase();
     let (prefix, number) = name.split_at_checked(3)?;
     (matches!(prefix, "SRR" | "DRR" | "ERR")
@@ -187,6 +189,66 @@ impl ReadSource {
     }
 }
 
+// Even an unselected provider can supply the only taxon evidence. Apply
+// Cache::open's directory rules without creating absent offline paths.
+pub(crate) fn check_cache_dirs(root: &Path, run: &str) -> Result<()> {
+    ensure!(
+        accession(Path::new(run)).as_deref() == Some(run),
+        "invalid public run"
+    );
+    for provider in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
+        let dir = provider.dir(root, run);
+        if provider != ReadSource::Sra {
+            let parent = dir.parent().unwrap();
+            if crate::db::entry_metadata(parent)?.is_none() {
+                continue;
+            }
+            cache::private_metadata(parent)?;
+        }
+        if crate::db::entry_metadata(&dir)?.is_some() {
+            cache::private_metadata(&dir)?;
+        }
+    }
+    Ok(())
+}
+
+// Run caches are flat. Inspect their actual entries, including partials
+// named by checksums which are unknown until provider discovery. Do this
+// before native loading or the first request, without creating a lock.
+// Cache::open still checks each destination again under the run lock.
+pub(crate) fn preflight_catalog_cache(
+    root: &Path,
+    run: &str,
+    decoder: Option<&Path>,
+) -> Result<()> {
+    check_cache_dirs(root, run)?;
+    for source in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
+        let dir = source.dir(root, run);
+        if !dir.try_exists()? {
+            continue;
+        }
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                continue;
+            }
+            let path = entry.path();
+            // This rejects symlinks and, on Unix, hard links. Compare the
+            // decoder itself on platforms without a portable link count.
+            if http::regular_metadata(&path)?.is_some() {
+                if let Some(image) = decoder {
+                    ensure!(
+                        !same_file::is_same_file(image, &path)?,
+                        "VDB library aliases cache entry {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) enum ReadPlan {
     Local(Resolved),
     Public(String, RunCache),
@@ -205,10 +267,148 @@ impl ReadPlan {
 pub(crate) struct WorkflowReads {
     pub reads: Resolved,
     cache: cache::Cache,
-    evidence: crate::sample::state::Inputs,
+    evidence: taxonomy::Evidence,
+}
+
+pub(crate) use taxonomy::CatalogIdentities;
+
+pub(crate) fn short_read_platform(platform: &str) -> bool {
+    matches!(
+        platform.to_ascii_uppercase().as_str(),
+        "ILLUMINA" | "DNBSEQ" | "BGISEQ" | "MGISEQ" | "ION_TORRENT"
+    )
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct CatalogPolicy {
+    pub taxid: u32,
+    pub paired: bool,
+    pub download: bool,
+    pub vdb_available: bool,
+    pub sample: String,
+    pub library: String,
+    pub identities: CatalogIdentities,
+}
+
+impl CatalogPolicy {
+    const RUN_FIELDS: [&'static str; 4] = ["run_accession", "identifier", "bundle", "accession"];
+
+    fn run_file(row: &Value) -> bool {
+        Self::RUN_FIELDS.iter().any(|&k| {
+            row[k]
+                .as_str()
+                .is_some_and(|id| accession(Path::new(id)).is_some())
+        })
+    }
+
+    fn check_taxids(&self, run: &str, row: &Value, ena_report: bool) -> Result<Option<u32>> {
+        let mut observed_taxid = None;
+        for field in ["tax_id", "taxId", "taxid"] {
+            if let Some(id) = row.get(field) {
+                // ENA file reports can omit the taxon even on repair.
+                if ena_report && field == "tax_id" && (id.is_null() || id == "") {
+                    continue;
+                }
+                ensure!(
+                    taxonomy::positive_id(id) == Some(self.taxid),
+                    "{run} provider TaxID {id} differs from selection {}",
+                    self.taxid
+                );
+                observed_taxid = Some(self.taxid);
+            }
+        }
+        Ok(observed_taxid)
+    }
+
+    // Discovery can fail to yield a usable file, but it cannot override a
+    // conflicting run declaration. Validate every supplied form of each ID.
+    fn check_run(&self, run: &str, row: &Value, ena_report: bool) -> Result<()> {
+        for field in Self::RUN_FIELDS {
+            ensure!(
+                row.get(field).is_none_or(|v| v == run),
+                "mismatched provider {field} for {run}"
+            );
+        }
+        let observed_taxid = self.check_taxids(run, row, ena_report)?;
+        if row.get("library_layout").is_some() {
+            ensure!(
+                row["library_layout"] == if self.paired { "PAIRED" } else { "SINGLE" },
+                "conflicting provider layout for {run}"
+            );
+        }
+        // These optional ENA fields can disprove a bulk RNA declaration
+        // without applying metadata ranking or interpreting free text.
+        for (key, expected) in [
+            ("library_strategy", "RNA-Seq"),
+            ("library_source", "TRANSCRIPTOMIC"),
+        ] {
+            let value = &row[key];
+            ensure!(
+                value.is_null()
+                    || value == ""
+                    || value
+                        .as_str()
+                        .is_some_and(|v| v.eq_ignore_ascii_case(expected)),
+                "conflicting provider {key} for {run}"
+            );
+        }
+        let platform = &row["instrument_platform"];
+        ensure!(
+            platform.is_null()
+                || platform == ""
+                || platform.as_str().is_some_and(short_read_platform),
+            "unsupported provider instrument_platform for {run}"
+        );
+        if let Some(code) = row.get("geneticCode") {
+            ensure!(
+                taxonomy::positive_id(code) == Some(1),
+                "conflicting nuclear code for {run}"
+            );
+        }
+        self.identities.observe(self, run, row, observed_taxid)
+    }
+
+    fn check_ddbj_layout(&self, run: &str, count: usize) -> Result<()> {
+        ensure!(
+            (count == 2) == self.paired,
+            "conflicting DDBJ layout for {run}"
+        );
+        let layout = if count == 2 { "PAIRED" } else { "SINGLE" };
+        self.check_run(run, &serde_json::json!({"library_layout": layout}), false)
+    }
+
+    pub(crate) fn check_existing(&self, root: &Path, run: &str) -> Result<bool> {
+        Ok(taxonomy::Evidence::read(root, run, self.taxid, Some(self))?.has_taxon)
+    }
+}
+
+struct Receipt(Value);
+
+impl<'de> serde::Deserialize<'de> for Receipt {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        crate::sample::state::CheckedJson::<true>::deserialize(d).map(|value| Self(value.0))
+    }
+}
+
+fn report_row(bytes: &[u8]) -> Result<Value> {
+    let [Receipt(row)] = serde_json::from_slice::<[Receipt; 1]>(bytes)?;
+    Ok(row)
 }
 
 impl WorkflowReads {
+    pub(crate) fn catalog_evidence(
+        &self,
+        run: &str,
+        pins: &mut crate::sample::state::Inputs,
+    ) -> Result<()> {
+        ensure!(self.evidence.has_taxon, "missing provider TaxID for {run}");
+        self.evidence.pin(pins)?;
+        if self.cache.source == ReadSource::Sra {
+            pins.add(&self.cache.dir.join(format!("{run}.sra.verified")))?;
+        }
+        Ok(())
+    }
+
     pub fn recheck(&self) -> Result<()> {
         self.evidence.verify()?;
         self.cache.recheck()
@@ -225,8 +425,13 @@ impl ShortDownload {
         saved: Option<&Path>,
         output: &Path,
         inputs: &[PathBuf],
+        catalog: Option<CatalogPolicy>,
     ) -> Result<WorkflowReads> {
+        if let Some(path) = saved {
+            crate::sample::require_local(path)?;
+        }
         let download = Download {
+            catalog,
             sra_cache: Some(root.to_owned()),
             sra_lite: false,
             protected_dirs: Default::default(),
@@ -240,69 +445,48 @@ impl ShortDownload {
             name: accession(Path::new(run)).context("invalid public run")?,
             directory: None,
         };
-        let plan = download.plan_run(candidate, ReadSource::Auto, &[("workflow", Some(output))])?;
-        let left = match saved {
-            Some(path) => path.to_owned(),
-            None => plan.resolve(&download)?.path,
-        };
-        let source = [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra]
-            .into_iter()
-            .find(|s| left.parent() == Some(s.dir(root, run).as_path()))
-            .context("resolved path outside the selected run cache")?;
-        // Even a pinned provider goes through the same path checks as a
-        // fresh transfer, including SRA when the VDB runtime is unavailable.
-        download.check_paths(&source.dir(root, run), &[("workflow", Some(output))])?;
-        let mut cache = cache::Cache::open(root, source, run, download.extension())?;
-        cache.watch_taxonomy()?;
-        let dir = &cache.dir;
-        let reads = match source {
-            ReadSource::Ena => ena::cached(dir, run)?,
-            ReadSource::Ddbj => ddbj::cached(dir, run)?,
-            ReadSource::Sra => download.cached_sra(dir, run)?,
-            ReadSource::Auto => unreachable!(),
-        }
-        .context("stale or unverified public reads")?;
-        ensure!(left == reads.path, "stale resolved public path");
-
-        // The normal assembler consumes only the genetic code. A selected
-        // sample also needs the run TaxID, even if code lookup failed.
-        let check_taxon = |row: &Value, optional: bool| -> Result<()> {
-            ensure!(row["run_accession"] == run, "mismatched taxonomy run");
-            let field = &row["tax_id"];
-            if optional && (field.is_null() || field == "") {
-                return Ok(());
+        let catalog = download.catalog.as_ref();
+        let acquire = saved.is_none() && catalog.is_none_or(|policy| policy.download);
+        let pinned = if acquire {
+            // Both workflows require an absolute override for an archive.
+            // Do not let automatic selection load a rejected relative image.
+            if let Some(path) = env::var_os("MINTX_VDB_LIBRARY") {
+                ensure!(
+                    Path::new(&path).is_absolute(),
+                    "workflow requires an absolute MINTX_VDB_LIBRARY path"
+                );
             }
-            let id = taxonomy::positive_id(field).context("invalid provider TaxID")?;
-            ensure!(
-                id == taxid,
-                "{run} provider TaxID {id} differs from selection {taxid}"
-            );
-            Ok(())
-        };
-        // A run's taxon is independent of which provider supplied its
-        // reads. Check available records even on a pinned offline retry.
-        let mut evidence = crate::sample::state::Inputs::default();
-        let report = ReadSource::Ena.dir(root, run).join("filereport.json");
-        if let Some(size) = regular_size(&report)? {
-            ensure!(size <= 64 * 1024, "oversized ENA file report");
-            evidence.add(&report)?;
-            let rows: Vec<Value> = serde_json::from_slice(&fs::read(report)?)?;
-            ensure!(rows.len() == 1, "expected one ENA run");
-            check_taxon(&rows[0], true)?;
-        }
-        for provider in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
-            let dir = provider.dir(root, run);
-            for tax in [taxonomy::FILE, taxonomy::RUN].map(|name| dir.join(name)) {
-                if let Some(size) = regular_size(&tax)? {
-                    ensure!(size <= 1024, "oversized ENA taxonomy record");
-                    evidence.add(&tax)?;
-                    check_taxon(&serde_json::from_slice(&fs::read(tax)?)?, false)?;
-                }
+            let plan =
+                download.plan_run(candidate, ReadSource::Auto, &[("workflow", Some(output))])?;
+            Some(plan.resolve(&download)?.path)
+        } else {
+            // Preserve preflight for unselected caches (including hard links)
+            // without probing a native decoder to choose online providers.
+            for source in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
+                download.check_paths(&source.dir(root, run), &[("workflow", Some(output))])?;
             }
+            saved.map(Path::to_owned)
+        };
+        let (mut cache, reads) = download.verified_run(root, run, pinned.as_deref(), output)?;
+        let collect = || taxonomy::Evidence::read(root, run, taxid, catalog);
+        let mut evidence = collect()?;
+        if let Some(policy) = catalog.filter(|_| acquire && !evidence.has_taxon) {
+            // The payload already verifies. Pin the ENA run response before
+            // the code lookup can fail, without authorizing offline reuse.
+            download.check_paths(&cache.dir, &[("workflow", Some(output))])?;
+            let tax_id = taxonomy::observe_taxon(run, policy)?;
+            download.check_paths(&cache.dir, &[("workflow", Some(output))])?;
+            evidence.record_identity(root, &mut cache, run, policy)?;
+            ensure!(tax_id.is_some(), "missing provider TaxID for {run}");
+            let code = taxonomy::catalog_code(run, policy)?;
+            download.check_paths(&cache.dir, &[("workflow", Some(output))])?;
+            evidence.verify()?;
+            taxonomy::publish_catalog(&mut cache, run, policy, code)?;
+            evidence = collect()?;
         }
         let result = WorkflowReads {
-            reads,
             cache,
+            reads,
             evidence,
         };
         result.recheck()?;
@@ -341,6 +525,53 @@ impl ShortDownload {
 }
 
 impl Download {
+    // A new offline job can use any fully verified provider. A pinned
+    // job must use exactly its saved provider, even if another is intact.
+    fn verified_run(
+        &self,
+        root: &Path,
+        run: &str,
+        pinned: Option<&Path>,
+        output: &Path,
+    ) -> Result<(cache::Cache, Resolved)> {
+        for source in [ReadSource::Ena, ReadSource::Ddbj, ReadSource::Sra] {
+            let dir = source.dir(root, run);
+            if pinned.is_some_and(|path| path.parent() != Some(&dir)) {
+                continue;
+            }
+            self.check_paths(&dir, &[("workflow", Some(output))])?;
+            if crate::db::entry_metadata(&dir)?.is_none() {
+                ensure!(pinned.is_none(), "missing cached reads for {run}");
+                continue;
+            }
+            let mut cache = cache::Cache::open(root, source, run, self.extension())?;
+            cache.watch_taxonomy()?;
+            if self.catalog.is_some() {
+                cache.watch_workflow_taxon()?;
+            }
+            let reads = match source {
+                ReadSource::Ena => ena::cached(&dir, run)?,
+                ReadSource::Ddbj => ddbj::cached(&dir, run)?,
+                ReadSource::Sra => self.cached_sra(&dir, run)?,
+                ReadSource::Auto => unreachable!(),
+            };
+            cache.recheck()?;
+            if let Some(reads) = reads {
+                ensure!(
+                    pinned.is_none_or(|left| left == reads.path),
+                    "stale resolved public path"
+                );
+                return Ok((cache, reads));
+            }
+            ensure!(pinned.is_none(), "stale or unverified public reads");
+        }
+        ensure!(
+            pinned.is_none(),
+            "resolved path outside the selected run cache"
+        );
+        anyhow::bail!("no verified cached reads for {run}, use --download to acquire")
+    }
+
     pub fn plan_long(
         &self,
         input: PathBuf,
@@ -375,7 +606,13 @@ impl Download {
             ReadSource::Auto if self.sra_lite => vec![ReadSource::Sra],
             ReadSource::Auto => {
                 let mut sources = vec![ReadSource::Ena, ReadSource::Ddbj];
-                if mintx_io::reads::check_vdb().is_ok() {
+                // Coassembly already checked and reserved the decoder before
+                // cache access. Never retry a failed load during acquisition.
+                let vdb = match &self.catalog {
+                    Some(policy) => policy.vdb_available,
+                    None => mintx_io::reads::check_vdb().is_ok(),
+                };
+                if vdb {
                     sources.push(ReadSource::Sra);
                 }
                 sources
@@ -457,14 +694,23 @@ struct Offer {
     tax_id: Option<u32>,
 }
 
-fn locate(run: &str, lite: bool, timeout: Duration) -> Result<Archive> {
+fn locate(
+    run: &str,
+    lite: bool,
+    timeout: Duration,
+    catalog: Option<&CatalogPolicy>,
+) -> Result<Archive> {
     let url = format!("https://locate.ncbi.nlm.nih.gov/sdl/2/retrieve?acc={run}&accept-alternate-locations=yes&includeall=yes");
     let data = http::get(&url, 4 << 20, timeout).context("NCBI lookup failed")?;
-    Archive::parse(
-        &serde_json::from_slice(&data).context("invalid NCBI response")?,
-        run,
-        lite,
-    )
+    let json = serde_json::from_slice(&data).context("invalid NCBI response");
+    let Receipt(response) = if let Some(policy) = catalog {
+        let response: Receipt = json.context(auto::Conflict)?;
+        Archive::check_catalog(&response.0, run, policy).context(auto::Conflict)?;
+        response
+    } else {
+        json?
+    };
+    Archive::parse(&response, run, lite)
 }
 
 fn checksum(value: &str) -> Result<String> {
@@ -481,6 +727,47 @@ struct Archive {
 }
 
 impl Archive {
+    // A lookup names one run. Multiple mirrors belong in locations, not
+    // competing file records. Check all evidence before auto selection,
+    // even when no location is usable or another source is already cached.
+    fn check_catalog(response: &Value, run: &str, policy: &CatalogPolicy) -> Result<()> {
+        let results = response["result"]
+            .as_array()
+            .context("invalid NCBI results")?;
+        ensure!(results.len() <= 1, "ambiguous NCBI results for {run}");
+        let Some(result) = results.first() else {
+            return Ok(());
+        };
+        ensure!(result["bundle"] == run, "mismatched NCBI run for {run}");
+        policy.check_run(run, result, false)?;
+        let Some(files) = result.get("files") else {
+            return Ok(());
+        };
+        let mut seen = [false; 2];
+        for file in files.as_array().context("invalid NCBI files")? {
+            if file["type"] != "sra" {
+                // A bundle can also include reference sequences with their
+                // own accessions. Only run-scoped records describe the input.
+                if file["type"] == "vdbcache" || CatalogPolicy::run_file(file) {
+                    policy.check_run(run, file, false)?;
+                }
+                continue;
+            }
+            ensure!(
+                file["accession"] == run,
+                "mismatched NCBI archive for {run}"
+            );
+            policy.check_run(run, file, false)?;
+            let lite = match file.get("noqual") {
+                None => false,
+                Some(value) => value.as_bool().context("invalid SRA quality flag")?,
+            };
+            ensure!(!seen[lite as usize], "ambiguous NCBI archives for {run}");
+            seen[lite as usize] = true;
+        }
+        Ok(())
+    }
+
     fn download<'a>(&'a self, name: &'a str) -> http::Download<'a> {
         http::Download {
             name,

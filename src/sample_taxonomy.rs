@@ -293,7 +293,76 @@ fn candidates(a: &Ancestry, input_id: u32, args: &Args) -> Result<Vec<String>> {
     Ok(choices)
 }
 
-fn select(
+pub(crate) fn lineage_paths(root: &Path, name: &str) -> [PathBuf; 2] {
+    [
+        root.join("completeness")
+            .join(FORMAT)
+            .join(format!("{name}.idx")),
+        root.join(name),
+    ]
+}
+
+pub(crate) struct DiscoveryPath {
+    pub path: PathBuf,
+    pub must_be_absent: bool,
+}
+
+// Ordinary samples predate absent_inputs. Reconstruct the namespace
+// reserved by select, including candidates it never needed to inspect.
+// Only the misses before the first hit affect the discovery decision.
+pub(crate) fn discovery_paths(plan: &Value) -> Result<Vec<DiscoveryPath>> {
+    let tax = &plan["taxonomy"];
+    let mut paths = Vec::new();
+    if let Some(dir) = plan["taxdump"].as_str() {
+        let dir = Path::new(dir);
+        super::require_local(dir)?;
+        ensure!(dir.is_dir(), "missing taxdump directory");
+        if tax["snapshot_sha256"].get("merged.dmp").is_none() {
+            paths.push(DiscoveryPath {
+                path: dir.join("merged.dmp"),
+                must_be_absent: true,
+            });
+        }
+    }
+    let selected = &tax["selected"];
+    let Some(root) = plan["db_dir"].as_str() else {
+        ensure!(selected.is_null(), "missing lineage database");
+        return Ok(paths);
+    };
+    let root = Path::new(root);
+    super::require_local(root)?;
+    ensure!(root.is_dir(), "missing lineage database");
+    ensure!(
+        tax["index_format"] == FORMAT,
+        "incompatible lineage index format"
+    );
+    let mut found = false;
+    for choice in tax["candidates"]
+        .as_array()
+        .context("missing lineage candidates")?
+    {
+        let name = choice
+            .as_str()
+            .filter(|name| valid_name(name))
+            .context("invalid lineage candidate")?;
+        for path in lineage_paths(root, name) {
+            if selected["name"] == name && selected["path"].as_str().map(Path::new) == Some(&path) {
+                found = true;
+            }
+            paths.push(DiscoveryPath {
+                path,
+                must_be_absent: !found,
+            });
+        }
+    }
+    ensure!(
+        found || selected.is_null(),
+        "selected lineage outside recorded discovery order"
+    );
+    Ok(paths)
+}
+
+pub(crate) fn select(
     root: &Path,
     choices: &[String],
     output: &Path,
@@ -302,14 +371,13 @@ fn select(
 ) -> Result<Option<Lineage>> {
     // Reserve even absent candidates. Creating the output must not change
     // the result of discovery on the next --resume.
-    let cache = root.join("completeness").join(FORMAT);
     let paths: Vec<_> = choices
         .iter()
-        .map(|name| (cache.join(format!("{name}.idx")), root.join(name)))
+        .map(|name| lineage_paths(root, name))
         .collect();
     let reserved: Vec<_> = paths
         .iter()
-        .flat_map(|(idx, dir)| {
+        .flat_map(|[idx, dir]| {
             [
                 ("lineage index", Some(idx.as_path())),
                 ("lineage directory", Some(dir.as_path())),
@@ -317,7 +385,7 @@ fn select(
         })
         .collect();
     mintx_io::paths::validate_paths(&reserved, &[], Some(("output", output)))?;
-    for (name, (idx, dir)) in choices.iter().zip(paths) {
+    for (name, [idx, dir]) in choices.iter().zip(paths) {
         let index = db::index_metadata(&idx)?;
         let path = if let Some(meta) = &index {
             // Capture identity before hashing. State::open rechecks it

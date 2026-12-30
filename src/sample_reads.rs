@@ -14,7 +14,7 @@ use std::{
     rc::Rc,
 };
 
-#[derive(Clone, Copy, Debug, clap::ValueEnum, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, clap::ValueEnum, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Trim {
     Auto,
@@ -33,7 +33,7 @@ pub struct Manifest {
 
 // Serde also accepts positional arrays for structs. Require names in
 // declarations, without losing duplicate keys by parsing through Value.
-fn object<'de, D, T>(input: D) -> Result<T, D::Error>
+pub(crate) fn object<'de, D, T>(input: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -55,7 +55,7 @@ where
     input.deserialize_map(Object(std::marker::PhantomData))
 }
 
-fn runs<'de, D, T>(input: D) -> Result<Vec<T>, D::Error>
+pub(crate) fn runs<'de, D, T>(input: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -91,8 +91,8 @@ enum Libraries {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShortLibrary {
-    library: String,
-    layout: String,
+    pub(crate) library: String,
+    pub(crate) layout: String,
     #[serde(deserialize_with = "runs")]
     pub runs: Vec<Run>,
 }
@@ -116,11 +116,11 @@ pub struct LongRun {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
-    id: String,
+    pub(crate) id: String,
     pub left: PathBuf,
     pub right: Option<PathBuf>,
     #[serde(default)]
-    pub(super) interleaved: bool,
+    pub(crate) interleaved: bool,
 }
 
 pub(super) fn extension(path: &Path, ext: &str) -> bool {
@@ -424,6 +424,19 @@ pub struct Report {
     before: Qc,
     after: Qc,
     replay_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usage: Option<Usage>,
+}
+
+// A cap selects a whole-fragment prefix, but validation continues to EOF.
+// Report.before covers the selected prefix, before any trimming.
+#[derive(Default, Serialize)]
+struct Usage {
+    limit_bases: Option<u64>,
+    available_bases: u64,
+    excluded_fragments: u64,
+    retained_pairs: u64,
+    reverse: bool,
 }
 
 /// Totals at the handoff to the core, before overlap consensus or correction.
@@ -444,9 +457,25 @@ struct Pass {
     prefix: VecDeque<Fragment>,
     report: Report,
     digest: SampleDigest,
+    decoded: Option<SampleDigest>,
 }
 
-fn qualities(r: &Record) -> Result<&[u8]> {
+pub(super) fn open_short(run: &Run) -> Result<(Reads, bool)> {
+    let mut reads = Reads::short(&run.left, run.right.as_deref(), run.interleaved, None)?;
+    reads.check_mate_order();
+    reads.omit_sra_spot_ids();
+    Ok((reads, extension(&run.left, "sralite")))
+}
+
+pub(super) fn read_short(reads: &mut Reads, lite: bool, f: &mut Fragment) -> Result<bool> {
+    if lite {
+        reads.next_sra_bases_into(f)
+    } else {
+        reads.next_fragment_into(f)
+    }
+}
+
+pub(super) fn qualities(r: &Record) -> Result<&[u8]> {
     let q = r
         .qual
         .as_deref()
@@ -459,26 +488,18 @@ fn qualities(r: &Record) -> Result<&[u8]> {
 }
 
 impl Pass {
-    fn open(run: Run, trim: Trim) -> Result<Self> {
-        let mut reads = Reads::short(&run.left, run.right.as_deref(), run.interleaved, None)?;
-        reads.check_mate_order();
-        reads.omit_sra_spot_ids();
-        let lite = extension(&run.left, "sralite");
-        let mut prefix = VecDeque::new();
-        let mut lite_like = true;
-        let mut bases = 0;
-        while !lite && prefix.len() < 1024 && bases < 1_000_000 {
-            let Some(f) = reads.next_fragment()? else {
-                break;
-            };
-            for r in std::iter::once(&f.left).chain(&f.right) {
-                let q = qualities(r)?;
-                bases += q.len();
-                lite_like &= matches!(q[0], 36 | 63) && q.iter().all(|&v| v == q[0]);
-            }
-            prefix.push_back(f);
-        }
-        ensure!(lite || !prefix.is_empty(), "no biological reads");
+    fn open(run: Run, trim: Trim, paired: bool, usage: Option<Usage>) -> Result<Self> {
+        let input = open_short(&run)?;
+        Self::start(run, trim, paired, usage, input)
+    }
+
+    fn start(
+        run: Run,
+        trim: Trim,
+        paired: bool,
+        usage: Option<Usage>,
+        (reads, lite): (Reads, bool),
+    ) -> Result<Self> {
         let source = if lite {
             "sra_lite"
         } else if extension(&run.left, "sra") {
@@ -486,7 +507,34 @@ impl Pass {
         } else {
             "fastq"
         };
-        let quality_mode = if lite {
+        let mut pass = Self {
+            reads,
+            prefix: VecDeque::new(),
+            decoded: usage.as_ref().map(|_| SampleDigest::default()),
+            report: Report {
+                run: run.id,
+                source,
+                usage,
+                ..Default::default()
+            },
+            digest: SampleDigest::default(),
+        };
+        let mut lite_like = true;
+        let mut bases = 0;
+        while !lite && pass.prefix.len() < 1024 && bases < 1_000_000 {
+            let mut f = Fragment::default();
+            if !pass.read_admitted(&mut f, paired)? {
+                break;
+            }
+            for r in std::iter::once(&f.left).chain(&f.right) {
+                let q = qualities(r)?;
+                bases += q.len();
+                lite_like &= matches!(q[0], 36 | 63) && q.iter().all(|&v| v == q[0]);
+            }
+            pass.prefix.push_back(f);
+        }
+        ensure!(lite || !pass.prefix.is_empty(), "no biological reads");
+        pass.report.quality_mode = if lite {
             Quality::LitePerRead
         } else if lite_like {
             Quality::UncertainLiteLike
@@ -500,20 +548,48 @@ impl Pass {
             trim != Trim::On || usable,
             "forced quality trimming needs per-base qualities"
         );
-        let report = Report {
-            run: run.id,
-            source,
-            quality_mode,
-            sampled_fragments: prefix.len(),
-            quality_trim: trim != Trim::Off && usable,
-            ..Default::default()
-        };
-        Ok(Self {
-            reads,
-            prefix,
-            report,
-            digest: SampleDigest::default(),
-        })
+        pass.report.sampled_fragments = pass.prefix.len();
+        pass.report.quality_trim = trim != Trim::Off && usable;
+        Ok(pass)
+    }
+
+    // Hash and account for each decoded fragment exactly once, before it
+    // can affect quality inference or enter the bounded look-ahead buffer.
+    fn read_admitted(&mut self, f: &mut Fragment, paired: bool) -> Result<bool> {
+        let lite = self.report.source == "sra_lite";
+        while read_short(&mut self.reads, lite, f)? {
+            let Some(usage) = &mut self.report.usage else {
+                return Ok(true);
+            };
+            let fastq = self.report.source == "fastq";
+            if let Some(digest) = &mut self.decoded {
+                if fastq {
+                    digest.fastq_fragment(f, &self.reads);
+                } else {
+                    digest.fragment(f, !lite);
+                }
+            }
+            ensure!(paired || f.right.is_none(), "paired spot in SE library");
+            for read in std::iter::once(&f.left).chain(&f.right) {
+                if fastq {
+                    ensure!(!read.id.is_empty(), "missing FASTQ read ID");
+                }
+                usage.available_bases += read.seq.len() as u64;
+            }
+            if usage
+                .limit_bases
+                .is_none_or(|limit| usage.available_bases <= limit)
+            {
+                return Ok(true);
+            }
+            if !lite {
+                for read in std::iter::once(&f.left).chain(&f.right) {
+                    qualities(read)?;
+                }
+            }
+            usage.excluded_fragments += 1;
+        }
+        Ok(false)
     }
 
     fn prepare(&mut self, f: &mut Fragment, trim: Trim, paired: bool) -> Result<bool> {
@@ -567,15 +643,29 @@ impl Pass {
             report.dropped_fragments += 1;
             return Ok(false);
         }
+        if let Some(usage) = &mut report.usage {
+            usage.retained_pairs += u64::from(f.right.is_some());
+        }
         // Commit neither mate until both pass. Trimming only shortens a
         // prefix, which can expose a new partial adapter or low-quality tail.
-        self.digest.update(&[u8::from(f.right.is_some())]);
         for (r, obs) in std::iter::once(&f.left).chain(&f.right).zip(&before) {
             if obs.len == r.seq.len() {
                 report.after.add(obs);
             } else {
                 report.after.add(&Observation::measure(r));
             }
+        }
+        if report.usage.as_ref().is_some_and(|u| u.reverse) {
+            if let Some(right) = &mut f.right {
+                // Inward-facing PE: the opposite fragment orientation
+                // starts with R2. Preserve the sequence/quality pairing.
+                std::mem::swap(&mut f.left, right);
+            } else if !paired {
+                f.left.reverse_complement_in_place();
+            }
+        }
+        self.digest.update(&[u8::from(f.right.is_some())]);
+        for r in std::iter::once(&f.left).chain(&f.right) {
             self.digest.sequence(&r.seq);
             if let Some(q) = &r.qual {
                 self.digest.update(q);
@@ -588,15 +678,8 @@ impl Pass {
         loop {
             if let Some(first) = self.prefix.pop_front() {
                 *f = first;
-            } else {
-                let present = if self.report.quality_mode == Quality::LitePerRead {
-                    self.reads.next_sra_bases_into(f)?
-                } else {
-                    self.reads.next_fragment_into(f)?
-                };
-                if !present {
-                    return Ok(false);
-                }
+            } else if !self.read_admitted(f, paired)? {
+                return Ok(false);
             }
             if self.prepare(f, trim, paired)? {
                 return Ok(true);
@@ -605,20 +688,65 @@ impl Pass {
     }
 }
 
+// A removed archive symlink can leave a target with no format suffix.
+// Decode the pinned target, using the original declaration for Lite and QC.
+pub(super) fn archive_report(
+    run: &Run,
+    mut input: Reads,
+    trim: Trim,
+    paired: bool,
+) -> Result<Report> {
+    input.omit_sra_spot_ids();
+    let lite = extension(&run.left, "sralite");
+    let mut pass = Pass::start(run.clone(), trim, paired, None, (input, lite))?;
+    let mut fragment = Fragment::default();
+    while pass.next(&mut fragment, trim, paired)? {}
+    pass.report.replay_sha256 = pass.digest.finish();
+    Ok(pass.report)
+}
+
 /// Completed reports become available only after each run reaches EOF.
 pub fn stream(manifest: &ShortLibrary, trim: Trim) -> (Reads, Rc<RefCell<Vec<Report>>>) {
+    stream_with_policy(manifest, trim, None)
+}
+
+pub(super) struct Policy {
+    pub bases: u64,
+    pub reverse: bool,
+    pub decoded: std::collections::BTreeMap<String, String>,
+}
+
+// Preflight and replay must admit exactly the same whole-fragment prefix.
+pub(super) fn run_limit(bases: u64, count: usize, index: usize) -> Option<u64> {
+    let count = count as u64;
+    (bases != 0).then(|| bases / count + u64::from((index as u64) < bases % count))
+}
+
+pub(super) fn stream_with_policy(
+    manifest: &ShortLibrary,
+    trim: Trim,
+    policy: Option<Policy>,
+) -> (Reads, Rc<RefCell<Vec<Report>>>) {
     let reports = Rc::new(RefCell::new(Vec::new()));
     let completed = reports.clone();
     let paired = manifest.paired();
-    let mut runs = manifest.runs.clone().into_iter();
+    let count = manifest.runs.len();
+    let mut runs = manifest.runs.clone().into_iter().enumerate();
     let mut current: Option<Pass> = None;
     let reads = Reads::from_fragments(move |f| loop {
         if current.is_none() {
-            let Some(run) = runs.next() else {
+            let Some((index, run)) = runs.next() else {
                 return Ok(false);
             };
             let id = run.id.clone();
-            current = Some(Pass::open(run, trim).with_context(|| format!("open run {id}"))?);
+            let usage = policy.as_ref().map(|policy| Usage {
+                limit_bases: run_limit(policy.bases, count, index),
+                reverse: policy.reverse,
+                ..Default::default()
+            });
+            let pass =
+                Pass::open(run, trim, paired, usage).with_context(|| format!("open run {id}"))?;
+            current = Some(pass);
         }
         let pass = current.as_mut().unwrap();
         if pass
@@ -628,10 +756,27 @@ pub fn stream(manifest: &ShortLibrary, trim: Trim) -> (Reads, Rc<RefCell<Vec<Rep
             return Ok(true);
         }
         let Pass {
-            mut report, digest, ..
+            mut report,
+            digest,
+            decoded,
+            ..
         } = current.take().unwrap();
+        if let Some(policy) = &policy {
+            let actual = decoded.context("missing decoded run digest")?.finish();
+            let source = if report.source == "fastq" {
+                "FASTQ"
+            } else {
+                "archive"
+            };
+            ensure!(
+                policy.decoded.get(&report.run) == Some(&actual),
+                "decoded {source} reads changed for run {}",
+                report.run
+            );
+        }
         ensure!(
-            !paired || report.pairs > 0,
+            !paired
+                || (report.pairs > 0 && report.usage.as_ref().is_none_or(|u| u.retained_pairs > 0)),
             "no pairs in PE run {}",
             report.run
         );
@@ -649,6 +794,72 @@ pub fn stream(manifest: &ShortLibrary, trim: Trim) -> (Reads, Rc<RefCell<Vec<Rep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_whole_admitted_pairs_inform_quality_mode() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let run = Run {
+            id: "mixed".into(),
+            left: dir.path().join("pairs.fq"),
+            right: None,
+            interleaved: true,
+        };
+        let pair = |id: &str, len: usize, score: &str| {
+            (1..=2)
+                .map(|mate| {
+                    format!(
+                        "@{id}/{mate}\n{}\n+\n{}\n",
+                        "AC".repeat(len / 2),
+                        score.repeat(len)
+                    )
+                })
+                .collect::<String>()
+        };
+        // The second R1 would fit, and the last pair would fit if the
+        // second pair were skipped. Neither belongs to the selected prefix.
+        let text = pair("first", 32, "$") + &pair("over", 32, "I") + &pair("last", 16, "I");
+        fs::write(&run.left, &text)?;
+        let open = |trim, limit_bases| {
+            Pass::open(
+                run.clone(),
+                trim,
+                true,
+                Some(Usage {
+                    limit_bases,
+                    ..Default::default()
+                }),
+            )
+        };
+        let mut pass = open(Trim::Auto, Some(100))?;
+        let mut f = Fragment::default();
+        assert!(pass.next(&mut f, Trim::Auto, true)?);
+        assert_eq!(f.left.seq.len(), 32);
+        assert!(f.left.qual.is_none());
+        assert_eq!(f.right.as_ref().unwrap().seq.len(), 32);
+        assert!(!pass.next(&mut f, Trim::Auto, true)?);
+        let report = pass.report;
+        assert!(report.quality_mode == Quality::UncertainLiteLike);
+        assert_eq!(report.sampled_fragments, 1);
+        assert!(!report.quality_trim);
+        assert_eq!((report.before.bases, report.after.bases), (64, 64));
+        let usage = report.usage.unwrap();
+        assert_eq!(usage.available_bases, 160);
+        assert_eq!((usage.retained_pairs, usage.excluded_fragments), (1, 2));
+        let err = open(Trim::On, Some(100)).err().unwrap();
+        assert!(err.to_string().contains("per-base qualities"));
+        for pass in [
+            open(Trim::On, None)?,
+            Pass::open(run.clone(), Trim::On, true, None)?,
+        ] {
+            assert!(pass.report.quality_mode == Quality::FastqPhred33);
+            assert!(pass.report.quality_trim);
+            assert_eq!(pass.report.sampled_fragments, 3);
+        }
+        fs::write(&run.left, text.replace("IIII", "I II"))?;
+        let err = open(Trim::Auto, Some(100)).err().unwrap();
+        assert!(err.to_string().contains("Phred+33"));
+        Ok(())
+    }
 
     #[cfg(unix)]
     #[test]
@@ -752,6 +963,7 @@ mod tests {
                         ..Default::default()
                     },
                     digest: SampleDigest::default(),
+                    decoded: None,
                 };
                 let record = |seq: &str, tail: &[u8]| {
                     let mut q = vec![b'I'; seq.len() - tail.len()];

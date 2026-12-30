@@ -11,6 +11,9 @@ use std::{
 
 use serde_json::json;
 
+#[allow(dead_code)]
+mod workflow_support;
+
 const RUN: &str = "DRR016127";
 const BASE: &str =
     "https://ddbj.nig.ac.jp/public/ddbj_database/dra/fastq/DRA001/DRA001688/DRX014496/";
@@ -160,6 +163,545 @@ fn interrupted(dir: &Path) -> usize {
     fs::write(dir.join("retry"), "").unwrap();
     fs::write(dir.join("full"), "").unwrap();
     fs::metadata(cache.join(FIRST)).unwrap().len() as usize
+}
+
+fn catalog_fixture(dir: &Path) {
+    setup(dir);
+    // Supply assembly depth from a distinct library alongside the small
+    // repetitive pair used to test transport and range recovery.
+    let mut seed = 77u32;
+    let seq: String = (0..600)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            b"ACGT"[(seed >> 30) as usize] as char
+        })
+        .collect();
+    let mut leaf = fs::File::create(dir.join("leaf.fq")).unwrap();
+    for i in 0..500 {
+        writeln!(
+            leaf,
+            "@leaf{i}\n{}\n+\n{}",
+            &seq[i..i + 100],
+            "I".repeat(100)
+        )
+        .unwrap();
+    }
+    let plan = json!({"schema":1,"species":"Synthetic plant","taxid":42,
+        "libraries":[{"sample":"S","library":"L","tissue":"root",
+            "library_type":"bulk-rna","layout":"PE","taxid":42,
+            "orientation":"unstranded","trim":"off","input_bases":0,
+            "runs":[{"id":RUN,"taxid":42,"source":"accession"}]},
+            {"sample":"A","library":"leaf","tissue":"leaf",
+            "library_type":"bulk-rna","layout":"SE","taxid":42,
+            "orientation":"unstranded","trim":"off","input_bases":0,
+            "runs":[{"id":"local","taxid":42,"source":"fastq","left":"leaf.fq"}]}]});
+    fs::write(dir.join("plan.json"), plan.to_string()).unwrap();
+    let report = json!([{"run_accession":RUN,"tax_id":42,"library_layout":"PAIRED"}]);
+    fs::write(dir.join("report"), report.to_string()).unwrap();
+    declare_sample(dir, "SAMD7");
+}
+
+fn declare_sample(dir: &Path, id: &str) {
+    let mut entry: serde_json::Value = serde_json::from_str(&log(dir, "entry")).unwrap();
+    entry["sample_accession"] = json!(id);
+    fs::write(dir.join("entry"), entry.to_string()).unwrap();
+}
+
+fn catalog(dir: &Path, mode: &str) -> Output {
+    run(
+        dir,
+        &[
+            "workflow",
+            "coassemble",
+            "--plan",
+            "plan.json",
+            "-t",
+            "1",
+            "-o",
+            "out",
+            mode,
+        ],
+    )
+}
+
+fn resumed_requests(dir: &Path) -> usize {
+    log(dir, "requests").matches("--continue-at 20 ").count()
+}
+
+#[test]
+fn catalog_pins_provider_identity_before_reusing_an_interrupted_pair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    catalog_fixture(dir);
+    let cache = dir.join(CACHE);
+    let first = catalog(dir, "--download");
+    assert!(!first.status.success(), "{first:?}");
+    assert!(cache.join(".mate1.verified.json").is_file());
+    let mate = log(&cache, ".mate1.verified.json");
+    let progress = format!(".{SECOND}.part.resume");
+    let prefix = fs::read(cache.join(&progress)).unwrap();
+    assert!(!cache.join("fastq.verified.json").exists());
+    assert!(!cache.join("workflow-taxon.json").exists());
+    fs::write(dir.join("retry"), "").unwrap();
+    let full = log(dir, "full");
+    let resumed = resumed_requests(dir);
+    declare_sample(dir, "SAMD8");
+    let conflict = catalog(dir, "--download");
+    let err = String::from_utf8_lossy(&conflict.stderr);
+    assert!(
+        !conflict.status.success() && err.contains("sample_accession"),
+        "{err}"
+    );
+    assert_eq!(log(&cache, ".mate1.verified.json"), mate);
+    assert_eq!(fs::read(cache.join(&progress)).unwrap(), prefix);
+    assert_eq!(log(dir, "full"), full);
+    assert_eq!(resumed_requests(dir), resumed);
+    assert!(!dir.join("out").exists());
+    assert!(!cache.join("fastq.verified.json").exists());
+    let identity = log(&cache, "workflow-identity.json");
+    assert!(identity.contains("SAMD7"));
+    declare_sample(dir, "SAMD7");
+    let retry = catalog(dir, "--download");
+    let err = String::from_utf8_lossy(&retry.stderr);
+    assert!(
+        retry.status.success() && err.contains("reusing verified DDBJ mate"),
+        "{err}"
+    );
+    assert_eq!(log(dir, "full"), full);
+    assert_eq!(log(&cache, "workflow-identity.json"), identity);
+    assert!(resumed_requests(dir) > resumed);
+    assert!(!cache.join(".mate1.verified.json").exists());
+    for name in [FIRST, SECOND] {
+        assert!(fs::read(cache.join(name)).unwrap() == fs::read(dir.join(name)).unwrap());
+    }
+    let calls = log(dir, "requests");
+    let replay = catalog(dir, "--resume");
+    assert!(replay.status.success(), "{replay:?}");
+    assert_eq!(log(dir, "requests"), calls);
+}
+
+#[test]
+fn catalog_first_prefix_requires_consistent_platform_before_range_resume() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    catalog_fixture(dir);
+    let cache = dir.join(CACHE);
+    fs::write(dir.join("curl"), CURL.replace(SECOND, FIRST)).unwrap();
+    fs::write(
+        dir.join("suffix"),
+        &fs::read(dir.join(FIRST)).unwrap()[20..],
+    )
+    .unwrap();
+    let platform = |value| {
+        let mut report: serde_json::Value = serde_json::from_str(&log(dir, "report")).unwrap();
+        report[0]["instrument_platform"] = json!(value);
+        fs::write(dir.join("report"), report.to_string()).unwrap();
+    };
+    platform("ILLUMINA");
+    assert!(!catalog(dir, "--download").status.success());
+    assert!(!cache.join(".mate1.verified.json").exists());
+    let path = cache.join(format!(".{FIRST}.part.resume"));
+    let checkpoint = fs::read(&path).unwrap();
+    let identity = log(&cache, "workflow-identity.json");
+    assert!(identity.contains("ILLUMINA"));
+    let resumed = resumed_requests(dir);
+    fs::write(dir.join("retry"), "").unwrap();
+    platform("DNBSEQ");
+    let conflict = catalog(dir, "--download");
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("instrument_platform"));
+    assert_eq!(fs::read(&path).unwrap(), checkpoint);
+    assert_eq!(log(&cache, "workflow-identity.json"), identity);
+    assert_eq!(resumed_requests(dir), resumed);
+    assert!(!cache.join("fastq.verified.json").exists());
+    platform("illumina");
+    let retry = catalog(dir, "--download");
+    assert!(retry.status.success(), "{retry:?}");
+    assert!(resumed_requests(dir) > resumed);
+    assert!(!path.exists());
+    assert_eq!(log(&cache, "workflow-identity.json"), identity);
+    assert!(fs::read(cache.join(FIRST)).unwrap() == fs::read(dir.join(FIRST)).unwrap());
+}
+
+#[test]
+fn catalog_keeps_ddbj_observations_when_the_pair_falls_back_to_ena() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    catalog_fixture(dir);
+    let mut report: serde_json::Value = serde_json::from_str(&serve_ena(dir, dir, true)).unwrap();
+    report[0]["tax_id"] = json!(42);
+    report[0]["instrument_platform"] = json!("ILLUMINA");
+    fs::write(dir.join("report"), report.to_string()).unwrap();
+    let out = catalog(dir, "--download");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && err.contains("DDBJ failed, switching source"),
+        "{err}"
+    );
+    let ddbj = dir.join(CACHE);
+    let ena = dir.join("cache/ena").join(RUN);
+    let evidence = "workflow-identity.json";
+    let identity = log(&ddbj, evidence);
+    assert!(identity.contains("SAMD7") && identity.contains("ILLUMINA"));
+    assert_eq!(log(&ena, evidence), identity);
+    assert!(ddbj.join(".mate1.verified.json").exists());
+    assert!(!ddbj.join("fastq.verified.json").exists());
+    assert!(!ddbj.join("workflow-taxon.json").exists());
+    assert!(ena.join("filereport.json").is_file());
+    let calls = log(dir, "requests");
+    let replay = catalog(dir, "--resume");
+    assert!(replay.status.success(), "{replay:?}");
+    fs::write(ddbj.join(evidence), identity.replace("SAMD7", "SAMD8")).unwrap();
+    let conflict = catalog(dir, "--resume");
+    assert!(!conflict.status.success());
+    assert_eq!(log(dir, "requests"), calls);
+}
+
+#[test]
+fn new_cache_after_parent_step_replays_offline() {
+    use workflow_support::{catalog::*, *};
+    let t = public();
+    let d = t.path();
+    mock(d);
+    write(d, "taxon", json!([{"run_accession":RUN,"tax_id":42}]));
+    fs::create_dir(d.join("sub")).unwrap();
+    let mut args = vec!["--sra-cache", "sub/../cache", "--download"];
+    run(d, &args, true);
+    let calls = get(d, "requests");
+    args.push("--resume");
+    run(d, &args, true);
+    assert_eq!(calls, get(d, "requests"));
+}
+
+#[test]
+fn retained_archive_rejects_indirect_decoder_routes_before_loading() {
+    use workflow_support::{catalog::*, *};
+    let t = mixed();
+    let d = t.path();
+    archive_pair(d);
+    let mut plan = data(d, "plan.json");
+    plan["libraries"][1] = archive(d, "pairs");
+    write(d, "plan.json", plan);
+    traced_decoder(d);
+    fs::rename(d.join("test-vdb"), d.join("real")).unwrap();
+    fs::create_dir_all(d.join("cache/lib")).unwrap();
+    symlink("../../real", d.join("cache/lib/next")).unwrap();
+    symlink("route", d.join("test-vdb")).unwrap();
+    let route = d.join("route");
+    symlink("real", &route).unwrap();
+    lineage(d);
+    lineage(&d.join("other"));
+    let hmm = d.join("other/db/toy_odb12/hmms/0at99.hmm");
+    fs::remove_file(&hmm).unwrap();
+    fs::hard_link(d.join("real"), hmm).unwrap();
+    run(d, CACHE, true);
+    hits(d);
+    let saved = get(d, "out/summary.json");
+    let loaded = d.join("loaded");
+    assert_eq!(get(d, "loaded"), "loaded\n");
+    fs::remove_file(&loaded).unwrap();
+    let markers = |db, ok| {
+        cli(
+            d,
+            &[
+                "postprocess",
+                "--catalog",
+                "out",
+                "--db-dir",
+                db,
+                "--lineage",
+                "toy_odb12",
+                "-o",
+                "markers",
+            ],
+            ok,
+        )
+    };
+    let err = markers("other/db", false);
+    assert!(!loaded.exists() && !d.join("markers").exists(), "{err}");
+    assert!(err.contains("VDB library"), "{err}");
+    fs::remove_file(&route).unwrap();
+    symlink("cache/lib/next", &route).unwrap();
+    annotate(d, "functions", false);
+    markers("db", false);
+    assert!(!d.join("functions").exists() && !d.join("markers").exists());
+    for err in [
+        cli(d, &["products", "--sample", "out", "-o", "models"], false),
+        fallback(d, "out", "models", false),
+        run(d, RESUME, false),
+    ] {
+        assert!(err.contains("VDB library"), "{err}");
+        assert!(!loaded.exists() && !d.join("models").exists());
+        assert_eq!(get(d, "out/summary.json"), saved);
+    }
+    fs::remove_file(&route).unwrap();
+    symlink("real", route).unwrap();
+    run(d, RESUME, true);
+    products(d, "models", true);
+    assert_eq!(get(d, "loaded"), "loaded\nloaded\n");
+    annotate(d, "functions", true);
+    markers("db", true);
+    assert_eq!(get(d, "out/summary.json"), saved);
+}
+
+mod ena_taxonomy {
+    use super::workflow_support::{catalog::*, *};
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn acquisition_ignores_run_fields_in_species_metadata() {
+        code_lookup(false);
+    }
+
+    #[test]
+    fn repair_ignores_run_fields_in_species_metadata() {
+        code_lookup(true);
+    }
+
+    fn code_lookup(repair: bool) {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        fs::remove_file(d.join("entry")).unwrap();
+        let mut offer = fresh_ena(d);
+        let dir = d.join("cache/ena").join(RUN);
+        let pin = "workflow-identity.json";
+        if repair {
+            // A verified payload and inventory, but no confirmed TaxID.
+            let mut cached = offer.clone();
+            cached[0].as_object_mut().unwrap().remove("tax_id");
+            write(d, REPORT, cached);
+            write(d, "taxon", json!([{"run_accession":RUN,"tax_id":42}]));
+        }
+        let code = json!({"taxId":42,"geneticCode":1,
+            "sample_accession":"SAMD7","experiment_accession":"DRX014497"});
+        for (field, value, reason) in [
+            ("taxId", 43, "provider TaxID"),
+            ("tax_id", 43, "provider TaxID"),
+            ("taxid", 43, "provider TaxID"),
+            ("geneticCode", 6, "nuclear code"),
+        ] {
+            let mut bad = code.clone();
+            bad[field] = json!(value);
+            write(d, "code", bad);
+            let err = run(d, DOWNLOAD, false);
+            assert!(err.contains(reason), "{err}");
+            assert!(!dir.join("workflow-taxon.json").exists());
+            assert!(!dir.join("ena-taxonomy.json").exists());
+            assert_eq!(d.join(REPORT).exists(), repair);
+            assert!(!d.join("out").exists());
+        }
+        write(d, "code", code);
+        run(d, DOWNLOAD, true);
+        let calls = get(d, "requests");
+        assert!(calls.contains("/tax-id/42"));
+        assert_eq!(calls.contains("fields=run_accession,tax_id"), repair);
+        assert_eq!(
+            data(&dir, pin),
+            json!({"run_accession":RUN,"tax_id":42,"library_layout":"SINGLE"})
+        );
+        assert_eq!(
+            data(&dir, "ena-taxonomy.json"),
+            json!({"run_accession":RUN,"tax_id":42,"geneticCode":1})
+        );
+        run(d, RESUME, true);
+        products(d, "models", true);
+        assert_eq!(get(d, "requests"), calls);
+
+        // Revalidate against a full RUN report and the same species response.
+        // Keep the identity pin throughout, including across the code lookup.
+        fs::remove_file(d.join(REPORT)).unwrap();
+        fs::remove_file(dir.join("ena-taxonomy.json")).unwrap();
+        offer[0]["sample_accession"] = json!("SAMD8");
+        offer[0]["secondary_sample_accession"] = json!("DRS9");
+        offer[0]["experiment_accession"] = json!("DRX014496");
+        offer[0]["library_name"] = json!("Root A");
+        offer[0]["library_strategy"] = json!("RNA-Seq");
+        offer[0]["library_source"] = json!("transcriptomic");
+        offer[0]["instrument_platform"] = json!("illumina");
+        write(d, "offer", offer.clone());
+        let retry = |out, ok| {
+            cli(
+                d,
+                &[
+                    "coassemble",
+                    "--plan",
+                    "plan.json",
+                    "--sra-cache",
+                    "cache",
+                    "--download",
+                    "-o",
+                    out,
+                ],
+                ok,
+            )
+        };
+        retry("retry", true);
+        let saved = data(&dir, pin);
+        assert_eq!(
+            saved,
+            json!({"run_accession":RUN,"tax_id":42,"library_layout":"SINGLE",
+                "sample_accession":"SAMD8","secondary_sample_accession":"DRS9",
+                "experiment_accession":"DRX014496","library_name":"Root A",
+                "library_strategy":"RNA-SEQ","library_source":"TRANSCRIPTOMIC",
+                "instrument_platform":"ILLUMINA"})
+        );
+        assert!(!d.join("transfers").exists());
+        assert!(get(d, "requests")[calls.len()..].contains("/tax-id/42"));
+        let calls = get(d, "requests");
+        for (field, value) in [
+            ("sample_accession", "SAMD7"),
+            ("experiment_accession", "DRX014497"),
+        ] {
+            let mut conflict = offer.clone();
+            conflict[0][field] = json!(value);
+            write(d, REPORT, conflict);
+            assert!(retry("next", false).contains(field));
+            assert_eq!(data(&dir, pin), saved);
+            assert!(!d.join("next").exists());
+        }
+        write(d, REPORT, offer);
+        retry("next", true);
+        fs::remove_file(dir.join(format!("{RUN}.fastq.gz"))).unwrap();
+        fallback(d, "next", "retired", true);
+        assert_eq!(get(d, "requests"), calls);
+    }
+}
+
+mod ddbj_evidence {
+    use super::workflow_support::{catalog::*, *};
+    use serde_json::json;
+    use std::fs;
+
+    const PIN: &str = "cache/ena/DRR016127/workflow-identity.json";
+
+    fn no_completed_offer(d: &std::path::Path) {
+        for name in [
+            REPORT,
+            "out",
+            "transfers",
+            "cache/ena/DRR016127/workflow-taxon.json",
+            "cache/ddbj/DRR016127/workflow-identity.json",
+            "cache/ddbj/DRR016127/fastq.verified.json",
+        ] {
+            assert!(!d.join(name).exists(), "{name}");
+        }
+    }
+
+    #[test]
+    fn private_directory_binds_failed_ena_transfer_and_retired_catalog() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let mut offer = fresh_ena(d);
+        let raw = d.join(format!("cache/ena/{RUN}/{RUN}.fastq.gz"));
+        let bytes = fs::read(&raw).unwrap();
+        fs::remove_file(&raw).unwrap();
+        let mut entry = data(d, "entry");
+        entry["accessibility"] = json!("controlled-access");
+        write(d, "entry", entry);
+        // The stub refuses the ENA file. The directory alone supplies the DRX.
+        let err = run(d, DOWNLOAD, false);
+        assert!(err.contains("ENA download failed"), "{err}");
+        assert!(get(d, "requests").contains("fastq.gz"));
+        assert!(!get(d, "requests").contains("/DRX014496/"));
+        no_completed_offer(d);
+        let original = get(d, PIN);
+        assert_eq!(data(d, PIN)["experiment_accession"], "DRX014496");
+        fs::write(&raw, bytes).unwrap();
+        fs::remove_file(d.join("entry")).unwrap();
+        offer[0]["experiment_accession"] = json!("DRX014497");
+        write(d, "offer", offer.clone());
+        assert!(run(d, DOWNLOAD, false).contains("experiment_accession"));
+        assert_eq!(get(d, PIN), original);
+        no_completed_offer(d);
+        offer[0]["experiment_accession"] = json!("DRX014496");
+        write(d, "offer", offer);
+        run(d, DOWNLOAD, true);
+        assert_eq!(get(d, PIN), original);
+        let calls = get(d, "requests");
+        run(d, RESUME, true);
+        fs::remove_file(raw).unwrap();
+        products(d, "models", true);
+        fs::write(d.join(PIN), original.replace("DRX014496", "DRX014497")).unwrap();
+        products(d, "stale", false);
+        assert_eq!(get(d, "requests"), calls);
+    }
+
+    #[test]
+    fn inaccessible_directory_still_constrains_ena_repair() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        let mut offer = fresh_ena(d);
+        offer[0]["experiment_accession"] = json!("DRX014497");
+        write(d, "offer", offer.clone());
+        let mut entry = data(d, "entry");
+        entry["distribution"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type":"DataDownload","encodingFormat":"XML","contentUrl":7}));
+        for key in ["accessibility", "status"] {
+            let mut row = entry.clone();
+            row.as_object_mut().unwrap().remove(key);
+            write(d, "entry", row);
+            let err = run(d, DOWNLOAD, false);
+            assert!(err.contains("experiment_accession"), "{err}");
+            no_completed_offer(d);
+            assert!(!d.join(PIN).exists());
+            assert!(!get(d, "requests").contains(".fastq.gz"));
+        }
+        offer[0]["experiment_accession"] = json!("DRX014496");
+        write(d, "offer", offer);
+        run(d, DOWNLOAD, true);
+        assert_eq!(data(d, PIN)["experiment_accession"], "DRX014496");
+        assert!(!get(d, "requests").contains("/DRX014496/"));
+        assert!(!d.join("transfers").exists());
+        run(d, RESUME, true);
+    }
+
+    #[test]
+    fn unidentified_entry_cannot_bind_an_ena_run() {
+        let t = public();
+        let d = t.path();
+        mock(d);
+        fresh_ena(d);
+        let mut row = data(d, "entry");
+        row.as_object_mut().unwrap().remove("identifier");
+        row["sample_accession"] = json!("SAMD7");
+        write(d, "entry", row.clone());
+        run(d, DOWNLOAD, true);
+        let pin = data(d, PIN);
+        assert_eq!(pin["run_accession"], RUN);
+        assert!(pin.get("sample_accession").is_none(), "{pin}");
+        assert!(pin.get("experiment_accession").is_none(), "{pin}");
+        assert!(!get(d, "requests").contains("/DRX014496/"));
+        run(d, RESUME, true);
+
+        // Force fresh discovery with the previous identity receipt intact.
+        fs::remove_file(d.join(REPORT)).unwrap();
+        row["identifier"] = json!(RUN);
+        row["sample_accession"] = json!("SAMD8");
+        write(d, "entry", row);
+        cli(
+            d,
+            &[
+                "coassemble",
+                "--plan",
+                "plan.json",
+                "--sra-cache",
+                "cache",
+                "--download",
+                "-o",
+                "retry",
+            ],
+            true,
+        );
+        assert_eq!(data(d, PIN)["sample_accession"], "SAMD8");
+        assert_eq!(data(d, PIN)["experiment_accession"], "DRX014496");
+        assert!(!d.join("transfers").exists());
+    }
 }
 
 #[test]
