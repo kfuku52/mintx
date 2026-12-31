@@ -346,42 +346,100 @@ impl Links {
         parts
     }
 
-    pub fn scan(
+    pub(super) fn cursor(&self, range: std::ops::Range<usize>) -> Cursor<'_> {
+        Cursor {
+            links: self,
+            range,
+            offset: 0,
+        }
+    }
+
+    #[cfg(test)]
+    fn scan(
         &self,
         range: std::ops::Range<usize>,
     ) -> impl Iterator<Item = (Handle, Handle, u32)> + '_ {
-        let records = self
-            .disk
-            .as_ref()
-            .map_or(&[][..], |d| &d.data[range.clone()]);
-        let blocks = if self.disk.is_some() { 0..0 } else { range };
-        let mapped = records.iter().map(|&value| {
-            (
-                oriented((value >> 64) as usize),
-                oriented((value >> 32) as u32 as usize),
-                value as u32,
-            )
-        });
-        mapped.chain(blocks.flat_map(move |i| {
-            let block = &self.blocks[i];
-            block
-                .slots
-                .iter()
-                .copied()
-                .filter(|&v| v != 0)
-                .map(move |v| {
-                    let key = v >> COUNT_BITS;
-                    let a = oriented(i * SEGMENTS_PER_BLOCK * 2 + (key >> 32) as usize);
-                    let b = oriented(key as u32 as usize);
-                    (a, b, block.count(v))
-                })
-        }))
+        let mut cursor = self.cursor(range);
+        std::iter::from_fn(move || cursor.next_from(|_| true).unwrap())
+    }
+}
+
+pub(super) struct Cursor<'a> {
+    links: &'a Links,
+    range: std::ops::Range<usize>,
+    // Slot within the current block, or records consumed in a disk partition.
+    offset: usize,
+}
+
+impl Cursor<'_> {
+    /// The caller can rule out more starting handles after each returned pair.
+    #[inline]
+    pub(super) fn next_from(
+        &mut self,
+        keep: impl Fn(Handle) -> bool,
+    ) -> Result<Option<(Handle, Handle, u32)>> {
+        if let Some(disk) = &self.links.disk {
+            for i in self.range.by_ref() {
+                // Release by records visited, including rejected pairs.
+                if self.offset > 0 && self.offset.is_multiple_of(65536) {
+                    self.links.release()?;
+                }
+                self.offset += 1;
+                let value = disk.data[i];
+                let a = oriented((value >> 64) as usize);
+                if keep(a) {
+                    return Ok(Some((
+                        a,
+                        oriented((value >> 32) as u32 as usize),
+                        value as u32,
+                    )));
+                }
+            }
+            return Ok(None);
+        }
+        while self.range.start < self.range.end {
+            let i = self.range.start;
+            let block = &self.links.blocks[i];
+            for j in self.offset..block.slots.len() {
+                let v = block.slots[j];
+                if v == 0 {
+                    continue;
+                }
+                let key = v >> COUNT_BITS;
+                let a = oriented(i * SEGMENTS_PER_BLOCK * 2 + (key >> 32) as usize);
+                if keep(a) {
+                    self.offset = j + 1;
+                    return Ok(Some((a, oriented(key as u32 as usize), block.count(v))));
+                }
+            }
+            self.range.start += 1;
+            self.offset = 0;
+        }
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Blocking a segment after its first partner must preserve scan order,
+    // including when the last block contains only one segment.
+    fn check_filtered_scan(links: &Links, segments: usize) {
+        for range in links.ranges(3) {
+            let mut seen = vec![false; segments];
+            let mut cursor = links.cursor(range.clone());
+            for item @ (a, _, _) in links.scan(range) {
+                if !seen[a.index()] {
+                    let next = cursor.next_from(|h| !seen[h.index()]).unwrap();
+                    assert_eq!(next, Some(item));
+                    seen[a.index()] = true;
+                }
+            }
+            assert!(cursor.next_from(|h| !seen[h.index()]).unwrap().is_none());
+            assert!(cursor.next_from(|_| true).unwrap().is_none());
+        }
+    }
 
     #[test]
     fn path_batches_match_scalar_insertion_across_blocks_and_strands() -> Result<()> {
@@ -481,6 +539,7 @@ mod tests {
         let direct = Links::merge(direct_runs, path)?;
         assert_eq!(links.disk_bytes(), expected.len() as u64 * 16);
         assert_eq!(direct.disk_bytes(), links.disk_bytes());
+        check_filtered_scan(&links, 4000);
         assert!(links.scan(0..links.len()).eq(direct.scan(0..direct.len())));
         let actual = links
             .ranges(3)
@@ -526,6 +585,7 @@ mod tests {
         }
         let links = counter.finish();
         assert_eq!(links.len(), expected.len());
+        check_filtered_scan(&links, 4 * SEGMENTS_PER_BLOCK + 1);
         assert_eq!(links.get((Handle::new(2 * SEGMENTS_PER_BLOCK), last)), 0);
         assert_eq!(links.get((zero.rev(), zero)), 0);
         for (&pair, &n) in &expected {

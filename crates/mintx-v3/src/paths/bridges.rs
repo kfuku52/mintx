@@ -116,14 +116,9 @@ impl Bridges {
         // that have outgoing arms but no eligible tip among them. Dead ends
         // must stay eligible for direct overlap, even at low support.
         let mut blocked = vec![[false; 2]; graph.segments.len()];
-        for (i, (a, b, fragments)) in support.links.scan(range).enumerate() {
-            if i > 0 && i % 65536 == 0 {
-                support.links.release()?;
-            }
-            if a.index() == b.index()
-                || blocked[a.index()][a.strand()]
-                || blocked[b.index()][b.rev().strand()]
-            {
+        let mut links = support.links.cursor(range);
+        while let Some((a, b, fragments)) = links.next_from(|h| !blocked[h.index()][h.strand()])? {
+            if a.index() == b.index() || blocked[b.index()][b.rev().strand()] {
                 continue;
             }
             let left_internal = !graph.outgoing(graph.end(a)).is_empty();
