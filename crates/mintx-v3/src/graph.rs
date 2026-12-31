@@ -919,7 +919,16 @@ impl Graph {
         self.set_heads(id, from, reverse);
     }
 
+    #[inline(always)]
     fn unlink(&mut self, source: Handle, edge: Handle) {
+        // A live incidence on a non-fork is the entire list on this
+        // strand. The opposite strand may still have several exits.
+        if !self.fork(source) {
+            debug_assert_eq!(self.first(source), edge);
+            debug_assert_eq!(self.next(edge), Handle::NONE);
+            self.vertices[source.index()].first[source.strand()] = Handle::NONE;
+            return;
+        }
         let next = self.next(edge);
         let mut cursor = self.first(source);
         if cursor == edge {
@@ -931,11 +940,12 @@ impl Graph {
             self.next_pair_mut(cursor)[cursor.strand()] = next;
         }
         // Only the transition from two incidences to one clears a flag.
-        if self.fork(source) && self.next(self.first(source)) == Handle::NONE {
+        if self.next(self.first(source)) == Handle::NONE {
             self.keys[source.index()] &= !Vertex::fork_bit(source);
         }
     }
 
+    #[inline(always)]
     pub fn remove(&mut self, edge: Handle) {
         let from = self.end(edge.rev()).rev();
         let reverse = self.end(edge).rev();
@@ -1511,5 +1521,13 @@ mod tests {
         assert_eq!(g.first(b.rev()), Handle::NONE);
         g.remove(mirror);
         assert_eq!(g.outgoing(from).collect::<Vec<_>>(), [main]);
+        // The promoted edge still has a row, but is now the only exit at
+        // one end and the tail of a fork at the other. Remove it backwards.
+        g.remove(main.rev());
+        assert_eq!(g.first(from), Handle::NONE);
+        assert_eq!(g.outgoing(a.rev()).collect::<Vec<_>>(), [other.rev()]);
+        assert!(!g.fork(a.rev()));
+        g.remove(other);
+        assert!(g.states().all(|v| g.first(v) == Handle::NONE));
     }
 }
