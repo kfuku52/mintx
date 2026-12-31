@@ -44,13 +44,11 @@ impl Table {
     }
 
     #[cold]
-    fn grow(&mut self, budgeted: bool) {
+    fn grow(&mut self) {
         let n = (2 * self.slots.len()).max(16);
-        let next = if budgeted {
-            vec![0; n].into()
-        } else {
-            Array::resident_slots(n, 0)
-        };
+        // After a spill, the memory available for merging is based on
+        // current RSS. Return large tables even on caching allocators.
+        let next = Array::resident_slots(n, 0);
         let old = std::mem::replace(&mut self.slots, next);
         let slots = &mut self.slots[..];
         for &x in old.iter() {
@@ -82,7 +80,7 @@ impl Table {
         let mut first_block = true;
         while !keys.is_empty() {
             if self.len >= self.slots.len() / 16 * load {
-                self.grow(budgeted);
+                self.grow();
             }
             let slots = &mut self.slots[..];
             let mask = slots.len() - 1;
@@ -745,7 +743,7 @@ mod tests {
             let start = || {
                 let mut table = Table::default();
                 while table.slots.len() < 256 {
-                    table.grow(false);
+                    table.grow();
                 }
                 table.add(&cluster[..occupied], false);
                 table.add([1, 1], false);
@@ -784,7 +782,7 @@ mod tests {
         let filled = || {
             let mut t = Table::default();
             while t.slots.len() < 256 {
-                t.grow(false);
+                t.grow();
             }
             t.add([hot[0], hot[1], hot[0], hot[1]], false);
             t.add((0..205).collect::<Vec<_>>(), false);
@@ -986,7 +984,25 @@ mod tests {
     }
 
     #[test]
-    fn large_table_growth_preserves_counts_and_budgeted_storage() {
+    fn resident_pages_start_at_the_same_size_despite_different_load_limits() {
+        for (budgeted, load) in [(true, 12), (false, 13)] {
+            let mut table = Table::default();
+            let n = 32_768 / 16 * load;
+            for i in 0..n {
+                table.add([i], budgeted);
+            }
+            assert_eq!(table.slots.len(), 32_768);
+            assert!(!table.slots.is_anonymous());
+            table.add([0], budgeted);
+            assert_eq!(table.slots.len(), 65_536);
+            assert_eq!(table.len, n as usize);
+            assert_eq!(table.slots.is_anonymous(), cfg!(unix));
+            assert_eq!(table.slots.disk_bytes(), 0);
+        }
+    }
+
+    #[test]
+    fn large_table_growth_returns_pages_in_both_modes_and_preserves_counts() {
         let prefix = 17u64 << KEY_BITS;
         for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
             let spectrum = Counter::new()
@@ -1007,7 +1023,7 @@ mod tests {
             };
             let slots = &tables[17].slots;
             assert_eq!(slots.disk_bytes(), 0);
-            assert_eq!(slots.is_anonymous(), cfg!(unix) && limit.bytes().is_none());
+            assert_eq!(slots.is_anonymous(), cfg!(unix));
             let spectrum = spectrum.lookup();
             for i in 0..100_000 {
                 assert_eq!(spectrum.count(prefix | i), 1 + u8::from(i % 3 == 0));

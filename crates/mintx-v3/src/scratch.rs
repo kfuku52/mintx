@@ -74,9 +74,9 @@ impl<T: Plain> DerefMut for Array<T> {
 }
 
 impl Array<u32> {
-    /// Unbudgeted hash tables can return pages at rehash and stage boundaries.
+    /// Resident hash tables can return pages at rehash and stage boundaries.
     /// Anonymous mappings start zeroed. Small tables and unavailable mappings
-    /// use the same vector allocation as budgeted resident tables.
+    /// use a vector.
     pub fn resident_slots(n: usize, empty: u32) -> Self {
         // With 256 independent power-of-two spectrum tables, the last
         // generation below this cutoff totals at most 32 MiB.
