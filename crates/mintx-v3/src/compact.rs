@@ -235,7 +235,9 @@ impl Compact {
                     let mut edge = first;
                     loop {
                         visited += 1;
-                        if disk && visited.is_multiple_of(16384) && memory.pressure(2 << 20)? {
+                        // A single chain can fault in scattered pages of
+                        // every graph array before the next segment starts.
+                        if disk && visited.is_multiple_of(8192) && memory.pressure(2 << 20)? {
                             graph.remap()?;
                             translation.0.remap()?;
                         }
