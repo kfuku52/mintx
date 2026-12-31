@@ -11,7 +11,6 @@ pub(crate) use prepare::Prepared;
 
 use crate::{scratch::Array, MemoryLimit};
 use anyhow::{ensure, Result};
-use mintx_kmer::{decode_base, reverse_complement_bits};
 
 /// Consecutive closed syncmers in unambiguous sequence are at most k - s
 /// bases apart. Set s = k - 8 so either endpoint contains all new bases.
@@ -761,45 +760,57 @@ impl Graph {
         !self.branched(v) && !self.vertices[v.index()].first.contains(&Handle::NONE)
     }
 
-    fn bits(&self, v: Handle) -> u128 {
-        let forward = (self.keys[v.index()] & Vertex::KEY) as u128;
-        if v.strand() == 0 {
-            forward
-        } else {
-            reverse_complement_bits(forward, self.k)
+    // Decode each packed byte in either direction. The reverse strand
+    // reads bytes from low to high and complements the four calls within.
+    const QUARTETS: [[[u8; 4]; 256]; 2] = {
+        let mut table = [[[0; 4]; 256]; 2];
+        let mut i = 0;
+        while i < 256 {
+            let mut j = 0;
+            while j < 4 {
+                let base = (i >> (6 - j * 2)) & 3;
+                table[0][i][j] = b"ACGT"[base];
+                table[1][i][3 - j] = b"TGCA"[base];
+                j += 1;
+            }
+            i += 1;
         }
-    }
+        table
+    };
 
     pub fn append_vertex(&self, v: Handle, seq: &mut Vec<u8>) {
-        let bits = self.bits(v) as u64;
-        seq.extend(
-            (0..self.k)
-                .rev()
-                .map(|i| decode_base((bits >> (2 * i)) as u8)),
-        );
+        let bits = self.keys[v.index()] & Vertex::KEY;
+        let bytes = if v.strand() == 0 {
+            (bits << (64 - 2 * self.k)).to_be_bytes()
+        } else {
+            bits.to_le_bytes()
+        };
+        let table = &Self::QUARTETS[v.strand()];
+        let calls = bytes.map(|b| table[b as usize]);
+        // Both directions leave any padding after the k calls.
+        let end = seq.len() + self.k;
+        seq.extend_from_slice(calls.as_flattened());
+        seq.truncate(end);
     }
 
     pub fn append(&self, edge: Handle, seq: &mut Vec<u8>) {
-        // Only the last STEP bases can be new. Decode two groups of
-        // four, then append the requested suffix with one capacity check.
         const _: () = assert!(STEP == 8);
-        const FOUR: [[u8; 4]; 256] = {
-            let mut table = [[0; 4]; 256];
-            let mut i = 0;
-            while i < 256 {
-                let mut j = 0;
-                while j < 4 {
-                    table[i][j] = b"ACGT"[(i >> (6 - j * 2)) & 3];
-                    j += 1;
-                }
-                i += 1;
-            }
-            table
+        let v = self.end(edge);
+        let bits = self.keys[v.index()] & Vertex::KEY;
+        // Only the last STEP calls in traversal order can be new.
+        let bytes = if v.strand() == 0 {
+            (bits as u16).to_be_bytes()
+        } else {
+            ((bits >> (2 * (self.k - STEP))) as u16).to_le_bytes()
         };
-        let [hi, lo] = (self.bits(self.end(edge)) as u16).to_be_bytes();
-        let [a, b, c, d] = FOUR[hi as usize];
-        let [e, f, g, h] = FOUR[lo as usize];
-        seq.extend_from_slice(&[a, b, c, d, e, f, g, h][STEP - self.gap(edge)..]);
+        let table = &Self::QUARTETS[v.strand()];
+        let [[a, b, c, d], [e, f, g, h]] = bytes.map(|b| table[b as usize]);
+        // Rotate the suffix to the low bytes for a fixed-size write.
+        let word = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+        let gap = self.gap(edge);
+        let end = seq.len() + gap;
+        seq.extend_from_slice(&word.rotate_left((8 * gap) as u32).to_le_bytes());
+        seq.truncate(end);
     }
 
     #[inline]
@@ -1316,6 +1327,36 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn strand_decoding_appends_only_the_requested_bases_at_every_width() {
+        for k in (15..=31).step_by(2) {
+            let mut builder = Builder::new(k);
+            let bits = 0x31b0_e4c2_a5f4_9637 & (mintx_kmer::bit_mask(k) as u64);
+            let v = builder.index.intern(&mut builder.graph, bits);
+            let from = builder.index.intern(&mut builder.graph, 0);
+            for end in [v, v.rev()] {
+                for gap in 1..=STEP {
+                    builder.graph.connect(from, end, gap as u8, 12);
+                }
+            }
+            let g = builder.finish().0;
+            assert!(g.fork(v) && g.fork(v.rev()));
+            let forward = mintx_kmer::decode_kmer(bits.into(), k);
+            let reverse = mintx_kmer::reverse_complement_sequence(&forward);
+            let mut actual = b"prefix".to_vec();
+            let mut expected = actual.clone();
+            for edge in g.outgoing(from) {
+                let end = g.end(edge);
+                let bases = if end == v { &forward } else { &reverse };
+                g.append_vertex(end, &mut actual);
+                g.append(edge, &mut actual);
+                expected.extend_from_slice(bases);
+                expected.extend_from_slice(&bases[k - g.gap(edge)..]);
+            }
+            assert_eq!(actual, expected, "k={k}");
+        }
     }
 
     #[test]
