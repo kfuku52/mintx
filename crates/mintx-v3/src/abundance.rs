@@ -162,6 +162,69 @@ impl Classes {
     }
 }
 
+// Reuse class totals for this estimate when available. Otherwise interleave
+// two independent sums to shorten the chain of dependent additions. Preserve
+// the order of both the terms and the classes, including for log likelihood.
+fn with_totals(
+    shared: &[WeightedClass],
+    from: &[f64],
+    known: &[f64],
+    mut visit: impl FnMut(&WeightedClass, f64),
+) {
+    if !known.is_empty() {
+        debug_assert_eq!(known.len(), shared.len());
+        for (row, &total) in shared.iter().zip(known) {
+            visit(row, total);
+        }
+        return;
+    }
+    let (pairs, last) = shared.as_chunks::<2>();
+    for [a, b] in pairs {
+        let common = a.0.len().min(b.0.len());
+        let (left, rest_a) = a.0.split_at(common);
+        let (right, rest_b) = b.0.split_at(common);
+        let (mut x, mut y) = (0.0, 0.0);
+        for (&(i, u), &(j, v)) in left.iter().zip(right) {
+            x += u * from[i];
+            y += v * from[j];
+        }
+        for &(i, w) in rest_a {
+            x += w * from[i];
+        }
+        for &(i, w) in rest_b {
+            y += w * from[i];
+        }
+        visit(a, x);
+        visit(b, y);
+    }
+    if let [class] = last {
+        let total = class.0.iter().map(|&(i, w)| w * from[i]).sum();
+        visit(class, total);
+    }
+}
+
+fn add_class_counts(
+    from: &[f64],
+    to: &mut [f64],
+    members: &[(usize, f64)],
+    count: u64,
+    total: f64,
+) {
+    // Expose independent divisions without changing their rounding.
+    let mut add = |&(i, w): &(usize, f64)| {
+        to[i] += count as f64 * (w * from[i]) / total;
+    };
+    if members.len() < 8 {
+        members.iter().for_each(add);
+        return;
+    }
+    let (blocks, tail) = members.as_chunks::<8>();
+    for block in blocks {
+        block.iter().for_each(&mut add);
+    }
+    tail.iter().for_each(add);
+}
+
 fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, usize, bool) {
     let mut counts = fixed.to_vec();
     for (ids, n) in shared {
@@ -175,19 +238,24 @@ fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, us
     let mut iterations = 0;
     let mut converged = false;
     let mut matrix = subsets::Subsets::new(shared, fixed.len());
-    let step = |from: &[f64], to: &mut [f64], matrix: &mut Option<subsets::Subsets>| {
-        to.copy_from_slice(fixed);
-        if let Some(m) = matrix {
-            return m.step(from, to);
-        }
-        for (members, n) in shared {
-            let total: f64 = members.iter().map(|&(i, w)| w * from[i]).sum();
-            for &(i, w) in members {
-                to[i] += *n as f64 * (w * from[i]) / total;
+    // A likelihood evaluation has already summed each class for the
+    // estimate chosen for the next step. Reuse just those sums. Keep both
+    // candidates within 1 MiB combined and skip small or factored systems.
+    let cache = matrix.is_none() && (64..=65_536).contains(&shared.len());
+    let capacity = if cache { shared.len() } else { 0 };
+    let mut current = Vec::with_capacity(capacity);
+    let mut alternate = Vec::with_capacity(capacity);
+    let step =
+        |from: &[f64], to: &mut [f64], matrix: &mut Option<subsets::Subsets>, totals: &[f64]| {
+            to.copy_from_slice(fixed);
+            if let Some(m) = matrix {
+                return m.step(from, to);
             }
-        }
-    };
-    let likelihood = |x: &[f64], matrix: &mut Option<subsets::Subsets>| {
+            with_totals(shared, from, totals, |(members, n), total| {
+                add_class_counts(from, to, members, *n, total);
+            });
+        };
+    let likelihood = |x: &[f64], matrix: &mut Option<subsets::Subsets>, totals: &mut Vec<f64>| {
         let mut ll = 0.0;
         for i in 0..fixed.len() {
             if fixed[i] > 0.0 {
@@ -197,17 +265,21 @@ fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, us
         if let Some(m) = matrix {
             return ll + m.likelihood(x);
         }
-        for (members, n) in shared {
-            ll += *n as f64 * members.iter().map(|&(i, w)| w * x[i]).sum::<f64>().ln();
-        }
+        totals.clear();
+        with_totals(shared, x, &[], |(_, n), total| {
+            if cache {
+                totals.push(total);
+            }
+            ll += *n as f64 * total.ln();
+        });
         ll
     };
     let mut first = fixed.to_vec();
     let mut second = fixed.to_vec();
     let mut proposal = fixed.to_vec();
     while !converged && iterations + 2 <= limit {
-        step(&counts, &mut first, &mut matrix);
-        step(&first, &mut second, &mut matrix);
+        step(&counts, &mut first, &mut matrix, &current);
+        step(&first, &mut second, &mut matrix, &[]);
         iterations += 2;
         // Always measure the ordinary EM residual, never the extrapolation.
         converged = second
@@ -245,13 +317,21 @@ fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, us
             // still pass the likelihood check and a fresh ordinary pair.
             if fixed.len() <= 32 && (3..=3 * fixed.len()).contains(&(limit - iterations)) {
                 refine::transfer(shared, fixed, &first, &second, &mut counts);
-                if likelihood(&counts, &mut matrix) > likelihood(&proposal, &mut matrix) {
+                if likelihood(&counts, &mut matrix, &mut current)
+                    > likelihood(&proposal, &mut matrix, &mut alternate)
+                {
                     std::mem::swap(&mut counts, &mut proposal);
                 }
             }
-            step(&proposal, &mut first, &mut matrix);
+            // The transfer comparison can overwrite both buffers. The
+            // proposal always gets a fresh step, then the two likelihoods
+            // refresh the sums for the next iteration.
+            step(&proposal, &mut first, &mut matrix, &[]);
             iterations += 1;
-            if likelihood(&first, &mut matrix) >= likelihood(&second, &mut matrix) {
+            if likelihood(&first, &mut matrix, &mut alternate)
+                >= likelihood(&second, &mut matrix, &mut current)
+            {
+                std::mem::swap(&mut alternate, &mut current);
                 std::mem::swap(&mut first, &mut second);
             }
         }
@@ -263,6 +343,60 @@ fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_class_totals_follow_the_winning_estimate() {
+        let fixed = [8.0, 0.0, 4.0, 2.0, 1.0];
+        let mut rows = vec![
+            (vec![(0, 0.988), (1, 1.0), (2, 0.8)], 1024),
+            (vec![(1, 0.2), (3, 0.3), (4, 0.21)], 257),
+            (vec![(0, 0.25), (2, 0.15)], 19),
+        ];
+        // Zero multiplicities leave the fit unchanged, but take it past
+        // the threshold for keeping the class totals between iterations.
+        rows.resize(64, (vec![(0, 0.5), (1, 0.25)], 0));
+        for limit in [2, 5, 9, 15, 23, 67, MAX_STEPS] {
+            let direct = solve(&rows[..3], &fixed, limit);
+            assert_eq!(direct, solve(&rows, &fixed, limit), "limit={limit}");
+        }
+    }
+
+    #[test]
+    fn paired_rows_and_partial_blocks_preserve_ordinary_em_rounding() {
+        let unique = [5.0; 31];
+        let effective = std::array::from_fn::<_, 31, _>(|i| 101.0 + 1.75 * i as f64);
+        let mut classes = Classes::new(unique.len());
+        for (i, count) in unique.iter().enumerate() {
+            classes.add(&[i], *count as u64);
+        }
+        let mut expected = unique;
+        // Odd row count, both orders of unequal widths, complete blocks
+        // and remainders. All targets belong to one connected component.
+        for (j, width) in [31, 2, 7, 9, 8, 8, 16].into_iter().enumerate() {
+            let count = (j * 19 + 3) as u64;
+            let row = (0..width)
+                .map(|i| (i, 1.0 / (1 + i * 5 + j) as f64))
+                .collect();
+            classes.add_weighted(row, count);
+            for n in &mut expected[..width] {
+                *n += count as f64 / width as f64;
+            }
+        }
+        for _ in 0..2 {
+            let from = expected;
+            expected = unique;
+            for (members, count) in &classes.weighted {
+                let product = |&(i, w): &(usize, f64)| (w / effective[i]) * from[i];
+                let total: f64 = members.iter().map(product).sum();
+                for member in members {
+                    expected[member.0] += *count as f64 * product(member) / total;
+                }
+            }
+        }
+        let result = classes.fit_with_limit(&effective, 2);
+        assert_eq!(result.iterations, 2);
+        assert_eq!(result.counts, expected);
+    }
 
     #[test]
     fn slow_weighted_split_reaches_optimum_and_passes_ordinary_em() {
