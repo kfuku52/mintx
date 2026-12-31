@@ -227,6 +227,12 @@ impl SupportCheck {
     }
 }
 
+struct RepairProbe {
+    pos: usize,
+    window: usize,
+    keys: [u64; 3],
+}
+
 #[derive(Default)]
 pub(super) struct Corrector {
     words: Vec<Word>,
@@ -234,6 +240,7 @@ pub(super) struct Corrector {
     original: Vec<u8>,
     queries: Vec<u64>,
     prefetched: Vec<u8>,
+    probes: Vec<RepairProbe>,
 }
 
 impl Corrector {
@@ -411,38 +418,53 @@ impl Corrector {
     /// shorter than 3*K can lose all of its anchors this way.
     fn recover_anchor(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
         const RUN: usize = 8;
-        if seq.len() >= 3 * K || !self.words.iter().all(|w| w.count == 1) {
+        let n = self.words.len();
+        if n < RUN || seq.len() >= 3 * K || !self.words.iter().all(|w| w.count == 1) {
             return;
         }
+
+        // Only windows containing the changed base can support it. Within
+        // that interval every run of eight hits contains a sampled window.
+        // Start a fresh stride at each position to avoid probing partial
+        // intervals, and overlap the independent table lookups.
+        self.probes.clear();
+        for pos in RUN - 1..=seq.len() - RUN {
+            let start = (pos + 1).saturating_sub(K);
+            let end = n.min(pos + 1);
+            for window in (start + RUN - 1..end).step_by(RUN) {
+                let keys = [1, 2, 3].map(|change| {
+                    let [a, b] = substitute(self.words[window].strands, pos - window, change);
+                    let key = a.min(b);
+                    if spectrum.prefetch_tables {
+                        spectrum.prefetch(key);
+                    }
+                    key
+                });
+                self.probes.push(RepairProbe { pos, window, keys });
+            }
+        }
+
         let mut edits = [(0, 0); 2];
         let mut count = 0;
-        // Every qualifying run contains a sampled word. Extend on both
-        // sides so a different sampling phase on the reverse strand finds
-        // exactly the same set of repairs.
-        for i in (RUN - 1..self.words.len()).step_by(RUN) {
-            for pos in i..i + K {
-                let start = (pos + 1).saturating_sub(K);
-                let end = self.words.len().min(pos + 1);
-                if end - start < RUN {
+        for &RepairProbe { pos, window, keys } in &self.probes {
+            for (change, key) in (1..=3).zip(keys) {
+                if spectrum.count(key) != 2 {
                     continue;
                 }
-                for change in 1..=3 {
-                    let hit = |j: usize| self.words[j].restored(spectrum, pos - j, change);
-                    if !hit(i) {
-                        continue;
-                    }
-                    let before = (start..i).rev().take_while(|&j| hit(j)).count();
-                    let after = (i + 1..end).take_while(|&j| hit(j)).count();
-                    let edit = (pos, change);
-                    if before + 1 + after < RUN || edits[..count].contains(&edit) {
-                        continue;
-                    }
-                    if count == edits.len() {
-                        return;
-                    }
-                    edits[count] = edit;
-                    count += 1;
+                let start = (pos + 1).saturating_sub(K);
+                let end = n.min(pos + 1);
+                let hit = |j: usize| self.words[j].restored(spectrum, pos - j, change);
+                let before = (start..window).rev().take_while(|&j| hit(j)).count();
+                let after = (window + 1..end).take_while(|&j| hit(j)).count();
+                let edit = (pos, change);
+                if before + 1 + after < RUN || edits[..count].contains(&edit) {
+                    continue;
                 }
+                if count == edits.len() {
+                    return;
+                }
+                edits[count] = edit;
+                count += 1;
             }
         }
         if count == 2 && !self.joint_support(spectrum, edits) {
@@ -969,6 +991,48 @@ mod tests {
                 }
                 assert_eq!(count, positions.len());
                 assert_eq!(record.seq, seq);
+            }
+        }
+    }
+
+    #[test]
+    fn anchor_probes_cover_every_run_phase_and_both_edges_of_the_edit_interval() {
+        let mut counter = Counter::new();
+        let mut cases = Vec::new();
+        // The changed position must be in every supporting word. Exercise
+        // each end of that intersection for every start, including a run
+        // one word short and a run long enough to hit multiple probes.
+        for len in K + 7..3 * K {
+            for run in [7, 8, 16] {
+                let width = K - 1 + run;
+                for start in 0..(len + 1).saturating_sub(width) {
+                    for pos in [start + run - 1, start + K - 1] {
+                        let mut seq = read(cases.len() as u64 + 305)[..len].to_vec();
+                        let support = &seq[start..start + width];
+                        counter.observe(support);
+                        counter.observe(support);
+                        let base = seq[pos];
+                        seq[pos] = alternative(base, 1 + (cases.len() % 3) as u8);
+                        counter.observe(&seq);
+                        cases.push((seq, run, pos, base));
+                    }
+                }
+            }
+        }
+        let spectrum = counter.finish();
+        let mut lookup = spectrum.lookup();
+        let mut worker = Corrector::default();
+        for (seq, run, pos, base) in cases {
+            for prefetch in [false, true] {
+                lookup.prefetch_tables = prefetch;
+                worker.proposals(&seq, &lookup, None);
+                assert!(worker.words.iter().all(|word| word.count == 1));
+                worker.recover_anchor(&seq, &lookup);
+                if run < 8 {
+                    assert!(worker.edits.is_empty());
+                } else {
+                    assert_eq!(worker.edits, [(pos, base)]);
+                }
             }
         }
     }
