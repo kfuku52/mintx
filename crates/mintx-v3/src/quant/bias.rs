@@ -1,9 +1,12 @@
 //! Matched case-control estimation of capture preferences. Within a target,
 //! strand and span, abundance cancels from the odds of two possible starts.
 //! Validate both start preferences and their implications for regional coverage.
+mod schedule;
+
 use super::{Features, Hit, MemoryLimit, Random};
 use anyhow::Result;
 use mintx_kmer::encode_base;
+use schedule::{Schedule, Windows};
 
 const SAMPLE: usize = 65_536;
 const CONTROLS: usize = 4;
@@ -544,6 +547,17 @@ impl Weights {
         clamp_weight(weight)
     }
 
+    // Include unity for missing factors. The product is monotone
+    // across these positive bounds in the same order as weight().
+    fn within_limits(&self) -> bool {
+        let (mut lo, mut hi) = (1., 1.);
+        for factor in &self.factors {
+            lo *= factor.iter().copied().fold(1., f64::min);
+            hi *= factor.iter().copied().fold(1., f64::max);
+        }
+        clamp_weight(lo) == lo && clamp_weight(hi) == hi
+    }
+
     fn adjust(
         &self,
         targets: &[Vec<u8>],
@@ -558,7 +572,7 @@ impl Weights {
             .copied()
             .enumerate()
             .filter(|&(_, count)| count != 0)
-            .collect();
+            .collect::<Vec<_>>();
         let forward = strands.iter().map(|s| s[0]).sum::<u64>();
         let total = forward + strands.iter().map(|s| s[1]).sum::<u64>();
         let prior = (forward as f64 + 1.) / (total as f64 + 2.);
@@ -576,23 +590,23 @@ impl Weights {
         }
         let mut gc_weights = [1.; 256];
         gc_weights[..self.factors[GC].len()].copy_from_slice(&self.factors[GC]);
-        let grid = Exposure {
-            spans,
-            ends,
-            gc_weights,
-        };
+        let grid = Exposure { ends, gc_weights };
         // All windows use the same active factors. Select once per fit,
         // keeping the sampling and accumulation order identical for every mode.
-        let sums = match (sequence, gc) {
-            (true, true) => Exposure::sums::<true, true>,
-            (true, false) => Exposure::sums::<true, false>,
-            (false, true) => Exposure::sums::<false, true>,
-            (false, false) => Exposure::sums::<false, false>,
+        let sums = match (sequence, gc, self.within_limits()) {
+            (true, true, true) => Exposure::sums::<true, true, true>,
+            (true, true, false) => Exposure::sums::<true, true, false>,
+            (true, false, true) => Exposure::sums::<true, false, true>,
+            (true, false, false) => Exposure::sums::<true, false, false>,
+            (false, true, _) => Exposure::sums::<false, true, false>,
+            (false, false, _) => Exposure::sums::<false, false, false>,
         };
-        let adjust = |i: usize, value: &mut f64, work: &mut ExposureScratch| {
-            let Some(sums) = sums(&grid, &targets[i], work) else {
-                return;
-            };
+        let adjust = |i: usize,
+                      value: &mut f64,
+                      work: &mut ExposureScratch,
+                      schedule: &Schedule,
+                      cache: Option<&Windows>| {
+            let sums = sums(&grid, &targets[i], work, schedule, cache);
             // The strand mix is observed *after* selection. Correct each
             // strand's rate before adding them, with two prior observations.
             let [a, b] = strands.get(i).copied().unwrap_or_default();
@@ -605,7 +619,9 @@ impl Weights {
                 if i % 256 == 0 {
                     memory.check("bias exposure")?;
                 }
-                adjust(i, value, &mut work);
+                if let Some(schedule) = Schedule::new(targets[i].len(), &spans) {
+                    adjust(i, value, &mut work, &schedule, None);
+                }
             }
             return Ok(());
         }
@@ -613,16 +629,25 @@ impl Weights {
         // lengths together, keeping the per-target draw and sum order
         // unchanged. Bound the ordering buffer independently of catalog size.
         crate::parallel::for_chunks_mut(effective, workers, |start, values| {
-            const BATCH: usize = 4096;
+            // At most 128 KiB of ordering indices per worker on 64-bit.
+            const BATCH: usize = 16_384;
             let mut work = ExposureScratch::default();
+            let mut windows = Windows::default();
             let mut order = Vec::with_capacity(values.len().min(BATCH));
             for (j, batch) in values.chunks_mut(BATCH).enumerate() {
                 let offset = start + j * BATCH;
                 order.clear();
                 order.extend(0..batch.len());
-                order.sort_unstable_by_key(|&i| targets[offset + i].len());
-                for &i in &order {
-                    adjust(offset + i, &mut batch[i], &mut work);
+                let len = |&i: &usize| targets[offset + i].len();
+                order.sort_unstable_by_key(len);
+                for run in order.chunk_by(|a, b| len(a) == len(b)) {
+                    let Some(schedule) = Schedule::new(len(&run[0]), &spans) else {
+                        continue;
+                    };
+                    let cache = windows.prepare(&schedule, run.len());
+                    for &i in run {
+                        adjust(offset + i, &mut batch[i], &mut work, &schedule, cache);
+                    }
                 }
             }
         })
@@ -630,7 +655,6 @@ impl Weights {
 }
 
 struct Exposure {
-    spans: Vec<(usize, u64)>,
     ends: [[f64; 2]; 256],
     gc_weights: [f64; 256],
 }
@@ -667,36 +691,63 @@ fn dense_triplets(seq: &[u8], out: &mut Vec<[u8; 2]>) {
 }
 
 impl Exposure {
-    fn sums<const SEQUENCE: bool, const GC_ACTIVE: bool>(
+    // Keep the two running sums in the inner loop, including when
+    // both sequence and GC weights are active.
+    #[inline(always)]
+    fn accumulate<const SEQUENCE: bool, const GC_ACTIVE: bool, const WITHIN_LIMITS: bool>(
+        &self,
+        seq: &[u8],
+        work: &ExposureScratch,
+        start: usize,
+        span: usize,
+        scale: f64,
+        sums: &mut [f64; 2],
+    ) {
+        let ExposureScratch { prefix, triplets } = work;
+        let [a, b] = if !SEQUENCE {
+            [UNKNOWN; 2]
+        } else if triplets.is_empty() {
+            ends(&seq[start..start + span])
+        } else {
+            [triplets[start][0], triplets[start + span - 3][1]]
+        };
+        let g = if !GC_ACTIVE {
+            UNKNOWN
+        } else if prefix.is_empty() {
+            percent(gc_count(&seq[start..start + span]), span)
+        } else {
+            percent((prefix[start + span] - prefix[start]) as usize, span)
+        };
+        let gc_weight = self.gc_weights[g as usize];
+        let bounded = |x| if WITHIN_LIMITS { x } else { clamp_weight(x) };
+        let [plus, minus] = if SEQUENCE {
+            let [a_first, a_last] = self.ends[a as usize];
+            let [b_first, b_last] = self.ends[b as usize];
+            [
+                bounded(a_first * b_last * gc_weight),
+                bounded(b_first * a_last * gc_weight),
+            ]
+        } else {
+            [clamp_weight(gc_weight); 2]
+        };
+        sums[0] += scale * plus;
+        sums[1] += scale * minus;
+    }
+
+    fn sums<const SEQUENCE: bool, const GC_ACTIVE: bool, const WITHIN_LIMITS: bool>(
         &self,
         seq: &[u8],
         work: &mut ExposureScratch,
-    ) -> Option<[f64; 2]> {
+        schedule: &Schedule,
+        cache: Option<&Windows>,
+    ) -> [f64; 2] {
         let ExposureScratch { prefix, triplets } = work;
-        let n = self.spans.partition_point(|&(span, _)| span <= seq.len());
-        if n == 0 {
-            return None;
-        }
-        // Bound work for libraries with many different fragment lengths.
-        // For large grids, sample length in proportion to its number of
-        // legal windows times its histogram mass, then a uniform start.
-        let mut positions = 0;
-        let mut mass = 0.;
-        for &(span, count) in &self.spans[..n] {
-            let starts = seq.len() + 1 - span;
-            positions += starts;
-            mass += starts as f64 * count as f64;
-        }
-        const BUDGET: usize = 8192;
-        let sampled = positions > BUDGET;
         // Reuse oriented triplets across spans on dense grids. Keep
         // sparse sampling bounded even for very long transcripts.
         triplets.clear();
-        if SEQUENCE && positions.min(BUDGET) > seq.len() {
+        if SEQUENCE && schedule.dense() {
             dense_triplets(seq, triplets);
         }
-        let mut rng = Random(314159);
-        let mut cumulative = 0.;
         prefix.clear();
         if GC_ACTIVE && seq.len() <= 1_000_000 {
             prefix.reserve(seq.len() + 1);
@@ -708,62 +759,26 @@ impl Exposure {
             }
         }
         let mut sums = [0.; 2];
-        for &(span, count) in &self.spans[..n] {
-            let starts = seq.len() + 1 - span;
-            let before = cumulative;
-            cumulative += starts as f64 * count as f64;
-            let quota = |x: f64| (x / mass * BUDGET as f64).round() as usize;
-            let draws = if sampled {
-                quota(cumulative) - quota(before)
-            } else {
-                starts
-            };
-            // If an abundant span's quota covers every start, integrate
-            // it exactly once, preserving its share of the total mass.
-            let samples = draws.min(starts);
-            let scale = if !sampled {
-                count as f64 / mass
-            } else if draws > starts {
-                draws as f64 / (BUDGET as f64 * starts as f64)
-            } else {
-                1. / BUDGET as f64
-            };
-            for j in 0..samples {
-                let start = if samples < starts {
-                    rng.below(starts as u64) as usize
-                } else {
-                    j
-                };
-                let [a, b] = if !SEQUENCE {
-                    [UNKNOWN; 2]
-                } else if triplets.is_empty() {
-                    ends(&seq[start..start + span])
-                } else {
-                    [triplets[start][0], triplets[start + span - 3][1]]
-                };
-                let g = if !GC_ACTIVE {
-                    UNKNOWN
-                } else if prefix.is_empty() {
-                    percent(gc_count(&seq[start..start + span]), span)
-                } else {
-                    percent((prefix[start + span] - prefix[start]) as usize, span)
-                };
-                let gc_weight = self.gc_weights[g as usize];
-                let [plus, minus] = if SEQUENCE {
-                    let [a_first, a_last] = self.ends[a as usize];
-                    let [b_first, b_last] = self.ends[b as usize];
-                    [
-                        clamp_weight(a_first * b_last * gc_weight),
-                        clamp_weight(b_first * a_last * gc_weight),
-                    ]
-                } else {
-                    [clamp_weight(gc_weight); 2]
-                };
-                sums[0] += scale * plus;
-                sums[1] += scale * minus;
+        if let Some(windows) = cache {
+            for (span, starts, scale) in windows.groups() {
+                for &start in starts {
+                    self.accumulate::<SEQUENCE, GC_ACTIVE, WITHIN_LIMITS>(
+                        seq, work, start, span, scale, &mut sums,
+                    );
+                }
+            }
+        } else {
+            let mut rng = Random(schedule::SEED);
+            for draws in schedule.draws() {
+                let (span, scale) = (draws.span, draws.scale);
+                for start in draws.positions(&mut rng) {
+                    self.accumulate::<SEQUENCE, GC_ACTIVE, WITHIN_LIMITS>(
+                        seq, work, start, span, scale, &mut sums,
+                    );
+                }
             }
         }
-        Some(sums)
+        sums
     }
 }
 
@@ -1274,16 +1289,34 @@ mod tests {
     }
 
     #[test]
+    fn exposure_bounds_include_missing_levels_and_both_clamp_limits() {
+        let check = |a, b, c| {
+            Weights {
+                factors: [vec![a], vec![b], vec![c]],
+            }
+            .within_limits()
+        };
+        assert!(Weights::default().within_limits());
+        assert!(check(3., 4., 0.1));
+        // The full products are legal. With a missing GC level the
+        // product of the two ends alone would need clamping.
+        assert!(!check(10., 20., 0.1));
+        assert!(!check(0.02, 0.2, 100.));
+        assert!(!check(6., 6., 6.));
+        assert!(!check(0.1, 0.1, 0.1));
+    }
+
+    #[test]
     fn reordered_exposure_preserves_each_target_across_batches_and_workers() -> Result<()> {
         // Mix targets with no legal span, dense grids and sampled starts.
         // Leave a partial batch and uneven worker ranges.
-        let targets: Vec<Vec<u8>> = (0..4111)
+        let targets: Vec<Vec<u8>> = (0..16_399)
             .map(|i| {
                 let n = if i % 251 == 0 { 5017 } else { i * 17 % 49 + 8 };
                 (0..n).map(|j| b"ACTCGNNGAAT"[(i + j) % 11]).collect()
             })
             .collect();
-        let strands: Vec<_> = (0..4108).map(|i| [i % 7, i % 13]).collect();
+        let strands: Vec<_> = (0..16_396).map(|i| [i % 7, i % 13]).collect();
         let mut hist = [0; 36];
         hist[15] = 51;
         hist[27] = 9;
