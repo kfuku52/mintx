@@ -281,15 +281,57 @@ pub(crate) fn packed_windows<const K: usize>(
     }
 }
 
+// Decode whole blocks before packing, so the common case only branches
+// once per 32 calls. C/G and T/U each differ by one bit.
+#[inline]
+fn pack_block(block: &[u8; 32]) -> Option<[u8; 8]> {
+    const CG: u8 = b'C' ^ b'G';
+    const TU: u8 = b'T' ^ b'U';
+    let mut codes = [0u8; 32];
+    let mut valid = true;
+    for (out, &base) in codes.iter_mut().zip(block) {
+        let q = base & !0x20;
+        valid &= (q == b'A') | (q & !CG == b'C') | (q & !TU == b'T');
+        // ASCII bits 1 and 2 give 0,1,3,2 for A,C,G,T/U. Swap 2 and 3.
+        *out = ((q >> 1) & 3) ^ ((q >> 2) & 1);
+    }
+    if !valid {
+        return None;
+    }
+    let mut packed = [0u8; 8];
+    for (calls, pair) in codes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .zip(packed.as_chunks_mut::<2>().0)
+    {
+        // Shift the four two-bit digits by 24, 18, 12 and 6. Their
+        // contributions meet in the top byte of each 32-bit half.
+        let x = u64::from_le_bytes(*calls).wrapping_mul(0x0104_1040);
+        *pair = [(x >> 24) as u8, (x >> 56) as u8];
+    }
+    Some(packed)
+}
+
 /// Append four bases per byte, with the first base in the low bits. The
 /// caller discards any partially encoded prefix on failure.
 fn pack(seq: &[u8], dst: &mut Vec<u8>) -> Option<()> {
     dst.reserve(seq.len().div_ceil(4));
+    let (words, seq) = seq.as_chunks::<32>();
+    for word in words {
+        dst.extend_from_slice(&pack_block(word)?);
+    }
     let (blocks, tail) = seq.as_chunks::<4>();
-    for &[a, b, c, d] in blocks {
-        dst.push(
-            encode_base(a)? | encode_base(b)? << 2 | encode_base(c)? << 4 | encode_base(d)? << 6,
-        );
+    // Fewer than eight groups remain. Check them together before
+    // adding the final partial byte.
+    let mut codes = 0;
+    dst.extend(blocks.iter().map(|&block| {
+        let [a, b, c, d] = block.map(|base| encode_base(base).unwrap_or(u8::MAX));
+        codes |= a | b | c | d;
+        a | b << 2 | c << 4 | d << 6
+    }));
+    if codes > 3 {
+        return None;
     }
     if !tail.is_empty() {
         let mut value = 0;
@@ -318,6 +360,38 @@ mod tests {
         let disk = Replay::new(true, None)?;
         assert!(!disk.fits(usize::MAX));
         Ok(())
+    }
+
+    #[test]
+    fn block_packing_matches_single_calls_including_ambiguities_and_padding() {
+        let check = |seq: &[u8]| {
+            let mut stored = Stored::default();
+            stored.push(b"TT", false);
+            stored.push(seq, true);
+            let mut expected = vec![0; seq.len().div_ceil(4)];
+            let valid = seq.iter().enumerate().all(|(i, &b)| {
+                let Some(code) = encode_base(b) else {
+                    return false;
+                };
+                expected[i / 4] |= code << (2 * (i % 4));
+                true
+            });
+            assert_eq!(stored.reads[1] & PACKED != 0, valid);
+            assert_eq!(stored.bases[0], 15);
+            assert_eq!(&stored.bases[1..], if valid { &expected[..] } else { seq });
+        };
+        let mut seq: Vec<_> = b"CgtUaGuTcaA".iter().copied().cycle().take(99).collect();
+        for len in 0..=seq.len() {
+            check(&seq[..len]);
+        }
+        for i in 0..seq.len() {
+            let saved = seq[i];
+            for byte in 0..=u8::MAX {
+                seq[i] = byte;
+                check(&seq);
+            }
+            seq[i] = saved;
+        }
     }
 
     #[test]
