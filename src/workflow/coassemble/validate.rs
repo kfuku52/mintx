@@ -1,48 +1,49 @@
 //! Compare declared runs and accepted library streams before trimming.
 //! The same boundaries apply to full inputs and budget-admitted prefixes.
 use super::*;
-use std::rc::Rc;
+use std::{collections::HashSet, rc::Rc, sync::Arc};
 
 mod input;
 use input::{Channel, Channel::*, Format, Pin, Span, Summary, Track};
 
+#[derive(Clone)]
 struct Windows {
     full: Span,
-    prefix: Option<Span>,
-    excluded: bool,
+    prefix: Option<Box<Span>>,
 }
 
 impl Windows {
-    fn new(capped: bool, format: Format, plan: Format) -> Self {
+    fn new(format: Format, plan: Format) -> Self {
         Self {
             full: Span::new(format, plan),
-            prefix: capped.then(|| Span::new(format, plan)),
-            excluded: false,
+            prefix: None,
         }
     }
 
     fn fragment(&mut self, f: &Fragment, input: &Reads, admitted: bool) {
-        self.full.fragment(f, input);
+        // Both streams are identical up to the first exclusion. A joined
+        // prefix can start accepting fragments again at the next run.
         if admitted {
             if let Some(prefix) = &mut self.prefix {
                 prefix.fragment(f, input);
             }
-        } else {
-            self.excluded = true;
+        } else if self.prefix.is_none() {
+            self.prefix = Some(Box::new(self.full.clone()));
         }
+        self.full.fragment(f, input);
     }
 
-    fn finish(self, pin: Option<Rc<Pin>>) -> Result<Vec<Rc<Summary>>> {
-        let mut keys = vec![Rc::new(self.full.finish(pin.clone())?)];
-        if let Some(prefix) = self.prefix.filter(|_| self.excluded) {
-            keys.push(Rc::new(prefix.finish(pin)?));
+    fn finish(self, pin: Option<Arc<Pin>>) -> Result<Vec<Arc<Summary>>> {
+        let mut keys = vec![Arc::new(self.full.finish(pin.clone())?)];
+        if let Some(prefix) = self.prefix {
+            keys.push(Arc::new(prefix.finish(pin)?));
         }
         Ok(keys)
     }
 }
 
 pub(super) struct Library {
-    runs: Vec<Vec<Rc<Summary>>>,
+    runs: Vec<Vec<Arc<Summary>>>,
     joined: Option<Windows>,
     mixed: bool,
     budget: u64,
@@ -65,7 +66,7 @@ impl Library {
         let budget = lib.input_bases;
         Self {
             runs: vec![],
-            joined: (count > 1).then(|| Windows::new(budget != 0, format, plan)),
+            joined: (count > 1).then(|| Windows::new(format, plan)),
             mixed,
             budget,
             count,
@@ -76,7 +77,11 @@ impl Library {
     pub(super) fn read(&mut self, run: &reads::Run) -> Result<String> {
         let format = Format::of(run);
         let limit = reads::run_limit(self.budget, self.count, self.runs.len());
-        let mut windows = Windows::new(limit.is_some(), format, self.plan);
+        let mut windows = Windows::new(format, self.plan);
+        // A homogeneous library starts with exactly the first run's hash
+        // state. Mixed libraries use different evidence for the joined view.
+        let seed_join = self.runs.is_empty() && !self.mixed && self.joined.is_some();
+        let mut joined = self.joined.as_mut().filter(|_| !seed_join);
         let mut total = 0u64;
         let mut admitted = false;
         let decoded = input::scan(run, |f, input| {
@@ -89,19 +94,60 @@ impl Library {
             let take = limit.is_none_or(|n| total <= n);
             admitted |= take;
             windows.fragment(f, input, take);
-            if let Some(joined) = &mut self.joined {
+            if let Some(joined) = &mut joined {
                 joined.fragment(f, input, take);
             }
             Ok(())
         })?;
         ensure!(admitted, "no biological reads within budget");
-        let pin = Rc::new(Pin {
+        if seed_join {
+            self.joined = Some(windows.clone());
+        }
+        let pin = Arc::new(Pin {
             run: run.clone(),
             decoded: decoded.clone(),
         });
         self.runs.push(windows.finish(Some(pin))?);
         Ok(decoded)
     }
+}
+
+// Decode at most one batch ahead. Only the caller compares summaries,
+// including any re-reads for uneven splits, strictly in declaration order.
+pub(super) fn check_libraries(
+    libs: &mut [Source],
+    width: usize,
+    scan: impl Fn(usize, &mut Source) -> Result<Library> + Sync,
+) -> Result<()> {
+    let mut unique = Streams::default();
+    let scan = &scan;
+    for (batch, chunk) in libs.chunks_mut(width).enumerate() {
+        let base = batch * width;
+        let results = std::thread::scope(|scope| -> Result<_> {
+            let (first, rest) = chunk.split_first_mut().unwrap();
+            let mut jobs = Vec::new();
+            for (offset, lib) in rest.iter_mut().enumerate() {
+                jobs.push(
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || scan(base + 1 + offset, lib))?,
+                );
+            }
+            let mut results = vec![scan(base, first)];
+            for job in jobs {
+                results.push(
+                    job.join()
+                        .map_err(|_| anyhow::anyhow!("library scan panicked"))?,
+                );
+            }
+            Ok(results)
+        })?;
+        for (lib, result) in chunk.iter().zip(results) {
+            unique
+                .check(result?)
+                .with_context(|| format!("validate library {}", lib.reads.library))?;
+        }
+    }
+    unique.finish()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -149,13 +195,13 @@ impl Counts {
 #[derive(Clone)]
 struct View {
     counts: Counts,
-    parts: Vec<Rc<Summary>>,
-    joined: Option<Rc<Summary>>,
+    parts: Vec<Arc<Summary>>,
+    joined: Option<Arc<Summary>>,
     mixed: bool,
 }
 
 impl View {
-    fn section(counts: Counts, parts: &[Rc<Summary>]) -> Self {
+    fn section(counts: Counts, parts: &[Arc<Summary>]) -> Self {
         Self {
             counts,
             parts: parts.to_vec(),
@@ -164,7 +210,7 @@ impl View {
         }
     }
 
-    fn run(s: &Rc<Summary>) -> Self {
+    fn run(s: &Arc<Summary>) -> Self {
         Self {
             counts: Counts::of(s),
             parts: vec![s.clone()],
@@ -284,7 +330,7 @@ impl View {
 // For a run versus its own library exclude that run, in both windows.
 // No search for arbitrary subsets. Lengths eliminate impossible matches
 // before constructing either ordering of the remaining technical runs.
-fn within(runs: &[Vec<Rc<Summary>>], parts: &[Rc<Summary>], total: Counts) -> Result<()> {
+fn within(runs: &[Vec<Arc<Summary>>], parts: &[Arc<Summary>], total: Counts) -> Result<()> {
     if parts.len() < 3 {
         return Ok(());
     }

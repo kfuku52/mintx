@@ -19,7 +19,7 @@ impl Format {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Digests {
     count: u64,
     named: Option<SampleDigest>,
@@ -125,7 +125,7 @@ impl Channel {
 
 // Cheap negative filter for whole FASTQ declarations. Neither a name
 // match nor a length match is sufficient evidence to reject a library.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Ends {
     pub first: String,
     pub last: String,
@@ -133,6 +133,7 @@ pub(super) struct Ends {
     pub last_label: Option<u8>,
 }
 
+#[derive(Clone)]
 pub(super) struct Span {
     ends: Ends,
     format: Format,
@@ -181,7 +182,7 @@ impl Span {
         }
     }
 
-    pub fn finish(self, pin: Option<Rc<Pin>>) -> Result<Summary> {
+    pub fn finish(self, pin: Option<Arc<Pin>>) -> Result<Summary> {
         let keys = self.keys.map(Digests::finish);
         let left = &keys[Left as usize];
         ensure!(
@@ -204,7 +205,7 @@ pub(super) struct Pin {
 pub(super) struct Summary {
     pub ends: Ends,
     keys: [Key; 4],
-    pin: Option<Rc<Pin>>,
+    pin: Option<Arc<Pin>>,
 }
 
 impl Summary {
@@ -269,7 +270,7 @@ pub(super) fn scan(
 // Align both projections at the union of their run boundaries. Reuse
 // existing hashes for every uncut piece, including all one-to-one matches.
 pub(super) struct Track<'a> {
-    pub parts: &'a [Rc<Summary>],
+    pub parts: &'a [Arc<Summary>],
     pub channel: Channel,
 }
 

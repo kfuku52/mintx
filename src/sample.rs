@@ -32,6 +32,7 @@ use taxonomy::{Mode, Taxonomy};
 
 // Streaming SHA-256 for the large sample inputs. Keep the read framing
 // and lowercase hex representation independent of the hash backend.
+#[derive(Clone)]
 struct SampleDigest(ring::digest::Context);
 
 impl Default for SampleDigest {

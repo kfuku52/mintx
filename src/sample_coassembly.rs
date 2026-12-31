@@ -2,7 +2,7 @@
 use super::*;
 use crate::workflow::coassemble::{Args as Request, Library as Source};
 use mintx_io::reads::{is_archive, Fragment, Reads};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 impl Source {
     fn stream(&self) -> Stream {
@@ -435,21 +435,41 @@ pub(crate) fn run(
     } else {
         None
     };
-    let mut stored = HashSet::new();
-    let mut unique = validate::Streams::default();
     let any_lite = libs
         .iter()
         .flat_map(|lib| &lib.reads.runs)
         .any(|run| reads::extension(&run.left, "sralite"));
-    for (i, lib) in libs.iter_mut().enumerate() {
+    // Determine ownership in declaration order, including when independent
+    // FASTQ decoders finish out of order. Mates in the same run still go
+    // through the decoded mate checks below.
+    let mut owner = HashMap::new();
+    for (i, lib) in libs.iter().enumerate() {
+        for (j, run) in lib.reads.runs.iter().enumerate() {
+            for p in std::iter::once(&run.left).chain(&run.right) {
+                owner.entry(&hashes[p]).or_insert((i, j));
+            }
+        }
+    }
+    // VDB uses process-wide offline state. Under a cooperative memory
+    // limit keep a single decoder, as before. Bound open files and buffers
+    // even with many libraries or a large thread request.
+    let width = if archives || a.max_memory.is_some() {
+        1
+    } else {
+        a.threads
+            .get()
+            .min(std::thread::available_parallelism().map_or(1, usize::from))
+            .min(4)
+    };
+    validate::check_libraries(&mut libs, width, |i, lib| {
         let mut library = validate::Library::new(lib, archives, any_lite);
-        for run in &lib.reads.runs {
+        for (j, run) in lib.reads.runs.iter().enumerate() {
             for p in std::iter::once(&run.left).chain(&run.right) {
                 // Earlier decoders ran since the stored-byte hash was taken.
                 // Do not pin a transient alias in the immutable run plan.
                 inputs.verify_file(p)?;
                 ensure!(
-                    !stored.contains(&hashes[p]),
+                    owner[&hashes[p]] == (i, j),
                     "duplicate read file content: {}",
                     p.display()
                 );
@@ -457,11 +477,6 @@ pub(crate) fn run(
             let hash = library
                 .read(run)
                 .with_context(|| format!("validate run {}", run.id))?;
-            stored.extend(
-                std::iter::once(&run.left)
-                    .chain(&run.right)
-                    .map(|p| &hashes[p]),
-            );
             if is_archive(&run.left) {
                 if let Some(old) = saved {
                     ensure!(
@@ -475,11 +490,10 @@ pub(crate) fn run(
                 lib.fastq_sha256.insert(run.id.clone(), hash);
             }
         }
-        unique
-            .check(library)
-            .with_context(|| format!("validate library {}", lib.reads.library))?;
-    }
-    unique.finish()?;
+        Ok(library)
+    })?;
+    drop(owner);
+    drop(hashes);
     plan["resolved"] = json!(libs);
     let files = stages(libs.len(), a.quant, tax.markers.is_some(), a.gzip);
     let names: Vec<_> = files.iter().map(|s| s.0).collect();

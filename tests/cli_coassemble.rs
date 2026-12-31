@@ -584,3 +584,100 @@ fn mixed_joins_respect_named_and_scored_segments() {
         mixed_evidence(change_name);
     }
 }
+
+#[test]
+fn capped_join_resumes_hashing_after_each_run_boundary() {
+    let tmp = mixed();
+    let d = tmp.path();
+    let mut p = data(d, "plan.json");
+    p["libraries"][0]["runs"] = json!([se_run("A"), se_run("B"), se_run("C")]);
+    p["libraries"][0]["input_bases"] = json!(25); // shares 9, 8, 8
+    let record = |id, label| format!("@{id}/{label}\nACGT\n+\nIIII\n");
+    let block = |ids: &str, label| ids.chars().map(|id| record(id, label)).collect::<String>();
+    write(d, "plan.json", p);
+    for runs in [
+        ["abx", "cd", "efy"],
+        ["ab", "cdx", "ef"],
+        ["ab", "cd", "efx"],
+    ] {
+        for (name, ids) in ["A", "B", "C"].into_iter().zip(runs) {
+            fs::write(d.join(name), block(ids, 1)).unwrap();
+        }
+        for (label, reason) in [(1, "duplicate"), (2, "complementary")] {
+            fs::write(d.join("root.fq"), block("abcdef", label)).unwrap();
+            let err = cli(
+                d,
+                &["coassemble", "--plan", "plan.json", "-o", "out", "-t", "4"],
+                false,
+            );
+            assert!(err.contains(reason), "{err}");
+            assert!(!d.join("out").exists());
+        }
+    }
+}
+
+#[test]
+fn fastq_batches_keep_plan_order_and_retry_after_late_failures() {
+    let tmp = mixed();
+    let d = tmp.path();
+    let mut p = data(d, "plan.json");
+    let root = get(d, "root.fq");
+    for i in 3..9 {
+        let id = format!("extra{i}");
+        fs::write(d.join(&id), root.replace("@root", &format!("@{id}"))).unwrap();
+        let mut lib = library(&id, &id, "SE", json!([se_run(&id)]));
+        lib["input_bases"] = json!(150);
+        p["libraries"].as_array_mut().unwrap().push(lib);
+    }
+    write(d, "plan.json", p);
+    let parallel = [
+        "coassemble",
+        "--plan",
+        "plan.json",
+        "-t",
+        "4",
+        "-o",
+        "parallel",
+        "--quant",
+    ];
+    let later = get(d, "extra6");
+    let earlier = get(d, "extra5");
+    let last = get(d, "extra8");
+    // Earlier read error beats a later duplicate. The invalid score is
+    // beyond the admitted prefix and must still abort before publication.
+    fs::write(d.join("extra6"), &root).unwrap();
+    fs::write(d.join("extra5"), format!("{earlier}@bad\nA\n+\n \n")).unwrap();
+    let err = cli(d, &parallel, false);
+    assert!(
+        err.contains("validate run extra5") && err.contains("invalid Phred"),
+        "{err}"
+    );
+    assert!(!d.join("parallel").exists());
+    fs::write(d.join("extra5"), earlier).unwrap();
+    let err = cli(d, &parallel, false);
+    assert!(err.contains("duplicate read file content"), "{err}");
+    assert!(!d.join("parallel").exists());
+    fs::write(d.join("extra6"), later).unwrap();
+    fs::write(d.join("extra8"), root.replace("\n+", "\n+copy")).unwrap();
+    let err = cli(d, &parallel, false);
+    assert!(err.contains("duplicate decoded read stream"), "{err}");
+    assert!(!d.join("parallel").exists());
+
+    fs::write(d.join("extra8"), last).unwrap();
+    cli(d, &parallel, true);
+    run(d, &["--quant"], true);
+    let a = data(d, "out/summary.json");
+    let b = data(d, "parallel/summary.json");
+    assert_eq!(a["provenance"]["resolved"], b["provenance"]["resolved"]);
+    assert_eq!(a["assembly"]["libraries"], b["assembly"]["libraries"]);
+    assert_eq!(a["quantification"], b["quantification"]);
+    for q in a["quantification"].as_array().unwrap() {
+        for table in ["transcripts", "groups"] {
+            let name = q[table].as_str().unwrap();
+            assert_eq!(
+                get(d, &format!("out/quant/{name}")),
+                get(d, &format!("parallel/quant/{name}"))
+            );
+        }
+    }
+}

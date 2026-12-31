@@ -79,7 +79,7 @@ fn check(runs: &[(Kind, &[Fragment])], duplicate: bool) {
                         &input,
                     );
                 }
-                let view = View::run(&Rc::new(span.finish(None)?));
+                let view = View::run(&Arc::new(span.finish(None)?));
                 seen.verify(&view)?;
                 seen.insert(view);
                 Ok::<_, anyhow::Error>(())

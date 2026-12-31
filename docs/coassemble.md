@@ -341,6 +341,9 @@ stage files and scratch.
 
 ## Local synthetic checks
 
+See the [offline coassembly benchmark](coassemble_performance.md) for
+release comparisons, peak memory measurements and input validation costs.
+
 Run `tests/cli_accession.rs`, `tests/cli_accession_cache.rs`,
 `tests/cli_coassemble.rs`, `tests/cli_v3.rs`,
 `tests/cli_workflow.rs`, `tests/cli_workflow_batch.rs`,
