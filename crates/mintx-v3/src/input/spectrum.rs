@@ -80,11 +80,15 @@ impl Table {
     }
 
     fn add(&mut self, keys: impl AsRef<[u32]>, budgeted: bool) {
-        const BLOCK: usize = 64;
+        const BLOCK: usize = u64::BITS as usize;
         let mut keys = keys.as_ref();
         // Preserve the 3/4 threshold for direct insertion and spill checkpoints.
         let load = if budgeted { 12 } else { 13 };
         let mut homes = [0usize; BLOCK];
+        // A count of two cannot increase. Sample the first block in each
+        // batch to decide whether filtering saturated keys is worthwhile.
+        let mut filter_saturated = keys.len() >= BLOCK * 2;
+        let mut first_block = true;
         while !keys.is_empty() {
             if self.len >= self.slots.len() / 16 * load {
                 self.grow(budgeted);
@@ -102,6 +106,39 @@ impl Table {
                 if prefetch {
                     crate::graph::prefetch(slots, *home);
                 }
+            }
+            if let (true, Some(block)) = (filter_saturated, block.first_chunk::<BLOCK>()) {
+                // Match the full key and count in either of the first two
+                // probe slots. Saturated entries cannot move until growth.
+                // Other keys still take the ordinary probe, in input order.
+                let mut pending = 0_u64;
+                for i in 0..BLOCK {
+                    let full = (block[i] << 2) | 2;
+                    let a = homes[i];
+                    let b = (a + 1) & mask;
+                    let found = (slots[a] == full) | (slots[b] == full);
+                    pending |= u64::from(!found) << i;
+                }
+                if first_block {
+                    // Require at least five of every eight probes to be
+                    // redundant before paying for a second lookup pass.
+                    filter_saturated = pending.count_ones() <= 24;
+                    first_block = false;
+                }
+                // A resize can change every home. Resume immediately
+                // after the key reaching the limit, even for duplicates.
+                let mut used = BLOCK;
+                while pending != 0 {
+                    let j = pending.trailing_zeros() as usize;
+                    self.len += Self::record(slots, block[j], homes[j]);
+                    if self.len == limit {
+                        used = j + 1;
+                        break;
+                    }
+                    pending &= pending - 1;
+                }
+                keys = &keys[used..];
+                continue;
             }
             for (&key, &home) in block.iter().zip(&homes) {
                 self.len += Self::record(slots, key, home);
@@ -414,6 +451,41 @@ mod tests {
         assert_eq!(check(Vec::new()), (13 * BATCH, 16 * BATCH));
         assert_eq!(check(vec![0; BATCH]), (13 * BATCH, 32 * BATCH));
         check(vec![KEY_MASK, 0, KEY_MASK, KEY_MASK]);
+    }
+
+    #[test]
+    fn saturated_wrapped_keys_do_not_hide_a_resize_between_observations() {
+        let hot: Vec<_> = (10_000..=KEY_MASK)
+            .filter(|&k| Table::home(255, k) == 255)
+            .take(2)
+            .collect();
+        let filled = || {
+            let mut t = Table::default();
+            while t.slots.len() < 256 {
+                t.grow(false);
+            }
+            t.add([hot[0], hot[1], hot[0], hot[1]], false);
+            t.add((0..205).collect::<Vec<_>>(), false);
+            assert_eq!(t.len, 207);
+            assert_eq!(t.slots[255], (hot[0] << 2) | 2);
+            assert_eq!(t.slots[0], (hot[1] << 2) | 2);
+            t
+        };
+        // One previously unseen key takes the table to its load limit.
+        // The very next observation must trigger growth, even if saturated.
+        for pos in [0, 1, 63, 64, 65, 126, 127] {
+            let mut keys = std::array::from_fn::<_, 128, _>(|i| hot[i % 2]);
+            keys[pos] = 9000;
+            let mut scalar = filled();
+            for &key in &keys {
+                scalar.add([key], false);
+            }
+            let mut batched = filled();
+            batched.add(keys, false);
+            assert_eq!(batched.len, 208);
+            assert_eq!(batched.slots.len(), if pos == 127 { 256 } else { 512 });
+            assert_eq!(batched.slots[..], scalar.slots[..], "pos={pos}");
+        }
     }
 
     #[test]
