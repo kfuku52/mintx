@@ -313,15 +313,31 @@ fn pack_block(block: &[u8; 32]) -> Option<[u8; 8]> {
     Some(packed)
 }
 
+// The last full block may begin in the middle of a byte. Drop just
+// enough overlapping bases to align its end with the padded final byte.
+#[inline]
+fn pack_last(seq: &[u8]) -> Option<[u8; 8]> {
+    let raw = pack_block(seq.last_chunk::<32>()?)?;
+    let padding = seq.len().wrapping_neg() & 3;
+    Some((u64::from_le_bytes(raw) >> (2 * padding)).to_le_bytes())
+}
+
 /// Append four bases per byte, with the first base in the low bits. The
 /// caller discards any partially encoded prefix on failure.
 fn pack(seq: &[u8], dst: &mut Vec<u8>) -> Option<()> {
     dst.reserve(seq.len().div_ceil(4));
-    let (words, seq) = seq.as_chunks::<32>();
+    let (words, rest) = seq.as_chunks::<32>();
     for word in words {
         dst.extend_from_slice(&pack_block(word)?);
     }
-    let (blocks, tail) = seq.as_chunks::<4>();
+    if !words.is_empty() && rest.len() >= 8 {
+        let tail = pack_last(seq)?;
+        // Replace only the bytes of this read that overlap the tail.
+        dst.truncate(dst.len() - (8 - rest.len().div_ceil(4)));
+        dst.extend_from_slice(&tail);
+        return Some(());
+    }
+    let (blocks, tail) = rest.as_chunks::<4>();
     // Fewer than eight groups remain. Check them together before
     // adding the final partial byte.
     let mut codes = 0;
@@ -389,6 +405,9 @@ mod tests {
             for byte in 0..=u8::MAX {
                 seq[i] = byte;
                 check(&seq);
+                if i < 95 {
+                    check(&seq[..95]);
+                }
             }
             seq[i] = saved;
         }
