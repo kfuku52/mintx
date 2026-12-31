@@ -108,7 +108,18 @@ impl Table {
                     let full = (block[i] << 2) | 2;
                     let a = homes[i];
                     let b = (a + 1) & mask;
-                    let found = (slots[a] == full) | (slots[b] == full);
+                    let (x, y) = (slots[a], slots[b]);
+                    let found = (x == full) | (y == full);
+                    // Occupied slots keep their keys until growth. Reuse
+                    // the two probes, stopping before a hole or a matching
+                    // singleton. Earlier inserts may still fill that hole.
+                    let key = block[i];
+                    let collision = |v: u32| (v != 0) & (v >> 2 != key);
+                    homes[i] = if collision(x) {
+                        (b + usize::from(collision(y))) & mask
+                    } else {
+                        a
+                    };
                     pending |= u64::from(!found) << i;
                 }
                 if first_block {
@@ -130,6 +141,16 @@ impl Table {
                     pending &= pending - 1;
                 }
                 keys = &keys[used..];
+                continue;
+            }
+            // Even if every key is new, no resize can interrupt this block.
+            if block.len() <= limit - self.len {
+                let mut added = 0;
+                for (&key, &home) in block.iter().zip(&homes) {
+                    added += Self::record(slots, key, home);
+                }
+                self.len += added;
+                keys = &keys[block.len()..];
                 continue;
             }
             for (&key, &home) in block.iter().zip(&homes) {
@@ -450,6 +471,38 @@ mod tests {
         assert_eq!(check(Vec::new()), (13 * BATCH, 16 * BATCH));
         assert_eq!(check(vec![0; BATCH]), (13 * BATCH, 32 * BATCH));
         check(vec![KEY_MASK, 0, KEY_MASK, KEY_MASK]);
+    }
+
+    #[test]
+    fn filtered_probes_stop_at_wrapped_holes_and_singletons() {
+        let cluster: Vec<_> = (1..=KEY_MASK)
+            .filter(|&key| Table::home(255, key) == 255)
+            .take(8)
+            .collect();
+        for occupied in 0..=3 {
+            let start = || {
+                let mut table = Table::default();
+                while table.slots.len() < 256 {
+                    table.grow(false);
+                }
+                table.add(&cluster[..occupied], false);
+                table.add([1, 1], false);
+                table
+            };
+            // Most keys are already saturated. Several pending keys can
+            // see the same hole before the first new key claims it.
+            let mut keys = [1; 128];
+            keys[..8].copy_from_slice(&cluster);
+            keys[64..72].copy_from_slice(&cluster);
+            let mut scalar = start();
+            for key in keys {
+                scalar.add([key], false);
+            }
+            let mut batched = start();
+            batched.add(keys, false);
+            assert_eq!(batched.len, 9);
+            assert_eq!(batched.slots[..], scalar.slots[..], "occupied={occupied}");
+        }
     }
 
     #[test]
