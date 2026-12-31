@@ -873,17 +873,27 @@ impl Stored {
         let mut support = correct::SupportCheck::default();
         worker.prefetch(self, lookup.spectrum);
         self.visit_with_packed(|seq, last, packed| {
+            let mut original = packed;
             if !packed.is_some_and(|bytes| support.rules_out_edits(bytes, seq.len(), lookup)) {
                 let n = worker.apply_stored(seq, lookup, packed);
-                counts.corrected_bases += n as u64;
-                counts.corrected_reads += u64::from(n > 0);
+                if n != 0 {
+                    counts.corrected_bases += n as u64;
+                    counts.corrected_reads += 1;
+                    original = None;
+                }
             }
-            let seq = if trim_after_correction {
-                &seq[tail_range(seq)]
+            let range = if trim_after_correction {
+                tail_range(seq)
             } else {
-                seq
+                0..seq.len()
             };
-            prepared.push(seq, k, last);
+            // A right clip only shortens the scan. Edits or a shifted
+            // start require scanning the corrected, clipped sequence.
+            if let Some(bytes) = original.filter(|_| range.start == 0) {
+                prepared.push_packed(bytes, &seq[range], k, last);
+            } else {
+                prepared.push(&seq[range], k, last);
+            }
         });
         (prepared, counts)
     }

@@ -5,8 +5,8 @@ mod syncmer;
 use anyhow::{bail, Result};
 
 pub use syncmer::{
-    closed_syncmer_seeds, for_each_closed_syncmer, visit_closed_syncmers_until,
-    ClosedSyncmerConfig, SeedKey, SeedOccurrence,
+    closed_syncmer_seeds, for_each_closed_syncmer, for_each_packed_closed_syncmer,
+    visit_closed_syncmers_until, ClosedSyncmerConfig, SeedKey, SeedOccurrence,
 };
 
 pub const MAX_K: usize = 63;

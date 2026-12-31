@@ -836,6 +836,42 @@ mod tests {
     }
 
     #[test]
+    fn graph_replay_uses_the_corrected_bases_and_the_clipped_origin() {
+        use crate::graph::Prepared;
+        use crate::input::Stored;
+
+        let seq = read(818);
+        let mut error = seq.clone();
+        error[22] = alternative(error[22], 1);
+        let left = [b"TTTTTTTTTTTTT".as_slice(), &seq].concat();
+        let right = [seq.as_slice(), b"AAAAAAAAAAAAA"].concat();
+        let mut gap = read(501);
+        gap[31] = b'N';
+        let spectrum =
+            observed_spectrum(&[&seq, &seq, &error, &left, &left, &right, &right, &gap, &gap]);
+        let mut batch = Stored::default();
+        batch.push(&error, false);
+        batch.push(&left, true);
+        batch.push(&right, false);
+        batch.push(&gap, true);
+        let k = 25;
+        let (actual, counts) = batch.prepare(
+            &mut Corrector::default(),
+            &spectrum.lookup(),
+            k,
+            Prepared::default(),
+            true,
+        );
+        assert_eq!((counts.corrected_reads, counts.corrected_bases), (1, 1));
+        let mut expected = Prepared::default();
+        expected.push(&seq, k, false);
+        expected.push(&left[10..], k, true);
+        expected.push(&right[..seq.len() + 3], k, false);
+        expected.push(&gap, k, true);
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
     fn correcting_an_inner_base_exposes_a_second_error_near_the_read_end() {
         let seq = read(2268);
         let mut error = seq.clone();

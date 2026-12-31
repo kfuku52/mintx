@@ -274,6 +274,86 @@ fn scan<W, const SLOTS: usize>(
     }
 }
 
+/// Visit the same seeds and orientations as [`for_each_closed_syncmer`] for
+/// `s = k - 8` on an unambiguous sequence packed four bases per byte. Base
+/// `i` occupies bits `2*(i%4)..2*(i%4)+2` of byte `i/4` in [`crate::encode_base`]
+/// order. Bases beyond `len` are ignored. Out-of-range k (outside 9..=32)
+/// or insufficient input yields no seeds.
+pub fn for_each_packed_closed_syncmer(
+    bytes: &[u8],
+    len: usize,
+    k: usize,
+    mut visit: impl FnMut(SeedOccurrence, bool),
+) {
+    if !(9..=32).contains(&k) || len < k || bytes.len() < len.div_ceil(4) {
+        return;
+    }
+    let count = len - k + 1;
+    let mask = crate::bit_mask(k) as u64;
+    let sub = mask >> 16;
+    // Align the forward word to the high end and the reverse complement
+    // to the low end. Each block supplies eight submers from each strand.
+    let pair = |offset: usize| {
+        let rest = &bytes[offset..];
+        let raw = if let Some(word) = rest.first_chunk::<8>() {
+            u64::from_le_bytes(*word)
+        } else {
+            let mut tail = [0; 8];
+            tail[..rest.len()].copy_from_slice(rest);
+            u64::from_le_bytes(tail)
+        };
+        const EVEN: u64 = 0x5555_5555_5555_5555;
+        let x = raw.reverse_bits();
+        let forward = ((x & EVEN) << 1) | ((x >> 1) & EVEN);
+        (forward, !raw)
+    };
+    let scores = |(f, r): (u64, u64)| -> [u64; 8] {
+        std::array::from_fn(|j| {
+            let a = (f >> (64 - 2 * (k - 8 + j))) & sub;
+            let b = (r >> (2 * j)) & sub;
+            permute64(a.min(b))
+        })
+    };
+    let mut first = pair(0);
+    let mut prev = scores(first);
+    for start in (0..count).step_by(8) {
+        let next = pair(start / 4 + 2);
+        let new = scores(next);
+        // Window j includes prev[j..] and new[..=j]. Ties at either
+        // endpoint win, including in runs of identical submers.
+        let mut suffix = prev;
+        for j in (0..7).rev() {
+            suffix[j] = suffix[j].min(suffix[j + 1]);
+        }
+        let mut prefix = u64::MAX;
+        let mut selected = 0u32;
+        for j in 0..8 {
+            let winner = prev[j].min(new[j]) <= prefix.min(suffix[j]);
+            selected |= u32::from(winner) << j;
+            prefix = prefix.min(new[j]);
+        }
+        // Only reconstruct complete winning k-mers. The two words
+        // overlap by 24 bases and agree throughout the overlap.
+        selected &= (1u32 << (count - start).min(8)) - 1;
+        while selected != 0 {
+            let j = selected.trailing_zeros() as usize;
+            let bits = 2 * j;
+            let f = ((first.0 << bits) | (next.0 >> (16 - bits))) >> (64 - 2 * k);
+            let r = ((first.1 >> bits) | (next.1 << (16 - bits))) & mask;
+            visit(
+                SeedOccurrence {
+                    position: start + j,
+                    key: SeedKey::exact(u128::from(f.min(r))),
+                },
+                f <= r,
+            );
+            selected &= selected - 1;
+        }
+        first = next;
+        prev = new;
+    }
+}
+
 /// SplitMix64's finalizer is a permutation of u64, so unlike an ordinary hash
 /// it introduces no score collisions between distinct canonical s-mers.
 fn permute64(mut value: u64) -> u64 {
@@ -490,6 +570,35 @@ mod tests {
                 });
                 assert_eq!(prefix, &all[..limit.min(all.len())]);
             }
+        }
+    }
+
+    #[test]
+    fn packed_scans_ignore_padding_and_match_both_orientations_and_ties() {
+        let mut state = 54_u64;
+        let mixed = std::array::from_fn(|_| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (state >> 56) as u8
+        });
+        for bytes in [mixed, [0; 24], [255; 24], [0b11100100; 24]] {
+            for len in 0usize..=96 {
+                let seq: Vec<_> = (0..len)
+                    .map(|i| crate::decode_base(bytes[i / 4] >> (i % 4 * 2)))
+                    .collect();
+                for k in 9..=32 {
+                    let config = ClosedSyncmerConfig { k, s: k - 8 };
+                    let mut expected = Vec::new();
+                    for_each_closed_syncmer(&seq, config, |s, f| expected.push((s, f)));
+                    for data in [&bytes[..len.div_ceil(4)], &bytes[..]] {
+                        let mut got = Vec::new();
+                        for_each_packed_closed_syncmer(data, len, k, |s, f| got.push((s, f)));
+                        assert_eq!(got, expected, "len={len} k={k}");
+                    }
+                }
+            }
+        }
+        for (k, len) in [(8, 35), (33, 35), (25, 37), (usize::MAX, usize::MAX)] {
+            for_each_packed_closed_syncmer(&[0; 9], len, k, |_, _| panic!("unexpected seed"));
         }
     }
 
