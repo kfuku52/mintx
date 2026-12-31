@@ -10,14 +10,12 @@ const GROUP: usize = 128;
 
 pub(super) struct Index {
     slots: Array<u32>,
-    pub(super) budgeted: bool,
 }
 
 impl Index {
     pub fn new() -> Self {
         Self {
             slots: vec![EMPTY; 1024].into(),
-            budgeted: false,
         }
     }
 
@@ -28,7 +26,6 @@ impl Index {
         let n = (capacity / 2).clamp(1024, 1 << 24).next_power_of_two();
         Self {
             slots: Array::resident_slots(n, EMPTY),
-            budgeted: false,
         }
     }
 
@@ -143,16 +140,12 @@ impl Index {
         // The tag loses one bit at each growth. Rebuild in vertex order
         // so full keys are read sequentially and IDs remain unchanged.
         let n = self.slots.len() * 2;
-        if self.budgeted {
-            self.slots = vec![EMPTY; n].into();
-        } else {
-            // The vertices are the source of truth. Release the old slots
-            // before touching any pages of their replacement.
-            self.slots = Array::default();
-            self.slots = Array::resident_slots(n, EMPTY);
-        }
+        // Only resident slots grow here. The keys carry every ID, so
+        // release the old slots before touching their replacement.
+        self.slots = Array::default();
+        self.slots = Array::resident_slots(n, EMPTY);
         let slots = &mut self.slots[..];
-        if self.budgeted || !HAS_PREFETCH {
+        if !HAS_PREFETCH {
             for (index, &key) in keys.iter().enumerate() {
                 Self::insert(slots, index, Self::fingerprint(key));
             }
@@ -293,7 +286,6 @@ mod tests {
             batch.push(&mintx_kmer::reverse_complement_sequence(&seq), 25, true);
         }
         let mut direct = Index::new();
-        direct.budgeted = true;
         let mut expected = Array::default();
         let handles = batch
             .seeds
@@ -310,6 +302,12 @@ mod tests {
         let result = grouped.resolve(&mut keys, batch)?;
         assert_eq!(&keys[..], &expected[..]);
         assert_eq!(&grouped.slots[..], &direct.slots[..]);
+        // Compare the rehashed table with scalar insertion at final capacity.
+        let mut scalar = vec![EMPTY; grouped.slots.len()];
+        for (i, &key) in expected.iter().enumerate() {
+            Index::insert(&mut scalar, i, Index::fingerprint(key));
+        }
+        assert_eq!(&grouped.slots[..], &scalar[..]);
         assert!(result.batch.seeds.iter().map(|s| s.handle()).eq(handles));
         Ok(())
     }
@@ -343,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn retiring_large_indices_preserves_every_id_and_respects_the_budget_mode() {
+    fn retiring_large_indices_preserves_every_id_with_or_without_a_budget() {
         for limit in [crate::MemoryLimit::default(), "1GiB".parse().unwrap()] {
             let mut builder = crate::graph::Builder::new(25);
             builder.budget(limit, None);
@@ -354,10 +352,7 @@ mod tests {
                 assert_eq!(index.intern(graph, i), Handle::new(i as usize));
             }
             assert_eq!(index.disk_bytes(), 0);
-            assert_eq!(
-                index.slots.is_anonymous(),
-                cfg!(unix) && limit.bytes().is_none()
-            );
+            assert_eq!(index.slots.is_anonymous(), cfg!(unix));
             for i in (0..100_000).rev() {
                 assert_eq!(index.intern(graph, i), Handle::new(i as usize));
             }

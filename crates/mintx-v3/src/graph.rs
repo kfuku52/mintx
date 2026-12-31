@@ -255,7 +255,6 @@ impl Builder {
 
     pub fn budget(&mut self, memory: MemoryLimit, dir: Option<&std::path::Path>) {
         self.graph.memory = memory;
-        self.index.budgeted = memory.bytes().is_some();
         self.graph.dir = dir.map(ToOwned::to_owned);
     }
 
