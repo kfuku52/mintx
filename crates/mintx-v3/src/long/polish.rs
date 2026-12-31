@@ -16,31 +16,87 @@ use crate::MemoryLimit;
 
 type Index = HashMap<u64, Vec<(usize, usize)>>;
 
-// Count substitutions and deletions in place. The gap aligner bounds an
-// insertion by MAX_RUN so the rarer inserted strings can be stored inline.
+// Only uppercase DNA contributes insertion votes. A zero represents
+// a deletion in a base call. All other symbols abstain.
 const ALLELES: &[u8; 5] = b"ACGT\0";
-#[derive(Default)]
-struct Site {
-    depth: u8,
-    alt: [u8; 5],
-}
+const ALLELE_INDEX: [u8; 256] = {
+    let mut table = [u8::MAX; 256];
+    let mut i = 0;
+    while i < ALLELES.len() {
+        table[ALLELES[i] as usize] = i as u8;
+        i += 1;
+    }
+    table
+};
+
+// Five bits per allele and a final five bits for depth. An accepted
+// overlap has at most one base call per site, so no count exceeds depth.
+#[derive(Clone, Copy, Default)]
+struct Site(u32);
 
 impl Site {
-    fn supports(&self, count: usize) -> bool {
-        self.depth >= 3 && count > usize::from(self.depth) / 2
+    const BITS: usize = 5;
+    const MASK: u32 = (1 << Self::BITS) - 1;
+    const DEPTH_SHIFT: usize = Self::BITS * ALLELES.len();
+    const FULL: u32 = {
+        assert!(Self::DEPTH_SHIFT + Self::BITS <= u32::BITS as usize);
+        assert!(MAX_VOTERS <= Self::MASK as usize);
+        (MAX_VOTERS as u32) << Self::DEPTH_SHIFT
+    };
+
+    fn depth(self) -> u32 {
+        self.0 >> Self::DEPTH_SHIFT
+    }
+
+    fn accepts(self) -> bool {
+        self.0 < Self::FULL
+    }
+
+    fn cover(&mut self) {
+        self.0 += u32::from(self.accepts()) << Self::DEPTH_SHIFT;
+    }
+
+    fn count(self, i: usize) -> u32 {
+        (self.0 >> (Self::BITS * i)) & Self::MASK
+    }
+
+    fn vote(&mut self, b: u8) {
+        let i = ALLELE_INDEX[b as usize] as usize;
+        if i < ALLELES.len() {
+            debug_assert!(self.count(i) < Self::MASK);
+            self.0 += 1 << (i * Self::BITS);
+        }
+    }
+
+    fn supports(self, count: usize) -> bool {
+        self.depth() >= 3 && count > self.depth() as usize / 2
+    }
+
+    fn call(self, base: u8) -> u8 {
+        // Evaluate all five counts in a fixed order. As before, the
+        // first supported allele in ALLELES takes precedence.
+        let mut call = base;
+        for (i, &allele) in ALLELES.iter().enumerate().rev() {
+            if self.supports(self.count(i) as usize) {
+                call = allele;
+            }
+        }
+        call
     }
 }
 
 struct Pile {
     sites: Vec<Site>,
-    inserted: Vec<(usize, [u8; MAX_RUN])>,
+    // Store the bases in the high bytes. Sorting the word preserves
+    // lexicographic order, with zero padding after the last base.
+    inserted: Vec<(usize, u64)>,
     windows: Windows,
 }
 
 impl Pile {
     fn new(length: usize) -> Self {
         Self {
-            sites: (0..length).map(|_| Site::default()).collect(),
+            sites: vec![Site::default(); length],
             inserted: Vec::new(),
             windows: Windows::default(),
         }
@@ -51,42 +107,42 @@ impl Pile {
         // following base. Missing flanks never enter the denominator.
         for edit in block.edits {
             match edit.view() {
-                Edit::Base(i, b) if self.sites[i].depth < MAX_VOTERS as u8 => {
-                    if let Some(a) = ALLELES.iter().position(|&x| x == b) {
-                        self.sites[i].alt[a] += 1;
-                    }
-                }
+                Edit::Base(i, b) if self.sites[i].accepts() => self.sites[i].vote(b),
                 Edit::Insert(i, seq)
-                    if self.sites[i].depth < MAX_VOTERS as u8
-                        && seq.iter().all(|b| b"ACGT".contains(b)) =>
+                    if self.sites[i].accepts()
+                        && seq.iter().all(|&b| ALLELE_INDEX[b as usize] < 4) =>
                 {
-                    let mut bases = [0; MAX_RUN];
+                    const { assert!(MAX_RUN <= 8) };
+                    let mut bases = [0; 8];
                     bases[..seq.len()].copy_from_slice(seq);
-                    self.inserted.push((i, bases));
+                    self.inserted.push((i, u64::from_be_bytes(bases)));
                 }
                 _ => {}
             }
         }
         for site in &mut self.sites[block.range] {
-            site.depth = (site.depth + 1).min(MAX_VOTERS as u8);
+            site.cover();
         }
     }
 
     fn finish(mut self, template: &[u8]) -> Vec<u8> {
         self.inserted.sort_unstable();
-        let mut insertions = self.inserted.chunk_by(|a, b| a == b).peekable();
+        // Test support once per distinct insertion so the per-base loop
+        // only has to handle accepted groups.
+        let mut insertions = self
+            .inserted
+            .chunk_by(|a, b| a == b)
+            .filter_map(|g| {
+                let (i, word) = g[0];
+                self.sites[i].supports(g.len()).then_some((i, word))
+            })
+            .peekable();
         let mut result = Vec::with_capacity(template.len());
-        for (i, (&base, site)) in template.iter().zip(self.sites).enumerate() {
-            while let Some(group) = insertions.next_if(|g| g[0].0 == i) {
-                if site.supports(group.len()) {
-                    result.extend(group[0].1.iter().take_while(|&&b| b != 0));
-                }
+        for (i, (&base, &site)) in template.iter().zip(&self.sites).enumerate() {
+            while let Some((_, word)) = insertions.next_if(|&(pos, _)| pos == i) {
+                result.extend(word.to_be_bytes().into_iter().take_while(|&b| b != 0));
             }
-            let call = site
-                .alt
-                .iter()
-                .position(|&n| site.supports(n.into()))
-                .map_or(base, |a| ALLELES[a]);
+            let call = site.call(base);
             if call != 0 {
                 result.push(call);
             }
@@ -335,6 +391,89 @@ mod tests {
                 assert_eq!(worker.anchors, anchors);
             }
         }
+    }
+
+    #[test]
+    fn every_majority_and_tie_preserves_its_allele() {
+        for depth in 0..=MAX_VOTERS {
+            for n in 0..=depth {
+                let mut pile = Pile::new(ALLELES.len());
+                for read in 0..depth {
+                    let edits = (0..ALLELES.len())
+                        .map(|i| {
+                            let j = (i + usize::from(read >= n)) % ALLELES.len();
+                            Change::Base(i, ALLELES[j])
+                        })
+                        .collect();
+                    pile.add(Overlap {
+                        range: 0..ALLELES.len(),
+                        score: 0,
+                        edits,
+                    });
+                }
+                let expected: Vec<_> = (0..ALLELES.len())
+                    .map(|i| {
+                        if depth >= 3 && 2 * n > depth {
+                            ALLELES[i]
+                        } else if depth >= 3 && 2 * (depth - n) > depth {
+                            ALLELES[(i + 1) % ALLELES.len()]
+                        } else {
+                            b'N'
+                        }
+                    })
+                    .filter(|&b| b != 0)
+                    .collect();
+                assert_eq!(pile.finish(b"NNNNN"), expected, "depth {depth}, votes {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn local_votes_accept_only_uppercase_dna_and_base_deletions() {
+        let mut pile = Pile::new(256);
+        for _ in 0..3 {
+            let edits = (0..=u8::MAX)
+                .flat_map(|base| {
+                    let i = base as usize;
+                    [Change::insert(i, &[base]), Change::Base(i, base)]
+                })
+                .collect();
+            pile.add(Overlap {
+                range: 0..256,
+                score: 0,
+                edits,
+            });
+        }
+        let mut expected = Vec::new();
+        for b in 0..=u8::MAX {
+            match b {
+                b'A' | b'C' | b'G' | b'T' => expected.extend([b, b]),
+                0 => {}
+                _ => expected.push(b'N'),
+            }
+        }
+        assert_eq!(pile.finish(&[b'N'; 256]), expected);
+    }
+
+    #[test]
+    fn insertions_distinguish_lengths_and_skip_unsupported_positions() {
+        let mut pile = Pile::new(5);
+        for i in 0..7 {
+            let mut edits = vec![
+                Change::insert(0, if i < 4 { b"AC" } else { b"ACG" }),
+                Change::insert(2, if i < 4 { b"AN" } else { b"AG" }),
+                Change::insert(4, if i < 4 { b"TGCATG" } else { b"TGCAT" }),
+            ];
+            if i < 3 {
+                edits.push(Change::insert(1, b"A"));
+            }
+            pile.add(Overlap {
+                range: 0..5,
+                score: 0,
+                edits,
+            });
+        }
+        assert_eq!(pile.finish(b"GGGGG"), b"ACGGGGTGCATGG");
     }
 
     #[test]
