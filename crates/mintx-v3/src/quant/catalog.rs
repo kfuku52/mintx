@@ -1,11 +1,10 @@
 //! Exact in-memory seed lookup for read placement.
 use super::{Site, MAX_OCCURRENCES, SEEDS};
 
-// A packed seed occupies 50 bits. Use a spare byte for the occurrence
-// count and (for a singleton) orientation, so an entire slot is 16 bytes.
-// Zero count marks a vacancy, including when the key itself is zero.
-// The count must also represent the first occurrence above the cutoff.
-const _: () = assert!(2 * SEEDS.k + 8 <= 64 && MAX_OCCURRENCES + 1 < 128);
+// A slot holds a full seed, a count/orientation byte and four bits
+// indicating displaced keys. Zero count marks a vacancy, including when
+// the key itself is zero. Reserve a count above the occurrence cutoff.
+const _: () = assert!(2 * SEEDS.k + Slot::KEY_SHIFT <= 64 && MAX_OCCURRENCES + 1 < 128);
 
 #[derive(Default, Clone, Copy)]
 pub(super) struct Slot {
@@ -15,18 +14,20 @@ pub(super) struct Slot {
 }
 
 impl Slot {
+    const KEY_SHIFT: usize = 12;
+    const TAGS: u64 = 0xf00;
     const FORWARD: u64 = 1 << 7;
     const IGNORED: usize = MAX_OCCURRENCES + 1;
 
     pub(super) fn one(key: u64, site: Site) -> Self {
         Self {
-            key_count: (key << 8) | (u64::from(site.forward) << 7) | 1,
+            key_count: (key << Self::KEY_SHIFT) | (u64::from(site.forward) << 7) | 1,
             location: (u64::from(site.target) << 32) | u64::from(site.position),
         }
     }
 
     fn key(self) -> u64 {
-        self.key_count >> 8
+        self.key_count >> Self::KEY_SHIFT
     }
 
     fn count(self) -> usize {
@@ -118,23 +119,44 @@ pub(super) struct Bucket {
 }
 
 impl Bucket {
-    // As in the graph index, mix both ends of the packed word. This
-    // chooses a starting slot only. Always compare the complete key.
-    fn find(slots: &[Slot], key: u64) -> usize {
+    // The starting slot also records which two-bit tags have been displaced
+    // from this home. A missing bit proves absence. A set bit only permits
+    // probing, and can remain set when a key exceeds the occurrence cutoff.
+    #[inline]
+    fn home(mask: usize, key: u64) -> (usize, u64) {
         let mixed = (key ^ (key >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        let mask = slots.len() - 1;
-        let mut i = (mixed ^ (mixed >> 32)) as usize & mask;
-        while slots[i].key_count != 0 && slots[i].key() != key {
+        let tag = 0x100_u64 << (mixed >> 62);
+        ((mixed ^ (mixed >> 32)) as usize & mask, tag)
+    }
+
+    #[inline]
+    fn after_collision(&self, mut i: usize, key: u64) -> usize {
+        let mask = self.slots.len() - 1;
+        loop {
             i = (i + 1) & mask;
+            let slot = self.slots[i];
+            if slot.key_count == 0 || slot.key() == key {
+                return i;
+            }
         }
-        i
     }
 
     fn grow(&mut self) {
         let mut slots = vec![Slot::default(); (2 * self.slots.len()).max(4)];
-        for &old in &self.slots {
+        let mask = slots.len() - 1;
+        for mut old in self.slots.iter().copied() {
             if old.key_count != 0 {
-                let i = Self::find(&slots, old.key());
+                // Old keys are distinct. Find the first hole and rebuild
+                // tags at the new homes, independently of the old layout.
+                let (home, tag) = Self::home(mask, old.key());
+                let mut i = home;
+                while slots[i].key_count != 0 {
+                    i = (i + 1) & mask;
+                }
+                if i != home {
+                    slots[home].key_count |= tag;
+                }
+                old.key_count &= !Slot::TAGS;
                 slots[i] = old;
             }
         }
@@ -155,7 +177,14 @@ impl Bucket {
         if self.used >= self.slots.len() / 4 * 3 {
             self.grow();
         }
-        let i = Self::find(&self.slots, key);
+        let (home, tag) = Self::home(self.slots.len() - 1, key);
+        let first = self.slots[home];
+        let i = if first.key_count != 0 && first.key() != key {
+            self.slots[home].key_count |= tag;
+            self.after_collision(home, key)
+        } else {
+            home
+        };
         let slot = &mut self.slots[i];
         match slot.count() {
             0 => {
@@ -165,7 +194,8 @@ impl Bucket {
             1 => {
                 let second = PackedSite::from(site);
                 let pair = Repeat::Short([slot.site().into(), second, second]);
-                slot.key_count = (key << 8) | 2;
+                // Clear the singleton orientation, retaining the home's tags.
+                slot.key_count = (slot.key_count & !0xff) | 2;
                 slot.location = self.free as u64;
                 if let Some(entry) = self.repeats.get_mut(self.free) {
                     let Repeat::Free(next) = *entry else {
@@ -205,7 +235,14 @@ impl Bucket {
         if self.slots.is_empty() {
             return None;
         }
-        let slot = self.slots[Self::find(&self.slots, key)];
+        let (home, tag) = Self::home(self.slots.len() - 1, key);
+        let mut slot = self.slots[home];
+        if slot.key() != key {
+            if slot.key_count & tag == 0 {
+                return None;
+            }
+            slot = self.slots[self.after_collision(home, key)];
+        }
         match slot.count() {
             0 | Slot::IGNORED => None,
             _ => Some(Sites { bucket: self, slot }),
@@ -283,11 +320,10 @@ mod tests {
         let mut bucket = Bucket::default();
         let mut keys = vec![0, 1 << 49, (1 << 50) - 1];
         // Force a cluster wrapping from the last slot to the first.
-        let empty = [Slot::default(); 128];
         keys.extend(
             (1u64..)
                 .map(|i| i << 8)
-                .filter(|&key| Bucket::find(&empty, key) == 127)
+                .filter(|&key| Bucket::home(127, key).0 == 127)
                 .take(MAX_OCCURRENCES + 1),
         );
         let mut lists = vec![Vec::new(); keys.len()];
@@ -320,6 +356,56 @@ mod tests {
             check(&bucket, key, expected);
         }
         check(&bucket, 1 << 48, &[]);
+    }
+
+    #[test]
+    fn displaced_tags_survive_promotion_and_follow_new_homes() {
+        let mut bucket = Bucket {
+            slots: vec![Slot::default(); 16],
+            ..Bucket::default()
+        };
+        let site = Site {
+            target: 7,
+            position: 11,
+            forward: true,
+        };
+        let mut keys = (0..100_000u64)
+            .map(|i| i << 8)
+            .filter(|&key| Bucket::home(15, key).0 == 15);
+        let first = keys.next().unwrap();
+        let displaced = keys.next().unwrap();
+        let tag = Bucket::home(15, displaced).1;
+        let missing = keys.find(|&key| Bucket::home(15, key).1 == tag).unwrap();
+        bucket.add(first, site);
+        bucket.add(displaced, site);
+        assert_eq!(bucket.slots[0].key(), displaced);
+        assert_eq!(bucket.slots[15].key_count & Slot::TAGS, tag);
+        // Every additional occurrence changes the home entry, eventually
+        // dropping its list. The displaced key remains searchable throughout.
+        for _ in 1..=MAX_OCCURRENCES {
+            bucket.add(first, site);
+            check(&bucket, displaced, &[site]);
+            check(&bucket, missing, &[]);
+        }
+        check(&bucket, first, &[]);
+        for _ in 0..5 {
+            bucket.grow();
+            check(&bucket, first, &[]);
+            check(&bucket, displaced, &[site]);
+            check(&bucket, missing, &[]);
+            let mut expected = vec![0; bucket.slots.len()];
+            for (i, slot) in bucket.slots.iter().enumerate() {
+                if slot.count() != 0 {
+                    let (home, tag) = Bucket::home(bucket.slots.len() - 1, slot.key());
+                    if home != i {
+                        expected[home] |= tag;
+                    }
+                }
+            }
+            for (slot, tags) in bucket.slots.iter().zip(expected) {
+                assert_eq!(slot.key_count & Slot::TAGS, tags);
+            }
+        }
     }
 
     #[test]
