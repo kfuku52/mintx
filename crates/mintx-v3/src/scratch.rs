@@ -362,7 +362,7 @@ type Range = std::ops::Range<u64>;
 pub(crate) struct Runs<T> {
     file: File,
     ranges: Vec<Range>,
-    marker: std::marker::PhantomData<T>,
+    last: Option<T>,
 }
 
 impl<T: Plain + Ord + Default> Runs<T> {
@@ -370,7 +370,7 @@ impl<T: Plain + Ord + Default> Runs<T> {
         Ok(Self {
             file: create(dir)?,
             ranges: Vec::new(),
-            marker: std::marker::PhantomData,
+            last: None,
         })
     }
 
@@ -383,7 +383,15 @@ impl<T: Plain + Ord + Default> Runs<T> {
         self.file
             .write_all(bytes(values))
             .context("writing sorted scratch run")?;
-        self.ranges.push(start..self.file.stream_position()?);
+        let end = self.file.stream_position()?;
+        // Consecutive table blocks often occupy disjoint key ranges.
+        // Keep a single run whenever the boundary is already ordered.
+        if self.last.is_some_and(|v| v <= values[0]) {
+            self.ranges.last_mut().unwrap().end = end;
+        } else {
+            self.ranges.push(start..end);
+        }
+        self.last = values.last().copied();
         Ok(())
     }
 
@@ -397,11 +405,15 @@ impl<T: Plain + Ord + Default> Runs<T> {
         mut visit: impl FnMut(T) -> Result<()>,
     ) -> Result<()> {
         use std::cmp::Reverse;
-        let mut heap = std::collections::BinaryHeap::new();
-        let mut cursors = Vec::new();
+        use std::collections::{binary_heap::PeekMut, BinaryHeap};
+        // Share the same 512 KiB input budget across fewer active runs.
+        let bytes = (FAN_IN * 16384 / ranges.len().next_power_of_two()).min(65536);
+        let mut heap = BinaryHeap::with_capacity(ranges.len());
+        let mut cursors = Vec::with_capacity(ranges.len());
         for (i, range) in ranges.iter().enumerate() {
             let mut cursor = Cursor {
                 range: range.clone(),
+                chunk: (bytes / size_of::<T>() * size_of::<T>()) as u64,
                 buffer: Vec::new(),
                 at: 0,
             };
@@ -410,11 +422,26 @@ impl<T: Plain + Ord + Default> Runs<T> {
             }
             cursors.push(cursor);
         }
-        while let Some(Reverse((value, i))) = heap.pop() {
-            visit(value)?;
-            if let Some(next) = cursors[i].next(file)? {
-                heap.push(Reverse((next, i)));
+        // Keep the winner outside the heap. Consecutive wins need no
+        // heap updates, and a change of winner needs just one sift.
+        // Compare the run index too, preserving the order of equal keys.
+        let Some(Reverse(mut head)) = heap.pop() else {
+            return Ok(());
+        };
+        while let Some(mut other) = heap.peek_mut() {
+            visit(head.0)?;
+            if let Some(value) = cursors[head.1].next(file)? {
+                head.0 = value;
+                if head > other.0 {
+                    std::mem::swap(&mut head, &mut other.0);
+                }
+            } else {
+                head = PeekMut::pop(other).0;
             }
+        }
+        visit(head.0)?;
+        while let Some(value) = cursors[head.1].next(file)? {
+            visit(value)?;
         }
         Ok(())
     }
@@ -503,6 +530,7 @@ impl<T: Plain + Ord + Default> Runs<T> {
 
 struct Cursor<T> {
     range: Range,
+    chunk: u64,
     buffer: Vec<T>,
     at: usize,
 }
@@ -513,8 +541,7 @@ impl<T: Plain + Default> Cursor<T> {
             if self.range.is_empty() {
                 return Ok(None);
             }
-            let width = size_of::<T>() as u64;
-            let n = (self.range.end - self.range.start).min(16384 / width * width);
+            let n = (self.range.end - self.range.start).min(self.chunk);
             file.seek(SeekFrom::Start(self.range.start))?;
             self.buffer
                 .resize(n as usize / size_of::<T>(), T::default());
@@ -686,6 +713,75 @@ mod tests {
         assert!(numbers[3..].iter().copied().eq(0..10000));
         drop(numbers);
         assert!(tmp.path().read_dir()?.next().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn ordered_boundaries_join_and_interleaved_runs_keep_every_duplicate() -> Result<()> {
+        let mut runs = Runs::new(None)?;
+        let mut expected = Vec::new();
+        for mut block in [
+            vec![4u128, 0, 1],
+            vec![],
+            vec![7, 4, 5],
+            vec![u128::MAX, 8],
+            vec![3, 2, 2],
+            vec![3, 5],
+            vec![0, 1],
+        ] {
+            expected.extend_from_slice(&block);
+            runs.write(&mut block)?;
+        }
+        assert_eq!(runs.ranges.len(), 3);
+        assert_eq!(runs.written(), (expected.len() * 16) as u64);
+        expected.sort_unstable();
+        let mut actual = Vec::new();
+        runs.visit(None, |v| {
+            actual.push(v);
+            Ok(())
+        })?;
+        assert_eq!(actual, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn six_byte_overhangs_keep_record_boundaries_when_refilling() -> Result<()> {
+        use crate::graph::{Handle, Overhang};
+
+        let mut runs = Runs::new(None)?;
+        for offset in 0..3 {
+            let mut block = vec![Overhang::default(); 12_000];
+            for (i, record) in block.iter_mut().enumerate() {
+                record.set_vertex(Handle::new(3 * i + offset));
+            }
+            runs.write(&mut block)?;
+        }
+        let mut seen = 0;
+        runs.visit(None, |record| {
+            assert_eq!(record.vertex().index(), seen);
+            seen += 1;
+            Ok(())
+        })?;
+        assert_eq!(seen, 36_000);
+        Ok(())
+    }
+
+    #[test]
+    fn merged_stream_propagates_errors_before_and_after_the_last_switch() -> Result<()> {
+        for fail in [0, 1, 2, 3, 8192, 9999] {
+            let mut runs = Runs::new(None)?;
+            runs.write(&mut [1u64])?;
+            runs.write(&mut (0..10_000).filter(|&v| v != 1).collect::<Vec<_>>())?;
+            let mut seen = 0;
+            let result = runs.visit(None, |value| {
+                assert_eq!(value, seen);
+                ensure!(seen != fail, "test stop");
+                seen += 1;
+                Ok(())
+            });
+            assert_eq!(result.unwrap_err().to_string(), "test stop");
+            assert_eq!(seen, fail);
+        }
         Ok(())
     }
 
