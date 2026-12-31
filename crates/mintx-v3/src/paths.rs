@@ -82,18 +82,26 @@ pub(crate) fn key(a: Handle, b: Handle) -> (Handle, Handle) {
 fn fragment_path(segments: impl Iterator<Item = Handle>, path: &mut Vec<Handle>) -> bool {
     path.clear();
     let mut fold = false;
-    let mut seen = 0_u64;
+    // A compacted segment can span several runs or translation words.
+    // Consecutive equal handles cannot add a vote or a new orientation.
+    let mut previous = Handle::NONE;
+    let mut seen = [0_u64; 8];
     for segment in segments {
+        if segment == previous {
+            continue;
+        }
+        previous = segment;
         // A vacant bit rules out both orientations. Resolve collisions
         // exactly, keeping first occurrence order.
+        let word = segment.index() / 64 % seen.len();
         let bit = 1_u64 << (segment.index() % 64);
-        if seen & bit != 0 {
+        if seen[word] & bit != 0 {
             if path.contains(&segment) {
                 continue;
             }
             fold = fold || path.contains(&segment.rev());
         }
-        seen |= bit;
+        seen[word] |= bit;
         path.push(segment);
         if path.len() > MAX_FRAGMENT_SEGMENTS {
             break;
@@ -1073,16 +1081,19 @@ mod tests {
     #[test]
     fn colliding_fragment_bits_preserve_strands_order_and_dense_cutoff() {
         let mut path = Vec::new();
-        let [a, b, c] = [0, 64, 128].map(Handle::new);
+        let [a, b, c] = [0, 512, 1024].map(Handle::new);
         assert!(!fragment_path(
-            [a, b.rev(), a, c, b.rev()].into_iter(),
+            [a, a, b.rev(), b.rev(), a, c, b.rev()].into_iter(),
             &mut path
         ));
         assert_eq!(path, [a, b.rev(), c]);
-        assert!(fragment_path([c, b, b.rev(), c, b].into_iter(), &mut path));
+        assert!(fragment_path(
+            [c, b, b, b.rev(), b.rev(), c, b].into_iter(),
+            &mut path
+        ));
         assert_eq!(path, [c, b, b.rev()]);
         assert!(!fragment_path(
-            (0..100).map(|i| Handle::new(i * 64)),
+            (0..100).flat_map(|i| [Handle::new(i * 512); 3]),
             &mut path
         ));
         assert_eq!(path.len(), MAX_FRAGMENT_SEGMENTS + 1);
