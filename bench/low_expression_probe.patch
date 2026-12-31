@@ -1,7 +1,7 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -690,7 +690,7 @@
-             && !self.vertices[v.index()].first.contains(&Handle::NONE)
+@@ -756,7 +756,7 @@
+         !self.branched(v) && !self.vertices[v.index()].first.contains(&Handle::NONE)
      }
 
 -    fn bits(&self, v: Handle) -> u128 {
