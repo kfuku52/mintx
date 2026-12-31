@@ -617,14 +617,76 @@ struct Evidence {
 // Index construction bounds transcript IDs to u32. Only paired
 // placements can have distinct spans, and the quality
 // filter discards every cost outside the retained likelihood range.
-const _: () = assert!(MAX_INSERT <= u16::MAX as usize);
+const _: () = assert!(Evidence::TARGET_BITS + Evidence::SPAN_BITS == 32);
+const _: () = assert!(MAX_INSERT < 1 << Evidence::SPAN_BITS);
 const _: () = assert!(quality::MAX_DELTA <= u8::MAX as u32);
+
+// Select one representation for the entire catalog. A deferred row is
+// a BTreeMap key. Its order determines the order of likelihoods and
+// bootstrap draws, so pack the fields most significant first in exactly
+// the same order as Evidence::cmp.
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+enum EvidenceList {
+    Packed(Box<[u64]>),
+    Full(Box<[Evidence]>),
+}
+
+impl Evidence {
+    const TARGET_BITS: usize = 21;
+    const SPAN_BITS: usize = 11;
+
+    fn pack(self) -> u64 {
+        let [left, right, gc] = self.context.0;
+        (u64::from(self.target) << (32 + Self::SPAN_BITS))
+            | (u64::from(self.span) << 32)
+            | u64::from(u32::from_be_bytes([self.delta, left, right, gc]))
+    }
+
+    fn unpack(word: u64) -> Self {
+        let [delta, left, right, gc] = (word as u32).to_be_bytes();
+        Self {
+            target: (word >> (32 + Self::SPAN_BITS)) as u32,
+            span: (word >> 32) as u16 & ((1 << Self::SPAN_BITS) - 1),
+            delta,
+            context: bias::Context([left, right, gc]),
+        }
+    }
+}
+
+impl EvidenceList {
+    fn new(targets: usize, placements: impl Iterator<Item = Evidence>) -> Self {
+        if targets <= 1 << Evidence::TARGET_BITS {
+            Self::Packed(placements.map(Evidence::pack).collect())
+        } else {
+            Self::Full(placements.collect())
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Packed(rows) => rows.len(),
+            Self::Full(rows) => rows.len(),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = Evidence> + '_ {
+        let (packed, full): (&[u64], &[Evidence]) = match self {
+            Self::Packed(rows) => (rows, &[]),
+            Self::Full(rows) => (&[], rows),
+        };
+        packed
+            .iter()
+            .copied()
+            .map(Evidence::unpack)
+            .chain(full.iter().copied())
+    }
+}
 
 enum Assignment {
     None,
     One(usize, Option<usize>, Option<Hit>),
     Shared(Vec<usize>, usize),
-    Weighted(Vec<Evidence>, Option<usize>),
+    Weighted(EvidenceList, Option<usize>),
 }
 
 #[derive(Default)]
@@ -737,20 +799,23 @@ impl Matches {
                 return Assignment::Shared(ids, n);
             }
         }
-        Assignment::Weighted(self.hits.iter().map(evidence).collect(), span)
+        Assignment::Weighted(
+            EvidenceList::new(index.targets.len(), self.hits.iter().map(evidence)),
+            span,
+        )
     }
 }
 
 /// Use the most likely placement for a repeated hit to the same transcript.
 /// Spans common to every candidate were already factored out.
 fn placement_weights(
-    placements: &[Evidence],
+    placements: impl Iterator<Item = Evidence>,
     hist: &[u64],
     model: &bias::Weights,
     weights: &mut Vec<(usize, f64)>,
 ) {
     weights.clear();
-    for e in placements {
+    placements.for_each(|e| {
         let target = e.target as usize;
         let span = usize::from(e.span);
         let insert = if span == 0 {
@@ -763,11 +828,11 @@ fn placement_weights(
         if let Some((prev, weight)) = weights.last_mut() {
             if *prev == target {
                 *weight = weight.max(w);
-                continue;
+                return;
             }
         }
         weights.push((target, w));
-    }
+    });
 }
 
 /// Mean number of legal start positions over the observed fragment lengths
@@ -1268,15 +1333,17 @@ fn fit(
     drop(training);
     // Placements bound the number of terms. A repeated target or a
     // class that becomes uniform after fitting can only reduce it.
-    classes.reserve_weighted(deferred.len(), deferred.keys().map(Vec::len).sum());
+    classes.reserve_weighted(deferred.len(), deferred.keys().map(EvidenceList::len).sum());
     let mut weights = Vec::new();
     let mut common = Vec::new();
     for (i, (placements, count)) in deferred.into_iter().enumerate() {
         if i % 4096 == 0 {
             memory.check("placement weights")?;
         }
-        placement_weights(&placements, &hist, &model, &mut weights);
-        if placements[0].span == 0 && weights.iter().all(|w| w.1 == weights[0].1) {
+        placement_weights(placements.iter(), &hist, &model, &mut weights);
+        if placements.iter().next().unwrap().span == 0
+            && weights.iter().all(|w| w.1 == weights[0].1)
+        {
             common.clear();
             common.extend(weights.iter().map(|w| w.0));
             classes.add(&common, count);
@@ -1556,7 +1623,12 @@ mod tests {
         hits.push(evidence(1, MAX_INSERT as u16, quality::MAX_DELTA as u8));
         hits.push(evidence(u32::MAX, 0, 0));
         let mut weights = Vec::new();
-        placement_weights(&hits, &hist, &bias::Weights::default(), &mut weights);
+        placement_weights(
+            hits.into_iter(),
+            &hist,
+            &bias::Weights::default(),
+            &mut weights,
+        );
         assert_eq!(
             weights,
             [
@@ -1616,7 +1688,12 @@ mod tests {
             ..Default::default()
         });
         let mut weights = Vec::new();
-        placement_weights(&placements, &hist, &bias::Weights::default(), &mut weights);
+        placement_weights(
+            placements.into_iter(),
+            &hist,
+            &bias::Weights::default(),
+            &mut weights,
+        );
         assert_eq!(weights, [(0, 101.0), (1, 1.0)]);
         let mut c = Classes::new(2);
         c.add_weighted(&weights, 100);

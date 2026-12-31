@@ -20,7 +20,7 @@ const GC: usize = 2;
 const SIZES: [usize; 3] = [64, 64, 101];
 
 #[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) struct Context([u8; 3]);
+pub(super) struct Context(pub(super) [u8; 3]);
 
 fn ends(window: &[u8]) -> [u8; 2] {
     let triplet = |a, b, c| -> Option<u8> {
@@ -1135,7 +1135,7 @@ mod tests {
             ..Default::default()
         });
         let mut weights = Vec::new();
-        placement_weights(&evidence, &[], &model, &mut weights);
+        placement_weights(evidence.into_iter(), &[], &model, &mut weights);
         let mut classes = Classes::new(2);
         classes.add_weighted(&weights, 30);
         assert!(classes.fit(&[100., 100.]).counts[0] > 29.99);

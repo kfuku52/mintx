@@ -384,3 +384,55 @@ fn tied_endpoints_and_duplicate_windows_obey_the_same_disk_cutoff() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn deferred_order_matches_full_keys_at_all_bit_boundaries() {
+    let limit = 1 << Evidence::TARGET_BITS;
+    let mut rows = Vec::new();
+    for target in [0, 1, 65535, (limit - 1) as u32] {
+        for span in [0, 1, 255, 256, MAX_INSERT as u16] {
+            for delta in [0, 1, quality::MAX_DELTA as u8] {
+                for context in [[0, 0, 0], [0, 0, 255], [0, 63, 100], [63, 0, 0], [255; 3]] {
+                    let site = Evidence {
+                        target,
+                        span,
+                        delta,
+                        context: bias::Context(context),
+                    };
+                    assert!(Evidence::unpack(site.pack()) == site);
+                    rows.push(vec![site]);
+                    rows.push(vec![site, site]);
+                    rows.push(vec![site, Evidence::default()]);
+                }
+            }
+        }
+    }
+
+    let mut rng = Random(7339);
+    for i in (1..rows.len()).rev() {
+        rows.swap(i, rng.below(i as u64 + 1) as usize);
+    }
+
+    for n in [limit, limit + 1] {
+        let mut reference = BTreeMap::new();
+        let mut stored = BTreeMap::new();
+        for row in &rows {
+            let key = EvidenceList::new(n, row.iter().copied());
+            assert_eq!(matches!(key, EvidenceList::Packed(_)), n == limit);
+            assert_eq!(key.len(), row.len());
+            *reference.entry(row).or_insert(0) += 1;
+            *stored.entry(key).or_insert(0) += 1;
+        }
+        assert_eq!(reference.len(), stored.len());
+        for ((expected, a), (actual, b)) in reference.into_iter().zip(stored) {
+            assert!(actual.iter().eq(expected.iter().copied()));
+            assert_eq!(a, b);
+        }
+    }
+    let last = Evidence {
+        target: u32::MAX,
+        ..Evidence::default()
+    };
+    let full = EvidenceList::new(usize::MAX, std::iter::once(last));
+    assert!(full.iter().eq([last]));
+}
