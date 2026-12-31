@@ -66,31 +66,50 @@ impl Table {
         }
     }
 
-    // Single-key callers pass [u32; 1] so lookahead compiles out for them.
+    // The insertion probe stops on a matching key or a free slot. Check
+    // one slot at a time: most observations need only the prefetched slot.
+    #[inline]
+    fn record(slots: &mut [u32], key: u32, mut i: usize) -> usize {
+        let mask = slots.len() - 1;
+        while (slots[i] != 0) & (slots[i] >> 2 != key) {
+            i = (i + 1) & mask;
+        }
+        let new = slots[i] == 0;
+        slots[i] = (key << 2) | (2 - u32::from(new));
+        usize::from(new)
+    }
+
     fn add(&mut self, keys: impl AsRef<[u32]>, budgeted: bool) {
-        const PREFETCH_AHEAD: usize = 32;
-        let keys = keys.as_ref();
-        // Defer the last doubling for moderately dense tables. Preserve
-        // the 3/4 threshold for direct insertion and spill checkpoints.
+        const BLOCK: usize = 64;
+        let mut keys = keys.as_ref();
+        // Preserve the 3/4 threshold for direct insertion and spill checkpoints.
         let load = if budgeted { 12 } else { 13 };
-        let mut slots = &mut self.slots[..];
-        // On small tables hashing each key twice costs more than a hint saves.
-        let prefetch = crate::graph::HAS_PREFETCH && !budgeted && size_of_val(slots) > 64 << 10;
-        for (index, &key) in keys.iter().enumerate() {
-            if self.len >= slots.len() / 16 * load {
+        let mut homes = [0usize; BLOCK];
+        while !keys.is_empty() {
+            if self.len >= self.slots.len() / 16 * load {
                 self.grow(budgeted);
-                slots = &mut self.slots[..];
             }
-            // A resize can make a hint obsolete. Probe the current slots in order.
-            if prefetch {
-                if let Some(&next) = keys.get(index + PREFETCH_AHEAD) {
-                    crate::graph::prefetch(slots, Self::home(slots.len() - 1, next));
+            let slots = &mut self.slots[..];
+            let mask = slots.len() - 1;
+            let limit = slots.len() / 16 * load;
+            let prefetch = crate::graph::HAS_PREFETCH && !budgeted && size_of_val(slots) > 64 << 10;
+            // Calculate each home once for both prefetch and insertion.
+            // If growth interrupts a block, redo only the unconsumed keys
+            // with the new mask. Even duplicates must see the same resize.
+            let block = &keys[..BLOCK.min(keys.len())];
+            for (&key, home) in block.iter().zip(&mut homes) {
+                *home = Self::home(mask, key);
+                if prefetch {
+                    crate::graph::prefetch(slots, *home);
                 }
             }
-            let i = Self::find(slots, key);
-            let new = slots[i] == 0;
-            self.len += usize::from(new);
-            slots[i] = (key << 2) | if new { 1 } else { 2 };
+            for (&key, &home) in block.iter().zip(&homes) {
+                self.len += Self::record(slots, key, home);
+                keys = &keys[1..];
+                if self.len == limit {
+                    break;
+                }
+            }
         }
     }
 }
@@ -380,12 +399,16 @@ mod tests {
             .take(96)
             .collect();
         assert_eq!(cluster.len(), 96);
-        for n in [BATCH, 31, 32, 33] {
+        for n in [BATCH, 31, 32, 33, 63, 64, 65, 127, 128, 129] {
             check(cluster.iter().copied().cycle().take(n).collect());
         }
-        for chunk in unique[4 * BATCH..unique.len() - cluster.len()].chunks(BATCH) {
+        let end = unique.len() - cluster.len();
+        for chunk in unique[4 * BATCH..end - 1].chunks(BATCH) {
             check(chunk.to_vec());
         }
+        // With only one slot left before growth, duplicates still fit.
+        assert_eq!(check(vec![1; BATCH]), (13 * BATCH - 1, 16 * BATCH));
+        check(vec![unique[end - 1]]);
         // An empty batch at the threshold must wait for the next observation,
         // which triggers growth even if every key in the batch is a duplicate.
         assert_eq!(check(Vec::new()), (13 * BATCH, 16 * BATCH));
