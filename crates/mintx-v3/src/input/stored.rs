@@ -206,6 +206,14 @@ impl Stored {
 
     /// Edits only affect the scratch buffer, reused across reads in this batch.
     pub(crate) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
+        self.visit_with_packed(|seq, last, _| observe(seq, last));
+    }
+
+    /// Offer the original packed bytes alongside the mutable decoded copy.
+    pub(super) fn visit_with_packed(
+        &self,
+        mut observe: impl FnMut(&mut [u8], bool, Option<&[u8]>),
+    ) {
         let mut seq = Vec::new();
         self.encoded(|head, len, packed, last| {
             seq.clear();
@@ -216,7 +224,7 @@ impl Stored {
             } else {
                 seq.extend_from_slice(head);
             }
-            observe(&mut seq, last);
+            observe(&mut seq, last, packed.then_some(head));
         });
     }
 }

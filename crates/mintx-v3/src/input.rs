@@ -858,8 +858,8 @@ impl Stored {
     ) -> (Prepared, InputStats) {
         let mut counts = InputStats::default();
         worker.prefetch(self, lookup.spectrum);
-        self.visit(|seq, last| {
-            let n = worker.apply(seq, lookup);
+        self.visit_with_packed(|seq, last, packed| {
+            let n = worker.apply_stored(seq, lookup, packed);
             counts.corrected_bases += n as u64;
             counts.corrected_reads += u64::from(n > 0);
             let seq = if trim_after_correction {

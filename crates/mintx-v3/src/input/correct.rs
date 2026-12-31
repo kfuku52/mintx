@@ -99,7 +99,7 @@ impl Sample {
 // Stored places the first base in the low pair. The forward word
 // needs that pair first (high), while the reverse strand only needs
 // the complement. One update supplies all four overlapping windows.
-fn packed_windows(bytes: &[u8], len: usize, mut visit: impl FnMut(u64)) {
+fn packed_windows(bytes: &[u8], len: usize, mut visit: impl FnMut([u64; 2])) {
     const SWAP: [u8; 256] = {
         let mut table = [0; 256];
         let mut i = 0;
@@ -128,15 +128,15 @@ fn packed_windows(bytes: &[u8], len: usize, mut visit: impl FnMut(u64)) {
     for (j, &x) in bytes[WARMUP..].iter().enumerate() {
         let (f, r) = append(x);
         let start = 4 * (j + WARMUP);
-        let key = |i: usize| ((f >> (6 - 2 * i)) & MASK).min((r >> (2 * i)) & MASK);
+        let strands = |i: usize| [(f >> (6 - 2 * i)) & MASK, (r >> (2 * i)) & MASK];
         if j != 0 && start + 4 <= len {
             for i in 0..4 {
-                visit(key(i));
+                visit(strands(i));
             }
         } else {
             // The first and last byte can coincide, including at len=K.
             for i in (K - 1).saturating_sub(start)..(len - start).min(4) {
-                visit(key(i));
+                visit(strands(i));
             }
         }
     }
@@ -148,7 +148,7 @@ impl Counter {
     }
 
     pub(super) fn observe_packed(&mut self, bytes: &[u8], len: usize) {
-        packed_windows(bytes, len, |key| self.add(key));
+        packed_windows(bytes, len, |[f, r]| self.add(f.min(r)));
     }
 }
 
@@ -300,6 +300,35 @@ impl Corrector {
                 });
             }
         }
+        self.boundaries(seq, spectrum);
+    }
+
+    // A packed read contains no gaps. Fill every slot in the first
+    // lookup block without clearing the scratch space or scanning the
+    // decoded bases again. Any edit still uses the decoded sequence.
+    fn packed_proposals(&mut self, seq: &[u8], data: &[u8], spectrum: &Lookup<'_>) {
+        self.edits.clear();
+        self.words.resize(seq.len() + 1 - K, Word::default());
+        let mut dest = self.words.iter_mut();
+        packed_windows(data, seq.len(), |[f, r]| {
+            spectrum.prefetch(f.min(r));
+            dest.next().unwrap().strands = [f, r];
+        });
+        debug_assert!(dest.next().is_none());
+        let mut seen = 0;
+        for word in &mut self.words {
+            let [f, r] = word.strands;
+            word.count = spectrum.count(f.min(r)).max(1);
+            seen |= word.count;
+        }
+        // Only a mixture of singleton and repeated words has boundaries.
+        if seen == 3 {
+            self.boundaries(seq, spectrum);
+        }
+    }
+
+    fn boundaries(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
+        let n = self.words.len();
         for i in 1..n {
             match (self.words[i - 1].count, self.words[i].count) {
                 (2, 1) => self.propose(seq, spectrum, i + K - 1, i, n.min(i + 3)),
@@ -389,11 +418,27 @@ impl Corrector {
         changed
     }
 
+    #[cfg(test)]
     pub fn apply(&mut self, seq: &mut [u8], spectrum: &Lookup<'_>) -> usize {
+        self.apply_stored(seq, spectrum, None)
+    }
+
+    pub(super) fn apply_stored(
+        &mut self,
+        seq: &mut [u8],
+        spectrum: &Lookup<'_>,
+        packed: Option<&[u8]>,
+    ) -> usize {
         if seq.len() <= K {
             return 0;
         }
-        self.proposals(seq, spectrum, None);
+        if let Some(data) =
+            packed.filter(|_| spectrum.prefetch_tables && seq.len() < Self::LOOKUP_BLOCK + K)
+        {
+            self.packed_proposals(seq, data, spectrum);
+        } else {
+            self.proposals(seq, spectrum, None);
+        }
         if self.edits.is_empty() {
             self.recover_anchor(seq, spectrum);
         }
@@ -465,7 +510,7 @@ mod tests {
     }
 
     #[test]
-    fn packed_windows_preserve_each_key_through_partial_bytes() {
+    fn packed_windows_preserve_both_strands_through_partial_bytes() {
         let seq: Vec<_> = (0..9).flat_map(read).collect();
         for len in (0..=96).chain([149, 150, 151, 152, seq.len()]) {
             let mut bytes: Vec<_> = seq[..len]
@@ -480,7 +525,7 @@ mod tests {
                 *bytes.last_mut().unwrap() |= u8::MAX << (2 * (len % 4));
             }
             let mut expected = Vec::new();
-            windows::<K>(&seq[..len], |_, f, r| expected.push(f.min(r)));
+            windows::<K>(&seq[..len], |_, f, r| expected.push([f, r]));
             let mut found = Vec::new();
             packed_windows(&bytes, len, |key| found.push(key));
             assert_eq!(found, expected, "len={len}");
@@ -548,6 +593,7 @@ mod tests {
         let mut resident = spectrum.lookup();
         resident.prefetch_tables = true;
         let mut worker = Corrector::default();
+        let mut packed_worker = Corrector::default();
         let mut check = |seq: &[u8]| {
             let mut expected = seq.to_vec();
             let mut fresh = Corrector::default();
@@ -555,6 +601,15 @@ mod tests {
             let mut actual = seq.to_vec();
             assert_eq!(worker.apply(&mut actual, &resident), edits);
             assert_eq!(actual, expected);
+            let mut batch = super::super::Stored::default();
+            batch.push(seq, true);
+            batch.visit_with_packed(|bases, _, packed| {
+                assert_eq!(packed_worker.apply_stored(bases, &resident, packed), edits);
+                assert_eq!(bases, expected);
+                if seq.len() > K {
+                    assert_proposals_eq(&packed_worker, &fresh);
+                }
+            });
             if seq.len() > K {
                 assert_proposals_eq(&worker, &fresh);
             }
@@ -580,6 +635,10 @@ mod tests {
             block + K - 1,
         ] {
             check(&long[..n]);
+        }
+        let concrete = source.repeat(4);
+        for len in K..=block + K {
+            check(&concrete[..len]);
         }
         assert_eq!(check(&damaged), 2);
         assert_eq!(check(&tied), 0);
