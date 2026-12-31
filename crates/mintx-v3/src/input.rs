@@ -595,15 +595,28 @@ fn graph_k(config: &crate::Config, sample: &[Fragment], estimate: &Sample) -> us
 fn tail_range(seq: &[u8]) -> std::ops::Range<usize> {
     const RUN: usize = 13;
     const FLANK: usize = 16;
+    fn runs(flank: &[u8], base: u8) -> impl DoubleEndedIterator<Item = usize> + '_ {
+        // Starts 0..=9 cover bases 9..13. Later starts through 16
+        // cover the first four bases of the last possible window.
+        const PROBE: usize = 4;
+        const _: () = assert!(FLANK <= 2 * (RUN - PROBE) + 1);
+        let possible = flank.len().checked_sub(RUN).is_some_and(|last| {
+            let word = [base; PROBE];
+            (flank[RUN - PROBE..RUN] == word) | (flank[last..last + PROBE] == word)
+        });
+        let scan = if possible { flank } else { &[] };
+        scan.windows(RUN)
+            .enumerate()
+            .filter_map(move |(i, w)| (w == [base; RUN]).then_some(i))
+    }
+
     let head = seq.len().min(RUN + FLANK);
     let tail = seq.len() - head;
-    let end = seq[tail..]
-        .windows(RUN)
-        .position(|w| w == [b'A'; RUN])
+    let end = runs(&seq[tail..], b'A')
+        .next()
         .map_or(seq.len(), |p| tail + p + 3);
-    let start = seq[..head.min(end)]
-        .windows(RUN)
-        .rposition(|w| w == [b'T'; RUN])
+    let start = runs(&seq[..head.min(end)], b'T')
+        .next_back()
         .map_or(0, |p| p + RUN - 3);
     start..end
 }
@@ -1441,6 +1454,25 @@ mod tests {
             clipped.qual.unwrap(),
             &[53, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43]
         );
+    }
+
+    #[test]
+    fn terminal_runs_cover_every_start_in_short_and_full_flanks() {
+        for len in 0..=62 {
+            let mut seq = vec![b'C'; len];
+            assert_eq!(tail_range(&seq), 0..len);
+            for p in 0..=len.saturating_sub(13) {
+                let run = p..(p + 13).min(len);
+                let full = run.len() == 13;
+                seq[run.clone()].fill(b'A');
+                let end = if full && len - p <= 29 { p + 3 } else { len };
+                assert_eq!(tail_range(&seq), 0..end, "A at {p} of {len}");
+                seq[run.clone()].fill(b'T');
+                let start = if full && p <= 16 { p + 10 } else { 0 };
+                assert_eq!(tail_range(&seq), start..len, "T at {p} of {len}");
+                seq[run].fill(b'C');
+            }
+        }
     }
 
     #[test]
