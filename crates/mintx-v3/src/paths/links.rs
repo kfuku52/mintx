@@ -41,8 +41,11 @@ pub(super) struct Block {
 impl Block {
     #[inline]
     fn home(mask: usize, key: u64) -> usize {
-        let h = key.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        (h ^ (h >> 32)) as usize & mask
+        // The first handle occupies the high half. Start with the
+        // high product bits so nearby pairs varying together do not
+        // cancel each other in a fold across the two handles.
+        let h = key.wrapping_mul(0x85eb_ca77_c2b2_ae63);
+        h.rotate_right(32) as usize & mask
     }
 
     #[inline]
