@@ -14,7 +14,7 @@ mintx-kmer = { path = "../mintx-kmer" }
 noodles-bam = "0.101"
 noodles-bgzf = "0.55"
 noodles-sam = "0.96"
-sha2 = "0.10"
+sha2.workspace = true
 tempfile = { version = "3.20", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
