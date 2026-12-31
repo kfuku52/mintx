@@ -157,7 +157,6 @@ impl Support {
                                 support.dense_fragments += 1;
                                 continue;
                             }
-                            mirrored.clear();
                             for (i, &a) in path.iter().enumerate() {
                                 if !fold || !path[..i].contains(&a.rev()) {
                                     let votes = &mut support.segments[a.index()];
@@ -175,21 +174,20 @@ impl Support {
                                         }
                                     }
                                 }
-                                for &b in &path[i + 1..] {
-                                    let pair = key(a, b);
-                                    if fold {
-                                        mirrored.push(pair);
-                                    } else {
-                                        links.add(pair);
-                                    }
-                                }
                             }
                             if fold {
+                                // Both orientations can propose the same canonical pair.
+                                mirrored.clear();
+                                for (i, &a) in path.iter().enumerate() {
+                                    mirrored.extend(path[i + 1..].iter().map(|&b| key(a, b)));
+                                }
                                 mirrored.sort_unstable();
                                 mirrored.dedup();
                                 for &pair in &mirrored {
                                     links.add(pair);
                                 }
+                            } else {
+                                links.add_path(&path);
                             }
                         }
                         Ok(())

@@ -1,6 +1,6 @@
 //! Exact counts for canonical pairs of oriented segments. Each block grows
 //! independently, so a resize never copies the entire set of fragment links.
-use super::Handle;
+use super::{key, Handle};
 use crate::scratch::{Runs, Sorted};
 use anyhow::Result;
 use std::collections::HashMap;
@@ -187,6 +187,41 @@ impl Counter {
     pub(super) fn add(&mut self, (a, b): (Handle, Handle)) {
         self.push(a.index() / SEGMENTS_PER_BLOCK, pack(a, b));
     }
+
+    // The canonical pair starts in the lower of the two blocks,
+    // regardless of which strand wins. For a segment in the lowest
+    // block of this path, the entire row has the same destination.
+    #[inline]
+    pub(super) fn add_path(&mut self, path: &[Handle]) {
+        if path.len() < 2 {
+            return;
+        }
+        // Short paths rarely repay a separate scan for the minimum.
+        let lowest = (path.len() >= 8).then(|| {
+            path.iter()
+                .map(|x| x.index() / SEGMENTS_PER_BLOCK)
+                .min()
+                .unwrap()
+        });
+        for (i, &a) in path.iter().enumerate() {
+            let tail = &path[i + 1..];
+            let block = a.index() / SEGMENTS_PER_BLOCK;
+            if Some(block) == lowest {
+                self.extend(
+                    block,
+                    tail.iter().map(|&b| {
+                        let (x, y) = key(a, b);
+                        pack(x, y)
+                    }),
+                );
+            } else {
+                for &b in tail {
+                    self.add(key(a, b));
+                }
+            }
+        }
+    }
+
     pub(super) fn spill(&mut self, runs: &mut Runs<u128>) -> Result<()> {
         spill_blocks(self.drain(), runs)
     }
@@ -345,6 +380,46 @@ impl Links {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_batches_match_scalar_insertion_across_blocks_and_strands() -> Result<()> {
+        let segments = 5 * SEGMENTS_PER_BLOCK;
+        let mut expected = Counter::new(segments);
+        let mut paths = Vec::new();
+        for n in 0..=64 {
+            let path: Vec<_> = (0..n)
+                .map(|i| {
+                    let block = (i * 3 + n) % 5;
+                    let x = Handle::new(block * SEGMENTS_PER_BLOCK + (63 - i));
+                    if i % 2 == 0 {
+                        x
+                    } else {
+                        x.rev()
+                    }
+                })
+                .collect();
+            for (i, &a) in path.iter().enumerate() {
+                for &b in &path[i + 1..] {
+                    expected.add(key(a, b));
+                }
+            }
+            paths.push(path);
+        }
+        let expected = expected.finish();
+        for workers in [0, 1, 3] {
+            let found = Counter::new(segments)
+                .populate(workers, |c| {
+                    for path in &paths {
+                        c.add_path(path);
+                    }
+                    Ok(())
+                })?
+                .finish();
+            assert_eq!(found.len(), expected.len());
+            assert!(found.scan(0..5).eq(expected.scan(0..5)));
+        }
+        Ok(())
+    }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]

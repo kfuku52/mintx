@@ -115,6 +115,24 @@ impl<T: Table> Counter<T> {
         }
     }
 
+    // Keep a run for one table together when it fits in the current
+    // batch. Crossing a flush or writing directly uses normal insertion
+    // so both routes see the same batch boundaries and key order.
+    #[inline]
+    pub fn extend(&mut self, i: usize, keys: impl ExactSizeIterator<Item = T::Key>) {
+        if self.direct || keys.len() > T::BATCH - self.pending[i].len() {
+            for key in keys {
+                self.push(i, key);
+            }
+            return;
+        }
+        let batch = &mut self.pending[i];
+        batch.extend(keys);
+        if batch.len() == T::BATCH {
+            self.flush(i);
+        }
+    }
+
     // Rotate each row so that periodic prefixes don't all hit one
     // lane. Each full row still places one table on each worker.
     fn owner(i: usize, workers: usize) -> usize {
@@ -235,6 +253,38 @@ mod tests {
         const BATCH: usize = 7;
         fn insert(&mut self, k: usize) {
             self.0.push(k);
+        }
+    }
+
+    #[test]
+    fn single_table_runs_preserve_order_at_and_across_flushes() {
+        for direct in [false, true] {
+            for workers in [0, 1, 3] {
+                let mut counter = Counter::<Trace>::empty(5);
+                counter.direct = direct;
+                let tables = counter
+                    .populate(workers, |c| {
+                        for i in 0..5 {
+                            c.push(i, 0);
+                            c.extend(i, 1..7);
+                            c.extend(i, 7..7);
+                            c.extend(i, 7..12);
+                            c.extend(i, 12..16);
+                            c.extend(i, 16..60);
+                            c.push(i, 60);
+                            if direct {
+                                assert_eq!(c.tables[i].0.len(), 61);
+                                assert!(c.pending[i].is_empty());
+                            }
+                        }
+                        Ok(())
+                    })
+                    .unwrap()
+                    .into_tables();
+                for t in tables {
+                    assert!(t.0.into_iter().eq(0..61));
+                }
+            }
         }
     }
 
