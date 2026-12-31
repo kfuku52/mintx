@@ -618,13 +618,18 @@ impl Matches {
                 });
             }
         };
+        // Both lists are in target order. Drop only strictly earlier
+        // targets, since several left loci can share the same mates.
+        let mut mates = self.right.as_slice();
         for a in &self.left {
             if let Some(mate) = right {
-                let first = self.right.partition_point(|b| b.target < a.target);
-                for b in self.right[first..]
-                    .iter()
-                    .take_while(|b| a.target == b.target)
-                {
+                while mates.first().is_some_and(|b| b.target < a.target) {
+                    mates = &mates[1..];
+                }
+                if mates.is_empty() {
+                    break;
+                }
+                for b in mates.iter().take_while(|b| a.target == b.target) {
                     if a.reverse != b.reverse {
                         continue;
                     }
@@ -1500,6 +1505,45 @@ mod tests {
                 (u32::MAX as usize, 1.0)
             ]
         );
+    }
+
+    #[test]
+    fn pairing_reuses_all_mates_on_the_same_target() -> Result<()> {
+        let a = &b"TGAGCAGTGTCCTGCCATTCCTACGACATAGGTGAAAGATG"[..];
+        let b = &b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACG"[..];
+        let targets = [
+            b.to_vec(),
+            a.to_vec(),
+            [a, a, b, b].join(&b'N'),
+            a.to_vec(),
+            b.to_vec(),
+            mintx_kmer::reverse_complement_sequence(&[a, b].join(&b'N')),
+            a.to_vec(),
+        ];
+        let index = Index::new(&targets, MemoryLimit::default(), None)?;
+        let mut matches = Matches::default();
+        let assignment = matches.assign(
+            &index,
+            Read { seq: a, qual: None },
+            Some(Read { seq: b, qual: None }),
+            Features::default(),
+        );
+        assert!(matches!(assignment, Assignment::Weighted(_, None)));
+        assert_eq!(
+            matches
+                .hits
+                .iter()
+                .map(|h| (h.target, h.start, h.span, h.reverse))
+                .collect::<Vec<_>>(),
+            [
+                (2, 0, 125, false),
+                (2, 0, 167, false),
+                (2, 42, 83, false),
+                (2, 42, 125, false),
+                (5, 0, 83, true),
+            ]
+        );
+        Ok(())
     }
 
     #[test]
