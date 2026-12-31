@@ -1046,7 +1046,7 @@ fn assemble_core(
     });
     if let Some(index) = phase_links {
         // Spilled link lookups can report a deferred read error.
-        index.release()?;
+        index.check()?;
     }
     memory.check("representative selection")?;
     if let Some(assessment) = assessment {

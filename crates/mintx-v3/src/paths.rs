@@ -1031,7 +1031,7 @@ impl Extender<'_> {
             high_depth_segments += usize::from(votes.total >= 255);
             saturated_segments += usize::from(votes.total == u32::MAX);
         }
-        self.support.links.release()?;
+        self.support.links.check()?;
         Ok(Assembly {
             high_depth_segments,
             deep_incomplete,
@@ -1075,7 +1075,7 @@ pub(crate) fn infer(
     )?;
     memory.check("fragment links")?;
     let bridges = Bridges::build(graph, &support, threads)?;
-    support.links.release()?;
+    support.links.check()?;
     memory.check("fragment bridges")?;
     Extender {
         audit,

@@ -2,7 +2,7 @@
 //! independently, so a resize never copies the entire set of fragment links.
 use super::{key, Handle};
 use crate::scratch::{Runs, Sorted};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -293,12 +293,13 @@ impl Links {
     }
 
     pub fn disk_bytes(&self) -> u64 {
-        self.disk.as_ref().map_or(0, |d| d.data.disk_bytes())
+        self.disk
+            .as_ref()
+            .map_or(0, |d| d.len() as u64 * size_of::<u128>() as u64)
     }
-    pub fn release(&self) -> Result<()> {
+    pub fn check(&self) -> Result<()> {
         if let Some(d) = &self.disk {
             d.check()?;
-            d.data.release()?;
         }
         Ok(())
     }
@@ -322,7 +323,7 @@ impl Links {
 
     pub fn len(&self) -> usize {
         if let Some(disk) = &self.disk {
-            return disk.data.len();
+            return disk.len();
         }
         self.blocks.iter().map(|b| b.size).sum()
     }
@@ -358,6 +359,7 @@ impl Links {
             links: self,
             range,
             offset: 0,
+            buffer: Vec::new(),
         }
     }
 
@@ -374,11 +376,47 @@ impl Links {
 pub(super) struct Cursor<'a> {
     links: &'a Links,
     range: std::ops::Range<usize>,
-    // Slot within the current block, or records consumed in a disk partition.
+    // Slot within the current block or the current disk buffer.
     offset: usize,
+    buffer: Vec<u128>,
 }
 
 impl Cursor<'_> {
+    // Keep buffered reads out of the resident scan. Both paths resume
+    // immediately after the last accepted link.
+    #[inline(never)]
+    fn next_disk(
+        &mut self,
+        disk: &Sorted<u128>,
+        keep: impl Fn(Handle) -> bool,
+    ) -> Result<Option<(Handle, Handle, u32)>> {
+        loop {
+            if self.offset == self.buffer.len() {
+                // Each worker scans its partition sequentially. Refilling
+                // 64 KiB here also bounds the space for rejected links.
+                let n = self.range.len().min(65536 / size_of::<u128>());
+                if n == 0 {
+                    return Ok(None);
+                }
+                self.buffer.resize(n, 0);
+                disk.read_at(self.range.start, &mut self.buffer)
+                    .context("reading fragment links")?;
+                self.range.start += n;
+                self.offset = 0;
+            }
+            let value = self.buffer[self.offset];
+            self.offset += 1;
+            let a = oriented((value >> 64) as usize);
+            if keep(a) {
+                return Ok(Some((
+                    a,
+                    oriented((value >> 32) as u32 as usize),
+                    value as u32,
+                )));
+            }
+        }
+    }
+
     /// The caller can rule out more starting handles after each returned pair.
     #[inline]
     pub(super) fn next_from(
@@ -386,23 +424,7 @@ impl Cursor<'_> {
         keep: impl Fn(Handle) -> bool,
     ) -> Result<Option<(Handle, Handle, u32)>> {
         if let Some(disk) = &self.links.disk {
-            for i in self.range.by_ref() {
-                // Release by records visited, including rejected pairs.
-                if self.offset > 0 && self.offset.is_multiple_of(65536) {
-                    self.links.release()?;
-                }
-                self.offset += 1;
-                let value = disk.data[i];
-                let a = oriented((value >> 64) as usize);
-                if keep(a) {
-                    return Ok(Some((
-                        a,
-                        oriented((value >> 32) as u32 as usize),
-                        value as u32,
-                    )));
-                }
-            }
-            return Ok(None);
+            return self.next_disk(disk, keep);
         }
         while self.range.start < self.range.end {
             let i = self.range.start;
@@ -507,9 +529,41 @@ mod tests {
         let links = links.for_selection(budget, path)?;
         assert!(links.disk_bytes() > 0);
         assert_eq!((links.len(), links.get(a), links.get(b)), (2, 2, 1));
-        links.release()?;
+        links.check()?;
         assert_eq!(links.get(a), 2);
-        links.release()
+        links.check()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn disk_scans_refill_independent_ranges_and_keep_probe_positions() -> Result<()> {
+        let n = 6 * 4096 + 5;
+        let mut runs = Runs::new(None)?;
+        let mut records: Vec<_> = (0..n)
+            .map(|i| ((i / 7) as u128) << 64 | (i as u128) << 32 | (i + 1) as u128)
+            .collect();
+        runs.write(&mut records)?;
+        let links = Links::merge(runs, None)?;
+        let ranges = [0..8193, 8193..16385, 16385..n];
+        crate::parallel::ordered(ranges.len(), |part| {
+            let range = ranges[part].clone();
+            let mut scan = links.cursor(range.clone());
+            for i in range {
+                let (a, b) = (oriented(i / 7), oriented(i));
+                if i % 511 == 0 {
+                    assert_eq!(links.get((a, b)), i as u32 + 1);
+                }
+                if a.strand() == 0 {
+                    assert_eq!(
+                        scan.next_from(|h| h.strand() == 0).unwrap(),
+                        Some((a, b, i as u32 + 1))
+                    );
+                }
+            }
+            assert!(scan.next_from(|_| false).unwrap().is_none());
+            assert!(scan.next_from(|_| true).unwrap().is_none());
+        })?;
+        links.check()
     }
 
     #[cfg(unix)]

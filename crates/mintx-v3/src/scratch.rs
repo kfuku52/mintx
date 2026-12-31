@@ -28,12 +28,14 @@ fn bytes<T: Plain>(data: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(data.as_ptr().cast(), std::mem::size_of_val(data)) }
 }
 
-fn read<T: Plain>(file: &mut File, data: &mut [T]) -> Result<()> {
+fn bytes_mut<T: Plain>(data: &mut [T]) -> &mut [u8] {
     // SAFETY: Plain permits arbitrary byte values, including on a short read.
-    let buf = unsafe {
-        std::slice::from_raw_parts_mut(data.as_mut_ptr().cast(), std::mem::size_of_val(data))
-    };
-    file.read_exact(buf).context("reading scratch data")
+    unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast(), std::mem::size_of_val(data)) }
+}
+
+fn read<T: Plain>(file: &mut File, data: &mut [T]) -> Result<()> {
+    file.read_exact(bytes_mut(data))
+        .context("reading scratch data")
 }
 
 #[derive(Debug, Default)]
@@ -512,16 +514,12 @@ impl<T: Plain + Ord + Default> Runs<T> {
         })?;
         out.flush()?;
         drop(out);
-        let data = if n == 0 {
-            Vec::new().into()
-        } else {
-            Array {
-                ram: Vec::new(),
-                mapping: Some(Mapping::new(Some(file), n, n)?),
-            }
-        };
         Ok(Sorted {
-            data,
+            #[cfg(unix)]
+            file,
+            #[cfg(not(unix))]
+            file: std::sync::Mutex::new(file),
+            len: n,
             pages,
             error: Default::default(),
         })
@@ -555,13 +553,39 @@ impl<T: Plain + Default> Cursor<T> {
 }
 
 pub(crate) struct Sorted<T: Plain> {
-    pub data: Array<T>,
+    #[cfg(unix)]
+    file: File,
+    #[cfg(not(unix))]
+    file: std::sync::Mutex<File>,
+    len: usize,
     pages: Vec<T>,
     error: std::sync::OnceLock<std::io::Error>,
 }
 
 impl<T: Plain + Ord> Sorted<T> {
     pub const WIDTH: usize = 1024 / size_of::<T>();
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    // A probe or scan only needs its own buffer. Concurrent readers share
+    // the file without faulting pages into a process-wide mapping.
+    pub fn read_at(&self, start: usize, values: &mut [T]) -> std::io::Result<()> {
+        debug_assert!(start <= self.len && values.len() <= self.len - start);
+        let offset = start as u64 * size_of::<T>() as u64;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            self.file.read_exact_at(bytes_mut(values), offset)
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = self.file.lock().unwrap();
+            file.seek(SeekFrom::Start(offset))?;
+            file.read_exact(bytes_mut(values))
+        }
+    }
 
     /// One positioned read covers the predecessor page and enough
     /// following records to resolve a tie even across a page boundary.
@@ -574,26 +598,12 @@ impl<T: Plain + Ord> Sorted<T> {
         }
         let page = self.pages.partition_point(|&v| v < key).saturating_sub(1);
         let start = page * Self::WIDTH;
-        let n = (self.data.len() - start).min(buffer.len());
+        let n = (self.len - start).min(buffer.len());
         let values = &mut buffer[..n];
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileExt;
-            let file = self.data.mapping.as_ref().unwrap().file.as_ref().unwrap();
-            // SAFETY: Plain permits all bit patterns, including partial reads.
-            let out = unsafe {
-                std::slice::from_raw_parts_mut(
-                    values.as_mut_ptr().cast(),
-                    std::mem::size_of_val(values),
-                )
-            };
-            if let Err(err) = file.read_exact_at(out, (start * size_of::<T>()) as u64) {
-                let _ = self.error.set(err);
-                return &[];
-            }
+        if let Err(err) = self.read_at(start, values) {
+            let _ = self.error.set(err);
+            return &[];
         }
-        #[cfg(not(unix))]
-        values.copy_from_slice(&self.data[start..start + n]);
         &values[values.partition_point(|&v| v < key)..]
     }
 
@@ -794,17 +804,39 @@ mod tests {
             runs.write(&mut (0..4097).rev().map(|i| i * 70 + r).collect::<Vec<_>>())?;
         }
         let sorted = runs.index(dir, |_, _| false)?;
-        for i in 0..70 * 4097 {
-            assert_eq!(sorted.data[i], i as u64);
-            if i % 127 == 0 {
-                assert_eq!(
-                    sorted.probe(i as u64, &mut [0; 129]).first(),
-                    Some(&(i as u64))
-                );
-            }
+        assert_eq!(sorted.len(), 70 * 4097);
+        let mut chunk = [0; 4096];
+        for start in (0..sorted.len()).step_by(chunk.len()) {
+            let n = chunk.len().min(sorted.len() - start);
+            sorted.read_at(start, &mut chunk[..n])?;
+            assert!(chunk[..n]
+                .iter()
+                .copied()
+                .eq(start as u64..(start + n) as u64));
+        }
+        for i in (0..sorted.len()).step_by(127) {
+            assert_eq!(
+                sorted.probe(i as u64, &mut [0; 129]).first(),
+                Some(&(i as u64))
+            );
         }
         assert!(sorted.probe(u64::MAX, &mut [0; 129]).is_empty());
         sorted.check()?;
+        Ok(())
+    }
+
+    #[test]
+    fn truncated_index_reports_scan_and_deferred_probe_errors() -> Result<()> {
+        let mut runs = Runs::new(None)?;
+        runs.write(&mut [0u64, 1, 2])?;
+        let sorted = runs.index(None, |_, _| false)?;
+        sorted.file.set_len(9)?;
+        assert_eq!(
+            sorted.read_at(0, &mut [0; 3]).unwrap_err().kind(),
+            std::io::ErrorKind::UnexpectedEof
+        );
+        assert!(sorted.probe(1, &mut [0; 129]).is_empty());
+        assert!(sorted.check().is_err());
         Ok(())
     }
 }
