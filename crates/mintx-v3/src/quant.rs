@@ -333,8 +333,12 @@ impl<'a> Index<'a> {
         let middle = read.len().saturating_sub(SEEDS.k).div_ceil(2);
         let mut scan = |offset: usize| {
             let mut resume = false;
+            let mut skip_until = 0;
             visit_closed_syncmers_until(&read[offset..], SEEDS, |seed, forward| {
                 let pos = offset + seed.position;
+                if pos < skip_until {
+                    return false;
+                }
                 let side = usize::from(pos >= middle);
                 let Some(sites) = get(seed.key.bits() as u64) else {
                     return false;
@@ -361,7 +365,16 @@ impl<'a> Index<'a> {
                 }
                 let size = |i: usize| anchors[i].as_ref().map_or(0, |a| count(&a.2));
                 let complete = covered || (size(side) == 1 && (!QUALITY || size(side + 2) == 2));
-                resume = complete && side == 0;
+                // Near the midpoint, advancing through half a score block
+                // costs less than rebuilding its rolling words and minima.
+                // Skip the remaining index lookups for this half only.
+                if complete && side == 0 {
+                    if middle - pos <= (SEEDS.k - SEEDS.s) / 2 {
+                        skip_until = middle;
+                        return false;
+                    }
+                    resume = true;
+                }
                 complete
             });
             resume
@@ -1367,6 +1380,30 @@ mod tests {
         );
         index.place(&read[..20], None, &mut hits);
         assert!(hits.is_empty());
+    }
+
+    #[test]
+    fn nearby_midpoint_skips_only_the_completed_half() {
+        // The four selected positions are 0, 4, 7 and 8. Exercise both
+        // sides of the cutoff and both midpoint roundings.
+        let seq = b"TGAGCAGTGTCCTGCCATTCCTACGACATAGGTGAAAGATG";
+        for (len, right) in [(38, 7), (39, 7), (40, 8), (41, 8)] {
+            let lookups = std::cell::Cell::new(0);
+            let positions = Index::anchors::<false, _>(
+                &seq[..len],
+                |_| {
+                    lookups.set(lookups.get() + 1);
+                    Some(())
+                },
+                |_| 1,
+                |_, _, _| false,
+                |_, _, _| false,
+            )
+            .map(|(pos, _, _)| pos)
+            .collect::<Vec<_>>();
+            assert_eq!(positions, [0, right]);
+            assert_eq!(lookups.get(), 2);
+        }
     }
 
     #[test]
