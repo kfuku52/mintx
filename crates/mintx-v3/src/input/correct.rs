@@ -122,6 +122,19 @@ fn substitute([f, r]: [u64; 2], offset: usize, change: u8) -> [u64; 2] {
 }
 
 impl Word {
+    // Issue the three independent lookups together. Keep the XOR
+    // order so the selected index also identifies the substitution.
+    fn alternatives(self, spectrum: &Lookup<'_>, offset: usize) -> [u64; 3] {
+        [1, 2, 3].map(|change| {
+            let [a, b] = substitute(self.strands, offset, change);
+            let key = a.min(b);
+            if spectrum.prefetch_tables {
+                spectrum.prefetch(key);
+            }
+            key
+        })
+    }
+
     fn restored(self, spectrum: &Lookup<'_>, offset: usize, change: u8) -> bool {
         let [f, r] = substitute(self.strands, offset, change);
         spectrum.count(f.min(r)) == 2
@@ -238,6 +251,31 @@ impl SupportCheck {
     }
 }
 
+// A substitution at a singleton-run boundary needs support in up to
+// three overlapping windows, fewer only at an end of the read.
+#[derive(Clone, Copy, Default)]
+struct Boundary {
+    pos: usize,
+    len: usize,
+    keys: [[u64; 3]; SUPPORT],
+}
+
+impl Boundary {
+    // Require exactly one replacement supported in every window.
+    fn propose(&self, seq: &[u8], spectrum: &Lookup<'_>, edits: &mut Vec<(usize, u8)>) {
+        let keys = &self.keys[..self.len];
+        let mut choices = (1_u8..=3).filter(|&change| {
+            keys.iter()
+                .all(|q| spectrum.count(q[change as usize - 1]) == 2)
+        });
+        if let (Some(chosen), None) = (choices.next(), choices.next()) {
+            let base =
+                encode_base(seq[self.pos]).expect("observed word contains only concrete bases");
+            edits.push((self.pos, decode_base(base ^ chosen)));
+        }
+    }
+}
+
 struct RepairProbe {
     pos: usize,
     window: usize,
@@ -281,48 +319,27 @@ impl Corrector {
         self.prefetched.reverse();
     }
 
-    /// Propose a base only when there is a unique replacement supported
-    /// by repeated 19-mers across the next three singleton windows (or
-    /// through the end of the read). Never substitute an ambiguous base.
-    fn propose(
-        &mut self,
-        seq: &[u8],
-        spectrum: &Lookup<'_>,
-        pos: usize,
-        left: usize,
-        right: usize,
-    ) {
-        let affected = &self.words[left..right];
-        if affected.iter().any(|w| w.count != 1) {
-            return;
-        }
-        let mut choices = (1_u8..=3).filter(|&change| {
-            affected
-                .iter()
-                .enumerate()
-                .all(|(i, word)| word.restored(spectrum, pos - (left + i), change))
-        });
-        if let (Some(change), None) = (choices.next(), choices.next()) {
-            let base = encode_base(seq[pos]).expect("observed word contains only concrete bases");
-            self.edits.push((pos, decode_base(base ^ change)));
-        }
-    }
-
     // Give independent home slots time to arrive before following collision
     // chains. Keep the K-1 bases of context at each block boundary.
-    fn resident_words(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
-        for (block, words) in self.words.chunks_mut(Self::LOOKUP_BLOCK).enumerate() {
+    fn resident_words(dest: &mut [Word], seq: &[u8], spectrum: &Lookup<'_>) {
+        // Zero denotes a gap, and one and two are real counts.
+        // Mark only the new or changed words for the second loop.
+        const PENDING: u8 = u8::MAX;
+        for (block, words) in dest.chunks_mut(Self::LOOKUP_BLOCK).enumerate() {
             let start = block * Self::LOOKUP_BLOCK;
             windows::<K>(&seq[start..start + words.len() + K - 1], |i, f, r| {
+                if words[i].count != 0 && words[i].strands == [f, r] {
+                    return;
+                }
                 spectrum.prefetch(f.min(r));
                 words[i] = Word {
                     strands: [f, r],
-                    count: 1,
+                    count: PENDING,
                 };
             });
             // Unvisited windows still have the zero gap marker.
             for word in words {
-                if word.count != 0 {
+                if word.count == PENDING {
                     let [f, r] = word.strands;
                     word.count = spectrum.count(f.min(r)).max(1);
                 }
@@ -344,20 +361,26 @@ impl Corrector {
             // boundary scan below, including unresolved conflicting edits.
             let start = changed.start.saturating_sub(K - 1);
             let end = seq.len().min(changed.end.saturating_add(K - 1));
-            windows::<K>(&seq[start..end], |i, f, r| {
-                let word = &mut self.words[start + i];
-                if word.strands != [f, r] {
-                    *word = Word {
-                        strands: [f, r],
-                        count: spectrum.count(f.min(r)).max(1),
-                    };
-                }
-            });
+            let seq = &seq[start..end];
+            let words = &mut self.words[start..end - (K - 1)];
+            if spectrum.prefetch_tables {
+                Self::resident_words(words, seq, spectrum);
+            } else {
+                windows::<K>(seq, |i, f, r| {
+                    let word = &mut words[i];
+                    if word.strands != [f, r] {
+                        *word = Word {
+                            strands: [f, r],
+                            count: spectrum.count(f.min(r)).max(1),
+                        };
+                    }
+                });
+            }
         } else {
             self.words.clear();
             self.words.resize(n, Word::default());
             if spectrum.prefetch_tables {
-                self.resident_words(seq, spectrum);
+                Self::resident_words(&mut self.words, seq, spectrum);
             } else {
                 windows::<K>(seq, |i, f, r| {
                     self.words[i] = Word {
@@ -400,12 +423,37 @@ impl Corrector {
 
     fn boundaries(&mut self, seq: &[u8], spectrum: &Lookup<'_>) {
         let n = self.words.len();
+        // Let the preceding lookups reach the cache before reading
+        // them. Preserve both the encounter order and conflicting
+        // proposals, including two flanks targeting the same position.
+        let mut batch = [Boundary::default(); 4];
+        let mut used = 0;
         for i in 1..n {
-            match (self.words[i - 1].count, self.words[i].count) {
-                (2, 1) => self.propose(seq, spectrum, i + K - 1, i, n.min(i + SUPPORT)),
-                (1, 2) => self.propose(seq, spectrum, i - 1, i.saturating_sub(SUPPORT), i),
-                _ => {}
+            let (pos, start, end) = match (self.words[i - 1].count, self.words[i].count) {
+                (2, 1) => (i + K - 1, i, n.min(i + SUPPORT)),
+                (1, 2) => (i - 1, i.saturating_sub(SUPPORT), i),
+                _ => continue,
+            };
+            let affected = &self.words[start..end];
+            if affected.iter().any(|word| word.count != 1) {
+                continue;
             }
+            let probe = &mut batch[used];
+            probe.pos = pos;
+            probe.len = affected.len();
+            for (j, word) in affected.iter().enumerate() {
+                probe.keys[j] = word.alternatives(spectrum, pos - start - j);
+            }
+            used += 1;
+            if used == batch.len() {
+                for row in &batch {
+                    row.propose(seq, spectrum, &mut self.edits);
+                }
+                used = 0;
+            }
+        }
+        for row in &batch[..used] {
+            row.propose(seq, spectrum, &mut self.edits);
         }
     }
 
@@ -443,14 +491,7 @@ impl Corrector {
             let start = (pos + 1).saturating_sub(K);
             let end = n.min(pos + 1);
             for window in (start + RUN - 1..end).step_by(RUN) {
-                let keys = [1, 2, 3].map(|change| {
-                    let [a, b] = substitute(self.words[window].strands, pos - window, change);
-                    let key = a.min(b);
-                    if spectrum.prefetch_tables {
-                        spectrum.prefetch(key);
-                    }
-                    key
-                });
+                let keys = self.words[window].alternatives(spectrum, pos - window);
                 self.probes.push(RepairProbe { pos, window, keys });
             }
         }
@@ -1031,6 +1072,42 @@ mod tests {
         spectrum.prefetch_tables = true;
         assert_eq!(worker.apply(&mut hinted, &spectrum), 2);
         assert_eq!(hinted, error);
+    }
+
+    #[test]
+    fn full_and_partial_boundary_batches_preserve_proposals_and_gaps() {
+        // Seed 0 steps directly to seed 1 and would introduce repeated windows.
+        let mut original: Vec<_> = (11..17).flat_map(read).collect();
+        original[150] = b'N';
+        original[270] = b'N';
+        let mut damaged = original.clone();
+        let mut expected = Vec::new();
+        // Terminal edits have one supporting flank. Interior edits
+        // have two, and can straddle a batch boundary.
+        for (j, i) in [0, 30, 60, 110, 190, 230, 310, 370, 449]
+            .into_iter()
+            .enumerate()
+        {
+            damaged[i] = alternative(original[i], 1);
+            expected.push((i, original[i]));
+            if i != 0 && i + 1 != original.len() {
+                expected.push((i, original[i]));
+            }
+            let spectrum = observed_spectrum(&[&original, &original, &damaged]);
+            let mut lookup = spectrum.lookup();
+            for prefetch in [false, true] {
+                lookup.prefetch_tables = prefetch;
+                let mut worker = Corrector::default();
+                worker.proposals(&damaged, &lookup, None);
+                assert_eq!(worker.edits, expected);
+                let mut actual = damaged.clone();
+                assert_eq!(worker.apply(&mut actual, &lookup), j + 1);
+                assert_eq!(actual, original);
+                let mut fresh = Corrector::default();
+                fresh.proposals(&original, &lookup, None);
+                assert_proposals_eq(&worker, &fresh);
+            }
+        }
     }
 
     #[test]
