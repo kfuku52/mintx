@@ -221,7 +221,9 @@ impl Compact {
                     }
                     let id = Handle::new(segments.len());
                     if blocks.last().unwrap().len() >= BLOCK {
-                        blocks.push(Vec::new());
+                        // A final segment often straddles the block target.
+                        // Give it room without doubling the whole allocation.
+                        blocks.push(Vec::with_capacity(BLOCK + 4096));
                     }
                     // At most one block per segment, bounded by the edge count.
                     let block = (blocks.len() - 1) as u32;
@@ -242,13 +244,18 @@ impl Compact {
                         }
                         translation.0[edge.index()] =
                             if edge.strand() == 0 { id } else { id.rev() };
+                        // The incoming side is occupied by this live edge.
+                        // Read the other head and both fork bits before
+                        // spelling the suffix from the same vertex.
+                        let end = graph.end(edge);
+                        let next = graph.first(end);
+                        let terminal = (next == Handle::NONE) | graph.branched(end);
                         coverage.observe(&graph, edge, bases.len() - start - k);
                         graph.append(edge, bases);
-                        let end = graph.end(edge);
-                        if !graph.linear(end) || translation.get(graph.first(end)).is_some() {
+                        if terminal || translation.get(next).is_some() {
                             break;
                         }
-                        edge = graph.first(end);
+                        edge = next;
                     }
                     let end = graph.end(edge);
                     let sequence = start..bases.len();

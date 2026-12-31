@@ -793,6 +793,8 @@ impl Graph {
         seq.truncate(end);
     }
 
+    // Let the compaction walk share its link and vertex loads with decoding.
+    #[inline(always)]
     pub fn append(&self, edge: Handle, seq: &mut Vec<u8>) {
         const _: () = assert!(STEP == 8);
         let v = self.end(edge);
@@ -1481,6 +1483,35 @@ mod tests {
         assert_eq!(g.count(edge), 3);
         assert!(g.varied_starts(edge));
         assert_eq!(g.edges(), 35);
+    }
+
+    #[test]
+    fn compaction_respects_reverse_forks_and_folded_paths() {
+        let mut builder = Builder::new(21);
+        let g = &mut builder.graph;
+        let [a, b, c, d, e, f, h, i] =
+            std::array::from_fn(|key| builder.index.intern(g, key as u64));
+        // One exit from c, but two entrances. Neither path may own the exit.
+        let left = g.connect(a, c, 2, 12);
+        let right = g.connect(b, c, 3, 12);
+        let exit = g.connect(c, d, 4, 12);
+        // The fold returns to an edge already seen in the other direction.
+        let approach = g.connect(e, f, 2, 12);
+        let fold = g.connect(f, f.rev(), 3, 12);
+        // With a fold at each end there is no boundary. Starting on
+        // the first fold must still allow the walk to cross to the last.
+        let start = g.connect(h, h.rev(), 3, 12);
+        let middle = g.connect(h.rev(), i, 4, 12);
+        let end = g.connect(i, i.rev(), 5, 12);
+
+        let (compact, map, _) = crate::compact::Compact::build(builder.finish().0, Vec::new());
+        assert_eq!(compact.segments.len(), 5);
+        for (edge, span) in [(left, 2), (right, 3), (exit, 4), (approach, 5), (start, 12)] {
+            assert_eq!(compact.span(map.get(edge).unwrap()), span);
+        }
+        assert_eq!(map.get(approach), map.get(fold));
+        assert_eq!(map.get(start), map.get(middle));
+        assert_eq!(map.get(start), map.get(end));
     }
 
     #[test]
