@@ -27,20 +27,17 @@ impl Table {
         (hash ^ (hash >> 16)) as usize & mask
     }
 
+    // Most lookups finish at the prefetched home slot. Give the
+    // caller both the index for insertion and the value for replay.
     #[inline]
-    fn find(slots: &[u32], key: u32) -> usize {
+    fn probe(slots: &[u32], key: u32, mut i: usize) -> (usize, u32) {
         let mask = slots.len() - 1;
-        let mut i = Self::home(mask, key);
-        // Probe neighbors together. Stop at the first match or hole,
-        // including when the second probe wraps to the start of the table.
         loop {
-            let j = (i + 1) & mask;
-            let stop = |slot: u32| (slot == 0) | (slot >> 2 == key);
-            let first = stop(slots[i]);
-            if first | stop(slots[j]) {
-                return if first { i } else { j };
+            let slot = slots[i];
+            if (slot == 0) | (slot >> 2 == key) {
+                return (i, slot);
             }
-            i = (j + 1) & mask;
+            i = (i + 1) & mask;
         }
     }
 
@@ -66,15 +63,10 @@ impl Table {
         }
     }
 
-    // The insertion probe stops on a matching key or a free slot. Check
-    // one slot at a time: most observations need only the prefetched slot.
     #[inline]
-    fn record(slots: &mut [u32], key: u32, mut i: usize) -> usize {
-        let mask = slots.len() - 1;
-        while (slots[i] != 0) & (slots[i] >> 2 != key) {
-            i = (i + 1) & mask;
-        }
-        let new = slots[i] == 0;
+    fn record(slots: &mut [u32], key: u32, home: usize) -> usize {
+        let (i, slot) = Self::probe(slots, key, home);
+        let new = slot == 0;
         slots[i] = (key << 2) | (2 - u32::from(new));
         usize::from(new)
     }
@@ -375,7 +367,9 @@ impl Lookup<'_> {
             return 0;
         }
         let key = word as u32 & KEY_MASK;
-        (slots[Table::find(slots, key)] & 3) as u8
+        let home = Table::home(slots.len() - 1, key);
+        let (_, slot) = Table::probe(slots, key, home);
+        (slot & 3) as u8
     }
 }
 
@@ -384,7 +378,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn paired_probes_stop_at_the_first_key_or_hole() {
+    fn probes_return_the_first_key_or_hole_across_wraparound() {
         for home in 0..16 {
             let key = (0..).find(|&key| Table::home(15, key) == home).unwrap();
             let mut slots = [((key + 1) << 2) | 1; 16];
@@ -392,7 +386,7 @@ mod tests {
                 let index = (home + distance) % 16;
                 for value in [0, key << 2 | 1, key << 2 | 2] {
                     slots[index] = value;
-                    assert_eq!(Table::find(&slots, key), index);
+                    assert_eq!(Table::probe(&slots, key, home), (index, value));
                 }
                 slots[index] = ((key + 1) << 2) | 1;
             }
@@ -410,7 +404,12 @@ mod tests {
                 if scalar.len == scalar.slots.len() / 16 * 13 {
                     scalar.grow(false);
                 }
-                let i = Table::find(&scalar.slots, key);
+                let mask = scalar.slots.len() - 1;
+                let home = Table::home(mask, key);
+                let i = (home..scalar.slots.len())
+                    .chain(0..home)
+                    .find(|&i| scalar.slots[i] == 0 || scalar.slots[i] >> 2 == key)
+                    .unwrap();
                 let slot = &mut scalar.slots[i];
                 scalar.len += usize::from(*slot == 0);
                 *slot = (key << 2) | ((*slot & 3) + 1).min(2);
@@ -538,7 +537,8 @@ mod tests {
             table.add([0], limit.bytes().is_some());
             assert_eq!(table.slots.len(), 2 * n);
             assert_eq!(table.len, 13 * BATCH);
-            assert_eq!(table.slots[Table::find(&table.slots, 0)], 2);
+            let home = Table::home(table.slots.len() - 1, 0);
+            assert_eq!(Table::probe(&table.slots, 0, home).1, 2);
         }
         Ok(())
     }
