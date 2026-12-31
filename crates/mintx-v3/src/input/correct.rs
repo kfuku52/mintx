@@ -174,6 +174,59 @@ impl Word {
     }
 }
 
+// A boundary proposal requires this many consecutive singletons,
+// truncated only at a read end.
+const SUPPORT: usize = 3;
+
+/// Test a sufficient condition for leaving a packed read unchanged.
+/// Keep the cost of unsuccessful checks local to one replay batch.
+#[derive(Default)]
+pub(super) struct SupportCheck {
+    checked: usize,
+    skipped: usize,
+}
+
+impl SupportCheck {
+    pub(super) fn rules_out_edits(
+        &mut self,
+        bytes: &[u8],
+        len: usize,
+        spectrum: &Lookup<'_>,
+    ) -> bool {
+        // A paged replay must consume its prefetched counts in order.
+        // For sparse libraries, stop checking when fewer than a third of
+        // the first 32 (or subsequent) reads avoid the full pass.
+        if !spectrum.prefetch_tables
+            || len <= K
+            || len >= Corrector::LOOKUP_BLOCK + K
+            || (self.checked >= 32 && self.skipped * 3 < self.checked)
+        {
+            return false;
+        }
+
+        // Every possible full run crosses one of these positions. Also
+        // check the last word for shorter runs at the right boundary.
+        // Any repeated word rules out the all-singleton anchor recovery.
+        let last = len - K;
+        let mut keys = [0; (Corrector::LOOKUP_BLOCK - 1).div_ceil(SUPPORT) + 1];
+        let (mut pos, mut next, mut count) = (0, 0, 0);
+        packed_windows(bytes, len, |[f, r]| {
+            if pos == next {
+                next = (next + SUPPORT).min(last);
+                let key = f.min(r);
+                spectrum.prefetch(key);
+                keys[count] = key;
+                count += 1;
+            }
+            pos += 1;
+        });
+        let skip = keys[..count].iter().all(|&key| spectrum.count(key) == 2);
+        self.checked += 1;
+        self.skipped += usize::from(skip);
+        skip
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Corrector {
     words: Vec<Word>,
@@ -331,8 +384,8 @@ impl Corrector {
         let n = self.words.len();
         for i in 1..n {
             match (self.words[i - 1].count, self.words[i].count) {
-                (2, 1) => self.propose(seq, spectrum, i + K - 1, i, n.min(i + 3)),
-                (1, 2) => self.propose(seq, spectrum, i - 1, i.saturating_sub(3), i),
+                (2, 1) => self.propose(seq, spectrum, i + K - 1, i, n.min(i + SUPPORT)),
+                (1, 2) => self.propose(seq, spectrum, i - 1, i.saturating_sub(SUPPORT), i),
                 _ => {}
             }
         }
@@ -530,6 +583,78 @@ mod tests {
             packed_windows(&bytes, len, |key| found.push(key));
             assert_eq!(found, expected, "len={len}");
         }
+    }
+
+    #[test]
+    fn sampled_support_covers_full_runs_and_both_truncated_ends() {
+        // Realize every repeated/singleton pattern for two to nine words
+        // by adding exactly one extra copy of each selected word.
+        let mut counter = Counter::new();
+        let mut examples = Vec::new();
+        for n in 2..=9 {
+            for mask in 0..1usize << n {
+                let seq = read((1 << n) + mask as u64)[..K - 1 + n].to_vec();
+                counter.observe(&seq);
+                for (i, word) in seq.windows(K).enumerate() {
+                    if mask & (1 << i) != 0 {
+                        counter.observe(word);
+                    }
+                }
+                examples.push((seq, mask));
+            }
+        }
+        let spectrum = counter.finish();
+        let mut lookup = spectrum.lookup();
+        lookup.prefetch_tables = true;
+        let mut worker = Corrector::default();
+        for (seq, mask) in examples {
+            let last = seq.len() - K;
+            let mut stored = super::super::Stored::default();
+            stored.push(&seq, true);
+            stored.visit_with_packed(|bases, _, data| {
+                let mut check = SupportCheck::default();
+                let skipped = check.rules_out_edits(data.unwrap(), bases.len(), &lookup);
+                let repeated = |i: usize| mask & (1 << i) != 0;
+                let expected = repeated(last) && (0..last).step_by(3).all(repeated);
+                assert_eq!(skipped, expected, "last={last}, mask={mask:b}");
+                if skipped {
+                    assert!(repeated(0) && repeated(last));
+                    assert!((0..=last).all(|i| (i..=(i + 2).min(last)).any(repeated)));
+                    assert_eq!(worker.apply(bases, &lookup), 0);
+                    assert_eq!(bases, seq);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn support_checks_respect_storage_block_and_batch_limits() {
+        let seq = read(71).repeat(4);
+        let rare = read(92);
+        let spectrum = observed_spectrum(&[&seq, &seq, &rare]);
+        let mut lookup = spectrum.lookup();
+        let skip = |check: &mut SupportCheck, seq: &[u8], spectrum: &Lookup<'_>| {
+            let mut batch = super::super::Stored::default();
+            batch.push(seq, true);
+            let mut skipped = false;
+            batch.visit_with_packed(|_, _, data| {
+                skipped = check.rules_out_edits(data.unwrap(), seq.len(), spectrum);
+            });
+            skipped
+        };
+        let mut check = SupportCheck::default();
+        assert!(!skip(&mut check, &seq[..75], &lookup));
+        lookup.prefetch_tables = true;
+        for len in K..=Corrector::LOOKUP_BLOCK + K {
+            let supported = len > K && len < Corrector::LOOKUP_BLOCK + K;
+            assert_eq!(skip(&mut check, &seq[..len], &lookup), supported);
+        }
+        let mut sparse = SupportCheck::default();
+        for _ in 0..32 {
+            assert!(!skip(&mut sparse, &rare, &lookup));
+        }
+        assert!(!skip(&mut sparse, &seq[..75], &lookup));
+        assert!(skip(&mut SupportCheck::default(), &seq[..75], &lookup));
     }
 
     #[test]

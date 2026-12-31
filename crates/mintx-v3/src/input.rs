@@ -857,11 +857,14 @@ impl Stored {
         trim_after_correction: bool,
     ) -> (Prepared, InputStats) {
         let mut counts = InputStats::default();
+        let mut support = correct::SupportCheck::default();
         worker.prefetch(self, lookup.spectrum);
         self.visit_with_packed(|seq, last, packed| {
-            let n = worker.apply_stored(seq, lookup, packed);
-            counts.corrected_bases += n as u64;
-            counts.corrected_reads += u64::from(n > 0);
+            if !packed.is_some_and(|bytes| support.rules_out_edits(bytes, seq.len(), lookup)) {
+                let n = worker.apply_stored(seq, lookup, packed);
+                counts.corrected_bases += n as u64;
+                counts.corrected_reads += u64::from(n > 0);
+            }
             let seq = if trim_after_correction {
                 &seq[tail_range(seq)]
             } else {
