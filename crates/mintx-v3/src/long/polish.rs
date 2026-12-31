@@ -12,7 +12,7 @@ use anyhow::{ensure, Result};
 use mintx_io::reads::Reads;
 
 use super::align::{Aligner, Edit, Overlap, MAX_RUN};
-use super::denovo::{seed_length, sketch, trim_tail, Catalog, Seed, MAX_POSTINGS, MAX_VOTERS};
+use super::denovo::{seed_length, sketch_into, trim_tail, Catalog, Seed, MAX_POSTINGS, MAX_VOTERS};
 use super::{batches, ConsensusStats, EndOptions, LongReads};
 use crate::MemoryLimit;
 
@@ -249,10 +249,11 @@ impl Recruiter {
         catalog: &Catalog,
         seq: &'a [u8],
         k: usize,
+        seeds: &mut Vec<Seed>,
         result: &mut Vec<Match<'a>>,
     ) {
         self.reset(catalog.len());
-        for seed in sketch(seq, k) {
+        for &seed in sketch_into(seq, k, seeds) {
             for (id, pos) in index.get(seed.oriented_key()) {
                 self.vote(id, pos, seed.offset);
             }
@@ -328,13 +329,15 @@ pub(super) fn round(
     let mut piles = Vec::with_capacity(catalog.len());
     // A new link goes at the head. Insert drafts backwards to visit
     // each seed's postings in catalog order. Restore pile order too.
+    let mut seeds = Vec::new();
     for (id, (seq, _)) in catalog.iter().enumerate().rev() {
         if piles.len() % 128 == 0 {
             memory.check("long-read polishing index")?;
         }
         piles.push(Pile::new(seq.len()));
-        index.add(id, &sketch(seq, k))?;
+        index.add(id, sketch_into(seq, k, &mut seeds))?;
     }
+    drop(seeds);
     piles.reverse();
 
     let mut reader = Reads::long(&input.path)?;
@@ -349,8 +352,9 @@ pub(super) fn round(
         let parts = crate::parallel::ordered(workers, |i| {
             let mut result = Vec::new();
             let mut worker = Recruiter::default();
+            let mut seeds = Vec::new();
             for seq in batch.iter().skip(i * width).take(width) {
-                worker.recruit(&index, catalog, seq, k, &mut result);
+                worker.recruit(&index, catalog, seq, k, &mut seeds, &mut result);
             }
             result
         })?;

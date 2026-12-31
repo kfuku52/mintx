@@ -1,6 +1,8 @@
 //! Prefer observed molecules, then coding potential, then length. A
 //! member must overlap its own representative directly in one orientation.
-use super::{atomic, fasta_record, sketch, Count, Index, MemoryLimit, Platform, Record, Result};
+use super::{
+    atomic, fasta_record, sketch_into, Count, Index, MemoryLimit, Platform, Record, Result,
+};
 use crate::representatives::MAP_HEADER;
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -48,15 +50,16 @@ pub(super) fn write(
             .then(groups[b].orf.cmp(&groups[a].orf))
             .then(records[b].seq.len().cmp(&records[a].seq.len()))
     });
+    let mut scratch = Vec::new();
     let mut shared = HashMap::<(usize, bool), usize>::new();
     for (n, &i) in order.iter().enumerate() {
         if n % 256 == 0 {
             memory.check("long representative selection")?;
         }
-        let seeds = sketch(&records[i].seq, index.k);
+        let seeds = sketch_into(&records[i].seq, index.k, &mut scratch);
         groups[i].seeds = seeds.len();
         shared.clear();
-        for s in &seeds {
+        for s in seeds {
             for hit in index.postings.get(s.key()) {
                 let j = hit.id();
                 // Only previously selected heads have nonzero membership.
@@ -80,6 +83,7 @@ pub(super) fn write(
         groups[head].members += 1;
         groups[head].reads += counts[i].reads;
     }
+    drop(scratch);
     drop(index);
     memory.check("long representative output")?;
     if let Some(path) = spec.map {

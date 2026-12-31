@@ -12,7 +12,7 @@ use mintx_kmer::reverse_complement_sequence;
 use rustc_hash::FxHashMap;
 
 use super::align::Aligner;
-use super::denovo::{seed_length, sketch, Candidates, SeedIndex, MAX_POSTINGS};
+use super::denovo::{seed_length, sketch_into, Candidates, Seed, SeedIndex, MAX_POSTINGS};
 use super::{batches, Platform};
 use crate::output::{atomic, fasta_record};
 use crate::representatives::{orf_aa, GeneticCode, OrfStarts};
@@ -68,6 +68,7 @@ impl<'a> Index<'a> {
     fn new(targets: &'a [Record], platform: Platform, memory: MemoryLimit) -> Result<Self> {
         let k = seed_length(platform);
         let mut postings = SeedIndex::default();
+        let mut seeds = Vec::new();
         for (i, record) in targets.iter().enumerate() {
             if i % 256 == 0 {
                 memory.check("long quantification index")?;
@@ -77,10 +78,11 @@ impl<'a> Index<'a> {
                 record.seq.len() <= u32::MAX as usize / 2,
                 "transcript too long"
             );
-            for s in sketch(&record.seq, k) {
+            for &s in sketch_into(&record.seq, k, &mut seeds) {
                 postings.insert(id, s);
             }
         }
+        drop(seeds);
         memory.check("long quantification index")?;
         Ok(Self {
             targets,
@@ -90,11 +92,17 @@ impl<'a> Index<'a> {
         })
     }
 
-    fn assign(&self, seq: &[u8], aligner: &mut Aligner, candidates: &mut Candidates) -> Matches {
+    fn assign(
+        &self,
+        seq: &[u8],
+        aligner: &mut Aligner,
+        candidates: &mut Candidates,
+        seeds: &mut Vec<Seed>,
+    ) -> Matches {
         let mut result = Matches::default();
         let mut fragments = FxHashMap::<(usize, bool), Vec<(usize, usize)>>::default();
         let k = self.k;
-        for s in sketch(seq, k) {
+        for &s in sketch_into(seq, k, seeds) {
             for hit in self.postings.get(s.key()) {
                 let id = hit.id();
                 let len = self.targets[id].seq.len();
@@ -250,13 +258,14 @@ pub fn quantify(
         let workers = threads.min(batch.len());
         let width = batch.len().div_ceil(workers);
         let assignments = crate::parallel::ordered(workers, |i| {
+            let mut seeds = Vec::new();
             let mut aligner = Aligner::default();
             let mut candidates = Candidates::default();
             batch
                 .iter()
                 .skip(i * width)
                 .take(width)
-                .map(|seq| index.assign(seq, &mut aligner, &mut candidates))
+                .map(|seq| index.assign(seq, &mut aligner, &mut candidates, &mut seeds))
                 .collect::<Vec<_>>()
         })?;
         for m in assignments.into_iter().flatten() {

@@ -128,8 +128,15 @@ impl Seed {
 }
 
 pub(super) fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
-    debug_assert!(k <= 31, "sketch keys need one spare bit for orientation");
     let mut result = Vec::new();
+    sketch_into(seq, k, &mut result);
+    result
+}
+
+// Reuse one allocation for successive reads in the same worker.
+pub(super) fn sketch_into<'a>(seq: &[u8], k: usize, result: &'a mut Vec<Seed>) -> &'a [Seed] {
+    result.clear();
+    debug_assert!(k <= 31, "sketch keys need one spare bit for orientation");
     seeds(seq, k, |key, offset, forward| {
         // Thinning depends only on the canonical key, never its strand.
         let shift = if k >= 19 { 61 } else { 63 };
@@ -1029,17 +1036,21 @@ mod tests {
             (Platform::OntDrna, 11),
         ] {
             assert_eq!(seed_length(platform), k);
-            let check = |read: &[u8]| {
-                let actual: Vec<_> = sketch(read, k)
+            let mut scratch = Vec::new();
+            let mut check = |read: &[u8]| {
+                let tuple = |s: &Seed| (s.key(), s.offset, s.forward());
+                let actual: Vec<_> = sketch_into(read, k, &mut scratch)
                     .iter()
-                    .map(|s| (s.key(), s.offset, s.forward()))
+                    .map(tuple)
                     .collect();
                 assert_eq!(actual, tuple_sketch(read, k), "{platform:?}");
+                assert!(sketch(read, k).iter().map(tuple).eq(actual.iter().copied()));
                 actual
             };
             for read in [&seq[..0], &seq[..k - 1], &seq, &rc, &mixed, &sparse, &long] {
                 check(read);
             }
+            assert!(check(&[]).is_empty());
             assert!(check(&mirrored).is_empty());
 
             // Key zero always survives thinning. Isolate exact k-mers at
