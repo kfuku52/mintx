@@ -133,6 +133,7 @@ fn scan<W, const SLOTS: usize>(
     W: Copy
         + Ord
         + From<u8>
+        + TryFrom<u128, Error: std::fmt::Debug>
         + Into<u128>
         + BitAnd<Output = W>
         + BitOr<Output = W>
@@ -144,9 +145,47 @@ fn scan<W, const SLOTS: usize>(
     let mut suffix = [0_u64; SLOTS];
     let mut bases = seq.iter().enumerate();
     'run: while bases.len() >= config.k {
-        // Stop at the first ambiguous byte, leaving bases at the next run.
+        // A run needs k valid calls before it can yield a seed. Pack
+        // the first k - 1 once, then read all the initial submers from
+        // that word and its reverse complement.
+        let head = &seq[seq.len() - bases.len()..][..config.k - 1];
+        let (blocks, tail) = head.as_chunks::<4>();
         let mut forward = W::from(0);
-        let mut reverse = W::from(0);
+        let mut codes = 0;
+        for block in blocks {
+            let [a, b, c, d] = block.map(|base| crate::encode_base(base).unwrap_or(u8::MAX));
+            codes |= a | b | c | d;
+            forward = (forward << 8) | W::from(a << 6 | b << 4 | c << 2 | d);
+        }
+        for &base in tail {
+            let x = crate::encode_base(base).unwrap_or(u8::MAX);
+            codes |= x;
+            forward = (forward << 2) | W::from(x);
+        }
+        if codes > 3 {
+            // No full k-mer can end in this prefix. Resume just after
+            // the last invalid call and keep any valid suffix.
+            let last = head
+                .iter()
+                .rposition(|&b| crate::encode_base(b).is_none())
+                .unwrap();
+            bases.nth(last);
+            continue;
+        }
+        bases.nth(head.len() - 1);
+        // Use k here so the missing base occupies the low two bits.
+        // The first rolling update shifts those out.
+        let mut reverse = W::try_from(crate::reverse_complement_bits(forward.into(), config.k))
+            .expect("the selected word width holds k bases");
+        for (j, slot) in scores.iter_mut().enumerate() {
+            if j == offset {
+                break;
+            }
+            let f = (forward >> (2 * (offset - 1 - j))) & s_mask;
+            let r = (reverse >> (2 * (j + 1))) & s_mask;
+            *slot = permute64(f.min(r).into() as u64);
+        }
+
         let mut words = bases
             .by_ref()
             .map_while(|(i, &raw)| {
@@ -155,21 +194,11 @@ fn scan<W, const SLOTS: usize>(
                 reverse = (reverse >> 2) | (W::from(base ^ 3) << (2 * (config.k - 1)));
                 Some((i, forward, reverse))
             })
-            .skip(config.s - 1)
             .map(|(i, f, r)| {
                 // The newest s bases are at opposite ends of the rolling words.
                 let submer = (f & s_mask).min(r >> (2 * offset));
                 (i, f, r, permute64(submer.into() as u64))
             });
-
-        // The first k - 1 bases supply exactly one block of k - s scores.
-        // Every subsequent score in this run completes a k-mer.
-        for slot in &mut scores[..offset] {
-            let Some((_, _, _, score)) = words.next() else {
-                continue 'run;
-            };
-            *slot = score;
-        }
 
         // The endpoints share an index in adjacent blocks. Compare them
         // with the previous block's suffix and the current block's prefix.
@@ -358,6 +387,13 @@ mod tests {
     fn restarts_during_warmup_and_partial_blocks_match_naive_windows() {
         let run = b"acGUAATcGTTGTaCg".repeat(12);
         for (k, s) in [
+            // No complete four-base group, then each possible tail size.
+            (3, 1),
+            (4, 2),
+            (5, 1),
+            (6, 3),
+            (7, 2),
+            (8, 4),
             (9, 1),
             (15, 1),
             (25, 11),
