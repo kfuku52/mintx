@@ -186,6 +186,18 @@ impl Counter {
     pub(super) fn new(segments: usize) -> Self {
         Self::empty(segments.div_ceil(SEGMENTS_PER_BLOCK))
     }
+
+    pub(super) fn for_budget(self, memory: crate::MemoryLimit, budget: Option<u64>) -> Self {
+        // One pending batch per block. Allow for vector growth and keep
+        // at least seven eighths of the table budget for the slots.
+        let buffers = self.tables().len() as u64 * (2 * BATCH * size_of::<u64>()) as u64;
+        if budget.is_some_and(|n| buffers <= n / 8) {
+            self
+        } else {
+            self.bounded(memory)
+        }
+    }
+
     pub(super) fn add(&mut self, (a, b): (Handle, Handle)) {
         self.push(a.index() / SEGMENTS_PER_BLOCK, pack(a, b));
     }
@@ -691,6 +703,36 @@ mod tests {
         assert_eq!(actual.slots.len(), scalar.slots.len());
         assert!(actual.slots == scalar.slots);
         assert_eq!(actual.overflow, scalar.overflow);
+    }
+
+    #[test]
+    fn local_link_batches_match_direct_slots_at_every_checkpoint() {
+        let n = 5 * SEGMENTS_PER_BLOCK;
+        let memory = "64MiB".parse().unwrap();
+        let mut batched = Counter::new(n).for_budget(memory, Some(32 << 20));
+        let mut small = Counter::new(n).for_budget(memory, Some(16 << 10));
+        let mut direct = Counter::new(n).for_budget(memory, None);
+        for i in 0..1027 {
+            let path: Vec<_> = (0..(i % 21 + 2))
+                .map(|j| oriented((i * 19 + j * 2017) % (2 * n)))
+                .collect();
+            for counter in [&mut batched, &mut small, &mut direct] {
+                counter.add_path(&path);
+            }
+            if i == 0 {
+                assert_eq!(batched.resident_bytes(), 0);
+                assert!(direct.resident_bytes() > 0);
+                assert_eq!(small.resident_bytes(), direct.resident_bytes());
+            }
+            if i % 256 == 255 || i == 1026 {
+                for counter in [&mut batched, &mut small] {
+                    counter.flush_local();
+                    for (a, b) in counter.tables().iter().zip(direct.tables()) {
+                        same_block(a, b);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

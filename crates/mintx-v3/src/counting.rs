@@ -35,8 +35,7 @@ pub(crate) trait Table: Default + Send {
         }
     }
 
-    // Budgeted counters always insert directly, including after a spill.
-    // Let tables keep their original allocation policy on this path.
+    // Direct counters can use a different allocation policy when bounded.
     fn insert_bounded(&mut self, key: Self::Key) {
         self.insert(key);
     }
@@ -229,6 +228,19 @@ impl<T: Table> Counter<T> {
 
     pub fn tables(&self) -> &[T] {
         &self.tables
+    }
+
+    // With no workers, a checkpoint can finish partial batches in place.
+    // Reuse the buffers for subsequent keys in the same table.
+    pub fn flush_local(&mut self) {
+        assert!(self.routes.is_empty());
+        if !self.direct {
+            for (table, keys) in self.tables.iter_mut().zip(&mut self.pending) {
+                if !keys.is_empty() {
+                    table.insert_batch(keys.drain(..));
+                }
+            }
+        }
     }
 
     // Budgeted producers own the tables directly so they can drain a

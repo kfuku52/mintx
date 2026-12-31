@@ -140,75 +140,81 @@ impl Support {
         };
         // One producer translates fragments. Avoid spawning counting
         // workers for small graphs with too few independent blocks.
-        let workers = (threads - 1).min(4).min(segments / 32_768);
-        let mut links =
-            links::Counter::new(segments)
-                .bounded(memory)
-                .populate(workers, |links| {
-                    reads.visit_batches(|batch| {
-                        for (i, steps) in batch.runs().enumerate() {
-                            if i % 256 == 0 && memory.bytes().is_some() {
-                                let pressure = memory.pressure(2 << 20)?;
-                                let spill = i % 4096 == 0
-                                    && table_budget.is_some_and(|n| links.resident_bytes() >= n);
-                                if pressure {
-                                    translation.release()?;
-                                }
-                                if spill || (pressure && memory.pressure(2 << 20)?) {
-                                    if runs.is_none() {
-                                        runs = Some(crate::scratch::Runs::new(dir)?);
-                                    }
-                                    links.spill(runs.as_mut().unwrap())?;
-                                }
-                                if spill || pressure {
-                                    memory.check("fragment links")?;
-                                }
+        let workers = if memory.bytes().is_some() {
+            // The producer must own every block at spill checkpoints.
+            0
+        } else {
+            (threads - 1).min(4).min(segments / 32_768)
+        };
+        let mut links = links::Counter::new(segments)
+            .for_budget(memory, table_budget)
+            .populate(workers, |links| {
+                reads.visit_batches(|batch| {
+                    for (i, steps) in batch.runs().enumerate() {
+                        if i % 256 == 0 && memory.bytes().is_some() {
+                            // Apply every vote through the preceding
+                            // fragment before measuring resident slots.
+                            links.flush_local();
+                            let pressure = memory.pressure(2 << 20)?;
+                            let spill = i % 4096 == 0
+                                && table_budget.is_some_and(|n| links.resident_bytes() >= n);
+                            if pressure {
+                                translation.release()?;
                             }
-                            let segments =
-                                steps.flat_map(|(first, n)| translated.segments(first, n));
-                            let fold = fragment_path(segments, &mut path);
-                            // Dense repeats are not persuasive linking evidence. Bound both
-                            // runtime and the number of votes any one fragment can cast.
-                            if path.len() > MAX_FRAGMENT_SEGMENTS {
-                                support.dense_fragments += 1;
-                                continue;
+                            if spill || (pressure && memory.pressure(2 << 20)?) {
+                                if runs.is_none() {
+                                    runs = Some(crate::scratch::Runs::new(dir)?);
+                                }
+                                links.spill(runs.as_mut().unwrap())?;
                             }
-                            for (i, &a) in path.iter().enumerate() {
-                                if !fold || !path[..i].contains(&a.rev()) {
-                                    let votes = &mut support.segments[a.index()];
-                                    votes.total = votes.total.saturating_add(1);
-                                    // A fragment seen on both strands has no unambiguous
-                                    // exit direction. It still contributes to the total.
-                                    if !fold && path.len() > 1 {
-                                        if i != 0 {
-                                            let n = &mut votes.onward[a.rev().strand()];
-                                            *n = n.saturating_add(1);
-                                        }
-                                        if i + 1 < path.len() {
-                                            let n = &mut votes.onward[a.strand()];
-                                            *n = n.saturating_add(1);
-                                        }
-                                    }
-                                }
-                            }
-                            if fold {
-                                // Both orientations can propose the same canonical pair.
-                                mirrored.clear();
-                                for (i, &a) in path.iter().enumerate() {
-                                    mirrored.extend(path[i + 1..].iter().map(|&b| key(a, b)));
-                                }
-                                mirrored.sort_unstable();
-                                mirrored.dedup();
-                                for &pair in &mirrored {
-                                    links.add(pair);
-                                }
-                            } else {
-                                links.add_path(&path);
+                            if spill || pressure {
+                                memory.check("fragment links")?;
                             }
                         }
-                        Ok(())
-                    })
-                })?;
+                        let segments = steps.flat_map(|(first, n)| translated.segments(first, n));
+                        let fold = fragment_path(segments, &mut path);
+                        // Dense repeats are not persuasive linking evidence. Bound both
+                        // runtime and the number of votes any one fragment can cast.
+                        if path.len() > MAX_FRAGMENT_SEGMENTS {
+                            support.dense_fragments += 1;
+                            continue;
+                        }
+                        for (i, &a) in path.iter().enumerate() {
+                            if !fold || !path[..i].contains(&a.rev()) {
+                                let votes = &mut support.segments[a.index()];
+                                votes.total = votes.total.saturating_add(1);
+                                // A fragment seen on both strands has no unambiguous
+                                // exit direction. It still contributes to the total.
+                                if !fold && path.len() > 1 {
+                                    if i != 0 {
+                                        let n = &mut votes.onward[a.rev().strand()];
+                                        *n = n.saturating_add(1);
+                                    }
+                                    if i + 1 < path.len() {
+                                        let n = &mut votes.onward[a.strand()];
+                                        *n = n.saturating_add(1);
+                                    }
+                                }
+                            }
+                        }
+                        if fold {
+                            // Both orientations can propose the same canonical pair.
+                            mirrored.clear();
+                            for (i, &a) in path.iter().enumerate() {
+                                mirrored.extend(path[i + 1..].iter().map(|&b| key(a, b)));
+                            }
+                            mirrored.sort_unstable();
+                            mirrored.dedup();
+                            for &pair in &mirrored {
+                                links.add(pair);
+                            }
+                        } else {
+                            links.add_path(&path);
+                        }
+                    }
+                    Ok(())
+                })
+            })?;
         support.links = if let Some(mut runs) = runs {
             links.spill(&mut runs)?;
             Links::merge(runs, dir)?
