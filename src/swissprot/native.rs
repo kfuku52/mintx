@@ -545,6 +545,7 @@ impl Scratch {
                 subject,
                 candidate.q,
                 candidate.s,
+                candidate.score,
                 &mut self.trace,
             );
             // Don't let a masked repeat alone lift a chance seed above threshold.

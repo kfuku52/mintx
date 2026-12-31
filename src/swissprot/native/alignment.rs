@@ -146,28 +146,121 @@ fn narrow_row(
     high
 }
 
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+const BYTE_LANES: usize = 16;
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+const BYTE_LIMIT: i32 = i8::MAX as i32 - (BYTE_LANES as i32 - 1) * EXTEND;
+
+// Same prefix scan as narrow_row, with saturating additions. Only rows
+// with peaks at most BYTE_LIMIT are used for traceback. If an addition
+// saturates, the peak before adding lane offsets already exceeds that
+// limit and the entire result will be discarded.
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[inline]
+fn byte_row(
+    previous: &[i8; WIDTH],
+    vertical: &mut [i8; WIDTH + 1],
+    row: &mut [i8; WIDTH],
+    start: usize,
+    residues: &[u8],
+    scores: &ScoreRow,
+) -> i8 {
+    use std::arch::aarch64::*;
+    let end = start + residues.len();
+    let stop = end.min(WIDTH - 1);
+    let mut k = start;
+    let mut high;
+    let mut horizontal;
+    // SAFETY: NEON is enabled for this target. All loads and stores
+    // use slices of at least the vector width, including the shifted
+    // vertical inputs. Encoded subject letters fit in the 32-byte table.
+    unsafe {
+        let table = vld1q_s8_x2(scores.as_ptr());
+        let zero = vdupq_n_s8(0);
+        let gap = vdupq_n_s8(OPEN as i8);
+        let step = vdupq_n_s8(EXTEND as i8);
+        let rel: [i8; BYTE_LANES] = std::array::from_fn(|i| (i as i32 * EXTEND) as i8);
+        let offsets = vld1q_s8(rel.as_ptr());
+        let penalty = vaddq_s8(gap, offsets);
+        let span = vdupq_n_s8((BYTE_LANES as i32 * EXTEND) as i8);
+        // The carry already includes the first extension penalty.
+        let mut carry = vnegq_s8(step);
+        let mut peak = zero;
+        while k + BYTE_LANES <= stop {
+            let letters = vld1q_u8(residues[k - start..][..BYTE_LANES].as_ptr());
+            let sub = vqtbl2q_s8(table, letters);
+            let diagonal = vld1q_s8(previous[k..][..BYTE_LANES].as_ptr());
+            let above = vld1q_s8(previous[k + 1..][..BYTE_LANES].as_ptr());
+            let old = vld1q_s8(vertical[k + 1..][..BYTE_LANES].as_ptr());
+            let up = vsubq_s8(vmaxq_s8(old, vsubq_s8(above, gap)), step);
+            vst1q_s8(vertical[k..][..BYTE_LANES].as_mut_ptr(), up);
+            let base = vmaxq_s8(zero, vmaxq_s8(up, vqaddq_s8(diagonal, sub)));
+            peak = vmaxq_s8(peak, base);
+
+            let mut prefix = vqaddq_s8(base, offsets);
+            prefix = vmaxq_s8(prefix, vextq_s8::<15>(zero, prefix));
+            prefix = vmaxq_s8(prefix, vextq_s8::<14>(zero, prefix));
+            prefix = vmaxq_s8(prefix, vextq_s8::<12>(zero, prefix));
+            prefix = vmaxq_s8(prefix, vextq_s8::<8>(zero, prefix));
+            let best = vmaxq_s8(prefix, carry);
+            let score = vmaxq_s8(base, vsubq_s8(best, penalty));
+            vst1q_s8(row[k..][..BYTE_LANES].as_mut_ptr(), score);
+            carry = vsubq_s8(vdupq_laneq_s8::<15>(best), span);
+            k += BYTE_LANES;
+        }
+        high = vmaxvq_s8(peak);
+        horizontal = vgetq_lane_s8::<0>(carry) + EXTEND as i8;
+    }
+    for (k, &b) in (k..end).zip(&residues[k - start..]) {
+        let pair = previous[k].saturating_add(scores[b as usize]);
+        let above = previous.get(k + 1).copied().unwrap_or(0);
+        let up = vertical[k + 1].max(above - OPEN as i8) - EXTEND as i8;
+        vertical[k] = up;
+        let base = pair.max(up).max(0);
+        row[k] = base.max(horizontal - (OPEN + EXTEND) as i8);
+        horizontal = (horizontal - EXTEND as i8).max(base);
+        high = high.max(base);
+    }
+    high
+}
+
 // Reuse traceback storage independently for common short alignments
 // and those needing the full score range.
 #[derive(Default)]
 pub(super) struct Trace {
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     narrow: Vec<i16>,
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    bytes: Vec<i8>,
     wide: Vec<i32>,
 }
 
 #[derive(Clone, Copy)]
-struct Band {
+struct Band<'a> {
+    query: &'a [u8],
+    mask: &'a [bool],
+    subject: &'a [u8],
     q: usize,
     s: usize,
     lo: usize,
     hi: usize,
 }
 
-impl Band {
-    fn new(query_len: usize, subject_len: usize, q: usize, s: usize) -> Self {
+impl<'a> Band<'a> {
+    fn new(query: &'a [u8], mask: &'a [bool], subject: &'a [u8], q: usize, s: usize) -> Self {
+        let query_len = query.len();
+        let subject_len = subject.len();
         let lo = q.saturating_sub(REACH.min(s + RADIUS));
         let hi = query_len.min(q + REACH.min(subject_len - s + RADIUS));
-        Self { q, s, lo, hi }
+        Self {
+            query,
+            mask,
+            subject,
+            q,
+            s,
+            lo,
+            hi,
+        }
     }
 }
 
@@ -180,29 +273,53 @@ pub(super) fn align(
     subject: &[u8],
     q: usize,
     s: usize,
+    seed_score: i32,
     trace: &mut Trace,
 ) -> Alignment {
-    let band = Band::new(query.len(), subject.len(), q, s);
+    let band = Band::new(query, mask, subject, q, s);
+
+    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
+    let _ = seed_score;
     // At most one pair per row or subject letter, with a maximum
     // increment of 11. Leave headroom for the seven prefix offsets.
     // Vertical gap scores are bounded below by -OPEN - EXTEND.
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    if (band.hi - band.lo).min(subject.len()) <= NARROW_LIMIT {
-        return traceback(query, mask, subject, band, &mut trace.narrow, narrow_row);
+    {
+        let pairs = (band.hi - band.lo).min(subject.len());
+        if pairs <= NARROW_LIMIT {
+            // Try bytes on bands with room for a full row, leaving half
+            // of the range for improvements over the ungapped seed.
+            // Only the row peaks decide whether the result is exact.
+            if pairs >= WIDTH && seed_score <= BYTE_LIMIT / 2 {
+                if let Some(a) = traceback(band, &mut trace.bytes, byte_row, BYTE_LIMIT) {
+                    return a;
+                }
+            }
+            return traceback(band, &mut trace.narrow, narrow_row, i32::MAX).unwrap();
+        }
     }
-    traceback(query, mask, subject, band, &mut trace.wide, score_row)
+    traceback(band, &mut trace.wide, score_row, i32::MAX).unwrap()
 }
 
-// Both score widths use the same traceback and tie breaking.
+// Every score width uses the same traceback and tie breaking.
+// Keep vector constants local to each width instead of inlining all
+// three scoring loops into the same caller.
+#[cfg_attr(all(target_arch = "aarch64", target_feature = "neon"), inline(never))]
 fn traceback<S: Copy + Default + Into<i32>>(
-    query: &[u8],
-    mask: &[bool],
-    subject: &[u8],
-    band: Band,
+    band: Band<'_>,
     trace: &mut Vec<S>,
     score_row: impl Fn(&[S; WIDTH], &mut [S; WIDTH + 1], &mut [S; WIDTH], usize, &[u8], &ScoreRow) -> S,
-) -> Alignment {
-    let Band { q, s, lo, hi } = band;
+    limit: i32,
+) -> Option<Alignment> {
+    let Band {
+        query,
+        mask,
+        subject,
+        q,
+        s,
+        lo,
+        hi,
+    } = band;
     let cells = (hi - lo) * WIDTH;
     if trace.len() < cells {
         trace.resize(cells, S::default());
@@ -226,12 +343,15 @@ fn traceback<S: Copy + Default + Into<i32>>(
         // A horizontal gap cannot improve on the best score in its row.
         // Keep the first winning row and resolve the column tie just once.
         if high > aln.score {
+            if high > limit {
+                return None;
+            }
             aln.score = high;
             aln.q_end = i + 1;
         }
     }
     if aln.score == 0 {
-        return aln;
+        return Some(aln);
     }
 
     let mut i = aln.q_end;
@@ -291,7 +411,7 @@ fn traceback<S: Copy + Default + Into<i32>>(
     }
     aln.q_start = i;
     aln.s_start = j;
-    aln
+    Some(aln)
 }
 
 #[cfg(test)]
@@ -394,17 +514,20 @@ mod tests {
             let y = next(s.len() as u32) as usize;
             trace.wide.fill(i32::MAX);
             #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-            trace.narrow.fill(i16::MAX);
+            {
+                trace.narrow.fill(i16::MAX);
+                trace.bytes.fill(i8::MAX);
+            }
             let expected = scalar_alignment(&q, &mask, &s, x, y);
             assert_eq!(
-                align(&q, &mask, &s, x, y, &mut trace),
+                align(&q, &mask, &s, x, y, 0, &mut trace),
                 expected,
                 "trial {trial}"
             );
             // Exercise the portable scorer on NEON builds too.
-            let band = Band::new(q.len(), s.len(), x, y);
+            let band = Band::new(&q, &mask, &s, x, y);
             assert_eq!(
-                traceback(&q, &mask, &s, band, &mut trace.wide, score_row),
+                traceback(band, &mut trace.wide, score_row, i32::MAX).unwrap(),
                 expected,
                 "wide trial {trial}"
             );
@@ -420,13 +543,13 @@ mod tests {
         let mut mask = vec![false; q.len()];
         mask[4] = true;
         let mut trace = Trace::default();
-        let a = align(&q, &mask, &s, 5, 5, &mut trace);
+        let a = align(&q, &mask, &s, 5, 5, 0, &mut trace);
         assert_eq!((a.score, a.masked_score, a.length), (34, 6, 13));
 
         // A longer up gap also scores 26 but starts at subject offset 2.
         let q = encode(b"WFWFFADW");
         let s = encode(b"WGWWWDW");
-        let a = align(&q, &mask[..q.len()], &s, 3, 3, &mut trace);
+        let a = align(&q, &mask[..q.len()], &s, 3, 3, 0, &mut trace);
         assert_eq!((a.score, a.masked_score, a.s_start), (26, 1, 0));
     }
 
@@ -441,7 +564,7 @@ mod tests {
             // Put the best diagonal in the last lane of its block.
             let x = len / 2 + LANES - 1;
             let y = len / 2;
-            let a = align(&query, &mask, &query, x, y, &mut trace);
+            let a = align(&query, &mask, &query, x, y, 0, &mut trace);
             assert_eq!(a.score, 11 * len as i32);
             assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (0, len, 0, len));
             assert_eq!(a.identities, len);
@@ -455,6 +578,32 @@ mod tests {
         }
     }
 
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[test]
+    fn byte_scores_retry_only_above_the_exact_prefix_limit() {
+        let (x, y) = (80 + BYTE_LANES - 1, 80);
+        for (n, extra) in [(10, 0), (10, 2), (10, 3), (11, 0), (14, 0)] {
+            let mut trace = Trace::default();
+            let mut query = vec![X; 161];
+            let mut subject = vec![X; 161];
+            query[45..45 + n].fill(ENCODE[b'W' as usize]);
+            subject[45..45 + n].fill(ENCODE[b'W' as usize]);
+            if extra > 0 {
+                query[45 + n] = ENCODE[b'I' as usize];
+                subject[45 + n] = ENCODE[if extra == 2 { b'L' } else { b'V' } as usize];
+            }
+            let mask = vec![false; query.len()];
+            let a = align(&query, &mask, &subject, x, y, 0, &mut trace);
+            assert_eq!(a.score, n as i32 * 11 + extra);
+            assert!(!trace.bytes.is_empty());
+            assert_eq!(trace.narrow.is_empty(), a.score <= BYTE_LIMIT);
+            assert_eq!(a, scalar_alignment(&query, &mask, &subject, x, y));
+            let mut direct = Trace::default();
+            assert_eq!(a, align(&query, &mask, &subject, x, y, 200, &mut direct));
+            assert!(direct.bytes.is_empty());
+        }
+    }
+
     #[test]
     fn wide_scores_and_equal_maxima_keep_the_first_cell_in_row_order() {
         let mut trace = Trace::default();
@@ -465,6 +614,7 @@ mod tests {
             &q,
             REACH + 1,
             REACH + 1,
+            0,
             &mut trace,
         );
         assert_eq!(a.score, 11 * (2 * REACH) as i32);
@@ -482,7 +632,7 @@ mod tests {
         let s = encode(b"CWWWAWWW");
         let mut mask = vec![false; q.len()];
         mask[5] = true;
-        let a = align(&q, &mask, &s, 4, 4, &mut Trace::default());
+        let a = align(&q, &mask, &s, 4, 4, 0, &mut Trace::default());
         assert_eq!((a.score, a.masked_score, a.gap_opens), (58, 4, 1));
         assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (1, 9, 1, 8));
     }
@@ -491,7 +641,7 @@ mod tests {
     fn traceback_follows_affine_gaps_in_both_directions() {
         let q = encode(b"ACDEFGHIKGGGLMNPQRSTVWYACDEFGHIK");
         let s = encode(b"ACDEFGHIKLMNPQRSTVWYAAAACDEFGHIK");
-        let a = align(&q, &low_complexity(&q), &s, 12, 9, &mut Trace::default());
+        let a = align(&q, &low_complexity(&q), &s, 12, 9, 0, &mut Trace::default());
         assert_eq!(a.score, 116 + 53 - 2 * (11 + 3));
         assert_eq!(
             (a.identities, a.mismatches, a.gap_opens, a.length),
@@ -510,7 +660,7 @@ mod tests {
         let mask = low_complexity(&q);
         assert!(!mask[80_000..80_020].contains(&true));
         let mut trace = Trace::default();
-        let a = align(&q, &mask, &s, 80_005, 130_005, &mut trace);
+        let a = align(&q, &mask, &s, 80_005, 130_005, 0, &mut trace);
         assert_eq!(a.score, 116);
         assert_eq!((a.q_start, a.q_end), (80_000, 80_020));
         assert_eq!((a.s_start, a.s_end), (130_000, 130_020));
