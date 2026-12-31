@@ -126,49 +126,84 @@ fn windows(seq: &[u8], words: &mut Vec<u64>) {
     }
 }
 
-// Screen two words only while the remaining overlap can allow at
-// least seven mismatches. Shorter overlaps use a tighter single-word
-// filter, including the last partial words in noisy mode.
-fn candidates<'a>(
-    words: &'a [u64],
+const STANDARD_DIVISOR: usize = 20;
+const NOISY_DIVISOR: usize = 14;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scan {
+    Continue,
+    StopSide,
+    Ambiguous,
+}
+
+// Screen one side in order of decreasing overlap. The first offset in
+// each block bounds the mismatch budget for the rest. Score the survivors
+// with their own exact bounds, preserving the order for early termination.
+#[inline]
+fn scan_offsets(
+    words: &[u64],
     mate: &[u64],
     minimum: usize,
     divisor: usize,
     start: usize,
-) -> impl Iterator<Item = (usize, usize, usize)> + 'a {
-    let budget = words.len().min(mate.len()) / divisor;
+    mut visit: impl FnMut(usize, usize, usize) -> Scan,
+) -> Scan {
+    const BLOCK: usize = 16;
+    const WIDE: usize = 7;
+    // Seven mismatches require at least 7 * 14 bases at the first
+    // offset. Even the last offset in that block has two whole words.
+    const {
+        assert!(BLOCK - 1 + 2 * WORD_BASES <= WIDE * NOISY_DIVISOR);
+    }
     let first = mate[0];
     let second = mate[WORD_BASES];
     let end = words.len() + 1 - minimum;
-    let split = if budget >= 7 {
-        // Both reads have at least 7 * divisor bases. The last offset
-        // with this many bases left belongs to the two-word range.
-        words.len() + 1 - 7 * divisor
-    } else {
-        start
-    };
-    let wide = words[start..split]
-        .iter()
-        .zip(&words[start + WORD_BASES..])
-        .enumerate()
-        .filter_map(move |(i, (x, y))| {
-            let hits = (x & first).count_ones() + (y & second).count_ones();
-            let errors = 2 * WORD_BASES - hits as usize;
-            (errors <= budget).then_some((i + start, errors, 2 * WORD_BASES))
-        });
-    let last = &words[split..end];
-    let len = words.len() - split;
-    let limit = budget.min(len / divisor);
-    let narrow = last.iter().enumerate().filter_map(move |(i, word)| {
-        let hits = (word & first).count_ones() as usize;
-        let errors = if minimum >= WORD_BASES {
-            WORD_BASES - hits
+    let full = words.len() + 1 - minimum.max(WORD_BASES);
+    let (blocks, _) = words[start..full].as_chunks::<BLOCK>();
+    for (g, block) in blocks.iter().enumerate() {
+        let base = start + g * BLOCK;
+        let limit = mate.len().min(words.len() - base) / divisor;
+        let mut hits = block.map(|x| (x & first).count_ones());
+        let checked = if limit >= WIDE {
+            let extra = &words[base + WORD_BASES..][..BLOCK];
+            for (score, &word) in hits.iter_mut().zip(extra) {
+                *score += (word & second).count_ones();
+            }
+            2 * WORD_BASES
         } else {
-            (len - i).min(WORD_BASES) - hits
+            WORD_BASES
         };
-        (errors <= limit).then_some((i + split, errors, WORD_BASES))
-    });
-    wide.chain(narrow)
+        // Separate the fixed-width comparisons from the variable-cost
+        // alignment so the compiler can vectorize across offsets.
+        let mut mask = 0u32;
+        for (i, &count) in hits.iter().enumerate() {
+            mask |= u32::from(count as usize + limit >= checked) << i;
+        }
+        while mask != 0 {
+            let i = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let decision = visit(base + i, checked - hits[i] as usize, checked);
+            if decision != Scan::Continue {
+                return decision;
+            }
+        }
+    }
+    // The remaining offsets also cover the two partial words allowed
+    // in noisy mode. Padding contributes neither a hit nor a mismatch.
+    let tail = start + blocks.len() * BLOCK;
+    let limit = mate.len().min(words.len() - tail) / divisor;
+    for (i, &word) in words[tail..end].iter().enumerate() {
+        let offset = tail + i;
+        let hits = (word & first).count_ones() as usize;
+        let errors = (words.len() - offset).min(WORD_BASES) - hits;
+        if errors <= limit {
+            let decision = visit(offset, errors, WORD_BASES);
+            if decision != Scan::Continue {
+                return decision;
+            }
+        }
+    }
+    Scan::StopSide
 }
 
 impl Overlap {
@@ -183,52 +218,44 @@ impl Overlap {
         let mut second = 0;
         // Both mates are already in fragment orientation. Negative offsets
         // also allow inserts shorter than either read, with flanking adapters.
-        let minimum = if noisy { SHORT_OVERLAP } else { MIN_OVERLAP };
+        let (minimum, divisor) = if noisy {
+            (SHORT_OVERLAP, NOISY_DIVISOR)
+        } else {
+            (MIN_OVERLAP, STANDARD_DIVISOR)
+        };
         // Visit longer overlaps first on each side. Only a unique
         // winner more than ten points ahead can be returned.
-        let before = candidates(&self.right, &self.left, MIN_OVERLAP, 20, 1)
-            .map(|(i, errors, checked)| (0, i, errors, checked));
-        let after = candidates(
-            &self.left,
-            &self.right,
-            minimum,
-            if noisy { 14 } else { 20 },
-            0,
-        )
-        .map(|(i, errors, checked)| (i, 0, errors, checked));
-        for (left, right, mut errors, checked) in before.chain(after) {
+        let mut consider = |left: usize, right: usize, mut errors: usize, checked: usize| -> Scan {
             let n = (a.len() - left).min(b.len() - right);
             // Even a perfect match must be within ten points to
             // affect the call. Offset zero starts a new decreasing run.
             if n + 10 < high {
-                if right == 0 {
-                    break;
-                }
-                continue;
+                return Scan::StopSide;
             }
             // Negative offsets imply read-through. Keep the conservative
             // threshold there even if ordinary overlaps are often noisy.
-            let max_errors = if noisy && right == 0 { n / 14 } else { n / 20 };
+            let max_errors = if right == 0 {
+                n / divisor
+            } else {
+                n / STANDARD_DIVISOR
+            };
             if errors > max_errors {
-                continue;
+                return Scan::Continue;
             }
             for j in (checked..n).step_by(WORD_BASES) {
                 let common = self.left[left + j] & self.right[right + j];
                 errors += (n - j).min(WORD_BASES) - common.count_ones() as usize;
                 if errors > max_errors {
-                    break;
+                    return Scan::Continue;
                 }
             }
-            if errors > max_errors {
-                continue;
-            }
-            if n < MIN_OVERLAP || errors > n / 20 {
+            if n < MIN_OVERLAP || errors > n / STANDARD_DIVISOR {
                 let changes = a[left..left + n]
                     .windows(2)
                     .filter(|w| w[0] != w[1])
                     .count();
                 if changes < n / 3 {
-                    continue;
+                    return Scan::Continue;
                 }
             }
             let score = n - 6 * errors;
@@ -247,8 +274,31 @@ impl Overlap {
             // No remaining alignment can beat this runner-up by more
             // than ten, even for a perfect match spanning the shorter read.
             if second + 10 >= a.len().min(b.len()) {
-                return None;
+                return Scan::Ambiguous;
             }
+            Scan::Continue
+        };
+        if scan_offsets(
+            &self.right,
+            &self.left,
+            MIN_OVERLAP,
+            STANDARD_DIVISOR,
+            1,
+            |i, errors, checked| consider(0, i, errors, checked),
+        ) == Scan::Ambiguous
+        {
+            return None;
+        }
+        if scan_offsets(
+            &self.left,
+            &self.right,
+            minimum,
+            divisor,
+            0,
+            |i, errors, checked| consider(i, 0, errors, checked),
+        ) == Scan::Ambiguous
+        {
+            return None;
         }
         // A short repeat can produce two equally convincing offsets. Keep
         // the separate read paths in that case.
@@ -480,6 +530,14 @@ mod tests {
         for (start, end, len) in [
             (5, 20_usize, 27),
             (20, 40, 20),
+            // The final block can be full on just one side. Noisy
+            // mode also permits two partial words after that block.
+            (15, 31, 32),
+            (16, 32, 33),
+            (17, 35, 36),
+            (16, 36, 35),
+            (31, 51, 52),
+            (32, 52, 53),
             (0, 97, 98),
             (0, 98, 99),
             (0, 139, 140),
@@ -490,6 +548,9 @@ mod tests {
             let a = &seq[..end];
             for offset in [
                 start,
+                15,
+                16,
+                17,
                 end - 14,
                 end - 15,
                 end - 16,
@@ -505,7 +566,7 @@ mod tests {
                 end.saturating_sub(141),
             ] {
                 let mut b = seq[offset..offset + len].to_vec();
-                for changes in [0, 1, 7, 11, 16] {
+                for changes in [0, 1, 6, 7, 11, 16] {
                     b[..changes].fill(b'N');
                     for noisy in [false, true] {
                         for (a, b) in [(a, b.as_slice()), (b.as_slice(), a)] {
