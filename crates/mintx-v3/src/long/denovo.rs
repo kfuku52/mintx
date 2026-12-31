@@ -2,7 +2,7 @@
 //! template per cluster prevents merging two isoforms by a chain of partial
 //! overlaps. Sequence for a singleton stays private until another read agrees.
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
@@ -10,9 +10,10 @@ use crate::completeness::{validate_paths, Assessment};
 use anyhow::{ensure, Result};
 use mintx_io::reads::Reads;
 use mintx_kmer::reverse_complement_sequence;
+use rustc_hash::FxHashMap;
 
 use super::align::{consensus, partial_consensus, Aligner, Change, Overlap};
-use super::{seeds, LongReads, Platform};
+use super::{seed_map, seeds, LongReads, Platform, SeedMap};
 use crate::output::{atomic, fasta_record};
 use crate::MemoryLimit;
 
@@ -199,9 +200,16 @@ impl Postings {
     }
 }
 
-#[derive(Default)]
 pub(super) struct SeedIndex {
-    by_key: HashMap<u64, Postings>,
+    by_key: SeedMap<Postings>,
+}
+
+impl Default for SeedIndex {
+    fn default() -> Self {
+        Self {
+            by_key: seed_map(0),
+        }
+    }
 }
 
 impl SeedIndex {
@@ -233,7 +241,7 @@ type Anchors = Vec<(usize, usize)>;
 pub(super) struct Candidates {
     spare: [Anchors; 4],
     local: Vec<(CandidateKey, Anchors)>,
-    by_key: HashMap<CandidateKey, Anchors>,
+    by_key: FxHashMap<CandidateKey, Anchors>,
 }
 
 impl Candidates {
@@ -852,6 +860,7 @@ pub(super) fn supplement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     #[test]
     fn seed_index_matches_ordered_lists_and_never_revives_masked_keys() {

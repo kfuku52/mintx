@@ -200,6 +200,18 @@ fn seeds(seq: &[u8], k: usize, mut visit: impl FnMut(u64, usize, bool)) {
     });
 }
 
+// Only packed sequence keys enter these tables. Give each table its
+// own seed. Callers depend on posting order within a key, never on
+// the iteration order of the keys themselves.
+type SeedMap<T> = rustc_hash::FxHashMapSeed<u64, T>;
+
+fn seed_map<T>(capacity: usize) -> SeedMap<T> {
+    use std::hash::{BuildHasher, RandomState};
+    let seed = RandomState::new().hash_one(0u8);
+    let state = rustc_hash::FxSeededState::with_seed(seed as usize);
+    SeedMap::with_capacity_and_hasher(capacity, state)
+}
+
 #[derive(Clone, Copy)]
 struct Location {
     canonical: Handle,
@@ -209,7 +221,7 @@ struct Location {
 struct Index<'a> {
     graph: &'a Compact,
     platform: Platform,
-    locations: HashMap<u64, Location>,
+    locations: SeedMap<Location>,
 }
 
 #[derive(Clone, Copy)]
@@ -240,7 +252,16 @@ fn canonical(mut path: Vec<Handle>) -> Vec<Handle> {
 
 impl<'a> Index<'a> {
     fn build(graph: &'a Compact, platform: Platform, memory: MemoryLimit) -> Result<Self> {
-        let mut locations = HashMap::new();
+        // Closed syncmers here sample roughly one base in four. Bound
+        // the initial allocation for repetitive graphs and keep growing
+        // on demand under an explicit memory limit.
+        let capacity = if memory.bytes().is_some() {
+            0
+        } else {
+            let bases: usize = graph.segments.iter().map(|s| s.len()).sum();
+            (bases / 4).min(1 << 16)
+        };
+        let mut locations = seed_map(capacity);
         for (i, segment) in graph.segments.iter().enumerate() {
             if i % 2048 == 0 {
                 memory.check("long-read index")?;

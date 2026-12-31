@@ -1,9 +1,8 @@
 //! Per-round postings for oriented polishing seeds. Repeated keys
 //! stop contributing once they exceed the posting limit.
 use super::{Seed, MAX_POSTINGS};
+use crate::long::{seed_map, SeedMap};
 use anyhow::Result;
-use rustc_hash::{FxHashMapSeed, FxSeededState};
-use std::hash::{BuildHasher, RandomState};
 
 // The oriented 11-mers used by polishing have at most 2^23 keys and
 // MAX_POSTINGS links per key. Keep positions full width. Draft ids
@@ -21,21 +20,17 @@ struct List {
 }
 
 pub(super) struct Index {
-    lists: FxHashMapSeed<u64, List>,
+    lists: SeedMap<List>,
     links: Vec<Link>,
 }
 
 impl Index {
     pub(super) fn new(bases: usize) -> Self {
-        // A separate seed for each table. Only packed numeric keys
-        // enter the map and the iteration order is never observed.
-        let seed = RandomState::new().hash_one(0u8);
-        let state = FxSeededState::with_seed(seed as usize);
         // Roughly one retained seed per eight bases and fewer unique
         // keys. Cap both initial reservations for repetitive drafts.
         let hint = bases.min(512 << 10);
         Self {
-            lists: FxHashMapSeed::with_capacity_and_hasher(hint / 16, state),
+            lists: seed_map(hint / 16),
             links: Vec::with_capacity(hint / 8),
         }
     }

@@ -2,13 +2,14 @@
 //! coverage of an internal exon into expression of a shorter transcript.
 mod groups;
 pub use groups::Representatives;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 
 use anyhow::{ensure, Result};
 use mintx_io::{paths::validate_paths, reads::Reads, Reader, Record};
 use mintx_kmer::reverse_complement_sequence;
+use rustc_hash::FxHashMap;
 
 use super::align::Aligner;
 use super::denovo::{seed_length, sketch, Candidates, SeedIndex, MAX_POSTINGS};
@@ -91,7 +92,7 @@ impl<'a> Index<'a> {
 
     fn assign(&self, seq: &[u8], aligner: &mut Aligner, candidates: &mut Candidates) -> Matches {
         let mut result = Matches::default();
-        let mut fragments = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
+        let mut fragments = FxHashMap::<(usize, bool), Vec<(usize, usize)>>::default();
         let k = self.k;
         for s in sketch(seq, k) {
             for hit in self.postings.get(s.key()) {
