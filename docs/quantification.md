@@ -150,6 +150,12 @@ each start once with the span's allocated weight. Strand-specific rates
 are combined using observed strand fractions smoothed toward the library
 mix. This changes TPM even for uniquely assigned reads.
 
+For large libraries MinTx can use up to four of the requested threads for
+this calculation after read placement has finished. Each target keeps its
+own deterministic sampling order. The number of threads does not change
+the effective lengths or the order of the output. With `--max-memory`,
+MinTx computes these lengths on one thread with one reusable workspace.
+
 Supply a positive `--bootstraps N` and a distinct `--bootstrap-out PATH`
 together. The optional unsigned 64-bit `--bootstrap-seed` defaults to zero.
 Each replicate draws as many fragments as were assigned, with replacement

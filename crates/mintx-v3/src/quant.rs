@@ -182,17 +182,7 @@ impl<'a> Index<'a> {
                     }
                 }
             };
-            std::thread::scope(|scope| -> Result<()> {
-                let width = BUCKETS.div_ceil(workers);
-                let (first, rest) = index.catalog.split_at_mut(width);
-                let fill = &fill;
-                for (i, chunk) in rest.chunks_mut(width).enumerate() {
-                    std::thread::Builder::new()
-                        .spawn_scoped(scope, move || fill((i + 1) * width, chunk))?;
-                }
-                fill(0, first);
-                Ok(())
-            })?;
+            crate::parallel::for_chunks_mut(&mut index.catalog, workers, fill)?;
             start = end;
         }
         if quality && memory.bytes().is_none() {
