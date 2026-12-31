@@ -199,10 +199,25 @@ compressed transcript FASTA, representative maps and `select --support`
 tables. `quant` validates plain and gzipped representative maps row by row
 without writing a decoded TSV to disk.
 
+### Reusing reads
+
 The integrated command rereads regular files or replays FASTX streams after publishing the primary
 assembly and dropping its graph. The report's assembly times exclude this pass.
 If quantification fails, the published assembly remains usable. Each
 quantification table is written atomically. Use `--no-quant` to skip both tables and the extra pass.
+
+For regular gzip FASTA or FASTQ files, a corrected assembly can keep up to
+128 MiB of packed fragments for the fit. These contain the original merged
+or separate reads **before** substitution correction. MinTx reopens each
+file and checks the SHA-256 of the compressed bytes read during assembly,
+including any read-ahead. A full pass must still reach the same end of file.
+A change or a failed check sends quantification through the regular reader.
+
+This saves a second decompression and mate comparison when the assembly
+and quantification limits match. Retaining the fragments longer can raise
+peak memory. Different limits, quality-aware scoring, a memory budget,
+explicit disk fragment storage and the experimental short-study build use
+the regular reader. Large inputs may also skip reuse.
 
 ## Representative groups
 

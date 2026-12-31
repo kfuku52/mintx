@@ -49,10 +49,13 @@ gzip -dc pairs.fq.gz | mintx assemble -i - --interleaved -o paired.fa
 
 Only one read stream can use stdin. Short and hybrid assemblies quantify by
 default. Use `--no-quant` to skip the second pass and its replay storage.
-For integrated short-read quantification,
-MinTx reopens regular files and cached accessions. If a FASTA/FASTQ input is
-stdin or a pipe, MinTx records the assembly prefix in private, uncompressed
-scratch files, including both mates for separate inputs. Quantification
+For integrated short-read quantification, MinTx reopens regular files and
+cached accessions. With gzip FASTX and matching limits, it can reuse merged
+fragments saved before substitution correction after checking the compressed
+input bytes again. See [when fragments can be reused](quantification.md#reusing-reads).
+If a FASTA/FASTQ input is stdin or a pipe, MinTx records the assembly prefix
+in private, uncompressed scratch files, including both mates for separate
+inputs. Quantification
 replays those bytes and continues on the original stream if it needs more.
 Allow space for the assembly prefix in `--scratch-dir` or the system temporary
 directory. BAM and SRA require regular files for a second pass. Long-read

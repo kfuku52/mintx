@@ -976,10 +976,15 @@ fn assemble_core(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, mut input, replay) = match streams {
-        Some(reads) => input::load_from(config, library, threads, memory, assembly_limit, reads)?,
-        None => input::load(config, library, threads, memory, assembly_limit)?,
-    };
+    let (mut graph, mut fragments, mut input, replay) = input::load_from(
+        config,
+        library,
+        threads,
+        memory,
+        assembly_limit,
+        streams.unwrap_or_default(),
+        assembly_limit == quant_limit && !features.quality_aware,
+    )?;
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;

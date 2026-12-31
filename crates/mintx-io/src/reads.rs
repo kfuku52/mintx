@@ -1,7 +1,9 @@
 //! Streaming library input. Keep the transcript/catalog Reader FASTX-only.
 mod bam;
+mod fingerprint;
 mod sra;
 
+pub use fingerprint::GzipFingerprint;
 pub use sra::vdb::offline_vdb;
 #[cfg(unix)]
 pub use sra::vdb::vdb_library_path;
@@ -22,7 +24,7 @@ pub struct Fragment {
 }
 
 /// Budget for a prefix of whole fragments, before any trimming or filtering.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadLimit {
     Reads(u64),
     Bases(u64),

@@ -24,7 +24,7 @@ use mintx_kmer::{
 use crate::abundance::Classes;
 use crate::scratch::{Runs, Sorted};
 use crate::{
-    input::{Input, Pass, Read},
+    input::{Mapping, QuantReplay, Read},
     output::atomic,
 };
 use crate::{Library, MemoryLimit, ReadLimit};
@@ -825,7 +825,7 @@ pub(crate) fn run(
     out: Option<&Path>,
     settings: Settings<'_>,
     groups: Option<(Membership<'_>, &Path)>,
-    replay: Option<mintx_io::reads::Reads>,
+    replay: Option<QuantReplay>,
 ) -> Result<QuantStats> {
     Ok(fit(fasta, library, out, settings, groups, replay, None)?.stats)
 }
@@ -939,7 +939,7 @@ pub fn quantify_catalog(
         Some(out),
         settings,
         groups.map(|(map, path)| (Membership::File(map), path)),
-        Some(reads),
+        Some(QuantReplay::from(reads)),
         Some(organism),
     )
 }
@@ -950,7 +950,7 @@ fn fit(
     out: Option<&Path>,
     settings: Settings<'_>,
     groups: Option<(Membership<'_>, &Path)>,
-    replay: Option<mintx_io::reads::Reads>,
+    replay: Option<QuantReplay>,
     sample_organism: Option<crate::Organism>,
 ) -> Result<StreamFit> {
     let diagnostics = sample_organism.is_some();
@@ -1020,7 +1020,7 @@ fn fit(
     };
     let index = Index::build(&targets, memory, library.scratch, threads)?;
     memory.check("quantification index")?;
-    let input = Input::open(library, trim_quality, Pass { limit, replay }, false)?;
+    let input = Mapping::open(library, trim_quality, limit, replay)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();

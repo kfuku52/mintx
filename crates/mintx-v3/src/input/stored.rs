@@ -59,6 +59,26 @@ impl Replay {
         Ok(())
     }
 
+    pub fn batches(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// Cap the storage retained past correction, including spare capacity.
+    pub fn fits(&self, limit: usize) -> bool {
+        self.disk.is_none()
+            && self.queue.capacity() * size_of::<Stored>()
+                + self
+                    .queue
+                    .iter()
+                    .map(|b| {
+                        b.bases.capacity()
+                            + b.reads.capacity() * size_of::<u16>()
+                            + b.long_lengths.capacity() * size_of::<usize>()
+                    })
+                    .sum::<usize>()
+                <= limit
+    }
+
     pub fn rewind(&mut self) -> Result<u64> {
         let Some(d) = &mut self.disk else {
             return Ok(0);
@@ -207,6 +227,21 @@ fn pack(seq: &[u8], dst: &mut Vec<u8>) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_retention_counts_spare_capacity_and_excludes_disk() -> Result<()> {
+        let mut ram = Replay::new(false, None)?;
+        let mut batch = Stored::default();
+        batch.push(b"ACGT", true);
+        batch.bases.reserve(1 << 16);
+        ram.push(batch)?;
+        assert!(!ram.fits(1 << 16));
+        assert!(ram.fits(1 << 17));
+        assert_eq!(ram.batches(), 1);
+        let disk = Replay::new(true, None)?;
+        assert!(!disk.fits(usize::MAX));
+        Ok(())
+    }
 
     #[test]
     fn every_four_base_word_uses_one_byte_and_round_trips() {

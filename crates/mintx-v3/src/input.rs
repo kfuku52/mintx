@@ -1,5 +1,7 @@
 mod correct;
 mod inline;
+mod mapping;
+pub(crate) use mapping::{Mapping, QuantReplay};
 #[cfg(any(test, feature = "short-study"))]
 #[path = "short_study.rs"]
 pub(crate) mod short_study;
@@ -325,53 +327,6 @@ impl Input {
         }
         Ok((records.len() != 0).then_some(records))
     }
-
-    /// Reuse assembly's mate checks, adapter clipping and overlap consensus.
-    /// The second read, when present, is in fragment orientation. Keep
-    /// original pairing separate from whether consensus left a second read.
-    pub fn map_fragments<Worker: Default, Item: Send>(
-        mut self,
-        (threads, memory): (usize, MemoryLimit),
-        keep_quality: bool,
-        sample_organism: Option<crate::Organism>,
-        checkpoint: impl Fn() -> Result<()> + Sync,
-        map: impl Fn(&mut Worker, Read<'_>, Option<Read<'_>>, bool) -> Item + Sync,
-        mut visit: impl FnMut(Item) + Send,
-    ) -> Result<u64> {
-        // Match the adaptive assembly prefix when replaying a sample stream.
-        let (sample, _) = self.sample(sample_organism.is_some())?;
-        let pairs = pair_policy(
-            &sample,
-            sample_organism.is_some(),
-            sample_organism == Some(crate::Organism::Eukaryote),
-        );
-        let (threads, size) = memory.plan(threads)?;
-        // Keep qualities even when the sample rules out overlap consensus.
-        let handoff = (threads > 1 || memory.bytes().is_none())
-            .then(|| keep_quality || pairs.mode() != overlap::Mode::Separate);
-        pipeline(
-            Source::Mapping,
-            self.batches(sample, size, memory, handoff),
-            |batch, state: &mut (Worker, Overlap)| {
-                let (worker, overlap) = state;
-                let mut items = Vec::with_capacity(batch.len());
-                merge_fragments(batch, overlap, &pairs, |left, right, paired| {
-                    items.push(map(worker, left, right, paired));
-                });
-                items
-            },
-            |items| {
-                checkpoint()?;
-                memory.check("read placement")?;
-                for item in items {
-                    visit(item);
-                }
-                Ok(())
-            },
-            threads,
-        )?;
-        Ok(self.reads.counts.pairs + self.reads.counts.singles)
-    }
 }
 
 impl Sampling for Input {
@@ -653,16 +608,6 @@ fn tail_range(seq: &[u8]) -> std::ops::Range<usize> {
     start..end
 }
 
-pub(crate) fn load(
-    config: &crate::Config,
-    library: Library<'_>,
-    threads: usize,
-    memory: MemoryLimit,
-    limit: Option<ReadLimit>,
-) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
-    load_from(config, library, threads, memory, limit, vec![])
-}
-
 pub(crate) fn load_from(
     config: &crate::Config,
     library: Library<'_>,
@@ -670,17 +615,34 @@ pub(crate) fn load_from(
     memory: MemoryLimit,
     limit: Option<ReadLimit>,
     streams: Vec<Reads>,
-) -> Result<(Graph, Fragments, InputStats, Option<Reads>)> {
-    let record = (config.quant_out.is_some() || config.representative_quant.is_some())
+    reuse_merged: bool,
+) -> Result<(Graph, Fragments, InputStats, Option<QuantReplay>)> {
+    let quant = config.quant_out.is_some() || config.representative_quant.is_some();
+    let record = quant
         && std::iter::once(library.left)
             .chain(library.right)
             .any(|p| p == Path::new("-") || !p.is_file());
     let stream = !streams.is_empty();
     let multiple_libraries = streams.len() > 1;
     let mut remaining = streams.into_iter();
-    let replay = remaining.next();
+    let (replay, check) = if reuse_merged
+        && quant
+        && !record
+        && !stream
+        && memory.bytes().is_none()
+        && !cfg!(feature = "short-study")
+        && config.fragment_storage != crate::FragmentStorage::Disk
+        && config.correction != Correction::Off
+        && mapping::eligible(library, limit)
+    {
+        let (reads, check) =
+            Reads::fingerprinted_gzip(library.left, library.right, library.interleaved)?;
+        (Some(reads), Some(check))
+    } else {
+        (remaining.next(), None)
+    };
     let mut input = Input::open(library, config.trim_quality, Pass { limit, replay }, record)?;
-    let replay;
+    let mut replay;
     // A mixed stream may need a longer prefix to see the same pairs as
     // quantification, even when substitution correction is forced on or off.
     let (sample, estimate) = input.sample(stream || config.correction == Correction::Auto)?;
@@ -782,7 +744,9 @@ pub(crate) fn load_from(
             })?;
         // Close input handles and release VDB/decompression buffers
         // before replay allocates the graph.
-        replay = inputs.finish(&mut stats);
+        replay = inputs.finish(&mut stats).map(QuantReplay::from);
+        let keep = check.is_some() && stored.fits(mapping::MAX_REPLAY);
+        let mut retained = Vec::with_capacity(if keep { stored.batches() } else { 0 });
         let spectrum = if let Some(mut runs) = runs {
             counter.spill(&mut runs)?;
             stats.spectrum_scratch_bytes = runs.written();
@@ -798,8 +762,15 @@ pub(crate) fn load_from(
             pipeline(
                 Source::Stored,
                 || stored.next(),
-                |batch, worker| batch.prepare(worker, &lookup, k, pool.take(), !clip_tails),
-                |(prepared, counts)| {
+                |batch, worker| {
+                    let (prepared, counts) =
+                        batch.prepare(worker, &lookup, k, pool.take(), !clip_tails);
+                    (prepared, counts, keep.then_some(batch))
+                },
+                |(prepared, counts, batch)| {
+                    if let Some(batch) = batch {
+                        retained.push(batch);
+                    }
                     stats.add(counts);
                     spectrum.check()?;
                     consume(prepared)
@@ -807,7 +778,15 @@ pub(crate) fn load_from(
                 threads,
             )
         })?;
+        if let Some(check) = check.filter(|_| keep) {
+            replay = Some(QuantReplay::Merged(
+                check,
+                retained,
+                stats.counts.singles + stats.counts.pairs,
+            ));
+        }
     } else {
+        drop(check);
         #[cfg(target_os = "macos")]
         if memory.bytes().is_none() && Source::Reads.workers(threads) != 0 {
             builder.reserve_handoff();
@@ -830,7 +809,7 @@ pub(crate) fn load_from(
                 threads,
             )
         })?;
-        replay = inputs.finish(&mut stats);
+        replay = inputs.finish(&mut stats).map(QuantReplay::from);
     }
     drop(pool);
     stats.graph_scratch_bytes = builder.scratch_bytes();
@@ -870,7 +849,7 @@ fn store(records: Batch, overlap: &mut Overlap, pairs: &overlap::Sample) -> (Sto
 
 impl Stored {
     fn prepare(
-        self,
+        &self,
         worker: &mut Corrector,
         lookup: &Lookup<'_>,
         k: usize,
@@ -878,7 +857,7 @@ impl Stored {
         trim_after_correction: bool,
     ) -> (Prepared, InputStats) {
         let mut counts = InputStats::default();
-        worker.prefetch(&self, lookup.spectrum);
+        worker.prefetch(self, lookup.spectrum);
         self.visit(|seq, last| {
             let n = worker.apply(seq, lookup);
             counts.corrected_bases += n as u64;

@@ -51,18 +51,23 @@ pub fn is_gzip(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("gz"))
 }
 
+// Keep most four-line records within one buffer on either path.
+const TEXT_BUFFER: usize = 128 * 1024;
+
+fn gzip_input(reader: impl Read + 'static) -> Box<dyn BufRead> {
+    Box::new(BufReader::with_capacity(
+        TEXT_BUFFER,
+        MultiGzDecoder::new(reader),
+    ))
+}
+
 /// Open a plain or gzip-compressed text input, including concatenated members.
 pub fn open_text(path: &Path) -> Result<Box<dyn BufRead>> {
-    // Keep most four-line records within one buffer on either path.
-    const BUFFER: usize = 128 * 1024;
     let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
     if is_gzip(path) {
-        Ok(Box::new(BufReader::with_capacity(
-            BUFFER,
-            MultiGzDecoder::new(file),
-        )))
+        Ok(gzip_input(file))
     } else {
-        Ok(Box::new(BufReader::with_capacity(BUFFER, file)))
+        Ok(Box::new(BufReader::with_capacity(TEXT_BUFFER, file)))
     }
 }
 
@@ -433,6 +438,79 @@ mod tests {
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(bytes).unwrap();
         encoder.finish().unwrap()
+    }
+
+    #[test]
+    fn complete_gzip_checks_require_both_unchanged_mates_and_eof() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let left = dir.path().join("one.GZ");
+        let right = dir.path().join("two.gz");
+        let data = [gzip(b"@one\nAT\n+\nII\n"), gzip(b"@two\nCG\n+\nII\n")].concat();
+        std::fs::write(&left, &data)?;
+        std::fs::write(&right, &data)?;
+        let open = || reads::Reads::fingerprinted_gzip(&left, Some(&right), false);
+        let check = || -> Result<_> {
+            let (mut reads, check) = open()?;
+            for id in ["one", "two"] {
+                let fragment = reads.next_fragment()?.unwrap();
+                assert_eq!(fragment.left.id, id);
+                assert_eq!(fragment.right.unwrap().id, id);
+            }
+            assert!(reads.next_fragment()?.is_none());
+            Ok(check)
+        };
+        let (unread, incomplete) = open()?;
+        drop(unread);
+        assert!(!incomplete.unchanged(None));
+        assert!(check()?.unchanged(None));
+        for mate in [&left, &right] {
+            let before = check()?;
+            let mut other = data.clone();
+            other[4] ^= 1; // Same length, changed gzip header.
+            std::fs::write(mate, &other)?;
+            assert!(!before.unchanged(None));
+            std::fs::write(mate, &data)?;
+        }
+        let before = check()?;
+        std::fs::write(&left, [&data[..], &gzip(b"@three\nTT\n+\nII\n")].concat())?;
+        assert!(!before.unchanged(None));
+        std::fs::write(&left, &data)?;
+        let removed = check()?;
+        std::fs::remove_file(right)?;
+        assert!(!removed.unchanged(None));
+        Ok(())
+    }
+
+    #[test]
+    fn a_gzip_prefix_check_stops_at_the_observed_bytes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("reads.fq.gz");
+        let first = gzip(b"@one\nACGT\n+\nIIII\n");
+        let mut data = first.clone();
+        // Enough members to leave a suffix outside decoder lookahead.
+        for _ in 0..16384 {
+            data.extend_from_slice(&first);
+        }
+        std::fs::write(&path, &data)?;
+        let limit = Some(reads::ReadLimit::Reads(1));
+        let check = || -> Result<_> {
+            let (input, check) = reads::Reads::fingerprinted_gzip(&path, None, false)?;
+            let mut input = input.with_limit(limit);
+            assert_eq!(input.next_fragment()?.unwrap().left.seq, b"ACGT");
+            assert!(input.next_fragment()?.is_none());
+            Ok(check)
+        };
+        let limited = check()?;
+        let full = check()?;
+        data.truncate(data.len() - first.len());
+        std::fs::write(&path, &data)?;
+        assert!(limited.unchanged(limit));
+        assert!(!full.unchanged(None));
+        let changed = check()?;
+        data[4] ^= 1;
+        std::fs::write(&path, data)?;
+        assert!(!changed.unchanged(limit));
+        Ok(())
     }
 
     #[test]

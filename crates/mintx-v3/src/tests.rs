@@ -63,6 +63,7 @@ fn joint_prefix_is_identical_across_a_settled_library_boundary() -> Result<()> {
             MemoryLimit::default(),
             None,
             vec![stream(0, cut), stream(cut, 8196)],
+            false,
         )?;
         assert_eq!(stats.records, 8196);
         assert_eq!(stats.sample.fragments, 8192);
@@ -121,6 +122,7 @@ fn late_libraries_choose_overlap_modes_before_correction() -> Result<()> {
             "1G".parse().unwrap(),
             None,
             streams,
+            false,
         )?;
         assert!(replay.is_none());
         assert_eq!(stats.sample.fragments, 65536);
