@@ -149,7 +149,7 @@ mod tests {
         let mut classes = Classes::new(4);
         classes.add(&[1], 4);
         classes.add(&[0, 1], 12);
-        classes.add_weighted(vec![(0, 1.0), (2, 3.0)], 8);
+        classes.add_weighted(&[(0, 1.0), (2, 3.0)], 8);
         let mut rng = Random(u64::MAX);
         let sampler = Sampler::new(&classes, MemoryLimit::default()).unwrap();
         let mut totals = [0; 3];

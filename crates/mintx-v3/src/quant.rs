@@ -653,10 +653,9 @@ fn placement_weights(
     placements: &[Evidence],
     hist: &[u64],
     model: &bias::Weights,
-) -> Vec<(usize, f64)> {
-    // These weights are traversed repeatedly in class order. Size each
-    // row for the common case of one placement per target.
-    let mut weights: Vec<(usize, f64)> = Vec::with_capacity(placements.len().min(MAX_OCCURRENCES));
+    weights: &mut Vec<(usize, f64)>,
+) {
+    weights.clear();
     for e in placements {
         let target = e.target as usize;
         let span = usize::from(e.span);
@@ -675,10 +674,6 @@ fn placement_weights(
         }
         weights.push((target, w));
     }
-    if weights.capacity() > 2 * weights.len() {
-        weights.shrink_to_fit();
-    }
-    weights
 }
 
 /// Mean number of legal start positions over the observed fragment lengths
@@ -1177,16 +1172,22 @@ fn fit(
     let bias_strengths = training.strengths;
     let neutral_reason = training.neutral_reason;
     drop(training);
+    // Placements bound the number of terms. A repeated target or a
+    // class that becomes uniform after fitting can only reduce it.
+    classes.reserve_weighted(deferred.len(), deferred.keys().map(Vec::len).sum());
+    let mut weights = Vec::new();
+    let mut common = Vec::new();
     for (i, (placements, count)) in deferred.into_iter().enumerate() {
         if i % 4096 == 0 {
             memory.check("placement weights")?;
         }
-        let weights = placement_weights(&placements, &hist, &model);
+        placement_weights(&placements, &hist, &model, &mut weights);
         if placements[0].span == 0 && weights.iter().all(|w| w.1 == weights[0].1) {
-            let ids: Vec<_> = weights.iter().map(|w| w.0).collect();
-            classes.add(&ids, count);
+            common.clear();
+            common.extend(weights.iter().map(|w| w.0));
+            classes.add(&common, count);
         } else {
-            classes.add_weighted(weights, count);
+            classes.add_weighted(&weights, count);
         }
     }
     if let Some(request) = features.bootstrap {
@@ -1431,7 +1432,8 @@ mod tests {
         hits[73].delta = 1;
         hits.push(evidence(1, MAX_INSERT as u16, quality::MAX_DELTA as u8));
         hits.push(evidence(u32::MAX, 0, 0));
-        let weights = placement_weights(&hits, &hist, &bias::Weights::default());
+        let mut weights = Vec::new();
+        placement_weights(&hits, &hist, &bias::Weights::default(), &mut weights);
         assert_eq!(
             weights,
             [
@@ -1451,10 +1453,11 @@ mod tests {
             span,
             ..Default::default()
         });
-        let weights = placement_weights(&placements, &hist, &bias::Weights::default());
+        let mut weights = Vec::new();
+        placement_weights(&placements, &hist, &bias::Weights::default(), &mut weights);
         assert_eq!(weights, [(0, 101.0), (1, 1.0)]);
         let mut c = Classes::new(2);
-        c.add_weighted(weights, 100);
+        c.add_weighted(&weights, 100);
         let est = c.fit(&[500.0; 2]);
         assert!(est.converged && est.counts[0] > 99.99);
         assert_eq!(est.unique, [0, 0]);

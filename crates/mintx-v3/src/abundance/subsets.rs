@@ -24,7 +24,7 @@ impl Subsets {
         let mut used = Vec::new();
         let mut sums = Vec::new();
         let mut known = HashMap::new();
-        for (members, count) in shared {
+        for &(members, count) in shared {
             for &(i, w) in members {
                 // Insert-specific factors require the general weighted step.
                 if weights[i] != 0.0 && weights[i] != w {
@@ -47,7 +47,7 @@ impl Subsets {
                     n + sums.len() - 1
                 })
                 .unwrap();
-            classes.push((head, *count as f64));
+            classes.push((head, count as f64));
         }
         let size = n + sums.len();
         Some(Self {
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn overlapping_subsets_match_direct_weighted_step_and_likelihood() {
         let n = 195;
-        let mut classes: Vec<WeightedClass> = (0..65)
+        let mut classes: Vec<_> = (0..65)
             .map(|k| {
                 let members = (0..n)
                     .rev()
@@ -139,7 +139,14 @@ mod tests {
             })
             .collect();
         classes.push((vec![(63, 1. / 163.), (64, 1. / 164.)], 7));
-        let mut fast = Subsets::new(&classes, n).unwrap();
+        let factor = |classes: &[(Vec<(usize, f64)>, u64)]| {
+            let rows: Vec<_> = classes
+                .iter()
+                .map(|(ids, n)| (ids.as_slice(), *n))
+                .collect();
+            Subsets::new(&rows, n)
+        };
+        let mut fast = factor(&classes).unwrap();
         let mut x: Vec<_> = (1..=n).map(|i| i as f64).collect();
         for _ in 0..5 {
             let mut expected = vec![1.; n];
@@ -160,6 +167,6 @@ mod tests {
             x = actual;
         }
         classes.last_mut().unwrap().0[0].1 = 0.01;
-        assert!(Subsets::new(&classes, n).is_none());
+        assert!(factor(&classes).is_none());
     }
 }

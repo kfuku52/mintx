@@ -1091,9 +1091,10 @@ mod tests {
             context,
             ..Default::default()
         });
-        let weights = placement_weights(&evidence, &[], &model);
+        let mut weights = Vec::new();
+        placement_weights(&evidence, &[], &model, &mut weights);
         let mut classes = Classes::new(2);
-        classes.add_weighted(weights, 30);
+        classes.add_weighted(&weights, 30);
         assert!(classes.fit(&[100., 100.]).counts[0] > 29.99);
     }
 

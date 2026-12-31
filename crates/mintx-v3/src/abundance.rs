@@ -6,7 +6,44 @@ use std::collections::BTreeMap;
 
 const MAX_STEPS: usize = 12_000;
 
-type WeightedClass = (Vec<(usize, f64)>, u64);
+type WeightedClass<'a> = (&'a [(usize, f64)], u64);
+
+/// Store the terms in traversal order. Each pass over a component can
+/// revisit thousands of short rows, including during bootstrap fits.
+#[derive(Default)]
+struct Rows {
+    terms: Vec<(usize, f64)>,
+    // Number of terms in the row, then its multiplicity.
+    sizes: Vec<(usize, u64)>,
+}
+
+impl Rows {
+    fn push(&mut self, weights: impl Iterator<Item = (usize, f64)>, count: u64) {
+        let start = self.terms.len();
+        self.terms.extend(weights);
+        self.sizes.push((self.terms.len() - start, count));
+    }
+
+    fn iter(&self) -> impl Iterator<Item = WeightedClass<'_>> {
+        let mut terms = self.terms.as_slice();
+        self.sizes
+            .iter()
+            .map(move |&(len, n)| (terms.split_off(..len).unwrap(), n))
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = (&mut [(usize, f64)], u64)> {
+        let mut terms = self.terms.as_mut_slice();
+        self.sizes
+            .iter()
+            .map(move |&(len, n)| (terms.split_off_mut(..len).unwrap(), n))
+    }
+}
+
+#[derive(Default)]
+struct Component<'a> {
+    targets: Vec<usize>,
+    classes: Vec<WeightedClass<'a>>,
+}
 
 fn root(parent: &mut [usize], mut i: usize) -> usize {
     while parent[i] != i {
@@ -20,7 +57,7 @@ fn root(parent: &mut [usize], mut i: usize) -> usize {
 pub(crate) struct Classes {
     unique: Vec<u64>,
     shared: BTreeMap<Vec<usize>, u64>,
-    weighted: Vec<WeightedClass>,
+    weighted: Rows,
 }
 
 pub(crate) struct Estimate {
@@ -55,11 +92,17 @@ impl Classes {
         }
     }
 
+    /// Reserve a single allocation per column before filling the rows.
+    pub fn reserve_weighted(&mut self, rows: usize, terms: usize) {
+        self.weighted.sizes.reserve_exact(rows);
+        self.weighted.terms.reserve_exact(terms);
+    }
+
     /// Relative placement likelihoods, before dividing by effective length.
-    pub fn add_weighted(&mut self, weights: Vec<(usize, f64)>, count: u64) {
+    pub fn add_weighted(&mut self, weights: &[(usize, f64)], count: u64) {
         debug_assert!(weights.windows(2).all(|w| w[0].0 < w[1].0));
         debug_assert!(weights.len() >= 2 && weights.iter().all(|&(_, w)| w > 0.0 && w.is_finite()));
-        self.weighted.push((weights, count));
+        self.weighted.push(weights.iter().copied(), count);
     }
 
     /// Stable order for resampling. Skip unsupported targets, which can
@@ -70,7 +113,7 @@ impl Classes {
             .copied()
             .filter(|&n| n != 0)
             .chain(self.shared.values().copied())
-            .chain(self.weighted.iter().map(|c| c.1))
+            .chain(self.weighted.sizes.iter().map(|c| c.1))
     }
 
     /// Preserve the original relative weights. Omit absent classes so that
@@ -89,10 +132,18 @@ impl Classes {
                 sample.add(ids, n);
             }
         }
-        for (weights, _) in &self.weighted {
+        let terms = self
+            .weighted
+            .sizes
+            .iter()
+            .zip(draws.clone())
+            .filter_map(|(&(len, _), n)| (n != 0).then_some(len))
+            .sum();
+        sample.reserve_weighted(draws.len(), terms);
+        for (weights, _) in self.weighted.iter() {
             let n = draws.next().unwrap();
             if n != 0 {
-                sample.add_weighted(weights.clone(), n);
+                sample.add_weighted(weights, n);
             }
         }
         debug_assert!(draws.next().is_none());
@@ -116,42 +167,44 @@ impl Classes {
         // A fragment never links two different components. Solving them
         // separately keeps difficult repeats from slowing unrelated loci.
         let mut parent: Vec<_> = (0..effective.len()).collect();
-        let mut shared = self.weighted;
-        shared.extend(
-            self.shared
-                .into_iter()
-                .map(|(ids, count)| (ids.into_iter().map(|i| (i, 1.0)).collect(), count)),
-        );
-        for (members, n) in &mut shared {
+        // Keep the unweighted rows separate so appending them cannot
+        // cause a reallocation of all the existing placement terms.
+        let mut weighted = self.weighted;
+        let mut shared = Rows {
+            terms: Vec::with_capacity(self.shared.keys().map(Vec::len).sum()),
+            sizes: Vec::with_capacity(self.shared.len()),
+        };
+        for (ids, count) in self.shared {
+            shared.push(ids.into_iter().map(|i| (i, 1.0)), count);
+        }
+        for (members, n) in weighted.iter_mut().chain(shared.iter_mut()) {
             let head = root(&mut parent, members[0].0);
             for (i, w) in members {
                 let other = root(&mut parent, *i);
                 parent[other] = head;
-                result.ambiguous[*i] += *n;
+                result.ambiguous[*i] += n;
                 *w /= effective[*i];
             }
         }
-        let mut groups = BTreeMap::<usize, Vec<WeightedClass>>::new();
-        for (ids, n) in shared {
-            groups
-                .entry(root(&mut parent, ids[0].0))
-                .or_default()
-                .push((ids, n));
-        }
+        // Each target belongs to exactly one component. Assign its local
+        // number on first use, retaining row and target order within each.
         let mut local = vec![usize::MAX; effective.len()];
-        for (_, mut group) in groups {
-            let mut active = Vec::new();
-            for (ids, _) in &mut group {
-                for (i, _) in ids {
-                    if local[*i] == usize::MAX {
-                        local[*i] = active.len();
-                        active.push(*i);
-                    }
-                    *i = local[*i];
+        let mut groups = BTreeMap::<usize, Component>::new();
+        for (ids, count) in weighted.iter_mut().chain(shared.iter_mut()) {
+            let group = groups.entry(root(&mut parent, ids[0].0)).or_default();
+            for (i, _) in ids.iter_mut() {
+                if local[*i] == usize::MAX {
+                    local[*i] = group.targets.len();
+                    group.targets.push(*i);
                 }
+                *i = local[*i];
             }
+            group.classes.push((ids, count));
+        }
+        for (_, group) in groups {
+            let active = group.targets;
             let fixed: Vec<_> = active.iter().map(|&i| result.unique[i] as f64).collect();
-            let (counts, steps, ok) = solve(&group, &fixed, limit);
+            let (counts, steps, ok) = solve(&group.classes, &fixed, limit);
             for (i, n) in active.into_iter().zip(counts) {
                 result.counts[i] = n;
             }
@@ -227,9 +280,9 @@ fn add_class_counts(
 
 fn solve(shared: &[WeightedClass], fixed: &[f64], limit: usize) -> (Vec<f64>, usize, bool) {
     let mut counts = fixed.to_vec();
-    for (ids, n) in shared {
+    for &(ids, n) in shared {
         for &(i, _) in ids {
-            counts[i] += *n as f64 / ids.len() as f64;
+            counts[i] += n as f64 / ids.len() as f64;
         }
     }
     // Bound the change in total fragment mass, including rare targets.
@@ -347,18 +400,41 @@ mod tests {
     #[test]
     fn selected_class_totals_follow_the_winning_estimate() {
         let fixed = [8.0, 0.0, 4.0, 2.0, 1.0];
-        let mut rows = vec![
-            (vec![(0, 0.988), (1, 1.0), (2, 0.8)], 1024),
-            (vec![(1, 0.2), (3, 0.3), (4, 0.21)], 257),
-            (vec![(0, 0.25), (2, 0.15)], 19),
+        let mut rows: Vec<WeightedClass> = vec![
+            (&[(0, 0.988), (1, 1.0), (2, 0.8)], 1024),
+            (&[(1, 0.2), (3, 0.3), (4, 0.21)], 257),
+            (&[(0, 0.25), (2, 0.15)], 19),
         ];
         // Zero multiplicities leave the fit unchanged, but take it past
         // the threshold for keeping the class totals between iterations.
-        rows.resize(64, (vec![(0, 0.5), (1, 0.25)], 0));
+        rows.resize(64, (&[(0, 0.5), (1, 0.25)], 0));
         for limit in [2, 5, 9, 15, 23, 67, MAX_STEPS] {
             let direct = solve(&rows[..3], &fixed, limit);
             assert_eq!(direct, solve(&rows, &fixed, limit), "limit={limit}");
         }
+    }
+
+    #[test]
+    fn resampling_keeps_weight_order_when_the_middle_row_disappears() {
+        let mut c = Classes::new(6);
+        c.add(&[5], 7);
+        c.add(&[0, 2], 4);
+        c.add_weighted(&[(2, 3.0), (3, 1.5)], 11);
+        c.add_weighted(&[(1, 1.25), (2, 2.0), (4, 3.0)], 5);
+        c.add_weighted(&[(1, 2.0), (4, 1.0)], 17);
+        let draw = c.resampled(&[0, 3, 9, 0, 2]);
+        assert_eq!(draw.multiplicities().collect::<Vec<_>>(), [3, 9, 2]);
+        let mut expected = Classes::new(6);
+        expected.add(&[0, 2], 3);
+        expected.add_weighted(&[(2, 3.0), (3, 1.5)], 9);
+        expected.add_weighted(&[(1, 2.0), (4, 1.0)], 2);
+        let lengths = [11., 5., 2., 23., 42., 1.];
+        let actual = draw.fit(&lengths);
+        let direct = expected.fit(&lengths);
+        assert_eq!(actual.counts, direct.counts);
+        assert_eq!(actual.ambiguous, direct.ambiguous);
+        assert_eq!(actual.iterations, direct.iterations);
+        assert_eq!(actual.converged, direct.converged);
     }
 
     #[test]
@@ -376,8 +452,8 @@ mod tests {
             let count = (j * 19 + 3) as u64;
             let row = (0..width)
                 .map(|i| (i, 1.0 / (1 + i * 5 + j) as f64))
-                .collect();
-            classes.add_weighted(row, count);
+                .collect::<Vec<_>>();
+            classes.add_weighted(&row, count);
             for n in &mut expected[..width] {
                 *n += count as f64 / width as f64;
             }
@@ -385,11 +461,11 @@ mod tests {
         for _ in 0..2 {
             let from = expected;
             expected = unique;
-            for (members, count) in &classes.weighted {
+            for (members, count) in classes.weighted.iter() {
                 let product = |&(i, w): &(usize, f64)| (w / effective[i]) * from[i];
                 let total: f64 = members.iter().map(product).sum();
                 for member in members {
-                    expected[member.0] += *count as f64 * product(member) / total;
+                    expected[member.0] += count as f64 * product(member) / total;
                 }
             }
         }
@@ -403,7 +479,7 @@ mod tests {
         let weights = [1., 0.99999, 0.9, 0.995, 0.993];
         let mut classes = Classes::new(5);
         classes.add(&[2], 3);
-        classes.add_weighted(weights.into_iter().enumerate().collect(), 97);
+        classes.add_weighted(&weights.into_iter().enumerate().collect::<Vec<_>>(), 97);
         let fit = classes.fit(&[1.; 5]);
         assert!(fit.converged && fit.iterations < MAX_STEPS);
         let x = &fit.counts;
