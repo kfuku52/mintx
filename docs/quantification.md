@@ -304,7 +304,7 @@ estimates even when only one isoform was present.
    consensus. No substitution correction or graph pruning is applied here.
 2. Index closed syncmers (k = 25, s = 11). Try a rare matching seed from each
    half of the read, skipping keys with more than 64 occurrences. For a seed
-   with two to eight sites, the in-memory search can stop scanning that half
+   with two to eight sites, the search can stop scanning that half
    if every site matches through the last 25-mer centered in it. No later
    seed in that half can be rarer. Verify full ungapped placements with
    at most 5% mismatches. For unmerged pairs require

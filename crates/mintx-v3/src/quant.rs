@@ -4,12 +4,14 @@
 mod bias;
 mod bootstrap;
 mod catalog;
+mod compact;
 #[cfg(test)]
 mod differential;
 mod groups;
 mod quality;
 
 use catalog::{Bucket, SharedBlocks, Sites};
+use compact::Compact;
 pub(crate) use groups::Membership;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
@@ -22,7 +24,7 @@ use mintx_kmer::{
 };
 
 use crate::abundance::Classes;
-use crate::scratch::{Runs, Sorted};
+use crate::scratch::{Array, Runs, Sorted};
 use crate::{
     input::{Mapping, QuantReplay, Read},
     output::atomic,
@@ -63,6 +65,16 @@ struct Site {
     forward: bool,
 }
 
+impl Site {
+    fn decode(value: u128) -> Self {
+        Self {
+            target: (value >> 33) as u32,
+            position: (value >> 1) as u32,
+            forward: value & 1 != 0,
+        }
+    }
+}
+
 // Each table can grow independently. Only a fraction of the catalog is
 // duplicated during resizing. Full keys are checked within each table.
 const BUCKETS: usize = 256;
@@ -71,10 +83,15 @@ fn bucket(key: u64) -> usize {
     key as usize % BUCKETS
 }
 
+enum Catalog {
+    Buckets(Box<[Bucket]>),
+    Compact(Compact),
+    Paged(Sorted<u128>),
+}
+
 struct Index<'a> {
     targets: &'a [Vec<u8>],
-    catalog: Box<[Bucket]>,
-    disk: Option<Sorted<u128>>,
+    catalog: Catalog,
     shared: Option<SharedBlocks>,
 }
 
@@ -109,12 +126,7 @@ impl<'a> Index<'a> {
                 return Self::external(targets, memory, dir);
             }
         }
-        let mut index = Self {
-            targets,
-            disk: None,
-            shared: None,
-            catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
-        };
+        let mut buckets: Box<[_]> = (0..BUCKETS).map(|_| Bucket::default()).collect();
         ensure!(
             targets.iter().all(|seq| seq.len() <= u32::MAX as usize),
             "transcript exceeds 32-bit positions"
@@ -152,11 +164,11 @@ impl<'a> Index<'a> {
             if workers < 2 {
                 for target in start..end {
                     if target % 32 == 0 && memory.pressure(2 << 20)? {
-                        drop(index);
+                        drop(buckets);
                         return Self::external(targets, memory, dir);
                     }
                     scan(&targets[target], target, |key, site| {
-                        index.catalog[bucket(key)].add(key, site)
+                        buckets[bucket(key)].add(key, site)
                     });
                 }
                 start = end;
@@ -186,19 +198,33 @@ impl<'a> Index<'a> {
                     }
                 }
             };
-            crate::parallel::for_chunks_mut(&mut index.catalog, workers, fill)?;
+            crate::parallel::for_chunks_mut(&mut buckets, workers, fill)?;
             start = end;
         }
-        if quality && memory.bytes().is_none() {
-            index.shared = Some(SharedBlocks::new(targets, &index.catalog));
-        }
-        Ok(index)
+        let shared =
+            (quality && memory.bytes().is_none()).then(|| SharedBlocks::new(targets, &buckets));
+        Ok(Self {
+            targets,
+            catalog: Catalog::Buckets(buckets),
+            shared,
+        })
+    }
+
+    #[cfg(test)]
+    fn bucket_sites(&self, key: u64) -> Option<Sites<'_>> {
+        let Catalog::Buckets(buckets) = &self.catalog else {
+            panic!("expected an in-memory hash table")
+        };
+        buckets[bucket(key)].get(key)
     }
 
     fn external(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
         let mut runs = Runs::new(dir)?;
         let cap = (memory.available()? / 64).clamp(4096, 1 << 21) as usize;
-        let mut keys = Vec::with_capacity(cap);
+        // Return large run buffers to the OS before replay. The allocator
+        // can otherwise retain the entire batch during read placement.
+        let mut keys = Array::default();
+        keys.reserve_batch(cap)?;
         for (target, seq) in targets.iter().enumerate() {
             ensure!(
                 seq.len() <= u32::MAX as usize,
@@ -221,13 +247,18 @@ impl<'a> Index<'a> {
             status?;
         }
         runs.write(&mut keys)?;
+        let count = runs.written() / size_of::<u128>() as u64;
+        let compact = Compact::fits(targets, count, memory)?;
         drop(keys);
-        let disk = runs.index(dir, |_, _| false)?;
+        let catalog = if compact {
+            Catalog::Compact(Compact::merge(runs, dir, count as usize)?)
+        } else {
+            Catalog::Paged(runs.index(dir, |_, _| false)?)
+        };
         Ok(Self {
             targets,
-            disk: Some(disk),
+            catalog,
             shared: None,
-            catalog: Box::default(),
         })
     }
 
@@ -243,16 +274,7 @@ impl<'a> Index<'a> {
             return None;
         }
         // Retain target/position order within each full 50-bit seed.
-        Some(
-            sites[..n]
-                .iter()
-                .map(|&v| Site {
-                    target: (v >> 33) as u32,
-                    position: (v >> 1) as u32,
-                    forward: v & 1 != 0,
-                })
-                .collect(),
-        )
+        Some(sites[..n].iter().copied().map(Site::decode).collect())
     }
 
     // In quality mode the scanner normally keeps looking for shared
@@ -318,8 +340,8 @@ impl<'a> Index<'a> {
         })
     }
 
-    // Select by occurrence count in both backends. For the in-memory
-    // index this leaves shared lists untouched until their anchor wins.
+    // Select by occurrence count in every backend. For hash tables
+    // this leaves shared lists untouched until their anchor wins.
     fn anchors<const QUALITY: bool, T>(
         read: &[u8],
         get: impl Fn(u64) -> Option<T>,
@@ -423,29 +445,51 @@ impl<'a> Index<'a> {
     }
 
     fn collect_candidates<const QUALITY: bool>(&self, read: &[u8], hits: &mut Vec<Placement>) {
-        if let Some(disk) = &self.disk {
-            let get = |key| Self::disk_sites(disk, key);
-            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
-                read,
-                get,
-                Vec::len,
-                |_, _, _| false,
-                |calls, forward, sites| {
-                    self.shared_extension(calls, forward, sites.iter().copied())
-                },
-            ) {
-                Self::add_sites(hits, read.len(), pos, forward, sites);
+        match &self.catalog {
+            Catalog::Compact(index) => {
+                for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
+                    read,
+                    |key| index.get(key),
+                    |sites| sites.len(),
+                    |_, _, _| false,
+                    |calls, forward, sites| {
+                        self.shared_extension(calls, forward, sites.iter().map(compact::site))
+                    },
+                ) {
+                    Self::add_sites(
+                        hits,
+                        read.len(),
+                        pos,
+                        forward,
+                        sites.iter().map(compact::site),
+                    );
+                }
             }
-        } else {
-            let get = |key| self.catalog[bucket(key)].get(key);
-            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
-                read,
-                get,
-                Sites::len,
-                |pos, forward, sites| self.unique_suffix(read, pos, forward, sites),
-                |calls, forward, sites| self.shared_extension(calls, forward, sites.iter()),
-            ) {
-                Self::add_sites(hits, read.len(), pos, forward, sites.iter());
+            Catalog::Paged(disk) => {
+                let get = |key| Self::disk_sites(disk, key);
+                for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
+                    read,
+                    get,
+                    Vec::len,
+                    |_, _, _| false,
+                    |calls, forward, sites| {
+                        self.shared_extension(calls, forward, sites.iter().copied())
+                    },
+                ) {
+                    Self::add_sites(hits, read.len(), pos, forward, sites);
+                }
+            }
+            Catalog::Buckets(buckets) => {
+                let get = |key| buckets[bucket(key)].get(key);
+                for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
+                    read,
+                    get,
+                    Sites::len,
+                    |pos, forward, sites| self.unique_suffix(read, pos, forward, sites),
+                    |calls, forward, sites| self.shared_extension(calls, forward, sites.iter()),
+                ) {
+                    Self::add_sites(hits, read.len(), pos, forward, sites.iter());
+                }
             }
         }
     }
@@ -1167,7 +1211,7 @@ fn fit(
         features.quality_aware,
         sample_organism,
         || {
-            if let Some(disk) = &index.disk {
+            if let Catalog::Paged(disk) = &index.catalog {
                 disk.check()?;
             }
             Ok(())
@@ -1317,7 +1361,7 @@ mod tests {
             for_each_closed_syncmer(read, SEEDS, |seed, _| {
                 let key = seed.key.bits() as u64;
                 let sites = |index: &Index<'_>| {
-                    index.catalog[bucket(key)].get(key).map(|s| {
+                    index.bucket_sites(key).map(|s| {
                         s.iter()
                             .map(|s| (s.target, s.position, s.forward))
                             .collect::<Vec<_>>()
@@ -1338,12 +1382,17 @@ mod tests {
         for n in [1, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
             let targets = vec![read.to_vec(); n];
             let ram = Index::new(&targets, MemoryLimit::default(), None)?;
-            let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
+            let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
+            let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
+            assert!(matches!(disk.catalog, Catalog::Paged(_)));
+            assert!(matches!(compact.catalog, Catalog::Compact(_)));
             for seq in [read.to_vec(), mintx_kmer::reverse_complement_sequence(read)] {
                 let (mut a, mut b) = (Vec::new(), Vec::new());
                 ram.place(&seq, None, &mut a);
-                disk.place(&seq, None, &mut b);
-                assert!(a == b);
+                for other in [&disk, &compact] {
+                    other.place(&seq, None, &mut b);
+                    assert!(a == b);
+                }
                 assert_eq!(a.len(), if n > MAX_OCCURRENCES { 0 } else { n });
             }
         }

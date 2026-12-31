@@ -108,12 +108,16 @@ fn placement_matches_exhaustive_anchor_selection_and_scoring() -> Result<()> {
     #[cfg(unix)]
     let dir = tempfile::tempdir()?;
     #[cfg(unix)]
-    let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
+    let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
+    #[cfg(unix)]
+    let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
     let catalogs = [
         ("memory", &index),
         ("no block index", &ordinary),
         #[cfg(unix)]
         ("disk", &disk),
+        #[cfg(unix)]
+        ("compact", &compact),
     ];
     let mut hits = Vec::new();
     for len in [
@@ -172,7 +176,7 @@ fn exact_suffix_checks_the_last_seed_start_and_repeat_cutoff() -> Result<()> {
         for copies in [1, 2, 3, 4, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
             targets.resize(copies, read[last..].to_vec());
             let index = Index::new(&targets, MemoryLimit::default(), None)?;
-            let sites = index.catalog[bucket(key)].get(key).unwrap();
+            let sites = index.bucket_sites(key).unwrap();
             let exact = |calls| index.unique_suffix(calls, first, forward, &sites);
             assert_eq!(exact(&read), copies == 1 || copies > MAX_OCCURRENCES);
             assert!(!exact(&mismatch));
@@ -205,7 +209,7 @@ fn shared_extension_includes_the_last_base_of_a_crossing_seed() -> Result<()> {
     for other in [variant.clone(), rc(&variant)] {
         let targets = [read.clone(), other];
         let index = Index::new(&targets, MemoryLimit::default(), None)?;
-        let sites = index.catalog[bucket(key)].get(key).unwrap();
+        let sites = index.bucket_sites(key).unwrap();
         assert_eq!(sites.len(), 2);
         let start = first + SEEDS.k;
         assert!(index.shared_extension(&read[start..end - 1], forward, sites.iter()));
@@ -333,6 +337,24 @@ fn full_keys_counts_and_coordinates_survive_bucket_growth() {
 
 #[cfg(unix)]
 #[test]
+fn full_width_fallback_keeps_a_seed_beyond_the_compact_position_range() -> Result<()> {
+    let read = b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGAGGTAGTC";
+    let offset = 1 << 16;
+    let mut target = vec![b'N'; offset];
+    target.extend_from_slice(read);
+    let targets = [target];
+    let index = Index::external(&targets, MemoryLimit::default(), None)?;
+    assert!(matches!(index.catalog, Catalog::Paged(_)));
+    for (seq, reverse) in [(read.to_vec(), false), (rc(read), true)] {
+        let mut hits = Vec::new();
+        index.place(&seq, None, &mut hits);
+        assert_eq!(loci(&hits), [(0, reverse, offset, 0, 0)]);
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn tied_endpoints_and_duplicate_windows_obey_the_same_disk_cutoff() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let q = [b'I'; 25];
@@ -341,11 +363,12 @@ fn tied_endpoints_and_duplicate_windows_obey_the_same_disk_cutoff() -> Result<()
     for n in [2, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
         let targets = [vec![b'A'; SEEDS.k + n - 1]];
         let ram = Index::new(&targets, MemoryLimit::default(), None)?;
-        let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
+        let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
+        let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
         for (letter, reverse) in [(b'A', false), (b'T', true)] {
             for qual in [None, Some(q.as_slice())] {
                 let read = [letter; SEEDS.k];
-                for index in [&ram, &disk] {
+                for index in [&ram, &disk, &compact] {
                     let mut hits = Vec::new();
                     index.place(&read, qual, &mut hits);
                     assert_eq!(hits.len(), if n > MAX_OCCURRENCES { 0 } else { n });

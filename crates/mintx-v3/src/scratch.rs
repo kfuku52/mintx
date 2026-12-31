@@ -196,6 +196,14 @@ impl<T: Plain> Array<T> {
         Ok(())
     }
 
+    pub fn clear(&mut self) {
+        if let Some(m) = &mut self.mapping {
+            m.len = 0;
+        } else {
+            self.ram.clear();
+        }
+    }
+
     #[inline]
     pub fn push(&mut self, value: T) {
         if let Some(m) = &mut self.mapping {
@@ -602,6 +610,25 @@ mod tests {
         assert!(numbers.mapping.is_none());
         numbers.push(400_000);
         assert!(numbers.iter().copied().eq(0..=400_000));
+    }
+
+    #[test]
+    fn sorted_run_buffers_reuse_storage_without_retaining_entries() -> Result<()> {
+        for n in [4, 1 << 17] {
+            let mut keys = Array::<u128>::default();
+            keys.reserve_batch(n)?;
+            for i in 0..n {
+                keys.push(i as u128);
+            }
+            let capacity = keys.capacity();
+            assert_eq!(keys.is_anonymous(), n == 1 << 17);
+            keys.clear();
+            assert!(keys.is_empty());
+            keys.push(123);
+            assert_eq!(&*keys, &[123]);
+            assert_eq!(keys.capacity(), capacity);
+        }
+        Ok(())
     }
 
     #[test]
