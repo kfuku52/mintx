@@ -547,6 +547,7 @@ impl Graph {
         let mut edited = vec![0_u8; self.vertices()];
         let mut parallel = threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS;
         let mut predictions = Vec::new();
+        let mapped = self.disk_bytes() != 0;
         // All edits still fit in one byte per vertex. Reserve disjoint stamp
         // ranges for successive passes, leaving zero for untouched vertices.
         const PASSES: u8 = 20;
@@ -571,7 +572,9 @@ impl Graph {
                     self.predict(group, &mut predictions, &edited, previous, threads)?;
                 }
                 for (i, fork) in group.iter_mut().enumerate() {
-                    if i % 1024 == 0 {
+                    // Competing arms can touch many more mapped pages
+                    // per fork than the initial scan of incidence lists.
+                    if mapped && i % 512 == 0 {
                         self.checkpoint()?;
                     }
                     // Predictions already see edits from all earlier groups.
