@@ -38,6 +38,47 @@ fn single_stream(mut count: usize) -> Reads {
 }
 
 #[test]
+fn joint_prefix_is_identical_across_a_settled_library_boundary() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = Config::new("reads.fq", dir.path().join("out.fa"));
+    let stream = |mut from: usize, end: usize| {
+        Reads::from_fragments(move |f| {
+            if from == end {
+                return Ok(false);
+            }
+            f.left.seq = bases((from / 2) as u64, 48);
+            f.right = None;
+            from += 1;
+            Ok(true)
+        })
+    };
+    let mut reference = None;
+    // All three first libraries are informative. Only the shorter one
+    // must take the last member of a pair of identical reads from its peer.
+    for cut in [8191, 8192, 8193] {
+        let (graph, _, stats, _) = input::load_from(
+            &config,
+            Library::new(&config.left, None),
+            1,
+            MemoryLimit::default(),
+            None,
+            vec![stream(0, cut), stream(cut, 8196)],
+        )?;
+        assert_eq!(stats.records, 8196);
+        assert_eq!(stats.sample.fragments, 8192);
+        assert!(stats.sample.centers >= 10_000);
+        let result = (
+            stats.sample.centers,
+            stats.sample.discordant,
+            graph.vertices(),
+            graph.edges(),
+        );
+        assert_eq!(*reference.get_or_insert(result), result);
+    }
+    Ok(())
+}
+
+#[test]
 fn late_libraries_choose_overlap_modes_before_correction() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut config = Config::new("reads.fq", dir.path().join("out.fa"));

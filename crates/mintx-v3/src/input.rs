@@ -395,6 +395,16 @@ impl Sampling for Input {
     }
 }
 
+fn initial_limit(paired: bool, adaptive: bool) -> usize {
+    if !paired {
+        inline::SAMPLE
+    } else if adaptive {
+        8192
+    } else {
+        overlap::SAMPLE_PAIRS
+    }
+}
+
 trait Sampling {
     fn paired(&self) -> bool;
     fn next_for_sample(&mut self) -> Result<Option<Fragment>>;
@@ -406,13 +416,7 @@ trait Sampling {
         const MAX_BASES: usize = 4_000_000;
         const MAX_READS: usize = 65_536;
         let paired = self.paired();
-        let mut limit = if !paired {
-            inline::SAMPLE
-        } else if adaptive {
-            8192
-        } else {
-            overlap::SAMPLE_PAIRS
-        };
+        let mut limit = initial_limit(paired, adaptive);
         let max_fragments = if paired { MAX_READS / 2 } else { MAX_READS };
         let mut fragments = Vec::new();
         let mut bases = 0;
@@ -694,7 +698,12 @@ pub(crate) fn load_from(
         totals: InputStats::default(),
         replay: None,
     };
-    let (estimate, k) = if multiple_libraries {
+    // When the first library filled and settled the first sampling round,
+    // the joint sampler would inspect exactly the same prepared fragments.
+    // Preparation can only shorten them, so its base limit cannot stop it
+    // earlier. A partial round may still need reads from the next library.
+    let complete = estimate.fragments == initial_limit(inputs.paired(), true) && estimate.settled();
+    let (estimate, k) = if multiple_libraries && !complete {
         inputs.joint_sample(config)?
     } else {
         let k = graph_k(config, inputs.ready[0].prefix.as_slice(), &estimate);

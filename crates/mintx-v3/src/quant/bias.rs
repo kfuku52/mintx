@@ -454,8 +454,13 @@ impl Model {
         let mut model = Self {
             factors: std::array::from_fn(|i| vec![0.; if active[i] { SIZES[i] } else { 0 }]),
         };
+        let mut blocks = model.factors.each_ref().map(|f| Block::new(f.len()));
         for iteration in 0..10 {
-            let mut blocks = model.factors.each_ref().map(|f| Block::new(f.len()));
+            if iteration != 0 {
+                for block in &mut blocks {
+                    block.clear();
+                }
+            }
             for case in cases.clone() {
                 let a = case.observed;
                 for b in case.controls {
@@ -476,7 +481,7 @@ impl Model {
                 }
             }
             let mut change = 0.0f64;
-            for (i, block) in blocks.into_iter().enumerate() {
+            for (i, block) in blocks.iter_mut().enumerate() {
                 if active[i] {
                     change = change.max(block.update(i, &mut model.factors[i]));
                 }
@@ -662,45 +667,66 @@ impl Weights {
 }
 
 struct Block {
-    matrix: Vec<Vec<f64>>,
-    rhs: Vec<f64>,
+    // Row-major coefficients followed by the solver's right-hand side.
+    matrix: Vec<f64>,
+    // The diagonal and right-hand side change together for each level.
+    levels: Vec<[f64; 2]>,
 }
 
 impl Block {
     fn new(n: usize) -> Self {
         Self {
-            matrix: vec![vec![0.; n]; n],
-            rhs: vec![0.; n],
+            matrix: vec![0.; n * (n + 1)],
+            levels: vec![[0.; 2]; n],
         }
     }
 
+    fn clear(&mut self) {
+        self.matrix.fill(0.);
+        self.levels.fill([0.; 2]);
+    }
+
     fn link(&mut self, x: usize, y: usize, weight: f64) {
-        self.matrix[x][x] += weight;
-        self.matrix[y][y] += weight;
-        self.matrix[x][y] -= weight;
-        self.matrix[y][x] -= weight;
+        // Both directions receive exactly the same subtractions in the
+        // same order. Accumulate the upper triangle once, even for y < x.
+        self.levels[x][0] += weight;
+        self.levels[y][0] += weight;
+        self.matrix[x.min(y) * self.levels.len() + x.max(y)] -= weight;
     }
 
     fn add(&mut self, x: usize, y: usize, residual: f64, diff: f64) {
         let curvature = residual * (1. - residual) / CONTROLS as f64;
         self.link(x, y, curvature);
         let value = residual / CONTROLS as f64 + curvature * diff;
-        self.rhs[x] += value;
-        self.rhs[y] -= value;
+        self.levels[x][1] += value;
+        self.levels[y][1] -= value;
     }
 
-    fn update(mut self, axis: usize, factor: &mut [f64]) -> f64 {
+    fn system(&mut self) -> (&mut [f64], &mut [f64]) {
+        let n = self.levels.len();
+        let (matrix, rhs) = self.matrix.split_at_mut(n * n);
+        for (i, &[diagonal, value]) in self.levels.iter().enumerate() {
+            matrix[i * n + i] = diagonal;
+            rhs[i] = value;
+            for j in 0..i {
+                matrix[i * n + j] = matrix[j * n + i];
+            }
+        }
+        (matrix, rhs)
+    }
+
+    fn update(&mut self, axis: usize, factor: &mut [f64]) -> f64 {
         let n = factor.len();
         // Shrink noisy contexts toward their shorter prefixes. Smooth GC
         // by penalizing adjacent differences; no extrapolated tail slopes.
         for i in 0..n {
             if axis == GC {
-                self.matrix[i][i] += 0.05;
+                self.levels[i][0] += 0.05;
                 if i > 0 {
                     self.link(i - 1, i, 36.);
                 }
             } else {
-                self.matrix[i][i] += 0.25;
+                self.levels[i][0] += 0.25;
                 for j in (i / 16 * 16)..i {
                     self.link(i, j, if i / 4 == j / 4 { 1.5 } else { 0.12 });
                 }
@@ -708,15 +734,12 @@ impl Block {
         }
         // Positive definite after regularization. Solve the small normal
         // equations in place, damping simultaneous updates across factors.
-        let Self {
-            matrix: mut m,
-            rhs: mut b,
-        } = self;
+        let (m, b) = self.system();
         for i in 0..n {
             let pivot_rhs = b[i];
-            let (head, tail) = m.split_at_mut(i + 1);
-            let pivot = &head[i];
-            for (row, rhs) in tail.iter_mut().zip(&mut b[i + 1..]) {
+            let (head, tail) = m.split_at_mut((i + 1) * n);
+            let pivot = &head[i * n..];
+            for (row, rhs) in tail.chunks_exact_mut(n).zip(&mut b[i + 1..]) {
                 let multiplier = row[i] / pivot[i];
                 if multiplier == 0. {
                     continue;
@@ -729,10 +752,11 @@ impl Block {
         }
         let mut change = 0.0f64;
         for i in (0..n).rev() {
+            let row = &m[i * n..][..n];
             for j in i + 1..n {
-                b[i] -= m[i][j] * b[j];
+                b[i] -= row[j] * b[j];
             }
-            b[i] /= m[i][i];
+            b[i] /= row[i];
             let step = 0.65 * (b[i].clamp(-4., 4.) - factor[i]);
             factor[i] += step;
             change = change.max(step.abs());
@@ -745,6 +769,40 @@ impl Block {
 mod tests {
     use super::*;
     use crate::quant::{effective_lengths, placement_weights, Classes, Evidence};
+
+    #[test]
+    fn mirrored_system_matches_ordered_updates_in_both_directions() {
+        for n in [SIZES[0], SIZES[GC]] {
+            let mut block = Block::new(n);
+            let mut matrix = vec![vec![0.; n]; n];
+            let mut rhs = vec![0.; n];
+            for i in 0..n {
+                for (x, y) in [(i, n - 1), (0, i), (i, 0), (n - 1, i)] {
+                    if x == y {
+                        continue;
+                    }
+                    for residual in [0.5, 0.00001, 0.73, 1.0] {
+                        let diff = x as f64 - y as f64;
+                        block.add(x, y, residual, diff);
+                        let w = residual * (1. - residual) / CONTROLS as f64;
+                        matrix[x][x] += w;
+                        matrix[y][y] += w;
+                        matrix[x][y] -= w;
+                        matrix[y][x] -= w;
+                        let value = residual / CONTROLS as f64 + w * diff;
+                        rhs[x] += value;
+                        rhs[y] -= value;
+                    }
+                }
+            }
+            let (actual, values) = block.system();
+            assert_eq!(actual, matrix.concat());
+            assert_eq!(values, rhs);
+            block.clear();
+            let (actual, values) = block.system();
+            assert!(actual.iter().chain(values.iter()).all(|&x| x == 0.));
+        }
+    }
 
     fn hit(target: usize, reverse: bool) -> Hit {
         Hit {

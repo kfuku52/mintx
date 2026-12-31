@@ -379,6 +379,21 @@ impl Aligner {
             .count();
         let (n, m) = (n - common, m - common);
         let (a, b) = (&a[..n], &b[..m]);
+        // The last remaining bases differ. If one edit leaves identical
+        // prefixes, it is the only possible last step of a unit-cost trace.
+        // Stripping the suffix first keeps indels left-aligned in repeats.
+        if n == m && a[..n - 1] == b[..m - 1] {
+            self.edits.push(Change::Base(start + (n - 1), b[m - 1]));
+            return Some(1);
+        }
+        if n == m + 1 && a[..m] == *b {
+            self.edits.push(Change::Base(start + m, 0));
+            return Some(1);
+        }
+        if m == n + 1 && b[..n] == *a {
+            self.edits.push(Change::insert(start + n, &b[n..]));
+            return Some(1);
+        }
         // Sum the last row's horizontal differences from D[n,0] = n.
         // The complete matrix has the same optimal paths within budget
         // as the band. Reject before emitting any edit on a score failure.
@@ -403,6 +418,14 @@ impl Aligner {
             (self.trace[column / 64 * n + i - 1], 1u64 << (column % 64))
         };
         while i > 0 || j > 0 {
+            // Equal diagonals always win ties. Skip a matching word without
+            // fetching eight trace rows, including across strip boundaries.
+            if i >= 8 && j >= 8 && a[i - 8..i] == b[j - 8..j] {
+                i -= 8;
+                j -= 8;
+                run = 0;
+                continue;
+            }
             let (pair, up) = if i > 0 && j > 0 {
                 let (row, bit) = cell(i, j);
                 (row.diagonal & bit != 0, row.up & bit != 0)
@@ -651,6 +674,22 @@ mod tests {
             check_gap(&mut aligner, &a, &b, 7, 18);
             check_gap(&mut aligner, &b, &a, 7, 18);
             check_gap(&mut aligner, &a, &b[..a.len()], 7, 18);
+        }
+    }
+
+    #[test]
+    fn unit_edits_and_matching_words_cross_trace_boundaries() {
+        let mut aligner = Aligner::default();
+        let a: Vec<_> = (0..160).map(|i| (i % 7) as u8).collect();
+        for pos in [0, 7, 8, 63, 64, 65, 127, 159] {
+            let mut b = a.clone();
+            b.insert(pos, 255);
+            check_gap(&mut aligner, &a, &b, 13, 3);
+            check_gap(&mut aligner, &b, &a, 13, 3);
+            b.remove(pos + 1);
+            check_gap(&mut aligner, &a, &b, 13, 3);
+            b[159] = 254;
+            check_gap(&mut aligner, &a, &b, 13, 3);
         }
     }
 
