@@ -101,37 +101,120 @@ struct Match<'a> {
     window: &'a [u8],
 }
 
-// Unlike clustering, a forward read can cover an internal interval of
-// several drafts. Repeated seeds and high multiplicity postings abstain.
-fn recruit<'a>(
-    index: &Index,
-    catalog: &Catalog,
-    seq: &'a [u8],
-    k: usize,
-    aligner: &mut Aligner,
-    result: &mut Vec<Match<'a>>,
-) {
-    let mut candidates = HashMap::<usize, Vec<(usize, usize)>>::new();
-    for s in sketch(seq, k) {
-        let key = s.oriented_key();
-        if let Some(postings) = index.get(&key).filter(|xs| xs.len() <= MAX_POSTINGS) {
-            for &(id, pos) in postings {
-                candidates.entry(id).or_default().push((pos, s.offset));
-            }
+// The index is shared, but each worker only needs scratch for one read.
+// Bound the direct directory independently of catalog size. Colliding ids
+// use a sparse map, so a large catalog never needs a full copy per worker.
+const DIRECT: usize = 4096;
+
+struct Votes {
+    id: usize,
+    count: usize,
+    last: usize,
+}
+
+#[derive(Default)]
+struct Recruiter {
+    directory: Vec<usize>,
+    collisions: HashMap<usize, usize>,
+    votes: Vec<Votes>,
+    supported: Vec<usize>,
+    // (draft offset, read offset, previous hit for this draft). Keeping
+    // the hits together avoids one allocation per weak candidate and
+    // bounds retained storage by the largest read in this worker's batch.
+    hits: Vec<(usize, usize, usize)>,
+    anchors: Vec<(usize, usize)>,
+    aligner: Aligner,
+}
+
+impl Recruiter {
+    fn reset(&mut self, drafts: usize) {
+        self.directory.clear();
+        self.directory.resize(drafts.min(DIRECT), usize::MAX);
+        self.collisions.clear();
+        self.votes.clear();
+        self.supported.clear();
+        self.hits.clear();
+    }
+
+    fn vote(&mut self, id: usize, pos: usize, offset: usize) {
+        let next = self.votes.len();
+        let slot = &mut self.directory[id % DIRECT];
+        let i = if *slot == usize::MAX {
+            *slot = next;
+            next
+        } else if self.votes[*slot].id == id {
+            *slot
+        } else {
+            *self.collisions.entry(id).or_insert(next)
+        };
+        if i == next {
+            self.votes.push(Votes {
+                id,
+                count: 0,
+                last: 0,
+            });
+        }
+        let votes = &mut self.votes[i];
+        self.hits.push((pos, offset, votes.last));
+        votes.last = self.hits.len() - 1;
+        votes.count += 1;
+        if votes.count == 3 {
+            self.supported.push(i);
         }
     }
-    let mut best: Vec<_> = candidates
-        .into_iter()
-        .filter(|(_, a)| a.len() >= 3)
-        .collect();
-    best.sort_unstable_by_key(|(id, anchors)| (Reverse(anchors.len()), *id));
-    for (id, mut anchors) in best.into_iter().take(4) {
-        anchors.sort_unstable();
-        if let Some((blocks, span)) = aligner.blocks(&catalog[id].0, seq, &anchors, k) {
-            // Retain a little context on each side. Only exact words on
-            // both sides of an internal patch can authorize a correction.
-            let window = &seq[span.start.saturating_sub(90)..(span.end + 90).min(seq.len())];
-            result.push(Match { id, blocks, window });
+
+    fn rank(&mut self) {
+        self.supported.sort_unstable_by_key(|&i| {
+            let v = &self.votes[i];
+            (Reverse(v.count), v.id)
+        });
+        self.supported.truncate(4);
+    }
+
+    fn collect_anchors(&mut self, i: usize) {
+        self.anchors.clear();
+        let votes = &self.votes[i];
+        let mut hit = votes.last;
+        // The first hit's predecessor is never read as a hit.
+        for _ in 0..votes.count {
+            let (a, b, previous) = self.hits[hit];
+            self.anchors.push((a, b));
+            hit = previous;
+        }
+        self.anchors.sort_unstable();
+    }
+
+    // Unlike clustering, a forward read can cover an internal interval of
+    // several drafts. Repeated seeds and high multiplicity postings abstain.
+    fn recruit<'a>(
+        &mut self,
+        index: &Index,
+        catalog: &Catalog,
+        seq: &'a [u8],
+        k: usize,
+        result: &mut Vec<Match<'a>>,
+    ) {
+        self.reset(catalog.len());
+        for s in sketch(seq, k) {
+            let key = s.oriented_key();
+            if let Some(postings) = index.get(&key).filter(|xs| xs.len() <= MAX_POSTINGS) {
+                for &(id, pos) in postings {
+                    self.vote(id, pos, s.offset);
+                }
+            }
+        }
+        self.rank();
+        for j in 0..self.supported.len() {
+            let i = self.supported[j];
+            let id = self.votes[i].id;
+            self.collect_anchors(i);
+            if let Some((blocks, span)) = self.aligner.blocks(&catalog[id].0, seq, &self.anchors, k)
+            {
+                // Retain a little context on each side. Only exact words on
+                // both sides of an internal patch can authorize a correction.
+                let window = &seq[span.start.saturating_sub(90)..(span.end + 90).min(seq.len())];
+                result.push(Match { id, blocks, window });
+            }
         }
     }
 }
@@ -176,9 +259,9 @@ pub(super) fn round(
         let width = batch.len().div_ceil(workers);
         let parts = crate::parallel::ordered(workers, |i| {
             let mut result = Vec::new();
-            let mut aligner = Aligner::default();
+            let mut worker = Recruiter::default();
             for seq in batch.iter().skip(i * width).take(width) {
-                recruit(&index, catalog, seq, k, &mut aligner, &mut result);
+                worker.recruit(&index, catalog, seq, k, &mut result);
             }
             result
         })?;
@@ -215,6 +298,44 @@ pub(super) fn round(
 mod tests {
     use super::*;
     use crate::long::align::Change;
+
+    #[test]
+    fn reused_recruiter_matches_per_read_groups_including_collisions_and_ties() {
+        let mut worker = Recruiter::default();
+        let ids = [DIRECT, 5, 0, DIRECT * 2, 3, 5 + DIRECT, 2, DIRECT * 3];
+        for round in 0..24 {
+            let drafts = if round % 5 == 0 { 6 } else { DIRECT * 3 + 1 };
+            worker.reset(drafts);
+            let mut groups = HashMap::<usize, Vec<_>>::new();
+            for step in 0..8 {
+                for j in 0..ids.len() {
+                    let id = ids[(j + round) % ids.len()];
+                    let n = match round % 4 {
+                        0 => 2,
+                        1 => 3,
+                        _ => (round + id) % 9,
+                    };
+                    if id < drafts && step < n {
+                        let (pos, offset) = (100 - step, step * 2 + id);
+                        worker.vote(id, pos, offset);
+                        groups.entry(id).or_default().push((pos, offset));
+                    }
+                }
+            }
+            let mut expected: Vec<_> = groups.into_iter().filter(|(_, a)| a.len() >= 3).collect();
+            expected.sort_unstable_by_key(|(id, a)| (Reverse(a.len()), *id));
+            expected.truncate(4);
+            worker.rank();
+            assert_eq!(worker.supported.len(), expected.len());
+            for (j, (id, mut anchors)) in expected.into_iter().enumerate() {
+                let i = worker.supported[j];
+                assert_eq!(worker.votes[i].id, id);
+                worker.collect_anchors(i);
+                anchors.sort_unstable();
+                assert_eq!(worker.anchors, anchors);
+            }
+        }
+    }
 
     #[test]
     fn local_votes_require_depth_and_strict_majorities_even_at_the_cap() {
