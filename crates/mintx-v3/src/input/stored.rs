@@ -322,6 +322,26 @@ fn pack_last(seq: &[u8]) -> Option<[u8; 8]> {
     Some((u64::from_le_bytes(raw) >> (2 * padding)).to_le_bytes())
 }
 
+// Use the packed scanner for typical short and merged reads. Below 48
+// bases the packing overhead dominates. Keep the block encoder out of
+// the two scan loops so each has a small, independent working set.
+#[inline(never)]
+pub(super) fn pack_short(seq: &[u8]) -> Option<[u8; 128]> {
+    if !(48..=512).contains(&seq.len()) {
+        return None;
+    }
+    let mut bytes = [0; 128];
+    let (words, tail) = seq.as_chunks::<32>();
+    for (word, dst) in words.iter().zip(bytes.as_chunks_mut::<8>().0) {
+        *dst = pack_block(word)?;
+    }
+    if !tail.is_empty() {
+        let end = seq.len().div_ceil(4);
+        bytes[end - 8..end].copy_from_slice(&pack_last(seq)?);
+    }
+    Some(bytes)
+}
+
 /// Append four bases per byte, with the first base in the low bits. The
 /// caller discards any partially encoded prefix on failure.
 fn pack(seq: &[u8], dst: &mut Vec<u8>) -> Option<()> {
@@ -392,6 +412,11 @@ mod tests {
                 expected[i / 4] |= code << (2 * (i % 4));
                 true
             });
+            let short = pack_short(seq);
+            assert_eq!(short.is_some(), valid && (48..=512).contains(&seq.len()));
+            if let Some(bytes) = short {
+                assert_eq!(&bytes[..expected.len()], &expected);
+            }
             assert_eq!(stored.reads[1] & PACKED != 0, valid);
             assert_eq!(stored.bases[0], 15);
             assert_eq!(&stored.bases[1..], if valid { &expected[..] } else { seq });

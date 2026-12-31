@@ -811,7 +811,7 @@ pub(crate) fn load_from(
                 |(records, pairs), overlap| {
                     let mut prepared = pool.take();
                     let counts = merge(records, overlap, &pairs, |seq, last| {
-                        prepared.push(seq, k, last)
+                        prepare_read(&mut prepared, seq, k, last)
                     });
                     (prepared, counts)
                 },
@@ -854,6 +854,14 @@ impl InputStats {
     }
 }
 
+fn prepare_read(prepared: &mut Prepared, seq: &[u8], k: usize, last: bool) {
+    if let Some(bytes) = stored::pack_short(seq) {
+        prepared.push_packed(&bytes, seq, k, last);
+    } else {
+        prepared.push(seq, k, last);
+    }
+}
+
 fn store(records: Batch, overlap: &mut Overlap, pairs: &overlap::Sample) -> (Stored, InputStats) {
     let mut batch = Stored::default();
     let counts = merge(records, overlap, pairs, |seq, last| batch.push(seq, last));
@@ -890,7 +898,7 @@ impl Stored {
             if let Some(bytes) = original.filter(|_| range.start == 0) {
                 prepared.push_packed(bytes, &seq[range], k, last);
             } else {
-                prepared.push(&seq[range], k, last);
+                prepare_read(&mut prepared, &seq[range], k, last);
             }
         });
         (prepared, counts)
@@ -1084,6 +1092,35 @@ fn merge_fragments(
 mod tests {
     use super::*;
     use anyhow::ensure;
+
+    #[test]
+    fn packed_preparation_matches_plain_seeds_and_overhangs() {
+        let mut state = 17_u64;
+        let mut seq: Vec<_> = (0..=512)
+            .map(|_| {
+                state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+                b"AcGuTgCa"[(state >> 61) as usize]
+            })
+            .collect();
+        for k in [15, 25, 31] {
+            let mut actual = Prepared::default();
+            let mut expected = Prepared::default();
+            for n in [
+                0, 15, 31, 47, 48, 49, 63, 64, 65, 101, 150, 255, 300, 511, 512, 513,
+            ] {
+                prepare_read(&mut actual, &seq[..n], k, false);
+                expected.push(&seq[..n], k, false);
+                if n > 0 {
+                    let saved = seq[n - 1];
+                    seq[n - 1] = b'N';
+                    prepare_read(&mut actual, &seq[..n], k, true);
+                    expected.push(&seq[..n], k, true);
+                    seq[n - 1] = saved;
+                }
+                assert_eq!(actual, expected, "k={k} n={n}");
+            }
+        }
+    }
 
     #[test]
     fn quality_tail_stops_at_the_first_passing_window_and_never_discards() {
