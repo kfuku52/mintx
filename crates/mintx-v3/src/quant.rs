@@ -293,6 +293,26 @@ impl<'a> Index<'a> {
         }
     }
 
+    // If every occurrence continues through this half, each later seed
+    // has at least as many sites. Equal counts keep the earlier anchor.
+    // Same-strand starts move in lockstep. Opposite strands cannot meet
+    // at one start because an odd-length seed is never self-complementary.
+    fn shared_extension(&self, calls: &[u8], forward: bool, sites: &Sites<'_>) -> bool {
+        const _: () = assert!(SEEDS.k % 2 == 1);
+        sites.iter().all(|site| {
+            let target = &self.targets[site.target as usize];
+            let p = site.position as usize;
+            if site.forward == forward {
+                target[p + SEEDS.k..].starts_with(calls)
+            } else {
+                let Some(start) = p.checked_sub(calls.len()) else {
+                    return false;
+                };
+                mismatches(&target[start..p], calls, true) == 0
+            }
+        })
+    }
+
     // Select by occurrence count in both backends. For the in-memory
     // index this leaves shared lists untouched until their anchor wins.
     fn anchors<const QUALITY: bool, T>(
@@ -300,6 +320,7 @@ impl<'a> Index<'a> {
         get: impl Fn(u64) -> Option<T>,
         count: impl Fn(&T) -> usize,
         unique_suffix: impl Fn(usize, bool, &T) -> bool,
+        shared_extension: impl Fn(&[u8], bool, &T) -> bool,
     ) -> impl Iterator<Item = Anchor<T>> {
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
@@ -318,24 +339,28 @@ impl<'a> Index<'a> {
                 let Some(sites) = get(seed.key.bits() as u64) else {
                     return false;
                 };
-                let slot = if QUALITY && count(&sites) > 1 {
-                    side + 2
-                } else {
-                    side
-                };
-                if anchors[slot]
-                    .as_ref()
-                    .is_some_and(|a| count(&a.2) <= count(&sites))
-                {
+                let n = count(&sites);
+                let slot = if QUALITY && n > 1 { side + 2 } else { side };
+                if anchors[slot].as_ref().is_some_and(|a| count(&a.2) <= n) {
                     return false;
                 }
-                let done = QUALITY && count(&sites) == 1 && unique_suffix(pos, forward, &sites);
+                let done = QUALITY && n == 1 && unique_suffix(pos, forward, &sites);
+                // Limit speculative comparisons on high-copy sequences.
+                // Include every base of the last k-mer centered in this half.
+                let covered = (2..=8).contains(&n) && {
+                    let end = if side == 0 {
+                        middle + SEEDS.k - 1
+                    } else {
+                        read.len()
+                    };
+                    shared_extension(&read[pos + SEEDS.k..end], forward, &sites)
+                };
                 anchors[slot] = Some((pos, forward, sites));
                 if done {
                     return true;
                 }
                 let size = |i: usize| anchors[i].as_ref().map_or(0, |a| count(&a.2));
-                let complete = size(side) == 1 && (!QUALITY || size(side + 2) == 2);
+                let complete = covered || (size(side) == 1 && (!QUALITY || size(side + 2) == 2));
                 resume = complete && side == 0;
                 complete
             });
@@ -383,17 +408,19 @@ impl<'a> Index<'a> {
         if let Some(disk) = &self.disk {
             let get = |key| Self::disk_sites(disk, key);
             for (pos, forward, sites) in
-                Self::anchors::<QUALITY, _>(read, get, Vec::len, |_, _, _| false)
+                Self::anchors::<QUALITY, _>(read, get, Vec::len, |_, _, _| false, |_, _, _| false)
             {
                 Self::add_sites(hits, read.len(), pos, forward, sites);
             }
         } else {
             let get = |key| self.catalog[bucket(key)].get(key);
-            for (pos, forward, sites) in
-                Self::anchors::<QUALITY, _>(read, get, Sites::len, |pos, forward, sites| {
-                    self.unique_suffix(read, pos, forward, sites)
-                })
-            {
+            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
+                read,
+                get,
+                Sites::len,
+                |pos, forward, sites| self.unique_suffix(read, pos, forward, sites),
+                |calls, forward, sites| self.shared_extension(calls, forward, sites),
+            ) {
                 Self::add_sites(hits, read.len(), pos, forward, sites.iter());
             }
         }

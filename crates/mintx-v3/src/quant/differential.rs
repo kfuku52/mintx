@@ -183,6 +183,47 @@ fn exact_suffix_checks_the_last_seed_start_and_repeat_cutoff() -> Result<()> {
 }
 
 #[test]
+fn shared_extension_includes_the_last_base_of_a_crossing_seed() -> Result<()> {
+    let mut rng = Random(719);
+    let mut read: Vec<_> = (0..300).map(|_| b"ACGT"[rng.below(4) as usize]).collect();
+    let mut seeds = Vec::new();
+    for_each_closed_syncmer(&read, SEEDS, |seed, f| {
+        seeds.push((seed.position, seed.key.bits() as u64, f));
+    });
+    let (first, key, forward) = seeds[0];
+    // Put two overlapping seeds on opposite sides of the midpoint.
+    // Only the last seed on the left sees the differing call in that half.
+    let last = seeds
+        .windows(2)
+        .find(|w| w[0].0 > first + SEEDS.k && w[1].0 < w[0].0 + SEEDS.k)
+        .unwrap()[0]
+        .0;
+    read.truncate(2 * (last + 1) + SEEDS.k);
+    let end = last + SEEDS.k;
+    let mut variant = read.clone();
+    variant[end - 1] = b'N';
+    for other in [variant.clone(), rc(&variant)] {
+        let targets = [read.clone(), other];
+        let index = Index::new(&targets, MemoryLimit::default(), None)?;
+        let sites = index.catalog[bucket(key)].get(key).unwrap();
+        assert_eq!(sites.len(), 2);
+        let start = first + SEEDS.k;
+        assert!(index.shared_extension(&read[start..end - 1], forward, &sites));
+        assert!(!index.shared_extension(&read[start..end], forward, &sites));
+
+        // Both halves have a singleton. Only quality-aware placement
+        // also retains the earlier shared alternative.
+        let mut hits = Vec::new();
+        index.place(&read, None, &mut hits);
+        assert_eq!(loci(&hits), [(0, false, 0, 0, 0)]);
+        index.place(&read, Some(&vec![b'I'; read.len()]), &mut hits);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[1].target, 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn block_scores_match_every_target_and_call_byte_in_both_orientations() {
     // Include a scalar tail, lowercase, U and every ambiguous byte.
     for base in 0..=u8::MAX {
