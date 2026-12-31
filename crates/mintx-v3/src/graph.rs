@@ -730,7 +730,12 @@ impl Graph {
 
     #[inline]
     pub fn outgoing(&self, v: Handle) -> impl Iterator<Item = Handle> + '_ {
-        let mut edge = self.first(v);
+        self.siblings_from(self.first(v))
+    }
+
+    /// Walk the rest of an incidence list, including the supplied edge.
+    #[inline]
+    pub fn siblings_from(&self, mut edge: Handle) -> impl Iterator<Item = Handle> + Clone + '_ {
         std::iter::from_fn(move || {
             if edge == Handle::NONE {
                 return None;

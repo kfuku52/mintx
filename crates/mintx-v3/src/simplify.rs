@@ -69,13 +69,50 @@ impl Graph {
     /// In very abundant transcripts even an error can be observed repeatedly.
     /// Compare a branch only to a competing extension at the same position.
     /// Preserve well-supported alternatives regardless of the depth ratio.
-    fn nominate(&self, v: Handle, weak: &mut Vec<Handle>) {
+    fn nominate(&self, [first, second, third]: [Handle; 3], weak: &mut Vec<Handle>) {
         const RATIO: u32 = 20;
         const MAX_MINOR: u32 = 15;
-        let highest = self.outgoing(v).map(|e| self.count(e)).max().unwrap();
+        // Every fork has at least two live edges. Keep their counts and
+        // revisit only the remaining edges once the threshold is known.
+        let edges = self.siblings_from(third);
+        let a = self.count(first);
+        let b = self.count(second);
+        let highest = edges
+            .clone()
+            .map(|e| self.count(e))
+            .fold(a.max(b), u32::max);
         let limit = MAX_MINOR.min(highest / RATIO);
         if limit != 0 {
-            weak.extend(self.outgoing(v).filter(|&e| self.count(e) <= limit));
+            if a <= limit {
+                weak.push(first);
+            }
+            if b <= limit {
+                weak.push(second);
+            }
+            weak.extend(edges.filter(|&e| self.count(e) <= limit));
+        }
+    }
+
+    fn nominate_forks(&self, forks: &[Handle], weak: &mut Vec<Handle>) {
+        // Link lookups are dependent within an incidence list. Fetch one
+        // level across several independent forks before following the next.
+        // Emit nominations in the original vertex and adjacency order.
+        const WIDTH: usize = 32;
+        let mut heads = [[Handle::NONE; 3]; WIDTH];
+        for chunk in forks.chunks(WIDTH) {
+            let group = &mut heads[..chunk.len()];
+            for ([first, _, _], &v) in group.iter_mut().zip(chunk) {
+                *first = self.first(v);
+            }
+            for [first, second, _] in group.iter_mut() {
+                *second = self.next(*first);
+            }
+            for [_, second, third] in group.iter_mut() {
+                *third = self.next(*second);
+            }
+            for &edges in group.iter() {
+                self.nominate(edges, weak);
+            }
         }
     }
 
@@ -85,18 +122,15 @@ impl Graph {
             let width = forks.len().div_ceil(workers);
             crate::parallel::ordered(workers, |i| {
                 let mut weak = Vec::new();
-                for &v in &forks[i * width..((i + 1) * width).min(forks.len())] {
-                    self.nominate(v, &mut weak);
-                }
+                let chunk = &forks[i * width..((i + 1) * width).min(forks.len())];
+                self.nominate_forks(chunk, &mut weak);
                 weak
             })?
         } else {
             let mut weak = Vec::new();
-            for (i, &v) in forks.iter().enumerate() {
-                if i % 1024 == 0 {
-                    self.checkpoint()?;
-                }
-                self.nominate(v, &mut weak);
+            for chunk in forks.chunks(1024) {
+                self.checkpoint()?;
+                self.nominate_forks(chunk, &mut weak);
             }
             vec![weak]
         };
@@ -596,6 +630,44 @@ mod tests {
             builder.add_read(alt).unwrap();
         }
         builder.finish().0
+    }
+
+    #[test]
+    fn low_fraction_keeps_fork_order_and_both_thresholds() {
+        for counts in [
+            [19, 1, 0, 0],
+            [1, 20, 0, 0],
+            [320, 15, 16, 1],
+            [1, 16, 15, 320],
+        ] {
+            let mut builder = Builder::new(25);
+            for (&base, depth) in b"ACGT".iter().zip(counts) {
+                let mut seq = *TEMPLATE;
+                seq[64] = base;
+                for _ in 0..depth {
+                    builder.add_read(&seq).unwrap();
+                }
+            }
+            let g = builder.finish().0;
+            let mut expected = Vec::new();
+            let mut actual = Vec::new();
+            let mut widest = 0;
+            let forks: Vec<_> = g.states().filter(|&v| g.fork(v)).collect();
+            // Two full groups and a final single fork.
+            let forks: Vec<_> = forks.iter().copied().cycle().take(65).collect();
+            for &v in &forks {
+                let edges: Vec<_> = g.outgoing(v).collect();
+                widest = widest.max(edges.len());
+                let max = edges.iter().map(|&e| g.count(e)).max().unwrap();
+                expected.extend(edges.into_iter().filter(|&e| {
+                    let n = g.count(e);
+                    n <= 15 && 20 * n <= max
+                }));
+            }
+            g.nominate_forks(&forks, &mut actual);
+            assert_eq!(widest, counts.iter().filter(|&&n| n != 0).count());
+            assert_eq!(actual, expected);
+        }
     }
 
     fn starts(g: &Graph) -> Vec<Handle> {
