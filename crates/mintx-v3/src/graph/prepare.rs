@@ -56,14 +56,18 @@ impl Prepared {
         let start = self.seeds.len();
         let config = ClosedSyncmerConfig { k, s: k - STEP };
         for_each_closed_syncmer(seq, config, |s, f| self.seed(s, f));
-        self.finish(seq, k, last, start);
+        self.finish(k, last, start, |first, end| {
+            (tail(&seq[..first], true), tail(&seq[end..], false))
+        });
     }
 
     pub fn push_packed(&mut self, bytes: &[u8], seq: &[u8], k: usize, last: bool) {
         const _: () = assert!(STEP == 8);
         let start = self.seeds.len();
         for_each_packed_closed_syncmer(bytes, seq.len(), k, |s, f| self.seed(s, f));
-        self.finish(seq, k, last, start);
+        self.finish(k, last, start, |first, end| {
+            packed_tails(bytes, seq, first, end)
+        });
     }
 
     fn seed(&mut self, seed: SeedOccurrence, forward: bool) {
@@ -73,14 +77,20 @@ impl Prepared {
         });
     }
 
-    fn finish(&mut self, seq: &[u8], k: usize, last: bool, start: usize) {
+    fn finish(
+        &mut self,
+        k: usize,
+        last: bool,
+        start: usize,
+        tails: impl FnOnce(usize, usize) -> (u16, u16),
+    ) {
         let end = self.seeds.len();
         let (prefix, suffix) = if start == end {
             (1, 1)
         } else {
             let first = self.seeds[start].position;
             let last = self.seeds[end - 1].position;
-            (tail(&seq[..first], true), tail(&seq[last + k..], false))
+            tails(first, last + k)
         };
         self.reads.push(Read {
             end,
@@ -89,6 +99,26 @@ impl Prepared {
             last,
         });
     }
+}
+
+fn packed_tails(bytes: &[u8], seq: &[u8], first: usize, end: usize) -> (u16, u16) {
+    let last = seq.len() - end;
+    let n = seq.len().div_ceil(4);
+    if first >= STEP || last >= STEP || n < 4 {
+        return (tail(&seq[..first], true), tail(&seq[end..], false));
+    }
+    // The left tail is already in reverse order, with the first base
+    // in the low bits. The right tail needs the opposite base order.
+    // Discard bytes and padding beyond the possibly clipped read first.
+    let bytes = &bytes[..n];
+    let front = u16::from_le_bytes(*bytes.first_chunk().unwrap());
+    let back = u32::from_le_bytes(*bytes.last_chunk().unwrap()) << (2 * (4 * n - seq.len()));
+    let suffix = !mintx_kmer::reverse_complement_bits(u128::from(back), 16) as u16;
+    let mark = |bases: u16, len: usize| {
+        let stop = 1_u16 << (2 * len);
+        stop | (bases & (stop - 1))
+    };
+    (mark(!front, first), mark(suffix, last))
 }
 
 fn tail(seq: &[u8], reverse: bool) -> u16 {

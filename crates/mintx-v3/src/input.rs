@@ -1105,6 +1105,14 @@ mod tests {
         for k in [15, 25, 31] {
             let mut actual = Prepared::default();
             let mut expected = Prepared::default();
+            // A right clip can end inside a byte and leave entire trailing
+            // bytes from the original read. Neither belongs to its tail.
+            let bytes = stored::pack_short(&seq[..512]).unwrap();
+            for n in k - 1..=k + 64 {
+                actual.push_packed(&bytes, &seq[..n], k, true);
+                expected.push(&seq[..n], k, true);
+                assert_eq!(actual, expected, "clipped k={k} n={n}");
+            }
             for n in [
                 0, 15, 31, 47, 48, 49, 63, 64, 65, 101, 150, 255, 300, 511, 512, 513,
             ] {
