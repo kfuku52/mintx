@@ -273,7 +273,7 @@ impl Builder {
     /// This is only a capacity hint. Repeats, ties and the different word
     /// lengths can make the actual vertex and edge counts quite different.
     pub fn reserve_replay(&mut self, spectrum_slots: u64) {
-        if self.graph.memory.bytes().is_some() {
+        if self.graph.budget_bytes().is_some() {
             return;
         }
         let seeds = spectrum_slots.saturating_mul(2) / (STEP + 1) as u64;
@@ -352,7 +352,7 @@ impl Builder {
         pool: &PreparedPool,
         run: impl FnOnce(usize, &mut (dyn FnMut(Prepared) -> Result<()> + Send)) -> Result<()>,
     ) -> Result<()> {
-        if self.graph.budgeted() {
+        if self.graph.budget_bytes().is_some() {
             // Pressure checks and migration need both arrays together.
             return run(threads, &mut |batch| {
                 self.consume(&batch)?;
@@ -443,7 +443,7 @@ impl Builder {
             while self.graph.vertices.len() < vertices {
                 self.graph.vertices.push(Vertex::EMPTY);
             }
-        } else if self.graph.budgeted() {
+        } else if self.graph.budget_bytes().is_some() {
             self.prepare_batch(batch.seeds.len(), batch.reads.len())?;
         } else {
             self.graph.keys.extend_hint(batch.seeds.len());
@@ -541,7 +541,7 @@ impl Builder {
             self.graph.vertices[i..end].fill(Vertex::EMPTY);
             self.graph.checkpoint()?;
         }
-        let resident = HAS_PREFETCH && !self.graph.budgeted();
+        let resident = HAS_PREFETCH && self.graph.budget_bytes().is_none();
         for i in 0..self.graph.edges() {
             if i % 16384 == 0 {
                 self.graph.checkpoint()?;
@@ -576,8 +576,8 @@ impl Graph {
         }
     }
 
-    pub fn budgeted(&self) -> bool {
-        self.memory.bytes().is_some()
+    pub fn budget_bytes(&self) -> Option<u64> {
+        self.memory.bytes()
     }
 
     pub fn disk_bytes(&self) -> u64 {

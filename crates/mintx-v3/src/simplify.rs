@@ -117,7 +117,8 @@ impl Graph {
     }
 
     fn prune_low_fraction(&mut self, forks: &[Handle], threads: usize) -> anyhow::Result<usize> {
-        let parts = if threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS {
+        let parts = if threads > 1 && self.budget_bytes().is_none() && forks.len() >= PARALLEL_FORKS
+        {
             let workers = threads.min(forks.len().div_ceil(8192));
             let width = forks.len().div_ceil(workers);
             crate::parallel::ordered(workers, |i| {
@@ -545,9 +546,18 @@ impl Graph {
         let mut arms = Vec::new();
         let mut paths = PathBuffers::default();
         let mut edited = vec![0_u8; self.vertices()];
-        let mut parallel = threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS;
+        let budget = self.budget_bytes();
+        let mut parallel = threads > 1 && budget.is_none() && forks.len() >= PARALLEL_FORKS;
         let mut predictions = Vec::new();
         let mapped = self.disk_bytes() != 0;
+        // A group of 1,024 competing arms can fault in about 32 MiB.
+        // Halve the interval when the usual one-eighth margin is that
+        // small. Both intervals are powers of two.
+        let check_mask = if budget.is_some_and(|n| n <= 256 << 20) {
+            512 - 1
+        } else {
+            1024 - 1
+        };
         // All edits still fit in one byte per vertex. Reserve disjoint stamp
         // ranges for successive passes, leaving zero for untouched vertices.
         const PASSES: u8 = 20;
@@ -572,9 +582,7 @@ impl Graph {
                     self.predict(group, &mut predictions, &edited, previous, threads)?;
                 }
                 for (i, fork) in group.iter_mut().enumerate() {
-                    // Competing arms can touch many more mapped pages
-                    // per fork than the initial scan of incidence lists.
-                    if mapped && i % 512 == 0 {
+                    if mapped && i & check_mask == 0 {
                         self.checkpoint()?;
                     }
                     // Predictions already see edits from all earlier groups.
