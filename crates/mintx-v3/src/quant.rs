@@ -163,12 +163,18 @@ impl<'a> Index<'a> {
                 continue;
             }
             let parts = crate::parallel::ordered(workers, |i| {
-                let mut buckets = vec![Vec::new(); BUCKETS];
+                // Estimate two winning endpoints per window of submers.
+                // This only sizes the initial allocation. Repeats, ties and
+                // unequal transcript lengths can all change the actual count.
+                let capacity = bases / workers / BUCKETS * 2 / (SEEDS.k - SEEDS.s + 1);
+                let mut buckets = (0..BUCKETS)
+                    .map(|_| Vec::with_capacity(capacity))
+                    .collect::<Vec<_>>();
                 let boundary = |j| start + (end - start) * j / workers;
                 let first = boundary(i);
                 for (j, seq) in targets[first..boundary(i + 1)].iter().enumerate() {
                     scan(seq, first + j, |key, site| {
-                        buckets[bucket(key)].push((key, site))
+                        buckets[bucket(key)].push(catalog::Slot::one(key, site))
                     });
                 }
                 buckets
@@ -176,9 +182,7 @@ impl<'a> Index<'a> {
             let fill = |offset: usize, chunk: &mut [Bucket]| {
                 for (j, table) in chunk.iter_mut().enumerate() {
                     for part in &parts {
-                        for &(key, site) in &part[offset + j] {
-                            table.add(key, site);
-                        }
+                        table.append(&part[offset + j]);
                     }
                 }
             };

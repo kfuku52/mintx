@@ -8,7 +8,7 @@ use super::{Site, MAX_OCCURRENCES, SEEDS};
 const _: () = assert!(2 * SEEDS.k + 8 <= 64 && MAX_OCCURRENCES + 1 < 128);
 
 #[derive(Default, Clone, Copy)]
-struct Slot {
+pub(super) struct Slot {
     key_count: u64,
     // Target and position (32 bits each), or an index into repeats.
     location: u64,
@@ -18,7 +18,7 @@ impl Slot {
     const FORWARD: u64 = 1 << 7;
     const IGNORED: usize = MAX_OCCURRENCES + 1;
 
-    fn one(key: u64, site: Site) -> Self {
+    pub(super) fn one(key: u64, site: Site) -> Self {
         Self {
             key_count: (key << 8) | (u64::from(site.forward) << 7) | 1,
             location: (u64::from(site.target) << 32) | u64::from(site.position),
@@ -139,6 +139,14 @@ impl Bucket {
             }
         }
         self.slots = slots;
+    }
+
+    // Each worker stages one occurrence per slot, including repeated
+    // keys. Only the ordered consumer promotes or masks an entry.
+    pub(super) fn append(&mut self, batch: &[Slot]) {
+        for &entry in batch {
+            self.add(entry.key(), entry.site());
+        }
     }
 
     pub(super) fn add(&mut self, key: u64, site: Site) {
@@ -283,6 +291,7 @@ mod tests {
                 .take(MAX_OCCURRENCES + 1),
         );
         let mut lists = vec![Vec::new(); keys.len()];
+        let mut batch = Vec::new();
         // Interleave promotions. Key i ends with i + 1 occurrences.
         for round in 0..keys.len() {
             for (i, &key) in keys.iter().enumerate().skip(round) {
@@ -298,10 +307,16 @@ mod tests {
                     forward: i & (1 << (round % 2)) != 0,
                 };
                 lists[i].push(site);
+                batch.push(Slot::one(key, site));
                 bucket.add(key, site);
             }
         }
+        let mut staged = Bucket::default();
+        for part in batch.chunks(59) {
+            staged.append(part);
+        }
         for (&key, expected) in keys.iter().zip(&lists) {
+            check(&staged, key, expected);
             check(&bucket, key, expected);
         }
         check(&bucket, 1 << 48, &[]);
