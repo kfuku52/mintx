@@ -208,8 +208,8 @@ fn shared_extension_includes_the_last_base_of_a_crossing_seed() -> Result<()> {
         let sites = index.catalog[bucket(key)].get(key).unwrap();
         assert_eq!(sites.len(), 2);
         let start = first + SEEDS.k;
-        assert!(index.shared_extension(&read[start..end - 1], forward, &sites));
-        assert!(!index.shared_extension(&read[start..end], forward, &sites));
+        assert!(index.shared_extension(&read[start..end - 1], forward, sites.iter()));
+        assert!(!index.shared_extension(&read[start..end], forward, sites.iter()));
 
         // Both halves have a singleton. Only quality-aware placement
         // also retains the earlier shared alternative.

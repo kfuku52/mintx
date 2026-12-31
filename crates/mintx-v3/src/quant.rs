@@ -297,9 +297,14 @@ impl<'a> Index<'a> {
     // has at least as many sites. Equal counts keep the earlier anchor.
     // Same-strand starts move in lockstep. Opposite strands cannot meet
     // at one start because an odd-length seed is never self-complementary.
-    fn shared_extension(&self, calls: &[u8], forward: bool, sites: &Sites<'_>) -> bool {
+    fn shared_extension(
+        &self,
+        calls: &[u8],
+        forward: bool,
+        mut sites: impl Iterator<Item = Site>,
+    ) -> bool {
         const _: () = assert!(SEEDS.k % 2 == 1);
-        sites.iter().all(|site| {
+        sites.all(|site| {
             let target = &self.targets[site.target as usize];
             let p = site.position as usize;
             if site.forward == forward {
@@ -420,9 +425,15 @@ impl<'a> Index<'a> {
     fn collect_candidates<const QUALITY: bool>(&self, read: &[u8], hits: &mut Vec<Placement>) {
         if let Some(disk) = &self.disk {
             let get = |key| Self::disk_sites(disk, key);
-            for (pos, forward, sites) in
-                Self::anchors::<QUALITY, _>(read, get, Vec::len, |_, _, _| false, |_, _, _| false)
-            {
+            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(
+                read,
+                get,
+                Vec::len,
+                |_, _, _| false,
+                |calls, forward, sites| {
+                    self.shared_extension(calls, forward, sites.iter().copied())
+                },
+            ) {
                 Self::add_sites(hits, read.len(), pos, forward, sites);
             }
         } else {
@@ -432,7 +443,7 @@ impl<'a> Index<'a> {
                 get,
                 Sites::len,
                 |pos, forward, sites| self.unique_suffix(read, pos, forward, sites),
-                |calls, forward, sites| self.shared_extension(calls, forward, sites),
+                |calls, forward, sites| self.shared_extension(calls, forward, sites.iter()),
             ) {
                 Self::add_sites(hits, read.len(), pos, forward, sites.iter());
             }
