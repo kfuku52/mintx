@@ -229,20 +229,58 @@ impl Counter {
     }
 }
 
-// Use 14 bits as a directory index in a merged table. Each entry needs
-// only a 24-bit suffix and the two count bits, with no empty hash slots.
-const SUFFIX: usize = 24;
-const PREFIXES: usize = 1 << (2 * K - SUFFIX);
-const MASK: u32 = (1 << (SUFFIX + 2)) - 1;
+// The wide table always has at least 14 prefix bits. Wider directories
+// only narrow the search, so keeping the low 24 bits still compares
+// every bit that can differ within the selected range.
+const WIDE_SUFFIX: usize = 24;
+const MIN_PREFIXES: usize = 1 << (2 * K - WIDE_SUFFIX);
+const MASK: u32 = (1 << (WIDE_SUFFIX + 2)) - 1;
+
+// Every stored key occurs once or at least twice. One flag suffices
+// after the merge, leaving 15 bits of suffix in a two-byte record.
+const NARROW_SUFFIX: usize = 15;
+const NARROW_PREFIXES: usize = 1 << (2 * K - NARROW_SUFFIX);
 
 /// Correction can only query a fully flushed spectrum.
 pub(super) enum Spectrum {
     Tables(Vec<Table>),
     Packed {
+        shift: usize,
         offsets: Vec<usize>,
         entries: Array<u32>,
     },
+    Narrow {
+        offsets: Array<u32>,
+        entries: Array<u16>,
+    },
     Paged(Sorted<u64>),
+}
+
+fn combine_counts(prev: &mut u64, next: u64) -> bool {
+    if *prev >> 2 != next >> 2 {
+        return false;
+    }
+    *prev = (next & !3) | 2;
+    true
+}
+
+fn narrow_fits(count: u64, budget: u64) -> bool {
+    count <= u64::from(u32::MAX)
+        && count * 2 + ((NARROW_PREFIXES + 1) * size_of::<u32>()) as u64 <= budget
+}
+
+fn wide_prefixes(count: u64, budget: u64) -> Option<usize> {
+    let fits = |n: usize| count * 4 + ((n + 1) * size_of::<usize>()) as u64 <= budget;
+    if !fits(MIN_PREFIXES) {
+        return None;
+    }
+    // Double the directory only for long lists. Cap its extra space
+    // at eight MiB on 64-bit hosts.
+    let mut prefixes = MIN_PREFIXES;
+    while prefixes < 1 << 20 && count >= 32 * prefixes as u64 && fits(prefixes * 2) {
+        prefixes *= 2;
+    }
+    Some(prefixes)
 }
 
 impl Spectrum {
@@ -251,36 +289,54 @@ impl Spectrum {
         dir: Option<&Path>,
         memory: crate::MemoryLimit,
     ) -> Result<Self> {
-        // The sum of all run lengths bounds the merged size even when
-        // no key repeats. Leave at least half the free space for replay.
-        let bytes = runs.written() / 2 + ((PREFIXES + 1) * size_of::<usize>()) as u64;
-        if bytes <= memory.available()? / 2 {
-            let mut offsets = Vec::with_capacity(PREFIXES + 1);
-            let mut entries: Array<u32> = Vec::new().into();
-            entries.reserve_batch((runs.written() / 8) as usize)?;
-            let mut previous = None;
-            runs.visit(dir, |v| {
-                let key = v >> 2;
-                if previous == Some(key) {
-                    *entries.last_mut().unwrap() = (v as u32 & MASK & !3) | 2;
-                } else {
-                    offsets.resize((key >> SUFFIX) as usize + 1, entries.len());
-                    entries.push(v as u32 & MASK);
-                    previous = Some(key);
-                }
+        // The unmerged record count bounds both the number of suffixes
+        // and the largest offset. Leave half the free space for replay.
+        let count = runs.written() / size_of::<u64>() as u64;
+        let budget = memory.available()? / 2;
+        let wide = count * 4 + ((MIN_PREFIXES + 1) * size_of::<usize>()) as u64;
+        // Only use the larger prefix directory when smaller records
+        // cover its cost, even against the minimum wide directory.
+        if narrow_fits(count, budget.min(wide)) {
+            return Self::narrow(runs, dir, count as usize);
+        }
+        if let Some(prefixes) = wide_prefixes(count, budget) {
+            let shift = 2 * K - prefixes.ilog2() as usize;
+            let mut offsets = Vec::with_capacity(prefixes + 1);
+            let mut entries = Array::default();
+            entries.reserve_batch(count as usize)?;
+            runs.visit_reduced(dir, combine_counts, |v| {
+                offsets.resize((v >> (shift + 2)) as usize + 1, entries.len());
+                entries.push(v as u32 & MASK);
                 Ok(())
             })?;
-            offsets.resize(PREFIXES + 1, entries.len());
-            return Ok(Self::Packed { offsets, entries });
+            offsets.resize(prefixes + 1, entries.len());
+            return Ok(Self::Packed {
+                shift,
+                offsets,
+                entries,
+            });
         }
-        let disk = runs.index(dir, |prev, next| {
-            if *prev >> 2 != next >> 2 {
-                return false;
+        Ok(Self::Paged(runs.index(dir, combine_counts)?))
+    }
+
+    fn narrow(runs: Runs<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
+        let mut offsets = Array::default();
+        offsets.reserve_batch(NARROW_PREFIXES + 1)?;
+        let mut entries = Array::default();
+        entries.reserve_batch(count)?;
+        runs.visit_reduced(dir, combine_counts, |v| {
+            let prefix = (v >> (NARROW_SUFFIX + 2)) as usize;
+            while offsets.len() <= prefix {
+                offsets.push(entries.len() as u32);
             }
-            *prev = (next & !3) | 2;
-            true
+            // The top count bit distinguishes a repeated word from a singleton.
+            entries.push((v >> 1) as u16);
+            Ok(())
         })?;
-        Ok(Self::Paged(disk))
+        while offsets.len() <= NARROW_PREFIXES {
+            offsets.push(entries.len() as u32);
+        }
+        Ok(Self::Narrow { offsets, entries })
     }
 
     pub(super) fn check(&self) -> Result<()> {
@@ -324,9 +380,13 @@ impl Spectrum {
             _ => Vec::new(),
         };
         // Small, cache-resident spectra are faster with a single scan.
-        // Merged spectra have no slot directory and never receive hints.
         let prefetch_tables = crate::graph::HAS_PREFETCH
-            && tables.iter().map(|s| size_of_val(*s)).sum::<usize>() > 4 << 20;
+            && match self {
+                Self::Tables(_) => tables.iter().map(|s| size_of_val(*s)).sum::<usize>() > 4 << 20,
+                Self::Packed { entries, .. } => size_of_val(&entries[..]) > 4 << 20,
+                Self::Narrow { .. } => true,
+                Self::Paged(_) => false,
+            };
         Lookup {
             tables,
             prefetch_tables,
@@ -334,13 +394,56 @@ impl Spectrum {
         }
     }
 
+    // The midpoint is the first read of the binary search. Empty
+    // ranges, including the final one, need no hint.
+    #[cold]
+    #[inline(never)]
+    fn prefetch_merged(&self, word: u64) {
+        match self {
+            Self::Packed {
+                shift,
+                offsets,
+                entries,
+            } => {
+                let i = (word >> shift) as usize;
+                let (lo, hi) = (offsets[i], offsets[i + 1]);
+                if lo < hi {
+                    crate::graph::prefetch(entries, lo.midpoint(hi));
+                }
+            }
+            Self::Narrow { offsets, entries } => {
+                let i = (word >> NARROW_SUFFIX) as usize;
+                let (lo, hi) = (offsets[i] as usize, offsets[i + 1] as usize);
+                if lo < hi {
+                    crate::graph::prefetch(entries, lo.midpoint(hi));
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
     // Keep the binary search and paged probe buffer out of the resident
     // lookup loop, which runs once per correction window.
+    #[cold]
     #[inline(never)]
     fn count_merged(&self, word: u64) -> u8 {
         match self {
-            Self::Packed { offsets, entries } => {
-                let prefix = (word >> SUFFIX) as usize;
+            Self::Narrow { offsets, entries } => {
+                let i = (word >> NARROW_SUFFIX) as usize;
+                let values = &entries[offsets[i] as usize..offsets[i + 1] as usize];
+                let key = (word as u16) << 1;
+                let pos = values.partition_point(|&v| v < key);
+                values
+                    .get(pos)
+                    .filter(|&&v| v & !1 == key)
+                    .map_or(0, |v| (v & 1) as u8 + 1)
+            }
+            Self::Packed {
+                shift,
+                offsets,
+                entries,
+            } => {
+                let prefix = (word >> shift) as usize;
                 let values = &entries[offsets[prefix]..offsets[prefix + 1]];
                 let key = (word as u32) << 2 & MASK;
                 let pos = values.partition_point(|&v| v < key);
@@ -370,7 +473,11 @@ pub(super) struct Lookup<'a> {
 impl Lookup<'_> {
     #[inline]
     pub(super) fn prefetch(&self, word: u64) {
-        let slots = self.tables[(word >> KEY_BITS) as usize];
+        // The directory spans all prefixes for tables and is empty for
+        // merged spectra. Its bounds check also selects the layout.
+        let Some(&slots) = self.tables.get((word >> KEY_BITS) as usize) else {
+            return self.spectrum.prefetch_merged(word);
+        };
         if !slots.is_empty() {
             let home = Table::home(slots.len() - 1, word as u32 & KEY_MASK);
             crate::graph::prefetch(slots, home);
@@ -396,6 +503,89 @@ impl Lookup<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_directories_respect_the_budget_and_offset_width() {
+        let count = 1 << 24;
+        let bytes = |prefixes| count * 4 + ((prefixes + 1) * size_of::<usize>()) as u64;
+        assert_eq!(wide_prefixes(count, bytes(MIN_PREFIXES) - 1), None);
+        for bits in 14..=19 {
+            let n = 1 << bits;
+            assert_eq!(wide_prefixes(count, bytes(n)), Some(n));
+            assert_eq!(wide_prefixes(count, bytes(2 * n) - 1), Some(n));
+        }
+        assert_eq!(wide_prefixes(count, u64::MAX), Some(1 << 20));
+        assert_eq!(wide_prefixes(count / 4, u64::MAX), Some(1 << 18));
+
+        let narrow = count * 2 + ((NARROW_PREFIXES + 1) * size_of::<u32>()) as u64;
+        assert!(!narrow_fits(count, narrow - 1));
+        assert!(narrow_fits(count, narrow));
+        assert!(narrow_fits(u64::from(u32::MAX), u64::MAX));
+        assert!(!narrow_fits(u64::from(u32::MAX) + 1, u64::MAX));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn merged_suffixes_keep_zero_singletons_and_saturate_across_runs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = Some(dir.path());
+        let last = (1u64 << (2 * K)) - 1;
+        let boundary = 1u64 << NARROW_SUFFIX;
+        let mut runs = Runs::new(path)?;
+        let mut reference = std::collections::BTreeMap::new();
+        for part in 0..70 {
+            let high = (part + 1) << (WIDE_SUFFIX - 1);
+            let mut records = vec![
+                (boundary << 2) | 1,
+                (last << 2) | 2,
+                ((boundary - 1) << 2) | 1,
+                (high << 2) | 1,
+            ];
+            if part == 0 {
+                records.extend([1, ((last - 1) << 2) | 1]);
+            }
+            for &v in &records {
+                let n = reference.entry(v >> 2).or_insert(0u8);
+                *n = (*n + (v & 3) as u8).min(2);
+            }
+            runs.write(&mut records)?;
+        }
+        let count = runs.written() as usize / size_of::<u64>();
+        let spectrum = Spectrum::narrow(runs, path, count)?;
+        let lookup = spectrum.lookup();
+        for word in reference
+            .keys()
+            .flat_map(|&k| k.saturating_sub(1)..=(k + 1).min(last))
+            .chain([boundary * 3, 12_345, last / 2])
+        {
+            lookup.prefetch(word);
+            assert_eq!(
+                lookup.count(word),
+                reference.get(&word).copied().unwrap_or(0)
+            );
+        }
+        spectrum.check()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn larger_wide_directory_uses_the_same_low_bits_at_every_prefix() -> Result<()> {
+        let mut runs = Runs::new(None)?;
+        let mut entries: Vec<_> = (0..1u64 << 19)
+            .map(|n| ((n << 19) | (n & 255)) << 2 | (1 + (n & 1)))
+            .collect();
+        runs.write(&mut entries)?;
+        let merged = Spectrum::merge(runs, None, crate::MemoryLimit::default())?;
+        assert!(matches!(merged, Spectrum::Packed { shift, .. } if shift == WIDE_SUFFIX - 1));
+        let lookup = merged.lookup();
+        for n in (0..1u64 << 19).step_by(17) {
+            let word = (n << 19) | (n & 255);
+            lookup.prefetch(word);
+            assert_eq!(lookup.count(word), 1 + (n & 1) as u8);
+            assert_eq!(lookup.count(word ^ 256), 0);
+        }
+        merged.check()
+    }
 
     #[test]
     fn probes_return_the_first_key_or_hole_across_wraparound() {

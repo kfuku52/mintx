@@ -18,6 +18,7 @@ pub(crate) fn create(dir: Option<&Path>) -> Result<File> {
 /// Bytes are local to this process and never a persistent interchange format.
 pub(crate) unsafe trait Plain: Copy + Send + Sync {}
 // SAFETY: integers have no padding and all bit patterns are valid.
+unsafe impl Plain for u16 {}
 unsafe impl Plain for u32 {}
 unsafe impl Plain for u64 {}
 unsafe impl Plain for u128 {}
@@ -437,26 +438,14 @@ impl<T: Plain + Ord + Default> Runs<T> {
         Self::merge(&mut self.file, &self.ranges, visit)
     }
 
-    /// Reduce adjacent records during the last merge. Keep one key per
-    /// page in RAM so a lookup touches only a small part of the file.
-    pub fn index(
+    /// Coalesce adjacent records in the final merge, before choosing
+    /// how each result is stored.
+    pub fn visit_reduced(
         self,
         dir: Option<&Path>,
         mut combine: impl FnMut(&mut T, T) -> bool,
-    ) -> Result<Sorted<T>> {
-        let mut file = create(dir)?;
-        let mut out = std::io::BufWriter::with_capacity(65536, &mut file);
-        let mut pages = Vec::new();
-        let mut n = 0;
-        let mut emit = |v| -> Result<()> {
-            if n % Sorted::<T>::WIDTH == 0 {
-                pages.push(v);
-            }
-            out.write_all(bytes(&[v]))
-                .context("writing scratch index")?;
-            n += 1;
-            Ok(())
-        };
+        mut emit: impl FnMut(T) -> Result<()>,
+    ) -> Result<()> {
         let mut last = None;
         self.visit(dir, |v| {
             if let Some(prev) = &mut last {
@@ -471,6 +460,29 @@ impl<T: Plain + Ord + Default> Runs<T> {
         if let Some(v) = last {
             emit(v)?;
         }
+        Ok(())
+    }
+
+    /// Keep one key per page in RAM so a lookup touches only a small
+    /// part of the file.
+    pub fn index(
+        self,
+        dir: Option<&Path>,
+        combine: impl FnMut(&mut T, T) -> bool,
+    ) -> Result<Sorted<T>> {
+        let mut file = create(dir)?;
+        let mut out = std::io::BufWriter::with_capacity(65536, &mut file);
+        let mut pages = Vec::new();
+        let mut n = 0;
+        self.visit_reduced(dir, combine, |v| {
+            if n % Sorted::<T>::WIDTH == 0 {
+                pages.push(v);
+            }
+            out.write_all(bytes(&[v]))
+                .context("writing scratch index")?;
+            n += 1;
+            Ok(())
+        })?;
         out.flush()?;
         drop(out);
         let data = if n == 0 {
