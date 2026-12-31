@@ -641,6 +641,31 @@ struct ExposureScratch {
     triplets: Vec<[u8; 2]>,
 }
 
+// A three-bit digit for each base keeps unknown input distinct from
+// all four bases. Sliding by one digit reuses the previous two bases.
+// The entries contain the forward and reverse-complement codes.
+fn dense_triplets(seq: &[u8], out: &mut Vec<[u8; 2]>) {
+    const CODES: [[u8; 2]; 512] = {
+        let mut codes = [[UNKNOWN; 2]; 512];
+        let mut n = 0;
+        while n < 64 {
+            let (a, b, c) = (n >> 4, (n >> 2) & 3, n & 3);
+            codes[(64 * a + 8 * b + c) as usize] = [n, 63 - (16 * c + 4 * b + a)];
+            n += 1;
+        }
+        codes
+    };
+    let [a, b, rest @ ..] = seq else {
+        return;
+    };
+    let digit = |b| usize::from(encode_base(b).unwrap_or(4));
+    let mut key = 8 * digit(*a) + digit(*b);
+    out.extend(rest.iter().map(|&base| {
+        key = (key << 3 | digit(base)) & 511;
+        CODES[key]
+    }));
+}
+
 impl Exposure {
     fn sums<const SEQUENCE: bool, const GC_ACTIVE: bool>(
         &self,
@@ -668,15 +693,18 @@ impl Exposure {
         // sparse sampling bounded even for very long transcripts.
         triplets.clear();
         if SEQUENCE && positions.min(BUDGET) > seq.len() {
-            triplets.extend(seq.windows(3).map(ends));
+            dense_triplets(seq, triplets);
         }
         let mut rng = Random(314159);
         let mut cumulative = 0.;
         prefix.clear();
         if GC_ACTIVE && seq.len() <= 1_000_000 {
-            prefix.push(0u32);
+            prefix.reserve(seq.len() + 1);
+            let mut count = 0;
+            prefix.push(0);
             for &base in seq {
-                prefix.push(prefix.last().unwrap() + u32::from(matches!(base, b'G' | b'C')));
+                count += u32::from(matches!(base, b'G' | b'C'));
+                prefix.push(count);
             }
         }
         let mut sums = [0.; 2];
@@ -1209,6 +1237,24 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn rolling_triplets_match_both_ends_and_recover_after_unknown_bases() {
+        let mut seq: Vec<_> = (0..=u8::MAX).collect();
+        let alphabet = b"ACGTUacgtuN-";
+        for &a in alphabet {
+            for &b in alphabet {
+                for &c in alphabet {
+                    seq.extend([a, b, c]);
+                }
+            }
+        }
+        for input in [&seq[..0], &seq[..1], &seq[..2], &seq[..]] {
+            let mut codes = Vec::new();
+            dense_triplets(input, &mut codes);
+            assert!(codes.into_iter().eq(input.windows(3).map(ends)));
+        }
     }
 
     #[test]
