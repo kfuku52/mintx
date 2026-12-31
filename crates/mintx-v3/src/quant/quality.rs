@@ -36,8 +36,9 @@ pub(super) fn penalty(seq: &[u8], read: &[u8], qual: &[u8], reverse: bool) -> u3
 // Integer log costs let equivalent likelihood vectors collapse exactly.
 pub(super) const MAX_DELTA: u32 = 14 * SCALE as u32;
 
-pub(super) fn likelihood(delta: u32) -> f64 {
-    (-(delta as f64) / SCALE).exp()
+pub(super) fn likelihood(delta: u8) -> f64 {
+    static VALUES: OnceLock<[f64; 256]> = OnceLock::new();
+    VALUES.get_or_init(|| std::array::from_fn(|i| (-(i as f64) / SCALE).exp()))[delta as usize]
 }
 
 #[cfg(test)]
@@ -45,11 +46,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn likelihood_table_matches_all_retained_log_costs() {
+        for delta in 0..=MAX_DELTA {
+            let expected = (-(delta as f64) / SCALE).exp();
+            assert_eq!(
+                likelihood(delta.try_into().unwrap()).to_bits(),
+                expected.to_bits()
+            );
+        }
+    }
+
+    #[test]
     fn phred_odds_cancel_matches_and_follow_the_original_call() {
         let call = b"AGGT";
         let q = b"+I!I";
         let low = penalty(b"CGGT", call, q, false);
-        assert!((likelihood(low) - 1.0 / 27.0).abs() < 0.002);
+        assert!((likelihood(low.try_into().unwrap()) - 1.0 / 27.0).abs() < 0.002);
         assert_eq!(low, penalty(b"ACCG", call, q, true));
         assert!(penalty(b"AGGA", call, q, false) > low);
         assert_eq!(penalty(b"AGCT", call, q, false), 0);

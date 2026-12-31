@@ -1087,7 +1087,7 @@ mod tests {
         model.factors[GC] = vec![1.; 101];
         model.factors[GC][50] = 4.;
         let evidence = [a, b].map(|context| Evidence {
-            target: usize::from(context == b),
+            target: u32::from(context == b),
             context,
             ..Default::default()
         });

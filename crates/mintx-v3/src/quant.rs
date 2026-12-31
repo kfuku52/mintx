@@ -519,11 +519,17 @@ struct Hit {
 /// from the key so that ambiguous reads can collapse before fitting.
 #[derive(Clone, Copy, Default, Eq, Ord, PartialEq, PartialOrd)]
 struct Evidence {
-    target: usize,
-    span: usize,
-    delta: u32,
+    target: u32,
+    span: u16,
+    delta: u8,
     context: bias::Context,
 }
+
+// Index construction bounds transcript IDs to u32. Only paired
+// placements can have distinct spans, and the quality
+// filter discards every cost outside the retained likelihood range.
+const _: () = assert!(MAX_INSERT <= u16::MAX as usize);
+const _: () = assert!(quality::MAX_DELTA <= u8::MAX as u32);
 
 enum Assignment {
     None,
@@ -619,9 +625,9 @@ impl Matches {
         }
 
         let evidence = |h: &Hit| Evidence {
-            target: h.target,
-            span: if span.is_some() { 0 } else { h.span },
-            delta: h.cost - best,
+            target: h.target as u32,
+            span: if span.is_some() { 0 } else { h.span as u16 },
+            delta: (h.cost - best) as u8,
             context: bias::Context::at(&index.targets[h.target], *h, features),
         };
         if let Some(n) = span.filter(|_| first.cost == best) {
@@ -648,21 +654,19 @@ fn placement_weights(
     hist: &[u64],
     model: &bias::Weights,
 ) -> Vec<(usize, f64)> {
-    let mut weights: Vec<(usize, f64)> = Vec::new();
-    for &Evidence {
-        target,
-        span,
-        delta,
-        context,
-    } in placements
-    {
+    // These weights are traversed repeatedly in class order. Size each
+    // row for the common case of one placement per target.
+    let mut weights: Vec<(usize, f64)> = Vec::with_capacity(placements.len().min(MAX_OCCURRENCES));
+    for e in placements {
+        let target = e.target as usize;
+        let span = usize::from(e.span);
         let insert = if span == 0 {
             1.0
         } else {
             let bin = &hist[span.saturating_sub(5)..(span + 6).min(hist.len())];
             1.0 + bin.iter().sum::<u64>() as f64
         };
-        let w = insert * quality::likelihood(delta) * model.weight(context);
+        let w = insert * quality::likelihood(e.delta) * model.weight(e.context);
         if let Some((prev, weight)) = weights.last_mut() {
             if *prev == target {
                 *weight = weight.max(w);
@@ -670,6 +674,9 @@ fn placement_weights(
             }
         }
         weights.push((target, w));
+    }
+    if weights.capacity() > 2 * weights.len() {
+        weights.shrink_to_fit();
     }
     weights
 }
@@ -1144,7 +1151,7 @@ fn fit(
                     Some(span)
                 }
                 Assignment::Weighted(placements, span) => {
-                    training.exclude(placements.iter().map(|p| p.target));
+                    training.exclude(placements.iter().map(|p| p.target as usize));
                     *deferred.entry(placements).or_insert(0u64) += 1;
                     span
                 }
@@ -1407,6 +1414,32 @@ mod tests {
             ]
         );
         Ok(())
+    }
+
+    #[test]
+    fn compact_evidence_keeps_the_maximum_per_target_at_both_bounds() {
+        assert_eq!(std::mem::size_of::<Evidence>(), 12);
+        let mut hist = vec![0; MAX_INSERT + 1];
+        hist[MAX_INSERT] = 19;
+        let evidence = |target, span, delta| Evidence {
+            target,
+            span,
+            delta,
+            ..Default::default()
+        };
+        let mut hits = vec![evidence(0, 0, 8); 128];
+        hits[73].delta = 1;
+        hits.push(evidence(1, MAX_INSERT as u16, quality::MAX_DELTA as u8));
+        hits.push(evidence(u32::MAX, 0, 0));
+        let weights = placement_weights(&hits, &hist, &bias::Weights::default());
+        assert_eq!(
+            weights,
+            [
+                (0, quality::likelihood(1)),
+                (1, 20.0 * quality::likelihood(quality::MAX_DELTA as u8)),
+                (u32::MAX as usize, 1.0)
+            ]
+        );
     }
 
     #[test]
