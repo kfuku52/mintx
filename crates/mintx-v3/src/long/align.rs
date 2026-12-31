@@ -134,6 +134,8 @@ pub(super) fn partial_consensus(
 #[derive(Default)]
 pub(super) struct Aligner {
     trace: Vec<Trace>,
+    // Only allocate on the first gap that needs a trace.
+    matches: Option<Box<[u64; 256]>>,
     edits: Vec<Change>,
 }
 
@@ -156,8 +158,13 @@ struct Trace {
 // Myers bit-vector recurrence for a strip of at most 64 columns. The
 // horizontal differences of row zero are all +1. At column zero every
 // vertical difference is +1. Later strips inherit the actual left edge.
-fn strip(a: &[u8], b: &[u8], previous: Option<&[Trace]>, rows: &mut [Trace]) -> isize {
-    let mut matches = [0u64; 256];
+fn strip(
+    a: &[u8],
+    b: &[u8],
+    previous: Option<&[Trace]>,
+    rows: &mut [Trace],
+    matches: &mut [u64; 256],
+) -> isize {
     for (j, &y) in b.iter().enumerate() {
         matches[y as usize] |= 1 << j;
     }
@@ -184,6 +191,12 @@ fn strip(a: &[u8], b: &[u8], previous: Option<&[Trace]>, rows: &mut [Trace]) -> 
             down,
             left: plus,
         };
+    }
+    // Clear just the bytes set by this strip. Even a one-column gap
+    // otherwise needs a fresh 2 KiB table. Restore it before the caller
+    // can reject a score or abandon traceback.
+    for &y in b {
+        matches[y as usize] = 0;
     }
     let valid = u64::MAX >> (64 - b.len());
     (plus & valid).count_ones() as isize - (minus & valid).count_ones() as isize
@@ -401,11 +414,12 @@ impl Aligner {
         if self.trace.len() < cells {
             self.trace.resize(cells, Trace::default());
         }
+        let matches = self.matches.get_or_insert_with(|| Box::new([0; 256]));
         let mut distance = n as isize;
         for (block, columns) in b.chunks(64).enumerate() {
             let (done, rest) = self.trace.split_at_mut(block * n);
             let previous = (block != 0).then(|| &done[done.len() - n..]);
-            distance += strip(a, columns, previous, &mut rest[..n]);
+            distance += strip(a, columns, previous, &mut rest[..n], matches);
         }
         let score = distance as usize;
         if score > band {
@@ -640,6 +654,23 @@ mod tests {
                     check_gap(&mut aligner, a, b, 17, limit);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn reused_masks_forget_every_byte_after_rejected_strips() {
+        let mut aligner = Aligner::default();
+        let bytes = (0..=u8::MAX).collect::<Vec<_>>();
+        let opposite: Vec<_> = bytes.iter().map(|&b| b ^ 128).collect();
+        check_gap(&mut aligner, &opposite, &bytes, 0, 3);
+        // Bring each previous column back on the other side. A residual
+        // mask can turn a substitution into a match across strips or calls.
+        for chunk in bytes.chunks(64).rev() {
+            let mut query = chunk.to_vec();
+            query[0] ^= 64;
+            query[63] ^= 128;
+            check_gap(&mut aligner, chunk, &query, 42, 12);
+            check_gap(&mut aligner, &query, chunk, 42, 12);
         }
     }
 
