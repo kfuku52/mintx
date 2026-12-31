@@ -1,7 +1,9 @@
 //! Revisit direct RNA reads against a fixed catalog. Local corrections never
 //! join clusters and do not change the original cluster membership evidence.
+mod index;
 mod paths;
 
+use index::Index;
 use paths::{Spectrum, Windows};
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -10,11 +12,9 @@ use anyhow::{ensure, Result};
 use mintx_io::reads::Reads;
 
 use super::align::{Aligner, Edit, Overlap, MAX_RUN};
-use super::denovo::{seed_length, sketch, trim_tail, Catalog, MAX_POSTINGS, MAX_VOTERS};
+use super::denovo::{seed_length, sketch, trim_tail, Catalog, Seed, MAX_POSTINGS, MAX_VOTERS};
 use super::{batches, ConsensusStats, EndOptions, LongReads};
 use crate::MemoryLimit;
-
-type Index = HashMap<u64, Vec<(usize, usize)>>;
 
 // Only uppercase DNA contributes insertion votes. A zero represents
 // a deletion in a base call. All other symbols abstain.
@@ -252,12 +252,9 @@ impl Recruiter {
         result: &mut Vec<Match<'a>>,
     ) {
         self.reset(catalog.len());
-        for s in sketch(seq, k) {
-            let key = s.oriented_key();
-            if let Some(postings) = index.get(&key).filter(|xs| xs.len() <= MAX_POSTINGS) {
-                for &(id, pos) in postings {
-                    self.vote(id, pos, s.offset);
-                }
+        for seed in sketch(seq, k) {
+            for (id, pos) in index.get(seed.oriented_key()) {
+                self.vote(id, pos, seed.offset);
             }
         }
         self.rank();
@@ -327,21 +324,18 @@ pub(super) fn round(
         return Ok(0);
     }
     let k = seed_length(input.platform);
-    let mut index = Index::new();
+    let mut index = Index::new(stats.output_bases);
     let mut piles = Vec::with_capacity(catalog.len());
-    for (id, (seq, _)) in catalog.iter().enumerate() {
-        if id % 128 == 0 {
+    // A new link goes at the head. Insert drafts backwards to visit
+    // each seed's postings in catalog order. Restore pile order too.
+    for (id, (seq, _)) in catalog.iter().enumerate().rev() {
+        if piles.len() % 128 == 0 {
             memory.check("long-read polishing index")?;
         }
         piles.push(Pile::new(seq.len()));
-        for s in sketch(seq, k) {
-            let key = s.oriented_key();
-            let hits = index.entry(key).or_default();
-            if hits.len() <= MAX_POSTINGS {
-                hits.push((id, s.offset));
-            }
-        }
+        index.add(id, &sketch(seq, k))?;
     }
+    piles.reverse();
 
     let mut reader = Reads::long(&input.path)?;
     let totals = batches(&mut reader, memory, |mut batch| {
