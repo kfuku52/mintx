@@ -31,9 +31,31 @@ impl Windows {
 #[derive(Default, Clone, Copy)]
 struct Entry {
     count: u8,
-    last_read: u8,
-    draft_hits: u8,
+    // Track the most recent read while counting. Once all reads have
+    // been counted, two reserved values record draft occurrences.
+    visit: u8,
 }
+
+impl Entry {
+    const UNIQUE: u8 = {
+        assert!(MAX_READS < (u8::MAX - 1) as usize);
+        u8::MAX - 1
+    };
+
+    fn mark_draft(&mut self) {
+        // First occurrence replaces a read id. Every subsequent one
+        // leaves the repeated marker in place.
+        self.visit = Self::UNIQUE + u8::from(self.visit >= Self::UNIQUE);
+    }
+
+    fn unique(self) -> bool {
+        self.visit == Self::UNIQUE
+    }
+}
+
+// Every valid key fits in 20 bits, leaving a sentinel for unsupported
+// or ambiguous positions.
+const ABSENT: u32 = u32::MAX;
 
 pub(super) struct Spectrum {
     table: Vec<Entry>,
@@ -45,17 +67,12 @@ pub(super) struct Spectrum {
 fn keys(read: &[u8], mut visit: impl FnMut(usize, usize)) {
     let (mut key, mut len) = (0, 0);
     for (i, base) in read.iter().enumerate() {
-        let bits = match base {
-            b'A' => 0,
-            b'C' => 1,
-            b'G' => 2,
-            b'T' => 3,
-            _ => {
-                len = 0;
-                key = 0;
-                continue;
-            }
-        };
+        let bits = super::ALLELE_INDEX[*base as usize] as usize;
+        if bits >= 4 {
+            len = 0;
+            key = 0;
+            continue;
+        }
         key = ((key << 2) | bits) & (KEYS - 1);
         len += 1;
         if len >= K {
@@ -77,21 +94,26 @@ impl Spectrum {
         if windows.reads.read_count() < 3 || seq.len() < 2 * K {
             return seq;
         }
-        let mut used = 0;
+        // The table never changes size. Give both scans its fixed extent.
+        let table = self.table.first_chunk_mut::<KEYS>().unwrap();
+        let mut used = 0usize;
         let mut id = 0u8;
         windows.reads.encoded(|read, len, packed, _| {
             id += 1;
+            // At most one new key per base. Reserve a scratch slot when
+            // all keys are present so a repeat can write unconditionally.
+            let needed = used.saturating_add(len).min(KEYS + 1);
+            if self.touched.len() < needed {
+                self.touched.resize(needed, 0);
+            }
             let mut add = |key: usize| {
-                let entry = &mut self.table[key];
-                // Record only the first visit for clearing. Always write
-                // into the spare slot so a repeat needs no separate path.
-                if used == self.touched.len() {
-                    self.touched.push(0);
+                let entry = &mut table[key];
+                if entry.visit != id {
+                    self.touched[used] = key as u32;
+                    used += usize::from(entry.count == 0);
+                    entry.count += 1;
+                    entry.visit = id;
                 }
-                self.touched[used] = key as u32;
-                used += usize::from(entry.count == 0);
-                entry.count += u8::from(entry.last_read != id);
-                entry.last_read = id;
             };
             // The local path model counts only forward words. Reads
             // containing gaps still need the restart logic in keys().
@@ -101,12 +123,12 @@ impl Spectrum {
                 keys(read, |_, key| add(key));
             }
         });
-        let mut draft = vec![None; seq.len() - K + 1];
+        let mut draft = vec![ABSENT; seq.len() - K + 1];
         keys(&seq, |i, key| {
-            let entry = &mut self.table[key];
+            let entry = &mut table[key];
             if entry.count >= 2 {
-                entry.draft_hits = entry.draft_hits.saturating_add(1);
-                draft[i] = Some(key);
+                entry.mark_draft();
+                draft[i] = key as u32;
             }
         });
         let polished = self.walk(&seq, &draft);
@@ -135,31 +157,53 @@ impl Spectrum {
             .then_some(winner)
     }
 
-    fn walk(&mut self, seq: &[u8], draft: &[Option<usize>]) -> Vec<u8> {
+    fn departure(&self, key: usize, next: u32) -> Option<usize> {
+        // A departure needs twice the support of every alternative,
+        // including the next word in the draft when present.
+        if next != ABSENT {
+            let threshold = self.table[next as usize].count.saturating_mul(2);
+            let first = (key << 2) & (KEYS - 1);
+            if self.table[first..first + 4]
+                .iter()
+                .all(|e| e.count < threshold)
+            {
+                return None;
+            }
+        }
+        let head = self.successor(key, true)?;
+        (head != key && head as u32 != next).then_some(head)
+    }
+
+    fn walk(&mut self, seq: &[u8], draft: &[u32]) -> Vec<u8> {
         let mut output = Vec::with_capacity(seq.len());
         let (mut copied, mut i) = (0, 0);
         while i + K < draft.len() {
             let start = i;
             i += 1;
-            let Some(mut key) = draft[start] else {
-                continue;
-            };
-            if self.table[key].draft_hits != 1 {
+            let start_key = draft[start];
+            if start_key == ABSENT || !self.table[start_key as usize].unique() {
                 continue;
             }
+            // The common case follows the draft. Only trace a path
+            // after its first step actually leaves it.
+            let Some(mut key) = self.departure(start_key as usize, draft[i]) else {
+                continue;
+            };
             let mut path = [0; MAX_STEPS];
             let mut seen = [0; MAX_STEPS];
-            for step in 1..=MAX_STEPS {
-                let Some(next) = self.successor(key, step == 1) else {
+            seen[0] = start_key as usize;
+            path[0] = b"ACGT"[key & 3];
+            for step in 2..=MAX_STEPS {
+                let Some(next) = self.successor(key, false) else {
                     break;
                 };
                 seen[step - 1] = key;
-                if (step == 1 && draft[i] == Some(next)) || seen[..step].contains(&next) {
+                if seen[..step].contains(&next) {
                     break;
                 }
                 key = next;
                 path[step - 1] = b"ACGT"[key & 3];
-                if step < K || self.table[key].draft_hits != 1 {
+                if step < K || !self.table[key].unique() {
                     continue;
                 }
                 // Both flanking words must be unique in the draft. Rejoin
@@ -169,7 +213,7 @@ impl Spectrum {
                 if lo >= hi {
                     break;
                 }
-                let Some(pos) = draft[lo..hi].iter().position(|&v| v == Some(key)) else {
+                let Some(pos) = draft[lo..hi].iter().position(|&v| v == key as u32) else {
                     continue;
                 };
                 let end = pos + lo;
@@ -205,6 +249,74 @@ mod tests {
             windows.add(read, 100);
         }
         windows
+    }
+
+    #[test]
+    fn forward_keys_restart_at_every_non_dna_byte() {
+        let mut input = vec![b'A'; K];
+        for b in 0..=u8::MAX {
+            input.push(b);
+            input.extend([b'T'; K]);
+        }
+        let mut observed = Vec::new();
+        keys(&input, |i, k| observed.push((i, k)));
+        let expected: Vec<_> = input
+            .windows(K)
+            .enumerate()
+            .filter_map(|(i, word)| {
+                let key = word.iter().try_fold(0usize, |k, b| {
+                    Some(4 * k + b"ACGT".iter().position(|x| x == b)?)
+                })?;
+                Some((i, key))
+            })
+            .collect();
+        assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn path_choices_match_direct_support_comparisons_including_ties() {
+        let mut pool = Spectrum::new();
+        let levels = [0, 1, 2, 3, 4, 5, 8, 63, 64, 65, 127, 128];
+        // The first key has a self-loop. The second cannot return to
+        // itself in one step.
+        for key in [0, 5] {
+            let first = key << 2;
+            for mut pattern in 0..levels.len().pow(4) {
+                let counts: [u8; 4] = std::array::from_fn(|i| {
+                    let n = levels[pattern % levels.len()];
+                    pattern /= levels.len();
+                    pool.table[first + i].count = n;
+                    n
+                });
+                let winner = |start| {
+                    (0..4)
+                        .find(|&i| {
+                            let n = u16::from(counts[i]);
+                            n >= 2
+                                && counts.iter().enumerate().all(|(j, &other)| {
+                                    i == j
+                                        || if start {
+                                            n >= 2 * u16::from(other)
+                                        } else {
+                                            n > u16::from(other)
+                                        }
+                                })
+                        })
+                        .map(|i| first + i)
+                };
+                assert_eq!(pool.successor(key, false), winner(false));
+                let head = winner(true);
+                for draft in (0..4)
+                    .filter(|&i| counts[i] >= 2)
+                    .map(|i| Some(first + i))
+                    .chain([None])
+                {
+                    let expected = head.filter(|&v| v != key && Some(v) != draft);
+                    let observed = pool.departure(key, draft.map_or(ABSENT, |v| v as u32));
+                    assert_eq!(observed, expected, "{key} {counts:?} {draft:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -286,7 +398,7 @@ mod tests {
         assert!(pool
             .table
             .iter()
-            .all(|entry| { entry.count == 0 && entry.last_read == 0 && entry.draft_hits == 0 }));
+            .all(|entry| { entry.count == 0 && entry.visit == 0 }));
         let mut too_long = Windows::default();
         too_long.add(&alt.repeat(100), 10);
         assert_eq!(too_long.reads.read_count(), 0);
