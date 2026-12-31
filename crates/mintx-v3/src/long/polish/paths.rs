@@ -96,7 +96,7 @@ impl Spectrum {
             // The local path model counts only forward words. Reads
             // containing gaps still need the restart logic in keys().
             if packed {
-                packed_windows::<K>(read, len, |[forward, _]| add(forward as usize));
+                packed_windows::<K, 1>(read, len, |[forward, _]| add(forward as usize));
             } else {
                 keys(read, |_, key| add(key));
             }

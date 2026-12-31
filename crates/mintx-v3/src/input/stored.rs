@@ -231,53 +231,65 @@ impl Stored {
     }
 }
 
-// Stored places the first base in the low pair. The forward word
-// needs that pair first (high), while the reverse strand only needs
-// the complement. One update supplies all four overlapping windows.
-pub(crate) fn packed_windows<const K: usize>(
+// Visit windows at the requested stride, always including the final
+// window once. A packed read contains only concrete bases.
+pub(crate) fn packed_windows<const K: usize, const STEP: usize>(
     bytes: &[u8],
     len: usize,
     mut visit: impl FnMut([u64; 2]),
 ) {
-    const SWAP: [u8; 256] = {
-        let mut table = [0; 256];
-        let mut i = 0;
-        while i < 256 {
-            let x = i as u8;
-            table[i] = (x >> 6) | ((x >> 2) & 12) | ((x << 2) & 48) | (x << 6);
-            i += 1;
-        }
-        table
-    };
-    const { assert!(K > 0 && K + 3 <= 32) };
-    let mask = (1u64 << (2 * K)) - 1;
-    let warmup = (K - 1) / 4;
+    const { assert!(K > 0 && STEP > 0 && K + 4 * STEP <= 33) };
+    debug_assert_eq!(bytes.len(), len.div_ceil(4));
     if len < K {
         return;
     }
-    let (mut forward, mut reverse) = (0u64, 0u64);
-    let mut append = |x: u8| {
-        forward = (forward << 8) | u64::from(SWAP[x as usize]);
-        reverse = (reverse >> 8) | (u64::from(!x) << (2 * K - 2));
-        (forward, reverse)
+
+    // An eight-byte load covers 32 bases. Take eight consecutive
+    // windows when they fit, or four strides. Each group ends on both
+    // the sampling grid and a byte boundary.
+    let group = if STEP == 1 && K + 7 <= 32 {
+        8
+    } else {
+        4 * STEP
     };
-    for &x in &bytes[..warmup] {
-        append(x);
-    }
-    for (j, &x) in bytes[warmup..].iter().enumerate() {
-        let (f, r) = append(x);
-        let start = 4 * (j + warmup);
-        let strands = |i: usize| [(f >> (6 - 2 * i)) & mask, (r >> (2 * i)) & mask];
-        if j != 0 && start + 4 <= len {
-            for i in 0..4 {
-                visit(strands(i));
-            }
-        } else {
-            // The first and last byte can coincide, including at len=K.
-            for i in (K - 1).saturating_sub(start)..(len - start).min(4) {
-                visit(strands(i));
-            }
+    let mask = (1u64 << (2 * K)) - 1;
+    let strands = |raw: u64| {
+        // The first base occupies the low pair. Reverse the pairs for
+        // the forward strand and complement in place for the other.
+        const EVEN: u64 = 0x5555_5555_5555_5555;
+        let x = raw.reverse_bits();
+        (((x & EVEN) << 1) | ((x >> 1) & EVEN), !raw)
+    };
+    let mut window = |(f, r): (u64, u64), i: usize| {
+        let forward = (f >> (64 - 2 * (K + i))) & mask;
+        let reverse = (r >> (2 * i)) & mask;
+        visit([forward, reverse]);
+    };
+
+    let mut rest = bytes;
+    while rest.len() > 8 {
+        let pair = strands(u64::from_le_bytes(*rest.first_chunk::<8>().unwrap()));
+        for i in (0..group).step_by(STEP) {
+            window(pair, i);
         }
+        rest = &rest[group / 4..];
+    }
+    // Reuse the last full load, discarding its prefix. Only reads
+    // shorter than eight packed bytes need a padded copy.
+    let raw = if let Some(tail) = bytes.last_chunk::<8>() {
+        u64::from_le_bytes(*tail) >> (8 * (8 - rest.len()))
+    } else {
+        let mut tail = [0; 8];
+        tail[..rest.len()].copy_from_slice(rest);
+        u64::from_le_bytes(tail)
+    };
+    let pair = strands(raw);
+    let last = len - K - 4 * (bytes.len() - rest.len());
+    for i in (0..=last).step_by(STEP) {
+        window(pair, i);
+    }
+    if !last.is_multiple_of(STEP) {
+        window(pair, last);
     }
 }
 

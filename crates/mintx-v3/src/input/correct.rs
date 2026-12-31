@@ -102,7 +102,7 @@ impl Counter {
     }
 
     pub(super) fn observe_packed(&mut self, bytes: &[u8], len: usize) {
-        packed_windows::<K>(bytes, len, |[f, r]| self.add(f.min(r)));
+        packed_windows::<K, 1>(bytes, len, |[f, r]| self.add(f.min(r)));
     }
 }
 
@@ -145,48 +145,6 @@ impl Word {
 // truncated only at a read end.
 const SUPPORT: usize = 3;
 
-// Four sampled 19-mers fit in one load. Advancing by 4 * SUPPORT
-// starts the next group on a byte boundary, even for odd strides.
-fn sample_keys(bytes: &[u8], last: usize, mut visit: impl FnMut(u64)) {
-    const GROUP: usize = 4 * SUPPORT;
-    const MASK: u64 = (1 << (2 * K)) - 1;
-    // With a group and one more start, we have eight bytes. The
-    // final group has at most eight and may need zero padding.
-    const {
-        assert!(K + GROUP >= 29 && K + GROUP <= 32);
-    }
-    let strands = |data: [u8; 8]| {
-        const EVEN: u64 = 0x5555_5555_5555_5555;
-        let raw = u64::from_le_bytes(data);
-        let x = raw.reverse_bits();
-        // The first base occupies the low pair. Reverse the pairs
-        // for the forward strand and complement in place for the other.
-        (((x & EVEN) << 1) | ((x >> 1) & EVEN), !raw)
-    };
-    let mut sample = |(f, r): (u64, u64), i: usize| {
-        let forward = (f >> (64 - 2 * (K + i))) & MASK;
-        let reverse = (r >> (2 * i)) & MASK;
-        visit(forward.min(reverse));
-    };
-    let mut first = 0;
-    while last - first >= GROUP {
-        let pair = strands(*bytes[first / 4..].first_chunk::<8>().unwrap());
-        for i in 0..4 {
-            sample(pair, i * SUPPORT);
-        }
-        first += GROUP;
-    }
-    // Include the rightmost window once, even off the sampling grid.
-    let mut tail = [0; 8];
-    let rest = &bytes[first / 4..];
-    tail[..rest.len()].copy_from_slice(rest);
-    let pair = strands(tail);
-    for i in (0..last - first).step_by(SUPPORT) {
-        sample(pair, i);
-    }
-    sample(pair, last - first);
-}
-
 /// Narrow correction to windows that can still contain a proposal.
 /// Keep the cost of unsuccessful checks local to one replay batch.
 #[derive(Default)]
@@ -219,7 +177,8 @@ impl SupportCheck {
         let last = len - K;
         let mut keys = [0; (Corrector::LOOKUP_BLOCK - 1).div_ceil(SUPPORT) + 1];
         let mut count = 0;
-        sample_keys(bytes, last, |key| {
+        packed_windows::<K, SUPPORT>(bytes, len, |[f, r]| {
+            let key = f.min(r);
             spectrum.prefetch(key);
             keys[count] = key;
             count += 1;
@@ -404,7 +363,7 @@ impl Corrector {
         self.edits.clear();
         self.words.resize(seq.len() + 1 - K, Word::default());
         let mut dest = self.words.iter_mut();
-        packed_windows::<K>(data, seq.len(), |[f, r]| {
+        packed_windows::<K, 1>(data, seq.len(), |[f, r]| {
             spectrum.prefetch(f.min(r));
             dest.next().unwrap().strands = [f, r];
         });
@@ -672,12 +631,12 @@ mod tests {
                 let mut expected = Vec::new();
                 windows::<N>(&seq[..len], |_, f, r| expected.push([f, r]));
                 let mut found = Vec::new();
-                packed_windows::<N>(&bytes, len, |key| found.push(key));
+                packed_windows::<N, 1>(&bytes, len, |key| found.push(key));
                 assert_eq!(found, expected, "k={N} len={len}");
                 if N == K && len >= K {
                     let last = len - K;
                     let mut samples = Vec::new();
-                    sample_keys(&bytes, last, |key| samples.push(key));
+                    packed_windows::<K, SUPPORT>(&bytes, len, |[f, r]| samples.push(f.min(r)));
                     let direct = (0..last)
                         .step_by(SUPPORT)
                         .chain(std::iter::once(last))
@@ -690,6 +649,8 @@ mod tests {
         check::<K>();
         check::<10>(); // forward-only polishing
         check::<1>();
+        check::<25>(); // last size that fits eight adjacent windows
+        check::<26>(); // first size that needs groups of four
         check::<29>(); // largest word with room for three extra bases
     }
 
