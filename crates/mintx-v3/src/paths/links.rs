@@ -224,6 +224,13 @@ impl Counter {
         }
     }
 
+    pub(super) fn resident_bytes(&self) -> u64 {
+        self.tables()
+            .iter()
+            .map(|block| size_of_val(&block.slots[..]) as u64)
+            .sum()
+    }
+
     pub(super) fn spill(&mut self, runs: &mut Runs<u128>) -> Result<()> {
         spill_blocks(self.drain(), runs)
     }
@@ -527,8 +534,10 @@ mod tests {
             }
             let resident: usize = direct.tables().iter().map(|b| b.size).sum();
             assert_eq!(resident, expected.len());
+            assert!(direct.resident_bytes() >= (resident * size_of::<u64>()) as u64);
             counter.spill(&mut runs)?;
             direct.spill(&mut direct_runs)?;
+            assert_eq!(direct.resident_bytes(), 0);
             assert_eq!(runs.written(), pass * 6999 * 16);
             assert_eq!(direct_runs.written(), runs.written());
         }

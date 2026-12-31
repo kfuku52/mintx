@@ -129,6 +129,15 @@ impl Support {
         let mut mirrored = Vec::new();
         let translated = translation.runs();
         let mut runs = None;
+        // Random lookups soon fault the mapped translation back in after
+        // a release. Leave room for it and for the allocator to retain a
+        // previous generation of link slots between spills.
+        let mapped = translation.disk_bytes();
+        let table_budget = if mapped != 0 && memory.bytes().is_some() {
+            Some((memory.available()?.saturating_sub(mapped) / 2).max(2 << 20))
+        } else {
+            None
+        };
         // One producer translates fragments. Avoid spawning counting
         // workers for small graphs with too few independent blocks.
         let workers = (threads - 1).min(4).min(segments / 32_768);
@@ -138,15 +147,22 @@ impl Support {
                 .populate(workers, |links| {
                     reads.visit_batches(|batch| {
                         for (i, steps) in batch.runs().enumerate() {
-                            if i % 256 == 0 && memory.pressure(2 << 20)? {
-                                translation.release()?;
-                                if memory.pressure(2 << 20)? {
+                            if i % 256 == 0 && memory.bytes().is_some() {
+                                let pressure = memory.pressure(2 << 20)?;
+                                let spill = i % 4096 == 0
+                                    && table_budget.is_some_and(|n| links.resident_bytes() >= n);
+                                if pressure {
+                                    translation.release()?;
+                                }
+                                if spill || (pressure && memory.pressure(2 << 20)?) {
                                     if runs.is_none() {
                                         runs = Some(crate::scratch::Runs::new(dir)?);
                                     }
                                     links.spill(runs.as_mut().unwrap())?;
                                 }
-                                memory.check("fragment links")?;
+                                if spill || pressure {
+                                    memory.check("fragment links")?;
+                                }
                             }
                             let segments =
                                 steps.flat_map(|(first, n)| translated.segments(first, n));
