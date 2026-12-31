@@ -96,9 +96,59 @@ impl Sample {
     }
 }
 
+// Stored places the first base in the low pair. The forward word
+// needs that pair first (high), while the reverse strand only needs
+// the complement. One update supplies all four overlapping windows.
+fn packed_windows(bytes: &[u8], len: usize, mut visit: impl FnMut(u64)) {
+    const SWAP: [u8; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let x = i as u8;
+            table[i] = (x >> 6) | ((x >> 2) & 12) | ((x << 2) & 48) | (x << 6);
+            i += 1;
+        }
+        table
+    };
+    const MASK: u64 = (1 << (2 * K)) - 1;
+    const WARMUP: usize = (K - 1) / 4;
+    const _: () = assert!(K + 3 <= 32);
+    if len < K {
+        return;
+    }
+    let (mut forward, mut reverse) = (0u64, 0u64);
+    let mut append = |x: u8| {
+        forward = (forward << 8) | u64::from(SWAP[x as usize]);
+        reverse = (reverse >> 8) | (u64::from(!x) << (2 * K - 2));
+        (forward, reverse)
+    };
+    for &x in &bytes[..WARMUP] {
+        append(x);
+    }
+    for (j, &x) in bytes[WARMUP..].iter().enumerate() {
+        let (f, r) = append(x);
+        let start = 4 * (j + WARMUP);
+        let key = |i: usize| ((f >> (6 - 2 * i)) & MASK).min((r >> (2 * i)) & MASK);
+        if j != 0 && start + 4 <= len {
+            for i in 0..4 {
+                visit(key(i));
+            }
+        } else {
+            // The first and last byte can coincide, including at len=K.
+            for i in (K - 1).saturating_sub(start)..(len - start).min(4) {
+                visit(key(i));
+            }
+        }
+    }
+}
+
 impl Counter {
     pub fn observe(&mut self, seq: &[u8]) {
         windows::<K>(seq, |_, f, r| self.add(f.min(r)));
+    }
+
+    pub(super) fn observe_packed(&mut self, bytes: &[u8], len: usize) {
+        packed_windows(bytes, len, |key| self.add(key));
     }
 }
 
@@ -411,6 +461,29 @@ mod tests {
         for (word, expected) in worker.words.iter().zip(&reference.words) {
             assert_eq!(word.strands, expected.strands);
             assert_eq!(word.count, expected.count);
+        }
+    }
+
+    #[test]
+    fn packed_windows_preserve_each_key_through_partial_bytes() {
+        let seq: Vec<_> = (0..9).flat_map(read).collect();
+        for len in (0..=96).chain([149, 150, 151, 152, seq.len()]) {
+            let mut bytes: Vec<_> = seq[..len]
+                .chunks(4)
+                .map(|chunk| {
+                    chunk.iter().enumerate().fold(0, |x, (i, &base)| {
+                        x | (encode_base(base).unwrap() << (2 * i))
+                    })
+                })
+                .collect();
+            if !len.is_multiple_of(4) {
+                *bytes.last_mut().unwrap() |= u8::MAX << (2 * (len % 4));
+            }
+            let mut expected = Vec::new();
+            windows::<K>(&seq[..len], |_, f, r| expected.push(f.min(r)));
+            let mut found = Vec::new();
+            packed_windows(&bytes, len, |key| found.push(key));
+            assert_eq!(found, expected, "len={len}");
         }
     }
 

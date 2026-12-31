@@ -449,6 +449,43 @@ mod tests {
     }
 
     #[test]
+    fn packed_and_verbatim_counts_match_decoded_batches_after_replay() -> Result<()> {
+        use super::super::{Replay, Stored};
+
+        for spill in [false, true] {
+            let mut source = Replay::new(spill, None)?;
+            let mut expected = Counter::new();
+            for n in [0, K - 1, K, K + 1, 151, 16_383, 16_384] {
+                let mut batch = Stored::default();
+                let mut seq: Vec<_> = b"TGCAAGTGACTTTGAAACCGTCAG"
+                    .iter()
+                    .copied()
+                    .cycle()
+                    .take(n)
+                    .collect();
+                batch.push(&seq, false);
+                expected.observe(&seq);
+                if n > 0 {
+                    seq[n / 2] = b'N';
+                }
+                batch.push(&seq, true);
+                expected.observe(&seq);
+                source.push(batch)?;
+            }
+            source.rewind()?;
+            let mut actual = Counter::new();
+            while let Some(batch) = source.next()? {
+                batch.count(&mut actual);
+            }
+            for (a, b) in actual.into_tables().iter().zip(expected.into_tables()) {
+                assert_eq!(a.len, b.len);
+                assert_eq!(&a.slots[..], &b.slots[..]);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn lookup_matches_full_word_frequencies_across_modes() -> Result<()> {
         use std::collections::HashMap;
 

@@ -175,10 +175,7 @@ impl Stored {
         self.reads.push(header);
     }
 
-    /// The spectrum pass and the correction pass see the same bases. Edits
-    /// only affect the scratch buffer, reused across reads in this batch.
-    pub(crate) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
-        let mut seq = Vec::new();
+    fn encoded(&self, mut visit: impl FnMut(&[u8], usize, bool, bool)) {
         let mut rest = self.bases.as_slice();
         let mut long_lengths = self.long_lengths.iter();
         for &header in &self.reads {
@@ -191,16 +188,36 @@ impl Stored {
             let bytes = if packed { len.div_ceil(4) } else { len };
             let (head, tail) = rest.split_at(bytes);
             rest = tail;
+            visit(head, len, packed, last);
+        }
+    }
+
+    /// Count concrete reads in their packed representation. Verbatim
+    /// reads still need the normal restart at each ambiguous base.
+    pub(super) fn count(&self, counter: &mut super::Counter) {
+        self.encoded(|head, len, packed, _| {
+            if packed {
+                counter.observe_packed(head, len);
+            } else {
+                counter.observe(head);
+            }
+        });
+    }
+
+    /// Edits only affect the scratch buffer, reused across reads in this batch.
+    pub(crate) fn visit(&self, mut observe: impl FnMut(&mut [u8], bool)) {
+        let mut seq = Vec::new();
+        self.encoded(|head, len, packed, last| {
             seq.clear();
             if packed {
-                seq.reserve(bytes * 4);
+                seq.reserve(head.len() * 4);
                 seq.extend(head.iter().flat_map(|&x| DECODED[x as usize]));
                 seq.truncate(len);
             } else {
                 seq.extend_from_slice(head);
             }
             observe(&mut seq, last);
-        }
+        });
     }
 }
 

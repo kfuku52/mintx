@@ -725,7 +725,7 @@ pub(crate) fn load_from(
                     |(records, pairs), worker| store(records, worker, &pairs),
                     |(batch, counts)| {
                         stats.add(counts);
-                        batch.visit(|seq, _| counter.observe(seq));
+                        batch.count(counter);
                         if memory.bytes().is_some()
                             && (counter.resident_bytes() > table_budget
                                 || memory.pressure(1 << 20)?
