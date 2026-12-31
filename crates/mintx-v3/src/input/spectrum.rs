@@ -375,6 +375,22 @@ fn wide_prefixes(count: u64, budget: u64) -> Option<usize> {
     Some(prefixes)
 }
 
+enum Layout {
+    Narrow,
+    Packed(usize),
+}
+
+fn layout(count: u64, budget: u64) -> Option<Layout> {
+    let wide = count * 4 + ((MIN_PREFIXES + 1) * size_of::<usize>()) as u64;
+    // Only use the larger prefix directory when smaller records cover
+    // its cost, even against the minimum wide directory.
+    if narrow_fits(count, budget.min(wide)) {
+        Some(Layout::Narrow)
+    } else {
+        wide_prefixes(count, budget).map(Layout::Packed)
+    }
+}
+
 impl Spectrum {
     pub(super) fn merge(
         runs: Spill,
@@ -385,30 +401,48 @@ impl Spectrum {
         // and the largest offset. Leave half the free space for replay.
         let count = runs.count();
         let budget = memory.available()? / 2;
-        let wide = count * 4 + ((MIN_PREFIXES + 1) * size_of::<usize>()) as u64;
-        // Only use the larger prefix directory when smaller records
-        // cover its cost, even against the minimum wide directory.
-        if narrow_fits(count, budget.min(wide)) {
-            return Self::narrow(runs, dir, count as usize);
+        if let Some(layout) = layout(count, budget) {
+            return Self::resident(runs, dir, count as usize, layout);
         }
-        if let Some(prefixes) = wide_prefixes(count, budget) {
-            let shift = 2 * K - prefixes.ilog2() as usize;
-            let mut offsets = Vec::with_capacity(prefixes + 1);
-            let mut entries = Array::default();
-            entries.reserve_batch(count as usize)?;
-            runs.visit_reduced(dir, combine_counts, |v| {
-                offsets.resize((v >> (shift + 2)) as usize + 1, entries.len());
-                entries.push(v as u32 & MASK);
-                Ok(())
-            })?;
-            offsets.resize(prefixes + 1, entries.len());
-            return Ok(Self::Packed {
-                shift,
-                offsets,
-                entries,
-            });
+        // Copies of the same key in separate spills can inflate the
+        // upper bound. The disk index gives the exact count for free.
+        // Recheck current RSS before allocating any resident records.
+        let disk = runs.index(dir, combine_counts)?;
+        Self::from_index(disk, budget.min(memory.available()? / 2))
+    }
+
+    fn from_index(disk: Sorted<u64>, budget: u64) -> Result<Self> {
+        let count = disk.len();
+        match layout(count as u64, budget) {
+            Some(layout) => Self::resident(disk, None, count, layout),
+            None => Ok(Self::Paged(disk)),
         }
-        Ok(Self::Paged(runs.index(dir, combine_counts)?))
+    }
+
+    fn resident(
+        runs: impl SortedStream<u64>,
+        dir: Option<&Path>,
+        count: usize,
+        layout: Layout,
+    ) -> Result<Self> {
+        let Layout::Packed(prefixes) = layout else {
+            return Self::narrow(runs, dir, count);
+        };
+        let shift = 2 * K - prefixes.ilog2() as usize;
+        let mut offsets = Vec::with_capacity(prefixes + 1);
+        let mut entries = Array::default();
+        entries.reserve_batch(count)?;
+        runs.visit_reduced(dir, combine_counts, |v| {
+            offsets.resize((v >> (shift + 2)) as usize + 1, entries.len());
+            entries.push(v as u32 & MASK);
+            Ok(())
+        })?;
+        offsets.resize(prefixes + 1, entries.len());
+        Ok(Self::Packed {
+            shift,
+            offsets,
+            entries,
+        })
     }
 
     fn narrow(runs: impl SortedStream<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
@@ -595,6 +629,35 @@ impl Lookup<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reduced_index_fits_exactly_after_merging_overlapping_runs() -> Result<()> {
+        let count = 2 * 8192 + 29;
+        let budget = count * 4 + ((MIN_PREFIXES + 1) * size_of::<usize>()) as u64;
+        let word = |i: u64| (i << 22) | i;
+        for available in [budget - 1, budget] {
+            let mut runs = Runs::<u64>::new(None)?;
+            let mut all: Vec<_> = (0..count).map(|i| (word(i) << 2) | 1).collect();
+            let mut repeats: Vec<_> = all.iter().step_by(3).copied().collect();
+            runs.write(&mut all)?;
+            runs.write(&mut repeats)?;
+            assert!(layout(runs.written() / 8, available).is_none());
+            let disk = runs.index(None, combine_counts)?;
+            assert_eq!(disk.len() as u64, count);
+            let spectrum = Spectrum::from_index(disk, available)?;
+            assert_eq!(matches!(spectrum, Spectrum::Paged(_)), available < budget);
+            let lookup = spectrum.lookup();
+            for i in (0..count)
+                .step_by(113)
+                .chain([8191, 8192, 8193, 16384, count - 1])
+            {
+                assert_eq!(lookup.count(word(i)), 1 + u8::from(i % 3 == 0));
+                assert_eq!(lookup.count(word(i) + 1), 0);
+            }
+            spectrum.check()?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn merged_directories_respect_the_budget_and_offset_width() {

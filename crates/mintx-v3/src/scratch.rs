@@ -679,6 +679,27 @@ impl<T: Plain + Ord> Sorted<T> {
     }
 }
 
+// A reduced index can be streamed sequentially if its exact record
+// count makes an in-memory layout affordable after all.
+impl<T: Plain + Ord + Default> SortedStream<T> for Sorted<T> {
+    fn visit(self, _: Option<&Path>, mut visit: impl FnMut(T) -> Result<()>) -> Result<()> {
+        self.check()?;
+        let chunk = (65536 / size_of::<T>()).max(1);
+        let mut buffer = vec![T::default(); self.len.min(chunk)];
+        let mut start = 0;
+        while start < self.len {
+            let n = buffer.len().min(self.len - start);
+            self.read_at(start, &mut buffer[..n])
+                .context("scanning scratch index")?;
+            for &v in &buffer[..n] {
+                visit(v)?;
+            }
+            start += n;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
     use super::*;
@@ -886,6 +907,34 @@ mod tests {
         }
         assert!(sorted.probe(u64::MAX, &mut [0; 129]).is_empty());
         sorted.check()?;
+        let mut next = 0;
+        sorted.visit(dir, |value| {
+            assert_eq!(value, next);
+            next += 1;
+            Ok(())
+        })?;
+        assert_eq!(next, 70 * 4097);
+        Ok(())
+    }
+
+    #[test]
+    fn truncated_index_never_emits_a_partial_refill() -> Result<()> {
+        let mut runs = Runs::new(None)?;
+        runs.write(&mut (0..8195u64).collect::<Vec<_>>())?;
+        let sorted = runs.index(None, |_, _| false)?;
+        sorted.file.set_len(8195 * 8 - 1)?;
+        let mut seen = 0;
+        let err = sorted
+            .visit(None, |_| {
+                seen += 1;
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(seen, 8192);
+        assert_eq!(
+            err.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::UnexpectedEof
+        );
         Ok(())
     }
 
@@ -901,6 +950,7 @@ mod tests {
         );
         assert!(sorted.probe(1, &mut [0; 129]).is_empty());
         assert!(sorted.check().is_err());
+        assert!(sorted.visit(None, |_| panic!("latched error")).is_err());
         Ok(())
     }
 }
