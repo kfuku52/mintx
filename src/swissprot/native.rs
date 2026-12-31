@@ -255,7 +255,10 @@ fn low_complexity(query: &[u8]) -> Vec<bool> {
             mask[i + 1 - WINDOW..=i].fill(true);
         }
     }
-    let mut seen = super::U64HashMap::<(usize, usize)>::default();
+    let mut seen = super::U64HashMap::<(usize, usize)>::with_capacity_and_hasher(
+        query.len().saturating_sub(7).min(1024),
+        Default::default(),
+    );
     for (i, word) in query.windows(8).enumerate() {
         let key = u64::from_le_bytes(word.try_into().unwrap());
         let (first, second) = seen.entry(key).or_insert((usize::MAX, usize::MAX));
@@ -545,6 +548,10 @@ impl Scratch {
         best: &mut Vec<Candidate>,
     ) {
         self.diagonals.next_frame();
+        // Only rescue reads these buffers. All live lanes are overwritten
+        // for every chunk, and rounded-up padding lanes never cast votes.
+        let mut scores = [0; BATCH];
+        let mut words = [[0; 8]; BATCH];
         for (q, word, sensitive) in seeds(query) {
             if mask[q..q + SPAN].contains(&true) {
                 continue;
@@ -555,6 +562,9 @@ impl Scratch {
                 continue;
             }
             let postings = db.postings(word, sensitive);
+            if postings.is_empty() {
+                continue;
+            }
             let common = postings.len() > 128;
             let rescue = postings.len() > 16 && (sensitive || !common);
             let required = if common { 6 } else { 4 };
@@ -563,8 +573,6 @@ impl Scratch {
             let (before, after) = query.split_at(center);
             // Small lists accept isolated seeds unconditionally. For common
             // words in short runs only a second vote can qualify a seed.
-            let mut scores = [if postings.len() <= 16 { required } else { 0 }; BATCH];
-            let mut words = [[0; 8]; BATCH];
             for chunk in postings.chunks(BATCH) {
                 if rescue {
                     // Issue the independent residue loads together, then
@@ -582,7 +590,11 @@ impl Scratch {
                     let s = position as usize;
                     match self.diagonals.visit(q, s) {
                         Support::Covered => continue,
-                        Support::Isolated if support < required => continue,
+                        Support::Isolated
+                            if postings.len() > 16 && (!rescue || support < required) =>
+                        {
+                            continue
+                        }
                         _ => {}
                     }
                     let anchor = s + SPAN / 2;

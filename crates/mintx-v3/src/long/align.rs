@@ -133,7 +133,7 @@ pub(super) fn partial_consensus(
 
 #[derive(Default)]
 pub(super) struct Aligner {
-    costs: Vec<u16>,
+    trace: Vec<Trace>,
     edits: Vec<Change>,
 }
 
@@ -141,6 +141,52 @@ pub(super) struct Overlap {
     pub score: usize,
     pub range: std::ops::Range<usize>,
     pub edits: Vec<Change>,
+}
+
+// One bit per column, including all tied predecessors. Up/down are
+// vertical distance changes of +1/-1. The next strip needs both signs.
+#[derive(Clone, Copy, Default)]
+struct Trace {
+    diagonal: u64,
+    up: u64,
+    down: u64,
+    left: u64,
+}
+
+// Myers bit-vector recurrence for a strip of at most 64 columns. The
+// horizontal differences of row zero are all +1. At column zero every
+// vertical difference is +1. Later strips inherit the actual left edge.
+fn strip(a: &[u8], b: &[u8], previous: Option<&[Trace]>, rows: &mut [Trace]) -> isize {
+    let mut matches = [0u64; 256];
+    for (j, &y) in b.iter().enumerate() {
+        matches[y as usize] |= 1 << j;
+    }
+    let (mut plus, mut minus) = (!0u64, 0u64);
+    for (i, (&x, row)) in a.iter().zip(rows).enumerate() {
+        let (inc, dec) = previous.map_or((1, 0), |edge| (edge[i].up >> 63, edge[i].down >> 63));
+        let equal = matches[x as usize];
+        // A decreasing left edge carries into the low bit of the sum.
+        let seeds = equal | dec;
+        let propagate = ((seeds & plus).wrapping_add(plus) ^ plus) | seeds;
+        let up = minus | !(propagate | plus);
+        let down = plus & propagate;
+        // A mismatch can take the diagonal iff the distance rose by
+        // one across the previous horizontal and current vertical steps.
+        let diagonal = equal | (plus & !(up | down)) | (up & !(plus | minus));
+        let vertical = equal | minus;
+        let rise = (up << 1) | inc;
+        let fall = (down << 1) | dec;
+        plus = fall | !(vertical | rise);
+        minus = rise & vertical;
+        *row = Trace {
+            diagonal,
+            up,
+            down,
+            left: plus,
+        };
+    }
+    let valid = u64::MAX >> (64 - b.len());
+    (plus & valid).count_ones() as isize - (minus & valid).count_ones() as isize
 }
 
 impl Aligner {
@@ -322,12 +368,6 @@ impl Aligner {
         if n.abs_diff(m) > band {
             return None;
         }
-        // At offset d = i - j, a path costs at least |d| + |(n - m) - d|.
-        // Requiring this <= band gives -upper <= d <= lower, preserving all
-        // ties within budget. Both numerators are nonnegative, so we round inward.
-        let lower = (band + n - m) / 2;
-        let upper = (band + m - n) / 2;
-        let reject = (band + 1) as u16;
         // Traceback always takes an exact diagonal before any tied edit.
         // Drop that suffix only after fixing the original limits and band.
         // Keep prefixes to preserve indel placement in repeats.
@@ -339,56 +379,37 @@ impl Aligner {
             .count();
         let (n, m) = (n - common, m - common);
         let (a, b) = (&a[..n], &b[..m]);
-        let stride = m + 1;
-        // Each edge advances by at most one column per row. Reset the adjacent
-        // guards for both the recurrence and traceback, even when the stride changes.
-        let cells = (n + 1) * stride;
-        if self.costs.len() < cells {
-            self.costs.resize(cells, 0);
+        // Sum the last row's horizontal differences from D[n,0] = n.
+        // The complete matrix has the same optimal paths within budget
+        // as the band. Reject before emitting any edit on a score failure.
+        let cells = n * m.div_ceil(64);
+        if self.trace.len() < cells {
+            self.trace.resize(cells, Trace::default());
         }
-        let dp = &mut self.costs[..cells];
-        let mut rows = dp.chunks_exact_mut(stride);
-        let mut prev = rows.next()?;
-        for (j, v) in prev[..=upper.min(m)].iter_mut().enumerate() {
-            *v = j as u16;
+        let mut distance = n as isize;
+        for (block, columns) in b.chunks(64).enumerate() {
+            let (done, rest) = self.trace.split_at_mut(block * n);
+            let previous = (block != 0).then(|| &done[done.len() - n..]);
+            distance += strip(a, columns, previous, &mut rest[..n]);
         }
-        if upper < m {
-            prev[upper + 1] = reject;
-        }
-        for (i, (&x, row)) in a.iter().zip(rows).enumerate() {
-            let i = i + 1;
-            let begin = i.saturating_sub(lower).max(1);
-            let end = (i + upper).min(m);
-            let mut left = if i <= lower { i as u16 } else { reject };
-            row[begin - 1] = left;
-            if end < m {
-                row[end + 1] = reject;
-            }
-            let mut best = left;
-            let above = prev[begin - 1..=end].array_windows::<2>();
-            let out = &mut row[begin..=end];
-            for ((&y, &[diag, up]), cell) in b[begin - 1..end].iter().zip(above).zip(out) {
-                let sub = diag + u16::from(x != y);
-                // Only the insertion depends on the preceding cell in this row.
-                left = sub.min(up + 1).min(left + 1);
-                *cell = left;
-                best = best.min(left);
-            }
-            if best >= reject {
-                return None;
-            }
-            prev = row;
-        }
-        let score = *dp.last()? as usize;
+        let score = distance as usize;
         if score > band {
             return None;
         }
         let (mut i, mut j) = (n, m);
         let mut run = 0;
+        let cell = |i: usize, j: usize| {
+            let column = j - 1;
+            (self.trace[column / 64 * n + i - 1], 1u64 << (column % 64))
+        };
         while i > 0 || j > 0 {
-            let cell = i * stride + j;
-            if i > 0 && j > 0 && dp[cell] == dp[cell - stride - 1] + u16::from(a[i - 1] != b[j - 1])
-            {
+            let (pair, up) = if i > 0 && j > 0 {
+                let (row, bit) = cell(i, j);
+                (row.diagonal & bit != 0, row.up & bit != 0)
+            } else {
+                (false, i > 0)
+            };
+            if pair {
                 i -= 1;
                 j -= 1;
                 if a[i] != b[j] {
@@ -397,13 +418,19 @@ impl Aligner {
                 } else {
                     run = 0;
                 }
-            } else if i > 0 && dp[cell] == dp[cell - stride] + 1 {
+            } else if up {
                 i -= 1;
                 self.edits.push(Change::Base(start + i, 0));
                 run += 1;
             } else {
                 let end = j;
-                while j > 0 && dp[i * stride + j] == dp[i * stride + j - 1] + 1 {
+                while j > 0 {
+                    if i > 0 {
+                        let (row, bit) = cell(i, j);
+                        if row.left & bit == 0 {
+                            break;
+                        }
+                    }
                     j -= 1;
                 }
                 self.edits.push(Change::insert(start + i, &b[j..end]));
@@ -674,7 +701,12 @@ mod tests {
         b[40] = 0xff;
         for _ in 0..2 {
             for (x, y) in [(&a[..], &b[..]), (&b[..], &a[..])] {
-                aligner.costs.fill(u16::MAX);
+                aligner.trace.fill(Trace {
+                    diagonal: !0,
+                    up: !0,
+                    down: !0,
+                    left: !0,
+                });
                 check_gap(&mut aligner, x, y, 42, 3);
                 assert!(aligner.edits.len() > 1);
             }
@@ -699,6 +731,21 @@ mod tests {
             assert_eq!(aligner.edits.len(), 3); // prior edit, substitution, insertion
             check_gap(&mut aligner, longer, &a, start, 3);
             assert_eq!(aligner.edits.len(), 2 + extra.min(7));
+        }
+    }
+
+    #[test]
+    fn trace_crosses_word_edges_in_both_directions() {
+        let mut aligner = Aligner::default();
+        for boundary in (64..384).step_by(64) {
+            let a: Vec<_> = (0..boundary + 31).map(|i| (i * 73) as u8).collect();
+            for len in [1, 6, 7] {
+                let mut b = a.clone();
+                b.splice(boundary - len / 2..boundary - len / 2, vec![0xff; len]);
+                *b.last_mut().unwrap() ^= 1;
+                check_gap(&mut aligner, &a, &b, 19, 28);
+                check_gap(&mut aligner, &b, &a, 19, 28);
+            }
         }
     }
 

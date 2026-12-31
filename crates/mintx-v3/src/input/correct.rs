@@ -209,10 +209,30 @@ impl Corrector {
         }
     }
 
-    fn proposals(&mut self, seq: &[u8], spectrum: &Lookup<'_>, first: bool) {
+    fn proposals(
+        &mut self,
+        seq: &[u8],
+        spectrum: &Lookup<'_>,
+        changed: Option<std::ops::Range<usize>>,
+    ) {
         self.edits.clear();
         let n = seq.len() + 1 - K;
-        if first {
+        if let Some(changed) = changed {
+            // A substitution cannot move a gap. Only windows intersecting
+            // the changed interval can need another lookup. Keep the entire
+            // boundary scan below, including unresolved conflicting edits.
+            let start = changed.start.saturating_sub(K - 1);
+            let end = seq.len().min(changed.end.saturating_add(K - 1));
+            windows::<K>(&seq[start..end], |i, f, r| {
+                let word = &mut self.words[start + i];
+                if word.strands != [f, r] {
+                    *word = Word {
+                        strands: [f, r],
+                        count: spectrum.count(f.min(r)).max(1),
+                    };
+                }
+            });
+        } else {
             self.words.clear();
             self.words.resize(n, Word::default());
             if spectrum.prefetch_tables {
@@ -229,20 +249,6 @@ impl Corrector {
                     };
                 });
             }
-        } else {
-            // Substitutions preserve the positions of ambiguous bases. A
-            // concrete window with identical strands still has its original
-            // count. Query every changed word, including newly absent ones.
-            windows::<K>(seq, |i, f, r| {
-                let word = &mut self.words[i];
-                if word.strands != [f, r] {
-                    // A novel concrete word is weak evidence. Zero marks gaps.
-                    *word = Word {
-                        strands: [f, r],
-                        count: spectrum.count(f.min(r)).max(1),
-                    };
-                }
-            });
         }
         for i in 1..n {
             match (self.words[i - 1].count, self.words[i].count) {
@@ -316,7 +322,8 @@ impl Corrector {
         }
     }
 
-    fn resolve(&mut self, seq: &mut [u8]) {
+    fn resolve(&mut self, seq: &mut [u8]) -> std::ops::Range<usize> {
+        let mut changed = seq.len()..0;
         self.edits.sort_unstable();
         self.edits.dedup();
         for (i, &(pos, base)) in self.edits.iter().enumerate() {
@@ -326,14 +333,17 @@ impl Corrector {
                 continue;
             }
             seq[pos] = base;
+            changed.start = changed.start.min(pos);
+            changed.end = pos + 1;
         }
+        changed
     }
 
     pub fn apply(&mut self, seq: &mut [u8], spectrum: &Lookup<'_>) -> usize {
         if seq.len() <= K {
             return 0;
         }
-        self.proposals(seq, spectrum, true);
+        self.proposals(seq, spectrum, None);
         if self.edits.is_empty() {
             self.recover_anchor(seq, spectrum);
         }
@@ -342,10 +352,13 @@ impl Corrector {
         }
         self.original.clear();
         self.original.extend_from_slice(seq);
-        self.resolve(seq);
+        let changed = self.resolve(seq);
+        if changed.is_empty() {
+            return 0;
+        }
         // One correction can expose a second weak boundary, particularly
         // near a read end. Revisit once and count only net changes.
-        self.proposals(seq, spectrum, false);
+        self.proposals(seq, spectrum, Some(changed));
         self.resolve(seq);
         self.original
             .iter()
@@ -438,8 +451,8 @@ mod tests {
                 2 * block + 3,
             ] {
                 let bases = &seq[..n + K - 1];
-                reference.proposals(bases, &scalar, true);
-                worker.proposals(bases, &hinted, true);
+                reference.proposals(bases, &scalar, None);
+                worker.proposals(bases, &hinted, None);
                 assert_eq!(worker.words.len(), n);
                 assert_proposals_eq(&worker, &reference);
             }
@@ -613,10 +626,10 @@ mod tests {
             for &i in positions {
                 changed[i] = alternative(changed[i], 2);
             }
-            worker.proposals(&original, &lookup, true);
-            worker.proposals(&changed, &lookup, false);
+            worker.proposals(&original, &lookup, None);
+            worker.proposals(&changed, &lookup, Some(positions[0]..positions[1] + 1));
             let mut fresh = Corrector::default();
-            fresh.proposals(&changed, &lookup, true);
+            fresh.proposals(&changed, &lookup, None);
             assert_proposals_eq(&worker, &fresh);
             for count in 0..=2 {
                 assert!(worker.words.iter().any(|w| w.count == count));

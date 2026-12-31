@@ -126,6 +126,46 @@ fn windows(seq: &[u8], words: &mut Vec<u64>) {
     }
 }
 
+// A single word is a weak filter when long or noisy reads allow many
+// mismatches. Screen two full words in that case, then handle the few
+// offsets near the end separately (including partial words of length 14/15).
+fn candidates<'a>(
+    words: &'a [u64],
+    mate: &[u64],
+    minimum: usize,
+    divisor: usize,
+    start: usize,
+) -> impl DoubleEndedIterator<Item = (usize, usize, usize)> + 'a {
+    let budget = words.len().min(mate.len()) / divisor;
+    let first = mate[0];
+    let second = mate[WORD_BASES];
+    let end = words.len() + 1 - minimum;
+    let split = if budget >= 7 {
+        // At least 7 * 14 bases on both sides.
+        words.len() + 1 - 2 * WORD_BASES
+    } else {
+        start
+    };
+    let wide = words[start..split]
+        .iter()
+        .zip(&words[start + WORD_BASES..])
+        .enumerate()
+        .filter_map(move |(i, (x, y))| {
+            let hits = (x & first).count_ones() + (y & second).count_ones();
+            let errors = 2 * WORD_BASES - hits as usize;
+            (errors <= budget).then_some((i + start, errors, 2 * WORD_BASES))
+        });
+    let last = &words[split..end];
+    let len = words.len() - split;
+    let limit = budget.min(len / divisor);
+    let narrow = last.iter().enumerate().filter_map(move |(i, word)| {
+        let hits = (word & first).count_ones() as usize;
+        let errors = (len - i).min(WORD_BASES) - hits;
+        (errors <= limit).then_some((i + split, errors, WORD_BASES))
+    });
+    wide.chain(narrow)
+}
+
 impl Overlap {
     fn alignment(&mut self, a: &[u8], b: &[u8], noisy: bool) -> Option<Alignment> {
         if a.len().min(b.len()) < MIN_OVERLAP {
@@ -139,30 +179,18 @@ impl Overlap {
         // Both mates are already in fragment orientation. Negative offsets
         // also allow inserts shorter than either read, with flanking adapters.
         let minimum = if noisy { SHORT_OVERLAP } else { MIN_OVERLAP };
-        // Before computing the exact overlap length, reject offsets whose
-        // first word alone exceeds even the longest overlap's error budget.
-        // For the two short noisy lengths the first word can be partial.
-        let longest = a.len().min(b.len());
-        let needed = |min: usize, divisor| WORD_BASES.min(min).saturating_sub(longest / divisor);
-        let negative = needed(MIN_OVERLAP, 20);
-        let positive = needed(minimum, if noisy { 14 } else { 20 });
-        let before = self.right[..=b.len() - MIN_OVERLAP]
-            .iter()
-            .enumerate()
-            .skip(1)
+        let before = candidates(&self.right, &self.left, MIN_OVERLAP, 20, 1)
             .rev()
-            .filter_map(|(i, word)| {
-                let hits = (self.left[0] & word).count_ones() as usize;
-                (hits >= negative).then_some((0, i, hits))
-            });
-        let after = self.left[..=a.len() - minimum]
-            .iter()
-            .enumerate()
-            .filter_map(|(i, word)| {
-                let hits = (self.right[0] & word).count_ones() as usize;
-                (hits >= positive).then_some((i, 0, hits))
-            });
-        for (left, right, hits) in before.chain(after) {
+            .map(|(i, errors, checked)| (0, i, errors, checked));
+        let after = candidates(
+            &self.left,
+            &self.right,
+            minimum,
+            if noisy { 14 } else { 20 },
+            0,
+        )
+        .map(|(i, errors, checked)| (i, 0, errors, checked));
+        for (left, right, mut errors, checked) in before.chain(after) {
             let n = (a.len() - left).min(b.len() - right);
             // Past offset zero the overlap length can only decrease. Even
             // a perfect match must be within ten points to affect the call.
@@ -172,12 +200,10 @@ impl Overlap {
             // Negative offsets imply read-through. Keep the conservative
             // threshold there even if ordinary overlaps are often noisy.
             let max_errors = if noisy && right == 0 { n / 14 } else { n / 20 };
-            // Most offsets already fail in their first word.
-            let mut errors = n.min(WORD_BASES) - hits;
             if errors > max_errors {
                 continue;
             }
-            for j in (WORD_BASES..n).step_by(WORD_BASES) {
+            for j in (checked..n).step_by(WORD_BASES) {
                 let common = self.left[left + j] & self.right[right + j];
                 errors += (n - j).min(WORD_BASES) - common.count_ones() as usize;
                 if errors > max_errors {
@@ -437,9 +463,27 @@ mod tests {
             })
             .collect();
         let mut overlap = Overlap::default();
-        for (start, end, len) in [(5, 20, 27), (20, 40, 20), (0, 150, 151), (17, 350, 320)] {
+        for (start, end, len) in [
+            (5, 20_usize, 27),
+            (20, 40, 20),
+            (0, 97, 98),
+            (0, 98, 99),
+            (0, 139, 140),
+            (0, 140, 141),
+            (0, 150, 151),
+            (17, 350, 320),
+        ] {
             let a = &seq[..end];
-            for offset in [start, end - 14, end - 15, end - 16, end - 20] {
+            for offset in [
+                start,
+                end - 14,
+                end - 15,
+                end - 16,
+                end - 20,
+                end.saturating_sub(31),
+                end.saturating_sub(32),
+                end.saturating_sub(33),
+            ] {
                 let mut b = seq[offset..offset + len].to_vec();
                 for changes in [0, 1, 7, 11, 16] {
                     b[..changes].fill(b'N');

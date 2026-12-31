@@ -180,6 +180,46 @@ fn scan<W, const SLOTS: usize>(
                 suffix[x] = minimum;
             }
             let mut prefix = u64::MAX;
+            // Three consecutive equal scores indicate a repeat. Keep the
+            // direct callback loop for dense, predictable runs of ties.
+            if SLOTS == 8 && (scores[0] != scores[1] || scores[1] != scores[2]) {
+                // Graph and long-read scans see many unpredictable endpoint
+                // decisions. Collect a block's winners before visiting them.
+                let mut keys = [(W::from(0), W::from(0)); 8];
+                let mut selected = 0u32;
+                let mut start = 0;
+                let mut ended = false;
+                for j in 0..8 {
+                    let Some((i, f, r, score)) = words.next() else {
+                        ended = true;
+                        break;
+                    };
+                    start = i + 1 - config.k - j;
+                    keys[j] = (f & k_mask, r);
+                    let winner = scores[j].min(score) <= suffix[j].min(prefix);
+                    selected |= u32::from(winner) << j;
+                    prefix = prefix.min(score);
+                    scores[j] = score;
+                }
+                while selected != 0 {
+                    let j = selected.trailing_zeros() as usize;
+                    let (f, r) = keys[j];
+                    if visit(
+                        SeedOccurrence {
+                            position: start + j,
+                            key: SeedKey::exact(f.min(r).into()),
+                        },
+                        f <= r,
+                    ) {
+                        return;
+                    }
+                    selected &= selected - 1;
+                }
+                if ended {
+                    continue 'run;
+                }
+                continue;
+            }
             for j in 0..offset {
                 let Some((i, forward, reverse, score)) = words.next() else {
                     continue 'run;
@@ -377,6 +417,8 @@ mod tests {
         }
         for (k, s) in [
             (4, 1),
+            (11, 3),
+            (19, 11),
             (25, 17),
             (31, 23),
             (32, 31),

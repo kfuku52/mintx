@@ -327,29 +327,28 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
     // A split code point anywhere in this prefix selects the normal path.
     let text = std::str::from_utf8(&buf[..buf.len().min(512)]).ok()?;
     let (header, rest) = text.split_once('\n')?;
-    let (seq, rest) = rest.split_once('\n')?;
-    let (plus, rest) = rest.split_once('\n')?;
-    if !plus.starts_with('+') || seq.starts_with('+') {
-        return None;
-    }
-    let offset = text.len() - rest.len();
-    // A longer quality line can extend beyond the validated prefix.
-    // Check just that line (allowing CRLF) without enlarging the prefix
-    // scanned for every short record. Split or wrapped lines still fall back.
-    let rest = if rest.len() <= seq.len() && buf.len() > text.len() {
-        let bytes = &buf[offset..];
-        std::str::from_utf8(&bytes[..bytes.len().min(seq.len() + 2)]).ok()?
-    } else {
-        rest
-    };
-    let (qual, _) = rest.split_once('\n')?;
-    let used = offset + qual.len() + 1;
     let id = header[1..].trim_end_matches('\r');
-    let bases = seq.trim().as_bytes();
-    let quality = qual.trim_end_matches('\r').as_bytes();
-    if bases.is_empty() || bases.len() != quality.len() {
-        return None;
-    }
+    // Refilled pairs usually keep their length. Check both delimiters and
+    // every byte before trusting it: a wrapped line may end at the predicted
+    // position too. Fall back for CRLF, split buffers and descriptions on +.
+    let n = record.seq.len();
+    let bytes = rest.as_bytes();
+    let (bases, quality, used) = if n > 0
+        && n <= bytes.len().saturating_sub(4) / 2
+        && &bytes[n..n + 3] == b"\n+\n"
+        && bytes[2 * n + 3] == b'\n'
+        && bytes[0] != b'+'
+        && graphic(&bytes[..n])
+        && graphic(&bytes[n + 3..2 * n + 3])
+    {
+        (
+            &bytes[..n],
+            &bytes[n + 3..2 * n + 3],
+            text.len() - bytes.len() + 2 * n + 4,
+        )
+    } else {
+        fastq_lines(buf, text.len(), rest)?
+    };
     record.id.clear();
     record.id.push_str(first_token(id));
     record.seq.clear();
@@ -360,11 +359,45 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
     Some((used, id))
 }
 
+fn graphic(bytes: &[u8]) -> bool {
+    bytes.iter().fold(true, |ok, b| ok & b.is_ascii_graphic())
+}
+
+fn fastq_lines<'a>(
+    buf: &'a [u8],
+    limit: usize,
+    rest: &'a str,
+) -> Option<(&'a [u8], &'a [u8], usize)> {
+    let (seq, rest) = rest.split_once('\n')?;
+    let (plus, rest) = rest.split_once('\n')?;
+    if !plus.starts_with('+') || seq.starts_with('+') {
+        return None;
+    }
+    let offset = limit - rest.len();
+    // A longer quality line can extend beyond the validated prefix.
+    // Check just that line (allowing CRLF) without enlarging the prefix
+    // scanned for every short record. Split or wrapped lines still fall back.
+    let rest = if rest.len() <= seq.len() && buf.len() > limit {
+        let bytes = &buf[offset..];
+        std::str::from_utf8(&bytes[..bytes.len().min(seq.len() + 2)]).ok()?
+    } else {
+        rest
+    };
+    let (qual, _) = rest.split_once('\n')?;
+    let used = offset + qual.len() + 1;
+    let bases = seq.trim().as_bytes();
+    let quality = qual.trim_end_matches('\r').as_bytes();
+    if bases.is_empty() || bases.len() != quality.len() {
+        return None;
+    }
+    Some((bases, quality, used))
+}
+
 fn first_token(header: &str) -> &str {
     // Instrument IDs usually end at a plain space or the end of the line.
     // Validate that prefix in bulk, keeping Unicode whitespace semantics.
     let (id, _) = header.split_once(' ').unwrap_or((header, ""));
-    if !id.is_empty() && id.bytes().fold(true, |ok, b| ok & b.is_ascii_graphic()) {
+    if !id.is_empty() && graphic(id.as_bytes()) {
         id
     } else {
         header.split_whitespace().next().unwrap_or("")
@@ -556,6 +589,37 @@ mod tests {
             assert_eq!(reader.next_record().unwrap().unwrap().seq, b"ACGT");
             assert_eq!(reader.next_record().unwrap().unwrap().id, "last");
             assert!(reader.next_record().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn reused_length_checks_line_boundaries_and_falls_back_without_consuming() {
+        let mut rec = Record::default();
+        for input in [
+            "@x/1\nacgu\n+\n!!@+\n",
+            "@x/2 2:N:0:\nGNcc\n+\nII##\n",
+            "@y\nA\nGT\n+\n!!!\n",
+            "@z\nACGT\n+\n!\n!!\n!\n",
+            "@u\nAUGC\n+\n  ! \n",
+            "@a\nACGT\n+\n!!\n!\n",
+        ] {
+            let mut split = Reader::from_bufread(Box::new(BufReader::with_capacity(
+                1,
+                Cursor::new(input.as_bytes()),
+            )));
+            let expected = split.next_record();
+            let mut whole = reader(input.as_bytes());
+            rec.seq.resize(4, b'N');
+            let actual = whole.next_record_into(&mut rec, None);
+            match expected {
+                Ok(Some(record)) => {
+                    assert!(actual.unwrap());
+                    assert_eq!(rec, record);
+                    assert!(whole.next_record().unwrap().is_none());
+                }
+                Err(error) => assert_eq!(actual.unwrap_err().to_string(), error.to_string()),
+                Ok(None) => panic!("missing record"),
+            }
         }
     }
 

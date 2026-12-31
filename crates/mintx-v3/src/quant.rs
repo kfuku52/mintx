@@ -1078,7 +1078,7 @@ fn fit(
     drop(index);
     memory.check("read placement")?;
     let mut effective = effective_lengths(&targets, &hist);
-    let model = training.fit(&targets, assigned, &hist, &mut effective, memory)?;
+    let model = training.fit(&targets, assigned, &hist, &mut effective, memory, threads)?;
     let strands = if diagnostics {
         std::mem::take(&mut training.strands)
     } else {

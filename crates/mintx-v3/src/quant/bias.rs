@@ -112,6 +112,7 @@ impl<'a> Training<'a> {
         hist: &[u64],
         effective: &mut [f64],
         memory: MemoryLimit,
+        threads: usize,
     ) -> Result<Weights> {
         let requested = [
             self.features.seq_bias,
@@ -136,7 +137,14 @@ impl<'a> Training<'a> {
         }
         drop(std::mem::take(&mut self.sample));
         memory.check("bias training")?;
-        let (support, reason) = validate(&mut cases, requested, &mut self.excluded);
+        // Placement workers have joined. A capped run keeps the single
+        // training workspace used for the memory plan.
+        let workers = if memory.bytes().is_none() && cases.len() >= 4096 {
+            threads.min(4)
+        } else {
+            1
+        };
+        let (support, reason) = validate(&mut cases, requested, &mut self.excluded, workers);
         let active = support.map(|s| s > 0.);
         let state = |i: usize| {
             if active[i] {
@@ -339,6 +347,7 @@ fn validate(
     cases: &mut Vec<Case>,
     requested: [bool; 3],
     excluded: &mut [bool],
+    workers: usize,
 ) -> ([f64; 3], &'static str) {
     let loci = |cases: &[Case]| {
         cases
@@ -350,20 +359,58 @@ fn validate(
         return ([0.; 3], "too few unambiguous fragments or distinct starts");
     }
 
-    let pilots =
-        [0, 1].map(|fold| Model::learn(cases.iter().filter(|c| c.fold != fold), requested));
+    // Both pilots see the same ordered cases and never share accumulators.
+    // If no extra thread can be started, fit both on the caller as usual.
+    let learn = |fold| Model::learn(cases.iter().filter(|c| c.fold != fold), requested);
+    let pilots = if workers > 1 {
+        std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new().spawn_scoped(scope, || learn(1));
+            let first = learn(0);
+            let second = match worker {
+                Ok(handle) => handle.join().expect("bias training worker panicked"),
+                Err(_) => learn(1),
+            };
+            [first, second]
+        })
+    } else {
+        [0, 1].map(learn)
+    };
     let mut support = Support::default();
     let mut balanced = Support::default();
-    for group in cases.chunk_by(|a, b| a.target == b.target) {
-        let Some(target) = target_support(group, &pilots) else {
+    // Evaluate independent targets concurrently, but combine them in the
+    // original order. Bound temporary results even for singleton-heavy fits.
+    let groups = || cases.chunk_by(|a, b| a.target == b.target);
+    let mut accumulate = |group: &[Case], estimate: Option<Support>| {
+        let Some(target) = estimate else {
             excluded[group[0].target] = true;
-            continue;
+            return;
         };
         support.add(&target, 1.);
         // A preference on just a few abundant targets can predict both
         // blocks well. Also test the mean per-fragment gain per transcript,
         // scaling the start clusters by the same inverse sampling depth.
         balanced.add(&target, 1. / group.len() as f64);
+    };
+    let parallel = workers > 1 && groups().take(4097).count() <= 4096;
+    let estimates = parallel.then(|| {
+        let groups = groups().collect::<Vec<_>>();
+        crate::parallel::ordered(workers, |i| {
+            let start = groups.len() * i / workers;
+            let end = groups.len() * (i + 1) / workers;
+            groups[start..end]
+                .iter()
+                .map(|g| target_support(g, &pilots))
+                .collect::<Vec<_>>()
+        })
+    });
+    if let Some(Ok(parts)) = estimates {
+        for (group, estimate) in groups().zip(parts.into_iter().flatten()) {
+            accumulate(group, estimate);
+        }
+    } else {
+        for group in groups() {
+            accumulate(group, target_support(group, &pilots));
+        }
     }
     cases.retain(|c| !excluded[c.target]);
     // Don't extrapolate from a minority of the sampled locations.
@@ -407,13 +454,19 @@ impl Model {
         let mut model = Self {
             factors: std::array::from_fn(|i| vec![0.; if active[i] { SIZES[i] } else { 0 }]),
         };
-        for _ in 0..10 {
+        for iteration in 0..10 {
             let mut blocks = model.factors.each_ref().map(|f| Block::new(f.len()));
             for case in cases.clone() {
                 let a = case.observed;
                 for b in case.controls {
-                    let diff = model.contrasts(a, b);
-                    let residual = 1.0 / (1.0 + diff.iter().sum::<f64>().exp());
+                    // All initial log preferences are exactly zero, including
+                    // inactive and unknown levels. exp(0) is exactly one.
+                    let (diff, residual) = if iteration == 0 {
+                        ([0.; 3], 0.5)
+                    } else {
+                        let diff = model.contrasts(a, b);
+                        (diff, 1.0 / (1.0 + diff.iter().sum::<f64>().exp()))
+                    };
                     for (i, block) in blocks.iter_mut().enumerate() {
                         let (x, y) = (a.0[i], b.0[i]);
                         if active[i] && x != y && x != UNKNOWN && y != UNKNOWN {
@@ -765,6 +818,7 @@ mod tests {
                 &hist,
                 &mut lengths,
                 MemoryLimit::default(),
+                1,
             )?;
             let weight = |start| model.weight(Context::at(&targets[0], at(start), features));
             Ok((weight(0) / weight(1)).ln())
@@ -774,6 +828,35 @@ mod tests {
         assert_eq!(fit(0, 1)?, clean);
         assert!((fit(256, 512)? / clean - 0.25 / 0.99).abs() < 1e-12);
         Ok(())
+    }
+
+    #[test]
+    fn concurrent_pilots_preserve_support_and_target_exclusions() {
+        let run = |workers| {
+            let mut rng = Random(184);
+            let seq = b"GAAA".repeat(325);
+            let features = Features {
+                seq_bias: true,
+                gc_bias: true,
+                ..Default::default()
+            };
+            let mut input = (0..16)
+                .flat_map(|target| {
+                    (0..1280).step_by(4).map(move |start| Hit {
+                        start: if target == 15 { 0 } else { start },
+                        ..hit(target, false)
+                    })
+                })
+                .map(|h| Case::new(&seq, h, h.target % 2, features, &mut rng).unwrap())
+                .collect::<Vec<_>>();
+
+            let mut excluded = [false; 16];
+            let (support, reason) = validate(&mut input, [true; 3], &mut excluded, workers);
+            assert!(support[0] > 0.);
+            assert!(excluded[15]);
+            (support.map(f64::to_bits), reason, excluded, input.len())
+        };
+        assert_eq!(run(1), run(3));
     }
 
     #[test]
@@ -1060,7 +1143,14 @@ mod tests {
         let mut hist = [0; 13];
         hist[12] = 512;
         let mut lengths = effective_lengths(&targets, &hist);
-        let model = training.fit(&targets, 512, &hist, &mut lengths, MemoryLimit::default())?;
+        let model = training.fit(
+            &targets,
+            512,
+            &hist,
+            &mut lengths,
+            MemoryLimit::default(),
+            1,
+        )?;
         assert_eq!(lengths, [7., 7.]);
         assert!(model.factors.iter().all(Vec::is_empty));
         Ok(())
