@@ -12,7 +12,7 @@ const MAX_READS: usize = 128;
 #[derive(Default)]
 pub(super) struct Windows {
     reads: Stored,
-    bases: usize,
+    pub(super) bases: usize,
 }
 
 impl Windows {

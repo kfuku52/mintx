@@ -85,6 +85,7 @@ impl Site {
     }
 }
 
+#[derive(Default)]
 struct Pile {
     sites: Vec<Site>,
     // Store the bases in the high bytes. Sorting the word preserves
@@ -275,6 +276,44 @@ impl Recruiter {
     }
 }
 
+// Each draft has its own evidence. Hand out small groups so long or
+// deep piles in one part of the catalog do not serialize the round.
+fn finish(
+    catalog: &mut Catalog,
+    mut piles: Vec<Pile>,
+    min_len: usize,
+    workers: usize,
+) -> Result<usize> {
+    const CHUNK: usize = 8;
+    let workers = workers.min(piles.len().div_ceil(CHUNK)).max(1);
+    let width = if workers == 1 {
+        piles.len().max(1)
+    } else {
+        CHUNK
+    };
+    let jobs = std::sync::Mutex::new(catalog.chunks_mut(width).zip(piles.chunks_mut(width)));
+    // Drop the lock before examining any bases. Each worker reuses one
+    // table and writes back only to its disjoint slice of the catalog.
+    let next = || jobs.lock().expect("polishing queue poisoned").next();
+    let counts = crate::parallel::ordered(workers, |_| {
+        let mut changed = 0;
+        let mut table = Spectrum::new();
+        while let Some((drafts, piles)) = next() {
+            for ((seq, _), pile) in drafts.iter_mut().zip(piles) {
+                let mut pile = std::mem::take(pile);
+                let windows = std::mem::take(&mut pile.windows);
+                let polished = table.revise(pile.finish(seq), windows);
+                if polished.len() >= min_len && polished != *seq {
+                    *seq = polished;
+                    changed += 1;
+                }
+            }
+        }
+        changed
+    })?;
+    Ok(counts.into_iter().sum())
+}
+
 pub(super) fn round(
     input: &LongReads,
     catalog: &mut Catalog,
@@ -335,17 +374,18 @@ pub(super) fn round(
         "long-read input changed while polishing"
     );
     drop(index);
-    let mut changed = 0;
-    let mut table = Spectrum::new();
-    for ((seq, _), mut pile) in catalog.iter_mut().zip(piles) {
-        let windows = std::mem::take(&mut pile.windows);
-        let polished = pile.finish(seq);
-        let polished = table.revise(polished, windows);
-        if polished.len() >= min_len && polished != *seq {
-            *seq = polished;
-            changed += 1;
-        }
-    }
+    // Each worker needs its own 2 MiB word table and a clearing log.
+    // Keep one table for bounded runs and amortize each extra table
+    // over at least four million bases of accepted evidence.
+    let workers = if threads == 1 || memory.bytes().is_some() {
+        1
+    } else {
+        let bases = piles
+            .iter()
+            .fold(0usize, |n, p| n.saturating_add(p.windows.bases));
+        threads.min(bases / (4 << 20)).max(1)
+    };
+    let changed = finish(catalog, piles, min_len, workers)?;
     memory.check("long-read polishing")?;
     Ok(changed)
 }
@@ -390,6 +430,47 @@ mod tests {
                 anchors.sort_unstable();
                 assert_eq!(worker.anchors, anchors);
             }
+        }
+    }
+
+    #[test]
+    fn finishing_disjoint_drafts_preserves_order_counts_and_minimum_length() {
+        let template = b"ACTAGGTCAATGCGTACTTCAGTTCGACTCTCAATAGACGGTAGATACC";
+        let mut alt = template.to_vec();
+        alt[24] = b'T';
+        for workers in [1, 2, 4, 32] {
+            let mut catalog = Vec::new();
+            let mut piles = Vec::new();
+            let mut expected = Vec::new();
+            // An uneven last group, repairs from both kinds of evidence,
+            // and deletions that would make a draft too short.
+            for i in 0..67 {
+                let mut pile = Pile::new(template.len());
+                for _ in 0..3 {
+                    match i % 4 {
+                        1 => pile.windows.add(&alt, template.len()),
+                        2 | 3 => pile.add(Overlap {
+                            range: 0..template.len(),
+                            score: 1,
+                            edits: vec![Change::Base(24, if i % 4 == 2 { b'T' } else { 0 })],
+                        }),
+                        _ => {}
+                    }
+                }
+                catalog.push((template.to_vec(), i));
+                piles.push(pile);
+                let seq = if matches!(i % 4, 1 | 2) {
+                    alt.clone()
+                } else {
+                    template.to_vec()
+                };
+                expected.push((seq, i));
+            }
+            assert_eq!(
+                finish(&mut catalog, piles, template.len(), workers).unwrap(),
+                34
+            );
+            assert_eq!(catalog, expected);
         }
     }
 
