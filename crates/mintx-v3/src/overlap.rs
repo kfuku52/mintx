@@ -126,23 +126,24 @@ fn windows(seq: &[u8], words: &mut Vec<u64>) {
     }
 }
 
-// A single word is a weak filter when long or noisy reads allow many
-// mismatches. Screen two full words in that case, then handle the few
-// offsets near the end separately (including partial words of length 14/15).
+// Screen two words only while the remaining overlap can allow at
+// least seven mismatches. Shorter overlaps use a tighter single-word
+// filter, including the last partial words in noisy mode.
 fn candidates<'a>(
     words: &'a [u64],
     mate: &[u64],
     minimum: usize,
     divisor: usize,
     start: usize,
-) -> impl DoubleEndedIterator<Item = (usize, usize, usize)> + 'a {
+) -> impl Iterator<Item = (usize, usize, usize)> + 'a {
     let budget = words.len().min(mate.len()) / divisor;
     let first = mate[0];
     let second = mate[WORD_BASES];
     let end = words.len() + 1 - minimum;
     let split = if budget >= 7 {
-        // At least 7 * 14 bases on both sides.
-        words.len() + 1 - 2 * WORD_BASES
+        // Both reads have at least 7 * divisor bases. The last offset
+        // with this many bases left belongs to the two-word range.
+        words.len() + 1 - 7 * divisor
     } else {
         start
     };
@@ -160,7 +161,11 @@ fn candidates<'a>(
     let limit = budget.min(len / divisor);
     let narrow = last.iter().enumerate().filter_map(move |(i, word)| {
         let hits = (word & first).count_ones() as usize;
-        let errors = (len - i).min(WORD_BASES) - hits;
+        let errors = if minimum >= WORD_BASES {
+            WORD_BASES - hits
+        } else {
+            (len - i).min(WORD_BASES) - hits
+        };
         (errors <= limit).then_some((i + split, errors, WORD_BASES))
     });
     wide.chain(narrow)
@@ -179,8 +184,9 @@ impl Overlap {
         // Both mates are already in fragment orientation. Negative offsets
         // also allow inserts shorter than either read, with flanking adapters.
         let minimum = if noisy { SHORT_OVERLAP } else { MIN_OVERLAP };
+        // Visit longer overlaps first on each side. Only a unique
+        // winner more than ten points ahead can be returned.
         let before = candidates(&self.right, &self.left, MIN_OVERLAP, 20, 1)
-            .rev()
             .map(|(i, errors, checked)| (0, i, errors, checked));
         let after = candidates(
             &self.left,
@@ -192,10 +198,13 @@ impl Overlap {
         .map(|(i, errors, checked)| (i, 0, errors, checked));
         for (left, right, mut errors, checked) in before.chain(after) {
             let n = (a.len() - left).min(b.len() - right);
-            // Past offset zero the overlap length can only decrease. Even
-            // a perfect match must be within ten points to affect the call.
-            if right == 0 && n + 10 < high {
-                break;
+            // Even a perfect match must be within ten points to
+            // affect the call. Offset zero starts a new decreasing run.
+            if n + 10 < high {
+                if right == 0 {
+                    break;
+                }
+                continue;
             }
             // Negative offsets imply read-through. Keep the conservative
             // threshold there even if ordinary overlaps are often noisy.
@@ -234,6 +243,11 @@ impl Overlap {
                 });
             } else {
                 second = second.max(score);
+            }
+            // No remaining alignment can beat this runner-up by more
+            // than ten, even for a perfect match spanning the shorter read.
+            if second + 10 >= a.len().min(b.len()) {
+                return None;
             }
         }
         // A short repeat can produce two equally convincing offsets. Keep
@@ -483,12 +497,36 @@ mod tests {
                 end.saturating_sub(31),
                 end.saturating_sub(32),
                 end.saturating_sub(33),
+                end.saturating_sub(97),
+                end.saturating_sub(98),
+                end.saturating_sub(99),
+                end.saturating_sub(139),
+                end.saturating_sub(140),
+                end.saturating_sub(141),
             ] {
                 let mut b = seq[offset..offset + len].to_vec();
                 for changes in [0, 1, 7, 11, 16] {
                     b[..changes].fill(b'N');
                     for noisy in [false, true] {
                         for (a, b) in [(a, b.as_slice()), (b.as_slice(), a)] {
+                            assert_eq!(overlap.alignment(a, b, noisy), exhaustive(a, b, noisy));
+                        }
+                    }
+                }
+            }
+        }
+
+        // The two best scores can occur on either side of offset zero,
+        // with ties exactly at the ambiguity cutoff. Test unequal ends.
+        for period in [1, 3, 5, 9, 10, 11, 12, 21] {
+            let mut repeat = seq[..period].repeat(210usize.div_ceil(period));
+            for i in [0, 8, 41, 144] {
+                repeat[i] = b'N';
+                for shift in [0, 1, period - 1] {
+                    let a = &repeat[..150];
+                    let b = &repeat[shift..shift + 165];
+                    for noisy in [false, true] {
+                        for (a, b) in [(a, b), (b, a)] {
                             assert_eq!(overlap.alignment(a, b, noisy), exhaustive(a, b, noisy));
                         }
                     }
