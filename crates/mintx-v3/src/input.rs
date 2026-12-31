@@ -874,13 +874,11 @@ impl Stored {
         worker.prefetch(self, lookup.spectrum);
         self.visit_with_packed(|seq, last, packed| {
             let mut original = packed;
-            if !packed.is_some_and(|bytes| support.rules_out_edits(bytes, seq.len(), lookup)) {
-                let n = worker.apply_stored(seq, lookup, packed);
-                if n != 0 {
-                    counts.corrected_bases += n as u64;
-                    counts.corrected_reads += 1;
-                    original = None;
-                }
+            let n = worker.apply_checked(seq, lookup, packed, &mut support);
+            if n != 0 {
+                counts.corrected_bases += n as u64;
+                counts.corrected_reads += 1;
+                original = None;
             }
             let range = if trim_after_correction {
                 tail_range(seq)

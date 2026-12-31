@@ -132,7 +132,49 @@ impl Word {
 // truncated only at a read end.
 const SUPPORT: usize = 3;
 
-/// Test a sufficient condition for leaving a packed read unchanged.
+// Four sampled 19-mers fit in one load. Advancing by 4 * SUPPORT
+// starts the next group on a byte boundary, even for odd strides.
+fn sample_keys(bytes: &[u8], last: usize, mut visit: impl FnMut(u64)) {
+    const GROUP: usize = 4 * SUPPORT;
+    const MASK: u64 = (1 << (2 * K)) - 1;
+    // With a group and one more start, we have eight bytes. The
+    // final group has at most eight and may need zero padding.
+    const {
+        assert!(K + GROUP >= 29 && K + GROUP <= 32);
+    }
+    let strands = |data: [u8; 8]| {
+        const EVEN: u64 = 0x5555_5555_5555_5555;
+        let raw = u64::from_le_bytes(data);
+        let x = raw.reverse_bits();
+        // The first base occupies the low pair. Reverse the pairs
+        // for the forward strand and complement in place for the other.
+        (((x & EVEN) << 1) | ((x >> 1) & EVEN), !raw)
+    };
+    let mut sample = |(f, r): (u64, u64), i: usize| {
+        let forward = (f >> (64 - 2 * (K + i))) & MASK;
+        let reverse = (r >> (2 * i)) & MASK;
+        visit(forward.min(reverse));
+    };
+    let mut first = 0;
+    while last - first >= GROUP {
+        let pair = strands(*bytes[first / 4..].first_chunk::<8>().unwrap());
+        for i in 0..4 {
+            sample(pair, i * SUPPORT);
+        }
+        first += GROUP;
+    }
+    // Include the rightmost window once, even off the sampling grid.
+    let mut tail = [0; 8];
+    let rest = &bytes[first / 4..];
+    tail[..rest.len()].copy_from_slice(rest);
+    let pair = strands(tail);
+    for i in (0..last - first).step_by(SUPPORT) {
+        sample(pair, i);
+    }
+    sample(pair, last - first);
+}
+
+/// Narrow correction to windows that can still contain a proposal.
 /// Keep the cost of unsuccessful checks local to one replay batch.
 #[derive(Default)]
 pub(super) struct SupportCheck {
@@ -141,12 +183,12 @@ pub(super) struct SupportCheck {
 }
 
 impl SupportCheck {
-    pub(super) fn rules_out_edits(
+    fn correction_range(
         &mut self,
         bytes: &[u8],
         len: usize,
         spectrum: &Lookup<'_>,
-    ) -> bool {
+    ) -> Option<std::ops::Range<usize>> {
         // A paged replay must consume its prefetched counts in order.
         // For sparse libraries, stop checking when fewer than a third of
         // the first 32 (or subsequent) reads avoid the full pass.
@@ -155,7 +197,7 @@ impl SupportCheck {
             || len >= Corrector::LOOKUP_BLOCK + K
             || (self.checked >= 32 && self.skipped * 3 < self.checked)
         {
-            return false;
+            return Some(0..len);
         }
 
         // Every possible full run crosses one of these positions. Also
@@ -163,21 +205,36 @@ impl SupportCheck {
         // Any repeated word rules out the all-singleton anchor recovery.
         let last = len - K;
         let mut keys = [0; (Corrector::LOOKUP_BLOCK - 1).div_ceil(SUPPORT) + 1];
-        let (mut pos, mut next, mut count) = (0, 0, 0);
-        packed_windows::<K>(bytes, len, |[f, r]| {
-            if pos == next {
-                next = (next + SUPPORT).min(last);
-                let key = f.min(r);
-                spectrum.prefetch(key);
-                keys[count] = key;
-                count += 1;
-            }
-            pos += 1;
+        let mut count = 0;
+        sample_keys(bytes, last, |key| {
+            spectrum.prefetch(key);
+            keys[count] = key;
+            count += 1;
         });
-        let skip = keys[..count].iter().all(|&key| spectrum.count(key) == 2);
+        let keys = &keys[..count];
+        let weak = |&key| spectrum.count(key) != 2;
         self.checked += 1;
-        self.skipped += usize::from(skip);
-        skip
+        let Some(first) = keys.iter().position(weak) else {
+            self.skipped += 1;
+            return None;
+        };
+
+        // Every proposal touches a run containing a weak sample. Keep
+        // a repeated sample on each flank plus K bases so an edit cannot
+        // change the outermost retained word. Those unchanged anchors
+        // also preserve the second pass and prevent spurious recovery at
+        // a shortened end. Align the start to both the grid and a byte.
+        const GUARD: usize = K.div_ceil(SUPPORT) + 1;
+        let start = first.saturating_sub(GUARD) / 4 * (4 * SUPPORT);
+        // In short reads the margins occupy most of the samples.
+        // A reverse search rarely avoids enough lookups to pay for it.
+        let end = if keys.len() > 3 * GUARD {
+            let final_weak = keys.iter().rposition(weak).unwrap();
+            ((final_weak + GUARD) * SUPPORT).min(last) + K
+        } else {
+            len
+        };
+        Some(start..end)
     }
 }
 
@@ -452,7 +509,24 @@ impl Corrector {
         self.apply_stored(seq, spectrum, None)
     }
 
-    pub(super) fn apply_stored(
+    pub(super) fn apply_checked(
+        &mut self,
+        seq: &mut [u8],
+        spectrum: &Lookup<'_>,
+        packed: Option<&[u8]>,
+        check: &mut SupportCheck,
+    ) -> usize {
+        let Some(bytes) = packed else {
+            return self.apply_stored(seq, spectrum, None);
+        };
+        let Some(range) = check.correction_range(bytes, seq.len(), spectrum) else {
+            return 0;
+        };
+        let data = &bytes[range.start / 4..range.end.div_ceil(4)];
+        self.apply_stored(&mut seq[range], spectrum, Some(data))
+    }
+
+    fn apply_stored(
         &mut self,
         seq: &mut [u8],
         spectrum: &Lookup<'_>,
@@ -542,7 +616,7 @@ mod tests {
     fn packed_windows_preserve_both_strands_through_partial_bytes() {
         fn check<const N: usize>() {
             let seq: Vec<_> = (0..9).flat_map(read).collect();
-            for len in (0..=96).chain([149, 150, 151, 152, seq.len()]) {
+            for len in (0..=Corrector::LOOKUP_BLOCK + K).chain([seq.len()]) {
                 let mut bytes: Vec<_> = seq[..len]
                     .chunks(4)
                     .map(|chunk| {
@@ -559,6 +633,17 @@ mod tests {
                 let mut found = Vec::new();
                 packed_windows::<N>(&bytes, len, |key| found.push(key));
                 assert_eq!(found, expected, "k={N} len={len}");
+                if N == K && len >= K {
+                    let last = len - K;
+                    let mut samples = Vec::new();
+                    sample_keys(&bytes, last, |key| samples.push(key));
+                    let direct = (0..last)
+                        .step_by(SUPPORT)
+                        .chain(std::iter::once(last))
+                        .map(|i| expected[i][0].min(expected[i][1]))
+                        .collect::<Vec<_>>();
+                    assert_eq!(samples, direct, "sample length {len}");
+                }
             }
         }
         check::<K>();
@@ -595,7 +680,9 @@ mod tests {
             stored.push(&seq, true);
             stored.visit_with_packed(|bases, _, data| {
                 let mut check = SupportCheck::default();
-                let skipped = check.rules_out_edits(data.unwrap(), bases.len(), &lookup);
+                let skipped = check
+                    .correction_range(data.unwrap(), bases.len(), &lookup)
+                    .is_none();
                 let repeated = |i: usize| mask & (1 << i) != 0;
                 let expected = repeated(last) && (0..last).step_by(3).all(repeated);
                 assert_eq!(skipped, expected, "last={last}, mask={mask:b}");
@@ -610,6 +697,61 @@ mod tests {
     }
 
     #[test]
+    fn trimming_supported_flanks_preserves_both_correction_passes() {
+        let source: Vec<_> = (51..55).flat_map(read).collect();
+        let spectrum = observed_spectrum(&[&source, &source]);
+        let scalar = spectrum.lookup();
+        let mut resident = spectrum.lookup();
+        resident.prefetch_tables = true;
+        let mut worker = Corrector::default();
+        let mut reference = Corrector::default();
+        let mut clipped = [false; 4];
+        for len in [
+            37,
+            75,
+            88,
+            89,
+            91,
+            101,
+            150,
+            151,
+            Corrector::LOOKUP_BLOCK + K - 1,
+        ] {
+            for i in 0..len {
+                let mut seq = source[..len].to_vec();
+                seq[i] = alternative(seq[i], 1);
+                // Nearby errors can hide a boundary in the first pass.
+                if i % 3 == 0 && i + K < len {
+                    seq[i + K] = alternative(seq[i + K], 2);
+                }
+                let mut expected = seq.clone();
+                let edits = reference.apply(&mut expected, &scalar);
+                let mut batch = super::super::Stored::default();
+                batch.push(&seq, true);
+                batch.visit_with_packed(|bases, _, packed| {
+                    let range = SupportCheck::default()
+                        .correction_range(packed.unwrap(), len, &resident)
+                        .unwrap();
+                    assert!(range.start.is_multiple_of(4 * SUPPORT));
+                    let actual = worker.apply_checked(
+                        bases,
+                        &resident,
+                        packed,
+                        &mut SupportCheck::default(),
+                    );
+                    assert_eq!(actual, edits, "len={len}, pos={i}");
+                    assert_eq!(bases, expected, "len={len}, pos={i}");
+                    if edits > 0 {
+                        let sides = usize::from(range.start > 0) + 2 * usize::from(range.end < len);
+                        clipped[sides] = true;
+                    }
+                });
+            }
+        }
+        assert_eq!(clipped, [true; 4]);
+    }
+
+    #[test]
     fn support_checks_respect_storage_block_and_batch_limits() {
         let seq = read(71).repeat(4);
         let rare = read(92);
@@ -620,7 +762,9 @@ mod tests {
             batch.push(seq, true);
             let mut skipped = false;
             batch.visit_with_packed(|_, _, data| {
-                skipped = check.rules_out_edits(data.unwrap(), seq.len(), spectrum);
+                skipped = check
+                    .correction_range(data.unwrap(), seq.len(), spectrum)
+                    .is_none();
             });
             skipped
         };
