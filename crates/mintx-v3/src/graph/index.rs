@@ -2,10 +2,11 @@
 //! in vertex ID order. For 2^p slots an unoriented vertex index fits in p bits.
 //! Keep a fingerprint in the remaining high bits and verify every match
 //! against the full key. The 75% load limit leaves the all-ones index free.
-use super::{prefetch, Graph, Handle, Vertex, HAS_PREFETCH, PREFETCH_AHEAD};
+use super::{prefetch, Graph, Handle, Vertex, HAS_PREFETCH};
 use crate::scratch::Array;
 
 const EMPTY: u32 = u32::MAX;
+const GROUP: usize = 128;
 
 pub(super) struct Index {
     slots: Array<u32>,
@@ -42,26 +43,25 @@ impl Index {
         // their IDs. These are hints only: collisions, insertions and even
         // a resize can intervene. An ID always names the same key, so an
         // exact match in the live array is sufficient.
-        const GROUP: usize = 64;
         let mut previous = 0;
         for seeds in batch.seeds.chunks_mut(GROUP) {
-            let mut hints = [0u32; GROUP];
             let mask = (self.slots.len() - 1) as u32;
-            // Reuse the same buffer for the fingerprints and candidate IDs.
-            // Give each scattered load a group's worth of independent work.
-            for (seed, hint) in seeds.iter().zip(&mut hints) {
-                *hint = Self::fingerprint(seed.key());
-                prefetch(&self.slots, (*hint & mask) as usize);
+            // Keep full fingerprints separate from the ephemeral hints. A
+            // miss can use the same hash even if insertion needs a new mask.
+            let mut hashes = [0u32; GROUP];
+            let mut hints = [0u32; GROUP];
+            for (seed, hash) in seeds.iter().zip(&mut hashes) {
+                *hash = Self::fingerprint(seed.key());
+                prefetch(&self.slots, (*hash & mask) as usize);
             }
-            for hint in &mut hints[..seeds.len()] {
+            for (hint, &hash) in hints.iter_mut().zip(&hashes[..seeds.len()]) {
                 // XOR away the expected tag. A match leaves just the ID.
                 // Mismatches usually fail the bounds check without an
                 // unrelated key load. Always verify the full key below.
-                let hash = *hint;
                 *hint = self.slots[(hash & mask) as usize] ^ (hash & !mask);
                 prefetch(keys, *hint as usize);
             }
-            for (seed, hint) in seeds.iter_mut().zip(hints) {
+            for ((seed, &hint), &hash) in seeds.iter_mut().zip(&hints).zip(&hashes) {
                 let hint = hint as usize;
                 let key = seed.key();
                 // Consecutive IDs are common in both directions. Neither
@@ -73,7 +73,7 @@ impl Index {
                 } else if previous > 0 && keys[previous - 1] == key {
                     previous - 1
                 } else {
-                    self.intern_key(keys, key).index()
+                    self.intern_hashed(keys, key, hash).index()
                 };
                 seed.resolve(Handle::new(index));
                 previous = index;
@@ -125,20 +125,19 @@ impl Index {
                     }
                     self.release()?;
                 }
-                self.insert(i, graph.keys[i]);
+                Self::insert(&mut self.slots, i, Self::fingerprint(graph.keys[i]));
             }
         }
         Ok(())
     }
 
-    fn insert(&mut self, index: usize, key: u64) {
-        let mask = (self.slots.len() - 1) as u32;
-        let fingerprint = Self::fingerprint(key);
+    fn insert(slots: &mut [u32], index: usize, fingerprint: u32) {
+        let mask = (slots.len() - 1) as u32;
         let mut i = fingerprint & mask;
-        while self.slots[i as usize] != EMPTY {
+        while slots[i as usize] != EMPTY {
             i = i.wrapping_add(1) & mask;
         }
-        self.slots[i as usize] = (fingerprint & !mask) | index as u32;
+        slots[i as usize] = (fingerprint & !mask) | index as u32;
     }
 
     #[cold]
@@ -154,15 +153,25 @@ impl Index {
             self.slots = Array::default();
             self.slots = Array::resident_slots(n, EMPTY);
         }
-        let resident = HAS_PREFETCH && !self.budgeted;
-        for (index, &key) in keys.iter().enumerate() {
-            if resident {
-                if let Some(&next) = keys.get(index + PREFETCH_AHEAD) {
-                    let home = Self::fingerprint(next) as usize & (n - 1);
-                    prefetch(&self.slots, home);
-                }
+        let slots = &mut self.slots[..];
+        if self.budgeted || !HAS_PREFETCH {
+            for (index, &key) in keys.iter().enumerate() {
+                Self::insert(slots, index, Self::fingerprint(key));
             }
-            self.insert(index, key);
+            return;
+        }
+        // Stage the scattered loads without hashing each key twice.
+        let mut hashes = [0u32; 64];
+        let mut index = 0;
+        for group in keys.chunks(hashes.len()) {
+            for (&key, hash) in group.iter().zip(&mut hashes) {
+                *hash = Self::fingerprint(key);
+                prefetch(slots, *hash as usize & (n - 1));
+            }
+            for &hash in &hashes[..group.len()] {
+                Self::insert(slots, index, hash);
+                index += 1;
+            }
         }
     }
 
@@ -177,17 +186,22 @@ impl Index {
 
     #[inline]
     fn intern_key(&mut self, keys: &mut Array<u64>, key: u64) -> Handle {
+        self.intern_hashed(keys, key, Self::fingerprint(key))
+    }
+
+    #[inline]
+    fn intern_hashed(&mut self, keys: &mut Array<u64>, key: u64, fingerprint: u32) -> Handle {
         // Graph handles allow fewer than 2^31 vertices. Even at that
         // limit the table needs at most 2^32 slots, with a zero-bit tag.
         if keys.len() >= self.slots.len() / 4 * 3 {
             self.grow(keys);
         }
         let mask = (self.slots.len() - 1) as u32;
-        let fingerprint = Self::fingerprint(key);
         let tag = fingerprint & !mask;
         let mut i = fingerprint & mask;
+        let slots = &mut self.slots[..];
         loop {
-            let slot = &mut self.slots[i as usize];
+            let slot = &mut slots[i as usize];
             if *slot == EMPTY {
                 let index = keys.len();
                 keys.push(key);
@@ -255,14 +269,50 @@ mod tests {
         // Looking ahead sees the old table. The very first missing key
         // retires it, then the next group needs the new ID in reverse.
         let mut batch = crate::graph::Prepared::default();
-        batch.push(&[b'A'; 84], 21, false);
-        batch.push(&[b'T'; 85], 21, true);
+        batch.push(&[b'A'; GROUP + 20], 21, false);
+        batch.push(&[b'T'; GROUP + 21], 21, true);
         let resolved = index.resolve(&mut keys, batch)?;
         assert_eq!(index.slots.len(), slots * 2);
         assert_eq!(resolved.vertices, full + 1);
         let a = Handle::new(full);
-        let expected = [a; 64].into_iter().chain([a.rev(); 65]);
+        let expected = [a; GROUP].into_iter().chain([a.rev(); GROUP + 1]);
         assert!(resolved.batch.seeds.iter().map(|s| s.handle()).eq(expected));
+        Ok(())
+    }
+
+    #[test]
+    fn staged_hashes_preserve_every_key_and_strand_across_doublings() -> anyhow::Result<()> {
+        let mut batch = crate::graph::Prepared::default();
+        let mut state = 0xa9e2_4ff1_u32;
+        for _ in 0..120 {
+            let seq = std::array::from_fn::<_, 128, _>(|_| {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                b"ACGT"[state as usize & 3]
+            });
+            batch.push(&seq, 25, false);
+            batch.push(&mintx_kmer::reverse_complement_sequence(&seq), 25, true);
+        }
+        let mut direct = Index::new();
+        direct.budgeted = true;
+        let mut expected = Array::default();
+        let handles = batch
+            .seeds
+            .iter()
+            .map(|seed| {
+                let base = direct.intern_key(&mut expected, seed.key());
+                Handle(base.0 | seed.strand() as u32)
+            })
+            .collect::<Vec<_>>();
+        assert!(expected.len() > 3 * 1024 / 2);
+
+        let mut grouped = Index::new();
+        let mut keys = Array::default();
+        let result = grouped.resolve(&mut keys, batch)?;
+        assert_eq!(&keys[..], &expected[..]);
+        assert_eq!(&grouped.slots[..], &direct.slots[..]);
+        assert!(result.batch.seeds.iter().map(|s| s.handle()).eq(handles));
         Ok(())
     }
 
