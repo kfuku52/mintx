@@ -224,6 +224,7 @@ impl Support {
             })?;
         support.links = if let Some(mut runs) = runs {
             links.spill(&mut runs)?;
+            drop(links);
             Links::merge(runs, dir)?
         } else {
             links.finish()

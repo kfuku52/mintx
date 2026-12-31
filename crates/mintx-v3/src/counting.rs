@@ -35,16 +35,23 @@ pub(crate) trait Table: Default + Send {
         }
     }
 
-    // Direct counters can use a different allocation policy when bounded.
+    // Budgeted counters can use a different load limit.
     fn insert_bounded(&mut self, key: Self::Key) {
         self.insert(key);
+    }
+
+    fn insert_bounded_batch(&mut self, keys: std::vec::Drain<'_, Self::Key>) {
+        for key in keys {
+            self.insert_bounded(key);
+        }
     }
 }
 
 pub(crate) struct Counter<T: Table> {
     tables: Vec<T>,
     pending: Vec<Vec<T::Key>>,
-    direct: bool,
+    // A bounded counter has no workers. A batch of one bypasses pending.
+    local_batch: Option<usize>,
     routes: Vec<Route<T::Key>>,
 }
 
@@ -95,20 +102,33 @@ impl<T: Table> Counter<T> {
         Self {
             tables: (0..n).map(|_| T::default()).collect(),
             pending: (0..n).map(|_| Vec::new()).collect(),
-            direct: false,
+            local_batch: None,
             routes: Vec::new(),
         }
     }
 
-    pub fn bounded(mut self, memory: crate::MemoryLimit) -> Self {
-        self.direct = memory.bytes().is_some();
+    pub fn bounded(self, memory: crate::MemoryLimit) -> Self {
+        self.bounded_batch(memory, 1)
+    }
+
+    pub fn bounded_batch(mut self, memory: crate::MemoryLimit, size: usize) -> Self {
+        assert!(size != 0);
+        self.local_batch = memory.bytes().map(|_| size);
         self
     }
 
     #[inline]
     pub fn push(&mut self, i: usize, key: T::Key) {
-        if self.direct {
-            self.tables[i].insert_bounded(key);
+        if let Some(size) = self.local_batch {
+            if size == 1 {
+                self.tables[i].insert_bounded(key);
+            } else {
+                let batch = &mut self.pending[i];
+                batch.push(key);
+                if batch.len() == size {
+                    self.tables[i].insert_bounded_batch(batch.drain(..));
+                }
+            }
             return;
         }
         let batch = &mut self.pending[i];
@@ -136,7 +156,7 @@ impl<T: Table> Counter<T> {
     // so both routes see the same batch boundaries and key order.
     #[inline]
     pub fn extend(&mut self, i: usize, keys: impl ExactSizeIterator<Item = T::Key>) {
-        if self.direct || keys.len() > T::BATCH - self.pending[i].len() {
+        if self.local_batch.is_some() || keys.len() > T::BATCH - self.pending[i].len() {
             for key in keys {
                 self.push(i, key);
             }
@@ -160,7 +180,7 @@ impl<T: Table> Counter<T> {
         workers: usize,
         fill: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<Self> {
-        let workers = if self.direct {
+        let workers = if self.local_batch.is_some() {
             0
         } else {
             workers.min(self.tables.len())
@@ -234,11 +254,17 @@ impl<T: Table> Counter<T> {
     // Reuse the buffers for subsequent keys in the same table.
     pub fn flush_local(&mut self) {
         assert!(self.routes.is_empty());
-        if !self.direct {
-            for (table, keys) in self.tables.iter_mut().zip(&mut self.pending) {
-                if !keys.is_empty() {
-                    table.insert_batch(keys.drain(..));
-                }
+        if self.local_batch == Some(1) {
+            return;
+        }
+        for (table, keys) in self.tables.iter_mut().zip(&mut self.pending) {
+            if keys.is_empty() {
+                continue;
+            }
+            if self.local_batch.is_some() {
+                table.insert_bounded_batch(keys.drain(..));
+            } else {
+                table.insert_batch(keys.drain(..));
             }
         }
     }
@@ -246,27 +272,13 @@ impl<T: Table> Counter<T> {
     // Budgeted producers own the tables directly so they can drain a
     // complete prefix at a checkpoint without racing a counting worker.
     pub fn drain(&mut self) -> impl Iterator<Item = T> + '_ {
-        assert!(self.routes.is_empty());
-        self.tables
-            .iter_mut()
-            .zip(&mut self.pending)
-            .map(|(table, pending)| {
-                let mut t = std::mem::take(table);
-                for key in std::mem::take(pending) {
-                    t.insert(key);
-                }
-                t
-            })
+        self.flush_local();
+        self.tables.iter_mut().map(std::mem::take)
     }
 
-    pub fn into_tables(self) -> Vec<T> {
-        let mut tables = self.tables;
-        for (t, keys) in tables.iter_mut().zip(self.pending) {
-            for k in keys {
-                t.insert(k);
-            }
-        }
-        tables
+    pub fn into_tables(mut self) -> Vec<T> {
+        self.flush_local();
+        self.tables
     }
 }
 
@@ -305,7 +317,7 @@ mod tests {
         for direct in [false, true] {
             for workers in [0, 1, 3] {
                 let mut counter = Counter::<Trace>::empty(5);
-                counter.direct = direct;
+                counter.local_batch = direct.then_some(1);
                 let tables = counter
                     .populate(workers, |c| {
                         for i in 0..5 {

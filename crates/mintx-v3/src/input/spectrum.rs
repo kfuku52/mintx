@@ -85,7 +85,9 @@ impl Table {
             let slots = &mut self.slots[..];
             let mask = slots.len() - 1;
             let limit = slots.len() / 16 * load;
-            let prefetch = crate::graph::HAS_PREFETCH && !budgeted && size_of_val(slots) > 64 << 10;
+            let prefetch = crate::graph::HAS_PREFETCH
+                && (!budgeted || keys.len() >= BLOCK)
+                && size_of_val(slots) > 64 << 10;
             // Calculate each home once for both prefetch and insertion.
             // If growth interrupts a block, redo only the unconsumed keys
             // with the new mask. Even duplicates must see the same resize.
@@ -173,6 +175,9 @@ impl crate::counting::Table for Table {
     fn insert_bounded(&mut self, key: u32) {
         self.add([key], true);
     }
+    fn insert_bounded_batch(&mut self, keys: std::vec::Drain<'_, u32>) {
+        self.add(keys.as_slice(), true);
+    }
 }
 
 pub(super) type Counter = crate::counting::Counter<Table>;
@@ -180,6 +185,30 @@ pub(super) type Counter = crate::counting::Counter<Table>;
 impl Counter {
     pub(super) fn new() -> Self {
         Self::empty(TABLES)
+    }
+
+    pub(super) fn for_replay(memory: crate::MemoryLimit, table_budget: u64) -> Self {
+        // At most 1 MiB across 256 tables. Keep the direct path on
+        // small budgets and the ordinary worker batches without a limit.
+        const LOCAL: usize = 1024;
+        let buffers = (TABLES * LOCAL * size_of::<u32>()) as u64;
+        let size = if buffers <= table_budget / 32 {
+            LOCAL
+        } else {
+            1
+        };
+        Self::new().bounded_batch(memory, size)
+    }
+
+    // Every key in this input batch must be visible before deciding
+    // whether to spill. A bounded counter never has counting workers.
+    pub(super) fn needs_spill(&mut self, memory: crate::MemoryLimit, budget: u64) -> Result<bool> {
+        if memory.bytes().is_none() {
+            return Ok(false);
+        }
+        self.flush_local();
+        let bytes = self.resident_bytes();
+        Ok(bytes > budget || memory.pressure(1 << 20)? && bytes > 128 << 10)
     }
 
     #[inline]
@@ -850,6 +879,59 @@ mod tests {
             }
         }
         assert!(wrapped);
+    }
+
+    #[test]
+    fn bounded_batches_match_direct_slots_at_every_checkpoint_and_drain() -> Result<()> {
+        let memory = "64GiB".parse().unwrap();
+        let mut direct = Counter::new().bounded(memory);
+        let mut small = Counter::for_replay(memory, (32 << 20) - 1);
+        let mut local = Counter::for_replay(memory, 32 << 20);
+        let same = |a: &Table, b: &Table| {
+            assert_eq!(a.len, b.len);
+            assert_eq!(&a.slots[..], &b.slots[..]);
+        };
+        for n in [1, 127, 128, 1023, 1024, 1025, 33_000, 67_321] {
+            for j in 0..n {
+                // A hot first table and a long tail of partial batches.
+                let i = if j % 5 == 0 { j % TABLES } else { 0 };
+                let key = ((i as u64) << KEY_BITS) | (j % 50_000) as u64;
+                for counter in [&mut direct, &mut small, &mut local] {
+                    counter.add(key);
+                    if j % 3 == 0 {
+                        counter.add(key);
+                    }
+                }
+            }
+            assert_eq!(small.resident_bytes(), direct.resident_bytes());
+            if n == 1 {
+                assert_eq!(local.resident_bytes(), 0);
+            }
+            let bytes = direct.resident_bytes();
+            assert!(local.needs_spill(memory, bytes - 1)?);
+            assert!(!local.needs_spill(memory, bytes)?);
+            assert_eq!(local.resident_bytes(), bytes);
+            for (a, b) in direct.tables().iter().zip(local.tables()) {
+                same(a, b);
+            }
+        }
+        for drain in [true, false] {
+            // A partial batch alone crosses the bounded 3/4 threshold.
+            for i in 0..193 {
+                let key = (1u64 << KEY_BITS) | (80_000 + i);
+                local.add(key);
+                direct.add(key);
+            }
+            if drain {
+                for (a, b) in direct.drain().zip(local.drain()) {
+                    same(&a, &b);
+                }
+            }
+        }
+        for (a, b) in direct.into_tables().into_iter().zip(local.into_tables()) {
+            same(&a, &b);
+        }
+        Ok(())
     }
 
     #[test]

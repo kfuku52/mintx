@@ -729,9 +729,8 @@ pub(crate) fn load_from(
             memory.bytes().is_some() && storage == crate::FragmentStorage::Disk,
             config.scratch_dir.as_deref(),
         )?;
-        let mut counter = Counter::new()
-            .bounded(memory)
-            .populate(count_workers, |counter| {
+        let mut counter =
+            Counter::for_replay(memory, table_budget).populate(count_workers, |counter| {
                 pipeline(
                     Source::Reads,
                     || inputs.next_batch(threads, size),
@@ -739,11 +738,7 @@ pub(crate) fn load_from(
                     |(batch, counts)| {
                         stats.add(counts);
                         batch.count(counter);
-                        if memory.bytes().is_some()
-                            && (counter.resident_bytes() > table_budget
-                                || memory.pressure(1 << 20)?
-                                    && counter.resident_bytes() > 128 << 10)
-                        {
+                        if counter.needs_spill(memory, table_budget)? {
                             if runs.is_none() {
                                 runs = Some(counter.start_spill(library.scratch)?);
                             }
@@ -762,6 +757,7 @@ pub(crate) fn load_from(
         let mut retained = Vec::with_capacity(if keep { stored.batches() } else { 0 });
         let spectrum = if let Some(mut runs) = runs {
             counter.spill(&mut runs)?;
+            drop(counter);
             stats.spectrum_scratch_bytes = runs.written();
             Spectrum::merge(runs, library.scratch, memory)?
         } else {
