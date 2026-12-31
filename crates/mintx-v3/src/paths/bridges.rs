@@ -253,8 +253,11 @@ struct Overlap {
 
 fn exact_overlap(left: &[u8], right: &[u8], minimum: usize) -> Option<Overlap> {
     let max = left.len().min(right.len());
+    // Most offsets fail a fixed-width comparison. The tail of the left
+    // flank stays the same as the right prefix shrinks.
+    let tail = minimum.min(4);
     for n in (minimum..=max).rev() {
-        if left[left.len() - n..] == right[..n] {
+        if left[left.len() - tail..] == right[n - tail..n] && left[left.len() - n..] == right[..n] {
             return Some(Overlap {
                 shared: n,
                 left: 0,
@@ -280,6 +283,11 @@ fn overlap(left: &[u8], right: &[u8], fragments: u32) -> Option<Overlap> {
     for n in (minimum..=max).rev() {
         let a = &left[left.len() - n..];
         let b = &right[..n];
+        // An accepted cut leaves more than STEP matching bases at the
+        // opposite end. Skip offsets that cannot retain either end.
+        if a[..STEP] != b[..STEP] && a[n - STEP..] != b[n - STEP..] {
+            continue;
+        }
         // All exact alignments were handled above. The disagreement
         // must be isolated and closer to one end than to the other.
         let i = a.iter().zip(b).position(|(x, y)| x != y)?;
@@ -302,11 +310,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shorter_exact_overlap_precedes_a_longer_clipped_match() {
+        assert_eq!(
+            overlap(b"CCATCTGATGACATCT", b"ACATCTGATGACATCT", 3),
+            Some(Overlap {
+                shared: 6,
+                left: 0,
+                right: 0
+            })
+        );
+    }
+
+    #[test]
     fn mismatch_must_be_isolated_terminal_and_leave_a_long_exact_match() {
         let reference = b"ACATCTGATATGGATC";
-        for (index, left, right) in [(0, 0, 1), (3, 0, 4), (13, 3, 0), (15, 1, 0)] {
+        for (index, left, right) in [
+            (0, 0, 1),
+            (3, 0, 4),
+            (6, 0, 7),
+            (9, 7, 0),
+            (13, 3, 0),
+            (15, 1, 0),
+        ] {
             let mut changed = *reference;
-            changed[index] = b'G';
+            changed[index] = if reference[index] == b'G' { b'A' } else { b'G' };
             assert_eq!(
                 overlap(&changed, reference, 1),
                 Some(Overlap {

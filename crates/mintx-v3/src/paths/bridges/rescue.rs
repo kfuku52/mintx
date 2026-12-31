@@ -132,8 +132,19 @@ impl Ends {
         let mut ambiguous = false;
         'offset: for n in MIN_RETAINED + 1..=left.len().min(right.len()) {
             let mut positions = [0; 2];
+            // Count a short prefix without branching on individual bases.
+            // Only plausible offsets need the actual mismatch positions.
+            let a = &left[left.len() - n..];
+            let differences = a[..STEP]
+                .iter()
+                .zip(&right[..STEP])
+                .filter(|(x, y)| x != y)
+                .count();
+            if differences > positions.len() {
+                continue;
+            }
             let mut count = 0;
-            for (i, (x, y)) in left[left.len() - n..].iter().zip(right).enumerate() {
+            for (i, (x, y)) in a.iter().zip(right).enumerate() {
                 if x != y {
                     if count == positions.len() {
                         continue 'offset;
@@ -168,6 +179,21 @@ mod tests {
             left: End::new(left, 120),
             right: End::new(right, 120),
         }
+    }
+
+    #[test]
+    fn two_disagreements_in_the_first_step_can_share_one_cut() {
+        let tips = ends(7, 7);
+        let reference = b"ACATCTGATATGGA";
+        assert_eq!(
+            tips.find(b"CGATCTGATATGGA", reference, 1),
+            Some(Match::Short(Overlap {
+                left: 0,
+                right: 2,
+                shared: 12
+            }))
+        );
+        assert_eq!(tips.find(b"CGTTCTGATATGGA", reference, 1), None);
     }
 
     #[test]
