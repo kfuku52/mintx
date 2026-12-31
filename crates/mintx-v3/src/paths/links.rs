@@ -46,13 +46,20 @@ impl Block {
     }
 
     #[inline]
-    fn find(&self, key: u64) -> usize {
+    fn probe(&self, key: u64, mut i: usize) -> (usize, u64) {
         let mask = self.slots.len() - 1;
-        let mut i = Self::home(mask, key);
-        while self.slots[i] != 0 && self.slots[i] >> COUNT_BITS != key {
+        loop {
+            let slot = self.slots[i];
+            if slot == 0 || slot >> COUNT_BITS == key {
+                return (i, slot);
+            }
             i = (i + 1) & mask;
         }
-        i
+    }
+
+    #[inline]
+    fn find(&self, key: u64) -> usize {
+        self.probe(key, Self::home(self.slots.len() - 1, key)).0
     }
 
     #[cold]
@@ -60,7 +67,11 @@ impl Block {
         let cap = (self.slots.len() * 2).max(16);
         for value in std::mem::replace(&mut self.slots, vec![0; cap]) {
             if value != 0 {
-                let i = self.find(value >> COUNT_BITS);
+                // The old table contains each key once.
+                let mut i = Self::home(cap - 1, value >> COUNT_BITS);
+                while self.slots[i] != 0 {
+                    i = (i + 1) & (cap - 1);
+                }
                 self.slots[i] = value;
             }
         }
@@ -72,18 +83,27 @@ impl Block {
         *n = n.saturating_add(1);
     }
 
+    #[inline]
+    fn limit(&self) -> usize {
+        self.slots.len() / 4 * 3
+    }
+
     #[inline(always)]
     fn add(&mut self, key: u64) {
-        if self.size >= self.slots.len() / 4 * 3 {
+        if self.size >= self.limit() {
             self.grow();
         }
-        let pos = self.find(key);
-        let slot = &mut self.slots[pos];
-        if *slot == 0 {
-            *slot = (key << COUNT_BITS) | 1;
+        self.add_from(key, Self::home(self.slots.len() - 1, key));
+    }
+
+    #[inline(always)]
+    fn add_from(&mut self, key: u64, home: usize) {
+        let (i, slot) = self.probe(key, home);
+        if slot == 0 {
+            self.slots[i] = (key << COUNT_BITS) | 1;
             self.size += 1;
-        } else if *slot & INLINE_MAX < INLINE_MAX {
-            *slot += 1;
+        } else if slot & INLINE_MAX < INLINE_MAX {
+            self.slots[i] = slot + 1;
         } else {
             self.add_overflow(key);
         }
@@ -114,16 +134,46 @@ impl crate::counting::Table for Block {
     fn insert_batch(&mut self, keys: std::vec::Drain<'_, u64>) {
         const PREFETCH_AHEAD: usize = 32;
         let keys = keys.as_slice();
-        // Avoid hashing twice for small tables. Growth can invalidate a hint,
-        // so always probe the current slots in the original order.
+        if keys.is_empty() {
+            return;
+        }
         let prefetch = crate::graph::HAS_PREFETCH && size_of_val(&self.slots[..]) > 64 << 10;
-        for (i, &key) in keys.iter().enumerate() {
-            if prefetch {
-                if let Some(&next) = keys.get(i + PREFETCH_AHEAD) {
-                    crate::graph::prefetch(&self.slots, Self::home(self.slots.len() - 1, next));
+        if keys.len() > self.limit() - self.size {
+            // A resize can invalidate the lookahead. Keep each growth check
+            // and recompute the starting slot against the current mask.
+            for (i, &key) in keys.iter().enumerate() {
+                if prefetch {
+                    if let Some(&next) = keys.get(i + PREFETCH_AHEAD) {
+                        crate::graph::prefetch(&self.slots, Self::home(self.slots.len() - 1, next));
+                    }
                 }
+                self.add(key);
             }
-            self.add(key);
+            return;
+        }
+        let mask = self.slots.len() - 1;
+        if !prefetch {
+            for &key in keys {
+                self.add_from(key, Self::home(mask, key));
+            }
+            return;
+        }
+        // Even if all keys are new the last insert can only reach the
+        // growth threshold. Reuse each prefetched home, but probe live
+        // slots in arrival order for duplicates and collisions.
+        let mut homes = [0; PREFETCH_AHEAD];
+        for (&key, home) in keys.iter().zip(&mut homes) {
+            *home = Self::home(mask, key);
+            crate::graph::prefetch(&self.slots, *home);
+        }
+        for (i, &key) in keys.iter().enumerate() {
+            let home = &mut homes[i % PREFETCH_AHEAD];
+            let start = *home;
+            if let Some(&next) = keys.get(i + PREFETCH_AHEAD) {
+                *home = Self::home(mask, next);
+                crate::graph::prefetch(&self.slots, *home);
+            }
+            self.add_from(key, start);
         }
     }
 }
@@ -490,7 +540,7 @@ mod tests {
             .collect();
         assert_eq!(cluster.len(), 8);
         cluster.extend([high, high, 0]);
-        for n in [31, 32, 33, BATCH] {
+        for n in [1, 2, 31, 32, 33, 63, 64, 65, BATCH - 1, BATCH, BATCH + 1] {
             let keys = cluster.iter().copied().cycle().take(n).collect();
             check(&mut batched, &mut scalar, keys);
         }
