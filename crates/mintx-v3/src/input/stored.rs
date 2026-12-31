@@ -142,6 +142,29 @@ static DECODED: [[u8; 4]; 256] = {
     words
 };
 
+// Keep the largest buffer needed by this batch. Each packed byte
+// overwrites a whole group, including the final partial group. Only
+// expose the recorded bases, even after the previous read was longer.
+#[derive(Default)]
+pub(super) struct Decoder(Vec<[u8; 4]>);
+
+impl Decoder {
+    pub(super) fn decode(&mut self, data: &[u8], len: usize, packed: bool) -> &mut [u8] {
+        let groups = len.div_ceil(4);
+        if self.0.len() < groups {
+            self.0.resize(groups, [0; 4]);
+        }
+        if packed {
+            for (out, &code) in self.0.iter_mut().zip(data) {
+                *out = DECODED[code as usize];
+            }
+        } else {
+            self.0.as_flattened_mut()[..len].copy_from_slice(data);
+        }
+        &mut self.0.as_flattened_mut()[..len]
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Stored {
     bases: Vec<u8>,
@@ -177,7 +200,7 @@ impl Stored {
 
     /// Visit each stored slice, its base count and the packed and end-of-fragment
     /// flags. Only packed slices can be passed to packed_windows.
-    pub(crate) fn encoded(&self, mut visit: impl FnMut(&[u8], usize, bool, bool)) {
+    pub(crate) fn encoded<'a>(&'a self, mut visit: impl FnMut(&'a [u8], usize, bool, bool)) {
         let mut rest = self.bases.as_slice();
         let mut long_lengths = self.long_lengths.iter();
         for &header in &self.reads {
@@ -216,17 +239,10 @@ impl Stored {
         &self,
         mut observe: impl FnMut(&mut [u8], bool, Option<&[u8]>),
     ) {
-        let mut seq = Vec::new();
+        let mut decoder = Decoder::default();
         self.encoded(|head, len, packed, last| {
-            seq.clear();
-            if packed {
-                seq.reserve(head.len() * 4);
-                seq.extend(head.iter().flat_map(|&x| DECODED[x as usize]));
-                seq.truncate(len);
-            } else {
-                seq.extend_from_slice(head);
-            }
-            observe(&mut seq, last, packed.then_some(head));
+            let seq = decoder.decode(head, len, packed);
+            observe(seq, last, packed.then_some(head));
         });
     }
 }

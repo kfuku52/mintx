@@ -133,37 +133,70 @@ impl Mapping {
     }
 }
 
+impl stored::Decoder {
+    fn read<'a>(&'a mut self, data: &'a [u8], len: usize, packed: bool) -> Read<'a> {
+        let seq = if packed {
+            self.decode(data, len, true)
+        } else {
+            data
+        };
+        Read { seq, qual: None }
+    }
+}
+
 impl Stored {
     fn visit_fragments(&self, mut observe: impl FnMut(Read<'_>, Option<Read<'_>>)) {
-        let mut pending = false;
-        let mut left = Vec::new();
-        self.visit(|seq, last| {
-            let read = Read { seq, qual: None };
-            if !last {
-                debug_assert!(!pending);
-                left.clear();
-                left.extend_from_slice(seq);
-                pending = true;
-            } else if pending {
-                observe(
-                    Read {
-                        seq: &left,
-                        qual: None,
-                    },
-                    Some(read),
-                );
-                pending = false;
+        // Keep the first mate encoded until its partner arrives. Each
+        // packed mate is decoded only once and verbatim reads stay borrowed.
+        let mut pending = None;
+        let mut left = stored::Decoder::default();
+        let mut last = stored::Decoder::default();
+        self.encoded(|head, len, packed, end| {
+            if !end {
+                debug_assert!(pending.is_none());
+                pending = Some((head, len, packed));
+                return;
+            }
+            let read = last.read(head, len, packed);
+            if let Some((bytes, n, encoded)) = pending.take() {
+                observe(left.read(bytes, n, encoded), Some(read));
             } else {
                 observe(read, None);
             }
         });
-        debug_assert!(!pending);
+        debug_assert!(pending.is_none());
     }
 }
 
 #[cfg(all(test, not(feature = "short-study")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragment_replay_keeps_mates_separate_across_length_and_encoding_changes() {
+        let long = vec![b'C'; 16_385];
+        let fragments: [(&[u8], Option<&[u8]>); 6] = [
+            (&long, Some(b"TAGCA")),
+            (b"GTN", Some(&long)),
+            (b"A", None),
+            (b"AGT", Some(b"TGNC")),
+            (b"NC", Some(b"N")),
+            (b"ACGTA", Some(b"T")),
+        ];
+        let mut batch = Stored::default();
+        for (left, right) in fragments {
+            batch.push(left, right.is_none());
+            if let Some(right) = right {
+                batch.push(right, true);
+            }
+        }
+        let mut expected = fragments.into_iter();
+        batch.visit_fragments(|left, right| {
+            assert!(left.qual.is_none() && right.is_none_or(|r| r.qual.is_none()));
+            assert_eq!((left.seq, right.map(|r| r.seq)), expected.next().unwrap());
+        });
+        assert!(expected.next().is_none());
+    }
 
     #[test]
     fn integrated_replay_uses_uncorrected_consensus_and_falls_back_on_drift() -> Result<()> {
