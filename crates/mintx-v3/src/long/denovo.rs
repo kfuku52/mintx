@@ -230,13 +230,34 @@ type CandidateKey = (usize, bool);
 type Anchors = Vec<(usize, usize)>;
 
 #[derive(Default)]
-struct Candidates {
+pub(super) struct Candidates {
+    spare: [Anchors; 4],
     local: Vec<(CandidateKey, Anchors)>,
     by_key: HashMap<CandidateKey, Anchors>,
 }
 
 impl Candidates {
-    fn push(&mut self, key: CandidateKey, anchor: (usize, usize)) {
+    // Recycle at most the four leading lists from this read.
+    // Drop oversized buffers after unusually long or ambiguous reads.
+    pub(super) fn clear(&mut self) {
+        self.by_key.clear();
+        if self.local.is_empty() {
+            return;
+        }
+        // At most 64 KiB of anchor capacity survives in the four buffers
+        // on a 64-bit target. The ranking vector has a separate bound.
+        for (buffer, (_, mut anchors)) in self.spare.iter_mut().zip(self.local.drain(..)) {
+            if anchors.capacity() <= 1024 {
+                anchors.clear();
+                *buffer = anchors;
+            }
+        }
+        if self.local.capacity() > 256 {
+            self.local = Vec::new();
+        }
+    }
+
+    pub(super) fn push(&mut self, key: CandidateKey, anchor: (usize, usize)) {
         // Most reads revisit just a few keys. Use the ranking vector directly
         // until a fifth distinct key moves all lists to the map for this read.
         if self.by_key.is_empty() {
@@ -244,8 +265,10 @@ impl Candidates {
                 anchors.push(anchor);
                 return;
             }
-            if self.local.len() < 4 {
-                self.local.push((key, vec![anchor]));
+            if self.local.len() < self.spare.len() {
+                let mut list = std::mem::take(&mut self.spare[self.local.len()]);
+                list.push(anchor);
+                self.local.push((key, list));
                 return;
             }
             self.by_key.extend(self.local.drain(..));
@@ -253,19 +276,31 @@ impl Candidates {
         self.by_key.entry(key).or_default().push(anchor);
     }
 
-    fn into_ranked(mut self) -> Vec<(CandidateKey, Anchors)> {
+    // Both consumers require at least two anchors and identical tie
+    // ordering, but apply different cutoffs to the sorted list.
+    pub(super) fn ranked(&mut self) -> &mut [(CandidateKey, Anchors)] {
+        if self.local.is_empty() && self.by_key.is_empty() {
+            return &mut [];
+        }
         let supported = |(_, anchors): &(CandidateKey, Anchors)| anchors.len() >= 2;
         self.local.retain(supported);
-        self.local.extend(self.by_key.into_iter().filter(supported));
+        if !self.by_key.is_empty() {
+            self.local.extend(
+                std::mem::take(&mut self.by_key)
+                    .into_iter()
+                    .filter(supported),
+            );
+        }
         self.local
             .sort_unstable_by_key(|(key, anchors)| (Reverse(anchors.len()), *key));
-        self.local
+        &mut self.local
     }
 }
 
 #[derive(Default)]
 struct Groups {
     index: SeedIndex,
+    candidates: Candidates,
     clusters: Vec<Cluster>,
     aligner: Aligner,
     overlap: bool,
@@ -306,7 +341,7 @@ impl Groups {
         k: usize,
         platform: Platform,
     ) -> Option<(usize, Overlap)> {
-        let mut candidates = Candidates::default();
+        let candidates = &mut self.candidates;
         for seed in sketch {
             for hit in self.index.get(seed.key()) {
                 let id = hit.id();
@@ -331,10 +366,11 @@ impl Groups {
                 }
             }
         }
-        let ranked = candidates.into_ranked();
+        let ranked = candidates.ranked();
         let mut best = None;
         let mut rc = None;
-        for ((id, reverse), mut anchors) in ranked.into_iter().take(4) {
+        for ((id, reverse), anchors) in ranked.iter_mut().take(4) {
+            let (id, reverse) = (*id, *reverse);
             anchors.sort_unstable();
             let oriented = if reverse {
                 rc.get_or_insert_with(|| reverse_complement_sequence(seq))
@@ -345,7 +381,7 @@ impl Groups {
             let template = &self.clusters[id].template;
             let matched = self
                 .aligner
-                .align(template, oriented, &anchors, k, platform)
+                .align(template, oriented, anchors, k, platform)
                 .map(|(score, edits)| Overlap {
                     score,
                     range: 0..template.len(),
@@ -358,7 +394,7 @@ impl Groups {
                     self.aligner.overlap(
                         template,
                         oriented,
-                        &anchors,
+                        anchors,
                         k,
                         platform,
                         (template.len() / 4, oriented.len() / 4),
@@ -374,6 +410,9 @@ impl Groups {
                 }
             }
         }
+        // Release oversized lists before the next memory check, including
+        // after the last read or a run of reads without usable sketches.
+        candidates.clear();
         best.map(|(_, id, edits)| (id, edits))
     }
 
@@ -856,9 +895,23 @@ mod tests {
     }
 
     #[test]
+    fn a_long_read_does_not_pin_oversized_anchor_buffers() {
+        let mut candidates = Candidates::default();
+        for i in 0..4096 {
+            candidates.push((1, false), (i, i));
+        }
+        assert_eq!(candidates.ranked()[0].1.len(), 4096);
+        candidates.clear();
+        assert!(candidates.spare.iter().all(|list| list.capacity() <= 1024));
+        candidates.push((1, false), (9, 9));
+        assert!(candidates.ranked().is_empty());
+    }
+
+    #[test]
     fn ranked_lists_match_the_original_map_including_anchor_order() {
-        for keys in [0usize, 1, 2, 3, 4, 5, 24, 257] {
-            let mut candidates = Candidates::default();
+        let mut candidates = Candidates::default();
+        for keys in [0usize, 1, 2, 3, 4, 5, 24, 257, 0, 2, 5, 1, 4] {
+            candidates.clear();
             let mut map = HashMap::<_, Vec<_>>::new();
             // Revisit hot keys before and after the fifth key. Twin keys
             // differ only in strand. Leave one singleton among long ties.
@@ -883,7 +936,7 @@ mod tests {
             }
             let mut expected: Vec<_> = map.into_iter().filter(|(_, a)| a.len() >= 2).collect();
             expected.sort_unstable_by_key(|(key, a)| (Reverse(a.len()), *key));
-            assert_eq!(candidates.into_ranked(), expected);
+            assert_eq!(candidates.ranked(), expected.as_slice());
         }
     }
 

@@ -2,7 +2,6 @@
 //! coverage of an internal exon into expression of a shorter transcript.
 mod groups;
 pub use groups::Representatives;
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
@@ -12,7 +11,7 @@ use mintx_io::{paths::validate_paths, reads::Reads, Reader, Record};
 use mintx_kmer::reverse_complement_sequence;
 
 use super::align::Aligner;
-use super::denovo::{seed_length, sketch, SeedIndex, MAX_POSTINGS};
+use super::denovo::{seed_length, sketch, Candidates, SeedIndex, MAX_POSTINGS};
 use super::{batches, Platform};
 use crate::output::{atomic, fasta_record};
 use crate::representatives::{orf_aa, GeneticCode, OrfStarts};
@@ -90,10 +89,9 @@ impl<'a> Index<'a> {
         })
     }
 
-    fn assign(&self, seq: &[u8], aligner: &mut Aligner) -> Matches {
+    fn assign(&self, seq: &[u8], aligner: &mut Aligner, candidates: &mut Candidates) -> Matches {
         let mut result = Matches::default();
         let mut fragments = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
-        let mut candidates = HashMap::<(usize, bool), Vec<(usize, usize)>>::new();
         let k = self.k;
         for s in sketch(seq, k) {
             for hit in self.postings.get(s.key()) {
@@ -116,7 +114,7 @@ impl<'a> Index<'a> {
                     && a.abs_diff(b) <= limit
                     && (len - a).abs_diff(seq.len() - b) <= limit
                 {
-                    candidates.entry((id, reverse)).or_default().push((a, b));
+                    candidates.push((id, reverse), (a, b));
                 }
             }
         }
@@ -153,20 +151,18 @@ impl<'a> Index<'a> {
                 result.overhang.push(id);
             }
         }
-        let mut ranked: Vec<_> = candidates
-            .into_iter()
-            .filter(|(_, h)| h.len() >= 2)
-            .collect();
-        ranked.sort_unstable_by_key(|(key, h)| (Reverse(h.len()), *key));
+        let ranked = candidates.ranked();
         // Never break an unresolved tied shortlist by FASTA order.
         if ranked.len() > MAX_POSTINGS
             && ranked[MAX_POSTINGS].1.len() == ranked[MAX_POSTINGS - 1].1.len()
         {
+            candidates.clear();
             return result;
         }
         let mut best = usize::MAX;
         let ids = &mut result.best;
-        for ((id, reverse), mut anchors) in ranked.into_iter().take(MAX_POSTINGS) {
+        for ((id, reverse), anchors) in ranked.iter_mut().take(MAX_POSTINGS) {
+            let (id, reverse) = (*id, *reverse);
             let query = if reverse {
                 rc.get_or_insert_with(|| reverse_complement_sequence(seq))
                     .as_slice()
@@ -178,7 +174,7 @@ impl<'a> Index<'a> {
             let Some(hit) = aligner.overlap(
                 target,
                 query,
-                &anchors,
+                anchors,
                 k,
                 self.platform,
                 (target.len() / 10, seq.len() / 10),
@@ -194,6 +190,7 @@ impl<'a> Index<'a> {
                 ids.push(id);
             }
         }
+        candidates.clear();
         result
     }
 }
@@ -253,11 +250,12 @@ pub fn quantify(
         let width = batch.len().div_ceil(workers);
         let assignments = crate::parallel::ordered(workers, |i| {
             let mut aligner = Aligner::default();
+            let mut candidates = Candidates::default();
             batch
                 .iter()
                 .skip(i * width)
                 .take(width)
-                .map(|seq| index.assign(seq, &mut aligner))
+                .map(|seq| index.assign(seq, &mut aligner, &mut candidates))
                 .collect::<Vec<_>>()
         })?;
         for m in assignments.into_iter().flatten() {
