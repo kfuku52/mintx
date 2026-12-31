@@ -131,8 +131,9 @@ fn coding(
     // complete_orf uses the table's terminal signals, including
     // dual-use codons. Internal translation uses amino acids.
     let dna = &seq[interval.clone()];
-    let mut protein = vec![b'M'];
-    for codon in dna[3..dna.len() - 3].chunks_exact(3) {
+    let mut protein = Vec::with_capacity(aa);
+    protein.push(b'M');
+    for codon in dna[3..dna.len() - 3].as_chunks::<3>().0 {
         let residue = code.translate(codon).context("invalid codon")?;
         ensure!(residue != b'*', "internal stop in {tx}");
         protein.push(residue);
