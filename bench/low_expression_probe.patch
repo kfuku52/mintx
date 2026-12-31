@@ -1,14 +1,21 @@
 --- a/crates/mintx-v3/src/graph.rs
 +++ b/crates/mintx-v3/src/graph.rs
-@@ -756,7 +756,7 @@
+@@ -760,6 +760,15 @@
          !self.branched(v) && !self.vertices[v.index()].first.contains(&Handle::NONE)
      }
 
--    fn bits(&self, v: Handle) -> u128 {
 +    pub(crate) fn bits(&self, v: Handle) -> u128 {
-         let forward = (self.keys[v.index()] & Vertex::KEY) as u128;
-         if v.strand() == 0 {
-             forward
++        let forward = (self.keys[v.index()] & Vertex::KEY) as u128;
++        if v.strand() == 0 {
++            forward
++        } else {
++            mintx_kmer::reverse_complement_bits(forward, self.k)
++        }
++    }
++
+     // Decode each packed byte in either direction. The reverse strand
+     // reads bytes from low to high and complements the four calls within.
+     const QUARTETS: [[[u8; 4]; 256]; 2] = {
 --- a/crates/mintx-v3/src/lib.rs
 +++ b/crates/mintx-v3/src/lib.rs
 @@ -663,7 +663,9 @@
