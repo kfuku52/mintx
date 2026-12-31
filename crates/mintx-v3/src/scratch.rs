@@ -183,7 +183,13 @@ impl<T: Plain> Array<T> {
             return Ok(());
         }
         if let Some(file) = self.mapping.as_ref().and_then(|m| m.file.as_ref()) {
-            let capacity = needed.max(self.capacity().saturating_mul(2));
+            // File growth writes the entire extension, even if the
+            // current batch is the last. Split each doubling into four
+            // steps. Rounding cannot exceed the checked power of two.
+            let upper = needed
+                .checked_next_power_of_two()
+                .context("scratch array too large")?;
+            let capacity = needed.next_multiple_of((upper / 8).max(1));
             self.mapping = Some(Mapping::new(Some(file.try_clone()?), self.len(), capacity)?);
         } else if needed >= (1 << 20) / size_of::<T>() {
             let capacity = needed
@@ -824,6 +830,27 @@ mod tests {
         numbers.remap()?;
         assert_eq!(numbers[0], 17);
         assert!(numbers[1..].iter().copied().eq(1..600_000));
+        Ok(())
+    }
+
+    #[test]
+    fn file_growth_limits_unused_space_and_keeps_the_dirty_prefix() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut numbers = Array::<u32>::default();
+        numbers.spill(Some(tmp.path()))?;
+        for n in [
+            1, 2, 5, 8, 9, 11, 13, 15, 16, 17, 65536, 65537, 81921, 131072,
+        ] {
+            numbers.reserve_batch(n - numbers.len())?;
+            assert!((n..=n + n / 4).contains(&numbers.capacity()));
+            assert_eq!(numbers.disk_bytes(), (numbers.capacity() * 4) as u64);
+            for i in numbers.len()..n {
+                numbers.push(i as u32);
+            }
+            assert!(numbers.iter().copied().eq(0..n as u32));
+        }
+        assert!(numbers.reserve_batch(usize::MAX - numbers.len()).is_err());
+        assert!(numbers.iter().copied().eq(0..131072));
         Ok(())
     }
 
