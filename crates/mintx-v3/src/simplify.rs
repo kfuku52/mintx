@@ -3,6 +3,7 @@
 use crate::graph::{Graph, Handle, STEP};
 
 const PARALLEL_FORKS: usize = 16_384;
+const FORKS_PER_WORKER: usize = 2048;
 
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Pruned {
@@ -428,14 +429,14 @@ impl Fork {
 }
 
 impl Graph {
-    fn remove_arm(&mut self, arm: Removal, edited: &mut [u8], pass: u8) {
+    fn remove_arm(&mut self, arm: Removal, edited: &mut [u8], stamp: u8) {
         let mut remaining = arm.span;
         let mut edge = arm.first;
         // A hairpin can meet an already removed mirror edge. Never continue
         // beyond the measured arm even if the junction becomes linear.
         while remaining > 0 && edge != Handle::NONE && self.count(edge) != 0 {
             let end = self.end(edge);
-            edited[end.index()] = pass;
+            edited[end.index()] = stamp;
             let next = self.first(end);
             remaining -= self.gap(edge);
             self.remove(edge);
@@ -450,12 +451,12 @@ impl Graph {
         forks: &mut [Fork],
         predictions: &mut [Option<Removal>],
         edited: &[u8],
-        pass: u8,
+        previous: u8,
         threads: usize,
     ) -> anyhow::Result<()> {
         // Walk lengths and fork degrees vary. Lock only to claim disjoint
         // slices, so a slow walk cannot delay assignment of the next one.
-        let workers = threads.min(forks.len().div_ceil(2048));
+        let workers = threads.min(forks.len().div_ceil(FORKS_PER_WORKER));
         let chunks = std::sync::Mutex::new(forks.chunks_mut(512).zip(predictions.chunks_mut(512)));
         crate::parallel::ordered(workers, |_| {
             let mut arms = Vec::new();
@@ -465,7 +466,7 @@ impl Graph {
                 let Some((part, out)) = next else { break };
                 for (fork, result) in part.iter_mut().zip(out) {
                     *result = None;
-                    if !fork.untouched_since(edited, pass - 1) && self.fork(fork.vertex) {
+                    if !fork.untouched_since(edited, previous) && self.fork(fork.vertex) {
                         *result = fork.removable(self, &mut arms, &mut paths);
                         if result.is_some() {
                             // A successful proposal also needs the endpoints
@@ -512,34 +513,50 @@ impl Graph {
         let mut edited = vec![0_u8; self.vertices()];
         let mut parallel = threads > 1 && !self.budgeted() && forks.len() >= PARALLEL_FORKS;
         let mut predictions = Vec::new();
-        for pass in 1..=20 {
+        // All edits still fit in one byte per vertex. Reserve disjoint stamp
+        // ranges for successive passes, leaving zero for untouched vertices.
+        const PASSES: u8 = 20;
+        const STAMPS: u8 = u8::MAX / PASSES;
+        // Smaller groups see more of the preceding edits. Allow up to 64
+        // workers per group while bounding prediction storage at 131072 forks.
+        let group_size = threads.clamp(32, 64) * FORKS_PER_WORKER;
+        for pass in 0..PASSES {
+            let start = 1 + pass * STAMPS;
+            let previous = start.saturating_sub(STAMPS);
             let mut changes = 0;
             // Bound proposal storage independently of graph size. Budgeted
             // runs retain the original serial walk and remap checkpoints.
-            for group in forks.chunks_mut(131_072) {
+            let groups = forks.chunks_mut(group_size);
+            // When groups outnumber stamps, sharing a stamp can only cause
+            // an extra recheck of an earlier group's edit.
+            let shared = groups.len().div_ceil(usize::from(STAMPS));
+            for (index, group) in groups.enumerate() {
+                let stamp = start + (index / shared) as u8;
                 if parallel {
                     predictions.resize(group.len(), None);
-                    self.predict(group, &mut predictions, &edited, pass, threads)?;
+                    self.predict(group, &mut predictions, &edited, previous, threads)?;
                 }
                 for (i, fork) in group.iter_mut().enumerate() {
                     if i % 1024 == 0 {
                         self.checkpoint()?;
                     }
-                    // Only an edit in this pass can invalidate a prediction.
-                    // This also covers a previously stable fork that became
-                    // eligible after the parallel walk. Never apply stale stats.
-                    let removal = if parallel && fork.untouched_since(&edited, pass) {
+                    // Predictions already see edits from all earlier groups.
+                    // Recheck any fork touched since this group began, even
+                    // when it was stable and skipped by the parallel walk.
+                    let removal = if parallel && fork.untouched_since(&edited, stamp) {
                         predictions[i]
                     } else {
-                        if fork.untouched_since(&edited, pass - 1) || !self.fork(fork.vertex) {
+                        if (!parallel && fork.untouched_since(&edited, previous))
+                            || !self.fork(fork.vertex)
+                        {
                             continue;
                         }
                         fork.removable(self, &mut arms, &mut paths)
                     };
                     if let Some(arm) = removal {
                         arm.count(&mut stats);
-                        edited[fork.vertex.index()] = pass;
-                        self.remove_arm(arm, &mut edited, pass);
+                        edited[fork.vertex.index()] = stamp;
+                        self.remove_arm(arm, &mut edited, stamp);
                         changes += 1;
                     }
                 }
@@ -549,7 +566,7 @@ impl Graph {
             if changes == 0 {
                 break;
             }
-            forks.retain(|f| edited[f.vertex.index()] != pass || self.fork(f.vertex));
+            forks.retain(|f| edited[f.vertex.index()] < start || self.fork(f.vertex));
         }
         Ok(stats)
     }

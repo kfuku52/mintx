@@ -1232,13 +1232,18 @@ mod tests {
     fn earlier_removals_invalidate_reverse_forks_before_commit() -> Result<()> {
         // Two forks per copy. The first removes the weakest incoming
         // edge at v, changing which arm the reverse fork should remove.
-        // Leave a partial chunk after the last full worker assignment.
-        const COPIES: usize = 8203;
+        // Place some reverse forks in a second, partial prediction group.
+        // It observes the committed first group, while the others must
+        // detect edits made within their own group after prediction.
+        const COPIES: usize = 32_781;
         let build = || {
             let mut b = Builder::new(25);
-            for i in 0..COPIES {
-                let [u, v, tip, a, z] =
-                    std::array::from_fn(|j| b.index.intern(&mut b.graph, (5 * i + j) as u64));
+            let starts: Vec<_> = (0..COPIES)
+                .map(|i| b.index.intern(&mut b.graph, (5 * i) as u64))
+                .collect();
+            for (i, u) in starts.into_iter().enumerate() {
+                let [v, tip, a, z] =
+                    std::array::from_fn(|j| b.index.intern(&mut b.graph, (5 * i + j + 1) as u64));
                 for (from, to, count) in [(u, v, 1), (u, tip, 6), (a, v, 2), (z, v, 6)] {
                     let edge = b.graph.connect(from, to, 3, 12);
                     b.graph.links[edge.index()].count = count;
