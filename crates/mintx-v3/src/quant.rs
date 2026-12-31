@@ -464,27 +464,22 @@ impl<'a> Index<'a> {
     }
 }
 
-// A block sum fits in u8, so comparisons can stay in byte lanes. Keep
-// the scalar complement table for the short tail.
+// A block sum fits in u8, so comparisons can stay in byte lanes.
 fn mismatches(seq: &[u8], read: &[u8], reverse: bool) -> usize {
+    debug_assert_eq!(seq.len(), read.len());
     let (targets, tail) = seq.as_chunks::<16>();
     let mut errors = 0;
     if reverse {
         let (rest, calls) = read.as_rchunks::<16>();
         for (target, call) in targets.iter().zip(calls.iter().rev()) {
-            let mut count = 0u8;
-            for i in 0..16 {
-                let base = target[i];
-                // Ignore ASCII case on the call, just like complement_base.
-                // Only these pairs match. N always counts as an error.
-                let q = call[15 - i] & !0x20;
-                let same = ((q == b'A') & (base == b'T'))
-                    | ((q == b'C') & (base == b'G'))
-                    | ((q == b'G') & (base == b'C'))
-                    | (matches!(q, b'T' | b'U') & (base == b'A'));
-                count += u8::from(!same);
+            errors += reverse_errors(target, call, 0);
+        }
+        // Cover the tail with a final pair of full blocks. Exclude the
+        // prefix already counted by the forward traversal of the target.
+        if !tail.is_empty() {
+            if let (Some(target), Some(call)) = (seq.last_chunk(), read.first_chunk()) {
+                return errors + reverse_errors(target, call, 16 - tail.len());
             }
-            errors += usize::from(count);
         }
         for (&base, &q) in tail.iter().zip(rest.iter().rev()) {
             let q = complement_base(q);
@@ -504,6 +499,32 @@ fn mismatches(seq: &[u8], read: &[u8], reverse: bool) -> usize {
         }
     }
     errors
+}
+
+// Restrict the complement mapping to the five accepted letters. C and G
+// differ by one bit. T and U have the same complement. A different call
+// always contributes an error, even opposite the same ambiguous byte.
+#[inline]
+fn reverse_errors(target: &[u8; 16], calls: &[u8; 16], skip: usize) -> usize {
+    const CG: u8 = b'C' ^ b'G';
+    const TU: u8 = b'T' ^ b'U';
+    let mut count = 0u8;
+    for i in 0..16 {
+        let q = calls[15 - i] & !0x20;
+        let cg = q & !CG == b'C';
+        let tu = q & !TU == b'T';
+        let valid = cg | tu | (q == b'A');
+        let other = if cg {
+            q ^ CG
+        } else if tu {
+            b'A'
+        } else {
+            b'T'
+        };
+        let same = valid & (target[i] == other);
+        count += u8::from((i >= skip) & !same);
+    }
+    usize::from(count)
 }
 
 #[derive(Clone, Copy)]
