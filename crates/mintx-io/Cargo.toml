@@ -9,6 +9,7 @@ anyhow = "1.0"
 bzip2.workspace = true
 flate2.workspace = true
 libloading = "0.9.1"
+memchr = "2"
 mintx-kmer = { path = "../mintx-kmer" }
 noodles-bam = "0.101"
 noodles-bgzf = "0.55"

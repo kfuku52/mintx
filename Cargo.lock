@@ -533,6 +533,7 @@ dependencies = [
  "flate2",
  "libc",
  "libloading",
+ "memchr",
  "mintx-kmer",
  "noodles-bam",
  "noodles-bgzf",

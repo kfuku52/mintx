@@ -328,16 +328,24 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
     if buf.first() != Some(&b'@') {
         return None;
     }
-    // Bound UTF-8 validation even when the reader has a large buffer.
-    // A split code point anywhere in this prefix selects the normal path.
-    let text = std::str::from_utf8(&buf[..buf.len().min(512)]).ok()?;
-    let (header, rest) = text.split_once('\n')?;
-    let id = header[1..].trim_end_matches('\r');
-    // Refilled pairs usually keep their length. Check both delimiters and
-    // every byte before trusting it: a wrapped line may end at the predicted
-    // position too. Fall back for CRLF, split buffers and descriptions on +.
-    let n = record.seq.len();
-    let bytes = rest.as_bytes();
+    // A plain four-line record only needs UTF-8 validation on the header.
+    // Check both data lines for graphic ASCII before using byte offsets.
+    let prefix = &buf[..buf.len().min(512)];
+    let end = memchr::memchr(b'\n', prefix)?;
+    let header = std::str::from_utf8(&buf[1..end])
+        .ok()?
+        .trim_end_matches('\r');
+    let offset = end + 1;
+    let bytes = &buf[offset..];
+    let start = &prefix[offset..];
+    // Refilled pairs often keep their length. A guessed line end must
+    // still pass the byte checks below, including for wrapped sequences.
+    let previous = record.seq.len();
+    let n = if previous != 0 && start.get(previous) == Some(&b'\n') {
+        previous
+    } else {
+        memchr::memchr(b'\n', start)?
+    };
     let (bases, quality, used) = if n > 0
         && n <= bytes.len().saturating_sub(4) / 2
         && &bytes[n..n + 3] == b"\n+\n"
@@ -346,22 +354,19 @@ fn fastq_record<'a>(buf: &'a [u8], record: &mut Record) -> Option<(usize, &'a st
         && graphic(&bytes[..n])
         && graphic(&bytes[n + 3..2 * n + 3])
     {
-        (
-            &bytes[..n],
-            &bytes[n + 3..2 * n + 3],
-            text.len() - bytes.len() + 2 * n + 4,
-        )
+        (&bytes[..n], &bytes[n + 3..2 * n + 3], offset + 2 * n + 4)
     } else {
-        fastq_lines(buf, text.len(), rest)?
+        // CRLF, whitespace, non-ASCII text and descriptions on the + line.
+        fastq_lines(buf, prefix.len(), std::str::from_utf8(start).ok()?)?
     };
     record.id.clear();
-    record.id.push_str(first_token(id));
+    record.id.push_str(first_token(header));
     record.seq.clear();
     record.seq.extend(bases.iter().copied().map(normalize_base));
     let qual = record.qual.get_or_insert_with(Vec::new);
     qual.clear();
     qual.extend_from_slice(quality);
-    Some((used, id))
+    Some((used, header))
 }
 
 fn graphic(bytes: &[u8]) -> bool {
@@ -401,7 +406,7 @@ fn fastq_lines<'a>(
 fn first_token(header: &str) -> &str {
     // Instrument IDs usually end at a plain space or the end of the line.
     // Validate that prefix in bulk, keeping Unicode whitespace semantics.
-    let (id, _) = header.split_once(' ').unwrap_or((header, ""));
+    let id = memchr::memchr(b' ', header.as_bytes()).map_or(header, |end| &header[..end]);
     if !id.is_empty() && graphic(id.as_bytes()) {
         id
     } else {
@@ -698,6 +703,32 @@ mod tests {
                 Err(error) => assert_eq!(actual.unwrap_err().to_string(), error.to_string()),
                 Ok(None) => panic!("missing record"),
             }
+        }
+    }
+
+    #[test]
+    fn varying_lengths_validate_each_line_before_consuming_the_record() {
+        let mut record = Record::default();
+        for n in [76, 75, 151, 300, 1, 300] {
+            let text = format!("@α/1 1:N:0:AC\n{}\n+\n{}\n", "u".repeat(n), "@".repeat(n));
+            let mut bytes = text.as_bytes().to_vec();
+            // An invalid byte in a later record cannot invalidate this one.
+            bytes.extend_from_slice(b"@later\nA\n+\n\xff\n");
+            let (used, header) = fastq_record(&bytes, &mut record).unwrap();
+            assert_eq!((used, header), (text.len(), "α/1 1:N:0:AC"));
+            assert_eq!(record.id, "α/1");
+            assert_eq!(record.seq, vec![b'T'; n]);
+            assert_eq!(record.qual.as_deref().unwrap(), vec![b'@'; n]);
+            let expected = record.clone();
+            for pos in [1, used - n - 5, used - 2] {
+                let mut bad = bytes[..used].to_vec();
+                bad[pos] = 0xff;
+                assert!(fastq_record(&bad, &mut record).is_none());
+                assert_eq!(record, expected);
+            }
+            let mut reader = Reader::from_bufread(Box::new(Cursor::new(bytes)));
+            assert_eq!(reader.next_record().unwrap().unwrap(), expected);
+            assert!(reader.next_record().is_err());
         }
     }
 
