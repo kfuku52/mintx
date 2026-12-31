@@ -487,11 +487,11 @@ impl PrefixRuns {
         })
     }
 
-    pub fn write(&mut self, prefix: usize, values: &mut [u32]) -> Result<()> {
+    pub fn write(&mut self, prefix: usize, values: &mut [u32], work: &mut [u32]) -> Result<()> {
         if values.is_empty() {
             return Ok(());
         }
-        values.sort_unstable();
+        let values = sort_prefix(values, work);
         self.file
             .write_all(bytes(values))
             .context("writing prefix run")?;
@@ -503,6 +503,43 @@ impl PrefixRuns {
 
     pub fn written(&self) -> u64 {
         self.written
+    }
+}
+
+// Sort all 32 bits in three stable passes. Count the digits in one
+// traversal and write the last pass straight into the borrowed buffer.
+fn sort_prefix<'a>(values: &'a mut [u32], work: &'a mut [u32]) -> &'a [u32] {
+    if values.len() < 2048 || work.len() < values.len() {
+        values.sort_unstable();
+        return values;
+    }
+    let work = &mut work[..values.len()];
+    let mut low = [0; 2048];
+    let mut mid = [0; 2048];
+    let mut high = [0; 1024];
+    for &v in values.iter() {
+        low[v as usize & 2047] += 1;
+        mid[(v >> 11) as usize & 2047] += 1;
+        high[(v >> 22) as usize] += 1;
+    }
+    scatter(values, work, &mut low, 0);
+    scatter(work, values, &mut mid, 11);
+    scatter(values, work, &mut high, 22);
+    work
+}
+
+#[inline]
+fn scatter<const N: usize>(src: &[u32], dst: &mut [u32], counts: &mut [usize; N], shift: u32) {
+    let mut offset = 0;
+    for count in counts.iter_mut() {
+        let n = *count;
+        *count = offset;
+        offset += n;
+    }
+    for &v in src {
+        let pos = &mut counts[(v >> shift) as usize & (N - 1)];
+        dst[*pos] = v;
+        *pos += 1;
     }
 }
 
@@ -809,6 +846,36 @@ mod tests {
         drop(numbers);
         assert!(tmp.path().read_dir()?.next().is_none());
         Ok(())
+    }
+
+    #[test]
+    fn prefix_sort_matches_all_bits_with_and_without_a_spare_table() {
+        for n in [0usize, 1, 2047, 2048, 2049, 100_003] {
+            let mut seed = 0x9517_173bu32;
+            let mut input: Vec<u32> = (0..n)
+                .map(|i| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    match i % 11 {
+                        0 => 0,
+                        1 => u32::MAX,
+                        2 => 1 << 11,
+                        3 => (1 << 22) - 1,
+                        4 => 1 << 22,
+                        _ => seed,
+                    }
+                })
+                .collect();
+            let mut expected = input.clone();
+            expected.sort_unstable();
+            for capacity in [n.saturating_sub(1), n, n + 57] {
+                let mut work = vec![37; capacity];
+                let mut row = input.clone();
+                let sorted = sort_prefix(&mut row, &mut work);
+                assert_eq!(sorted, expected);
+                assert!(work.iter().skip(n).all(|&v| v == 37));
+                input.reverse();
+            }
+        }
     }
 
     #[test]

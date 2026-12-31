@@ -245,6 +245,9 @@ impl Counter {
         let runs = match spill {
             Spill::Combined(runs) => runs,
             Spill::ByTable(runs) => {
+                // Keep one drained table for radix sorting. Prefer unused
+                // slots in the current table if it is at most half full.
+                let mut spare = Array::default();
                 for (i, mut table) in self.drain().enumerate() {
                     // The table is no longer queried. Compact its occupied
                     // slots into the same allocation before sorting them.
@@ -256,7 +259,16 @@ impl Counter {
                         n += usize::from(v != 0);
                     }
                     debug_assert_eq!(n, table.len);
-                    runs.write(i, &mut slots[..n])?;
+                    let (values, free) = slots.split_at_mut(n);
+                    let work = if free.len() >= n {
+                        free
+                    } else {
+                        &mut spare[..]
+                    };
+                    runs.write(i, values, work)?;
+                    if table.slots.len() > spare.len() {
+                        spare = table.slots;
+                    }
                 }
                 return Ok(());
             }
