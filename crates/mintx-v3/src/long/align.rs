@@ -145,8 +145,9 @@ pub(super) struct Overlap {
     pub edits: Vec<Change>,
 }
 
-// One bit per column, including all tied predecessors. Up/down are
-// vertical distance changes of +1/-1. The next strip needs both signs.
+// One bit per column. Only mismatches consult the diagonal mask.
+// Up/down are vertical distance changes of +1/-1. The next strip
+// needs both signs.
 #[derive(Clone, Copy, Default)]
 struct Trace {
     diagonal: u64,
@@ -179,7 +180,7 @@ fn strip(
         let down = plus & propagate;
         // A mismatch can take the diagonal iff the distance rose by
         // one across the previous horizontal and current vertical steps.
-        let diagonal = equal | (plus & !(up | down)) | (up & !(plus | minus));
+        let diagonal = (plus & !(up | down)) | (up & !(plus | minus));
         let vertical = equal | minus;
         let rise = (up << 1) | inc;
         let fall = (down << 1) | dec;
@@ -200,6 +201,34 @@ fn strip(
     }
     let valid = u64::MAX >> (64 - b.len());
     (plus & valid).count_ones() as isize - (minus & valid).count_ones() as isize
+}
+
+// Count equal bytes from either end. A differing word still contains
+// a partial match. Explicit byte order keeps the bit scan portable.
+fn matching_end<const BACK: bool>(a: &[u8], b: &[u8]) -> usize {
+    let limit = a.len().min(b.len());
+    let mut done = 0;
+    while limit - done >= 8 {
+        let word = |s: &[u8]| {
+            let at = if BACK { s.len() - done - 8 } else { done };
+            u64::from_le_bytes(*s[at..].first_chunk::<8>().unwrap())
+        };
+        let diff = word(a) ^ word(b);
+        if diff != 0 {
+            let same = if BACK {
+                diff.leading_zeros()
+            } else {
+                diff.trailing_zeros()
+            };
+            return done + same as usize / 8;
+        }
+        done += 8;
+    }
+    let at = |s: &[u8], i: usize| if BACK { s[s.len() - 1 - i] } else { s[i] };
+    while done < limit && at(a, done) == at(b, done) {
+        done += 1;
+    }
+    done
 }
 
 impl Aligner {
@@ -383,43 +412,54 @@ impl Aligner {
         }
         // Traceback always takes an exact diagonal before any tied edit.
         // Drop that suffix only after fixing the original limits and band.
-        // Keep prefixes to preserve indel placement in repeats.
-        let common = a
-            .iter()
-            .rev()
-            .zip(b.iter().rev())
-            .take_while(|(x, y)| x == y)
-            .count();
-        let (n, m) = (n - common, m - common);
+        let suffix = matching_end::<true>(a, b);
+        let (n, m) = (n - suffix, m - suffix);
         let (a, b) = (&a[..n], &b[..m]);
         // The last remaining bases differ. If one edit leaves identical
         // prefixes, it is the only possible last step of a unit-cost trace.
         // Stripping the suffix first keeps indels left-aligned in repeats.
-        if n == m && a[..n - 1] == b[..m - 1] {
+        let prefix = matching_end::<false>(a, b);
+        if n == m && prefix == n - 1 {
             self.edits.push(Change::Base(start + (n - 1), b[m - 1]));
             return Some(1);
         }
-        if n == m + 1 && a[..m] == *b {
+        if n == m + 1 && prefix == m {
             self.edits.push(Change::Base(start + m, 0));
             return Some(1);
         }
-        if m == n + 1 && b[..n] == *a {
+        if m == n + 1 && prefix == n {
             self.edits.push(Change::insert(start + n, &b[n..]));
             return Some(1);
         }
-        // Sum the last row's horizontal differences from D[n,0] = n.
-        // The complete matrix has the same optimal paths within budget
-        // as the band. Reject before emitting any edit on a score failure.
-        let cells = n * m.div_ceil(64);
+        // If only the ends of the remaining interval differ, two
+        // substitutions are optimal and win any tie with a pair of gaps.
+        if n == m && a[prefix + 1..n - 1] == b[prefix + 1..m - 1] {
+            self.edits.push(Change::Base(start + (n - 1), b[n - 1]));
+            self.edits.push(Change::Base(start + prefix, b[prefix]));
+            return Some(2);
+        }
+
+        // Removing a shared prefix preserves the edit distance of every
+        // pair of prefixes ending beyond it. Store just that rectangle.
+        // Sum horizontal changes from D[n,prefix] = n - prefix.
+        // Check the original band before emitting any edits.
+        let height = n - prefix;
+        let cells = height * (m - prefix).div_ceil(64);
         if self.trace.len() < cells {
             self.trace.resize(cells, Trace::default());
         }
         let matches = self.matches.get_or_insert_with(|| Box::new([0; 256]));
-        let mut distance = n as isize;
-        for (block, columns) in b.chunks(64).enumerate() {
-            let (done, rest) = self.trace.split_at_mut(block * n);
-            let previous = (block != 0).then(|| &done[done.len() - n..]);
-            distance += strip(a, columns, previous, &mut rest[..n], matches);
+        let mut distance = height as isize;
+        for (block, columns) in b[prefix..].chunks(64).enumerate() {
+            let (done, rest) = self.trace.split_at_mut(block * height);
+            let previous = (block != 0).then(|| &done[done.len() - height..]);
+            distance += strip(
+                &a[prefix..],
+                columns,
+                previous,
+                &mut rest[..height],
+                matches,
+            );
         }
         let score = distance as usize;
         if score > band {
@@ -428,50 +468,65 @@ impl Aligner {
         let (mut i, mut j) = (n, m);
         let mut run = 0;
         let cell = |i: usize, j: usize| {
-            let column = j - 1;
-            (self.trace[column / 64 * n + i - 1], 1u64 << (column % 64))
+            let column = j - prefix - 1;
+            let row = i - prefix - 1;
+            (
+                self.trace[column / 64 * height + row],
+                1u64 << (column % 64),
+            )
         };
-        while i > 0 || j > 0 {
-            // Equal diagonals always win ties. Skip a matching word without
-            // fetching eight trace rows, including across strip boundaries.
-            if i >= 8 && j >= 8 && a[i - 8..i] == b[j - 8..j] {
-                i -= 8;
-                j -= 8;
+        while i > prefix && j > prefix {
+            // Exact diagonals win ties, even across the prefix boundary.
+            if a[i - 1] == b[j - 1] {
+                let matched = matching_end::<true>(&a[..i], &b[..j]);
+                i -= matched;
+                j -= matched;
                 run = 0;
                 continue;
             }
-            let (pair, up) = if i > 0 && j > 0 {
-                let (row, bit) = cell(i, j);
-                (row.diagonal & bit != 0, row.up & bit != 0)
-            } else {
-                (false, i > 0)
-            };
-            if pair {
+            let (row, bit) = cell(i, j);
+            if row.diagonal & bit != 0 {
                 i -= 1;
                 j -= 1;
-                if a[i] != b[j] {
-                    self.edits.push(Change::Base(start + i, b[j]));
-                    run += 1;
-                } else {
-                    run = 0;
-                }
-            } else if up {
+                self.edits.push(Change::Base(start + i, b[j]));
+                run += 1;
+            } else if row.up & bit != 0 {
                 i -= 1;
                 self.edits.push(Change::Base(start + i, 0));
                 run += 1;
             } else {
                 let end = j;
-                while j > 0 {
-                    if i > 0 {
-                        let (row, bit) = cell(i, j);
-                        if row.left & bit == 0 {
-                            break;
-                        }
+                while j > prefix {
+                    let (row, bit) = cell(i, j);
+                    if row.left & bit == 0 {
+                        break;
                     }
                     j -= 1;
                 }
                 self.edits.push(Change::insert(start + i, &b[j..end]));
                 run += end - j;
+            }
+            if run > MAX_RUN {
+                return None;
+            }
+        }
+        // The shorter remainder is now a prefix of the longer one, so
+        // the distance is exactly the length difference. Keep sliding
+        // through matching repeats. A mismatch can only shorten the
+        // longer side. As in the matrix, group consecutive left steps.
+        while i != j {
+            if i > 0 && j > 0 && a[i - 1] == b[j - 1] {
+                i -= 1;
+                j -= 1;
+                run = 0;
+            } else if i > j {
+                i -= 1;
+                self.edits.push(Change::Base(start + i, 0));
+                run += 1;
+            } else {
+                self.edits.push(Change::insert(start + i, &b[i..j]));
+                run += j - i;
+                j = i;
             }
             if run > MAX_RUN {
                 return None;
@@ -743,6 +798,40 @@ mod tests {
         b[..5].fill(b'C');
         for n in [385, 384, 15, 14, 5] {
             check_gap(&mut aligner, &[b'A'; 385][..n], &b[..n], 4, 3);
+        }
+    }
+
+    #[test]
+    fn traceback_can_move_edits_inside_a_shared_prefix() {
+        let mut aligner = Aligner::default();
+        // Both endpoint substitutions still have representable positions.
+        check_gap(&mut aligner, b"ATA", b"CTG", usize::MAX - 2, 3);
+        // The last substitution leaves a two-byte offset. Equal diagonals
+        // move the extra repeat all the way back to just after the marker.
+        for repeats in [3, 4, 31, 32, 33, 63, 64] {
+            let mut a = vec![0];
+            a.extend(b"AT".repeat(repeats));
+            let mut b = a.clone();
+            a.push(b'G');
+            b.extend_from_slice(b"ATC");
+            check_gap(&mut aligner, &a, &b, 9, 18);
+            assert_eq!(
+                aligner.edits.last().unwrap().view(),
+                Edit::Insert(10, b"AT")
+            );
+            check_gap(&mut aligner, &b, &a, 9, 18);
+            assert_eq!(aligner.edits.last().unwrap().view(), Edit::Base(10, 0));
+        }
+        // At the prefix boundary an insertion consumes every tied left
+        // step. A preceding substitution still counts towards the run limit.
+        let mut a = [b'A'; 96];
+        a[95] = 0xff;
+        for extra in [b"CAGGT".as_slice(), b"CAGGTT"] {
+            let mut b = a[..95].to_vec();
+            b.extend_from_slice(extra);
+            b.push(0);
+            check_gap(&mut aligner, &a, &b, 23, 3);
+            check_gap(&mut aligner, &b, &a, 23, 3);
         }
     }
 
