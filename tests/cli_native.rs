@@ -137,7 +137,8 @@ fn top_five_distinct_subjects_and_all_frames_are_thread_independent() {
     let dir = temp.path();
     let db: String = ["z", "d", "b", "a", "c", "a", "e"]
         .iter()
-        .map(|id| format!(">{id}\n{PEPTIDE}\n"))
+        .enumerate()
+        .map(|(i, id)| format!(">{id} record {i}\n{PEPTIDE}\n"))
         .collect();
     fs::write(dir.join("db.fa"), db).unwrap();
     // TAA encodes Q in table 6. Force the same translation in each frame.
@@ -162,6 +163,8 @@ fn top_five_distinct_subjects_and_all_frames_are_thread_independent() {
         let frame = [1, -1, 2, -2, 3, -3][group];
         assert_eq!(fields[0], ["f0", "r0", "f1", "r1", "f2", "r2"][group]);
         assert_eq!(fields[1], ["a", "b", "c", "d", "e"][i % 5]);
+        let record = [3, 2, 4, 1, 6][i % 5];
+        assert_eq!(fields[13], format!("{} record {record}", fields[1]));
         assert_eq!(fields[2..6], ["100.000", "20", "0", "0"]);
         assert_eq!(fields[12], frame.to_string());
         assert!(fields[10].parse::<f64>().unwrap() <= 1e-5);

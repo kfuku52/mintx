@@ -217,6 +217,11 @@ impl Database {
         })
     }
 
+    fn sequence(&self, subject: usize) -> &[u8] {
+        let protein = &self.proteins[subject];
+        &self.residues[protein.start..protein.end]
+    }
+
     fn postings(&self, word: &[u8], sensitive: bool) -> &[u32] {
         let k = key(word);
         if sensitive {
@@ -535,10 +540,19 @@ impl Scratch {
         }
 
         let mut hits = Vec::new();
-        for candidate in candidates {
-            let protein = &db.proteins[candidate.subject];
+        // Tied candidates can refer to identical sequences under distinct
+        // IDs. Share the alignment only within a run with the same anchor
+        // and translated frame. Keep each record for ranking and reporting.
+        for group in candidates.chunk_by(|a, b| {
+            a.score == b.score
+                && a.frame == b.frame
+                && a.q == b.q
+                && a.s == b.s
+                && db.sequence(a.subject) == db.sequence(b.subject)
+        }) {
+            let candidate = &group[0];
             let (query, mask) = &frames[candidate.frame];
-            let subject = &db.residues[protein.start..protein.end];
+            let subject = db.sequence(candidate.subject);
             let aln = align(
                 query,
                 mask,
@@ -554,13 +568,15 @@ impl Scratch {
             }
             let (bits, evalue) = space.significance(aln.adjusted_score(query, subject));
             if evalue <= MAX_E {
-                hits.push(Hit {
-                    subject: candidate.subject,
-                    frame: FRAMES[candidate.frame],
-                    aln,
-                    bits,
-                    evalue,
-                });
+                for c in group {
+                    hits.push(Hit {
+                        subject: c.subject,
+                        frame: FRAMES[c.frame],
+                        aln: aln.clone(),
+                        bits,
+                        evalue,
+                    });
+                }
             }
         }
         hits.sort_by(|a, b| {
@@ -682,8 +698,8 @@ fn insert_candidate(best: &mut Vec<Candidate>, candidate: Candidate, db: &Databa
 const OPEN: i32 = 11;
 const EXTEND: i32 = 1;
 
-#[derive(Default, Debug)]
-#[cfg_attr(test, derive(Clone, PartialEq, Eq))]
+#[derive(Default, Debug, Clone)]
+#[cfg_attr(test, derive(PartialEq, Eq))]
 struct Alignment {
     score: i32,
     masked_score: i32,
