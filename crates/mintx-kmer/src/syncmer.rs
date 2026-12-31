@@ -291,12 +291,16 @@ pub fn for_each_packed_closed_syncmer(
     let count = len - k + 1;
     let mask = crate::bit_mask(k) as u64;
     let sub = mask >> 16;
-    // Align the forward word to the high end and the reverse complement
-    // to the low end. Each block supplies eight submers from each strand.
+    // Right-align the first k bases of each strand once per block.
+    // All eight submers can then use shifts independent of k.
     let pair = |offset: usize| {
         let rest = &bytes[offset..];
         let raw = if let Some(word) = rest.first_chunk::<8>() {
             u64::from_le_bytes(*word)
+        } else if let Some(last) = bytes.last_chunk::<8>() {
+            // A block starts at least nine bases before the end of
+            // the read, so even its second word has at least one byte.
+            u64::from_le_bytes(*last) >> (8 * (8 - rest.len()))
         } else {
             let mut tail = [0; 8];
             tail[..rest.len()].copy_from_slice(rest);
@@ -305,14 +309,16 @@ pub fn for_each_packed_closed_syncmer(
         const EVEN: u64 = 0x5555_5555_5555_5555;
         let x = raw.reverse_bits();
         let forward = ((x & EVEN) << 1) | ((x >> 1) & EVEN);
-        (forward, !raw)
+        (forward >> (64 - 2 * k), !raw)
     };
     let scores = |(f, r): (u64, u64)| -> [u64; 8] {
-        std::array::from_fn(|j| {
-            let a = (f >> (64 - 2 * (k - 8 + j))) & sub;
+        let mut values = [0; 8];
+        for (j, v) in values.iter_mut().enumerate() {
+            let a = (f >> (16 - 2 * j)) & sub;
             let b = (r >> (2 * j)) & sub;
-            permute64(a.min(b))
-        })
+            *v = permute64(a.min(b));
+        }
+        values
     };
     let mut first = pair(0);
     let mut prev = scores(first);
@@ -333,12 +339,14 @@ pub fn for_each_packed_closed_syncmer(
             prefix = prefix.min(new[j]);
         }
         // Only reconstruct complete winning k-mers. The two words
-        // overlap by 24 bases and agree throughout the overlap.
-        selected &= (1u32 << (count - start).min(8)) - 1;
+        // agree on the k - 8 bases they have in common.
+        if count - start < 8 {
+            selected &= (1u32 << (count - start)) - 1;
+        }
         while selected != 0 {
             let j = selected.trailing_zeros() as usize;
             let bits = 2 * j;
-            let f = ((first.0 << bits) | (next.0 >> (16 - bits))) >> (64 - 2 * k);
+            let f = ((first.0 << bits) | (next.0 >> (16 - bits))) & mask;
             let r = ((first.1 >> bits) | (next.1 << (16 - bits))) & mask;
             visit(
                 SeedOccurrence {
