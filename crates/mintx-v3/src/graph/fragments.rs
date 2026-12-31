@@ -33,6 +33,13 @@ struct Spool {
     file: std::fs::File,
     blocks: Vec<usize>,
     buffer: Vec<u8>,
+    fragments: u32,
+}
+
+fn fragment_count(lengths: &[u8]) -> u32 {
+    let complete = lengths.iter().filter(|&&n| n & END != 0).count();
+    let partial = lengths.last().is_some_and(|n| n & END == 0);
+    u32::try_from(complete + usize::from(partial)).unwrap_or(u32::MAX)
 }
 
 fn offset(start: Handle, n: u8) -> Handle {
@@ -90,6 +97,7 @@ impl Fragments {
             file: read_only,
             blocks: Vec::new(),
             buffer: Vec::new(),
+            fragments: 0,
         });
         self.block_runs = Some(1);
     }
@@ -100,6 +108,7 @@ impl Fragments {
                 .with_context(|| format!("creating fragment scratch file in {}", dir.display()))?,
             blocks: Vec::new(),
             buffer: Vec::new(),
+            fragments: 0,
         });
         Ok(())
     }
@@ -108,6 +117,15 @@ impl Fragments {
         self.spool
             .as_ref()
             .map_or(0, |spool| spool.blocks.iter().sum::<usize>() * RUN_BYTES)
+    }
+
+    // No fragment can vote twice for the same canonical pair. Counts
+    // saturate at u32::MAX, including for input split across many files.
+    pub fn vote_bound(&self) -> u32 {
+        self.spool
+            .as_ref()
+            .map_or(0, |s| s.fragments)
+            .saturating_add(fragment_count(&self.lengths))
     }
 
     /// Flush at a complete fragment boundary. Keep the partially filled
@@ -168,6 +186,9 @@ impl Fragments {
             spool.blocks.push(end - start);
             start = end;
         }
+        spool.fragments = spool
+            .fragments
+            .saturating_add(fragment_count(&self.lengths));
         self.starts.clear();
         self.lengths.clear();
         Ok(())
@@ -267,6 +288,8 @@ mod tests {
                 f.push(e);
             }
             f.spill().unwrap(); // unfinished fragment must stay buffered
+            assert_eq!(f.vote_bound(), i as u32 + 1);
+            f.finish_fragment();
             f.finish_fragment();
             expected.push(edges);
             if i == 0 || i == 3 {
@@ -274,8 +297,10 @@ mod tests {
             }
         }
         assert_eq!(f.scratch_bytes(), 40);
+        assert_eq!(f.vote_bound(), 5);
         let mut seen = Vec::new();
         f.visit_batches(|batch| {
+            assert_eq!(batch.vote_bound() as usize, batch.iter().count());
             seen.extend(batch.iter().map(|r| r.collect::<Vec<_>>()));
             Ok(())
         })
@@ -309,8 +334,10 @@ mod tests {
         assert!(f.pending.is_none());
         assert_eq!(f.starts.capacity(), 0);
         assert_eq!(f.spool.as_ref().unwrap().blocks, [BLOCK_RUNS + 1, 6]);
+        assert_eq!(f.vote_bound() as usize, n - 1);
         f.push(Handle::new(9));
         f.finish_fragment();
+        assert_eq!(f.vote_bound() as usize, n);
         let mut sizes = Vec::new();
         f.visit_batches(|b| {
             sizes.extend(b.iter().map(Iterator::count));
@@ -321,6 +348,23 @@ mod tests {
         assert_eq!(sizes[BLOCK_RUNS - 1], 2);
         assert_eq!(sizes.iter().sum::<usize>(), n + 1);
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn vote_bound_saturates_across_spilled_and_resident_fragments() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut f = Fragments::default();
+        f.use_scratch(dir.path()).unwrap();
+        f.finish_fragment();
+        assert_eq!(f.vote_bound(), 0);
+        f.spool.as_mut().unwrap().fragments = u32::MAX - 1;
+        for i in 0..3 {
+            f.push(Handle::new(i));
+            f.finish_fragment();
+            assert_eq!(f.vote_bound(), u32::MAX);
+        }
+        f.spill().unwrap();
+        assert_eq!(f.vote_bound(), u32::MAX);
     }
 
     #[test]

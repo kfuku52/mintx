@@ -1,8 +1,9 @@
 //! Exact counts for canonical pairs of oriented segments. Each block grows
 //! independently, so a resize never copies the entire set of fragment links.
 use super::{key, Handle};
-use crate::scratch::{Runs, Sorted};
-use anyhow::{Context, Result};
+mod spill;
+use anyhow::Result;
+pub(super) use spill::Spill;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -243,8 +244,8 @@ impl Counter {
             .sum()
     }
 
-    pub(super) fn spill(&mut self, runs: &mut Runs<u128>) -> Result<()> {
-        spill_blocks(self.drain(), runs)
+    pub(super) fn spill(&mut self, runs: &mut Spill) -> Result<()> {
+        runs.write(self.drain())
     }
 
     pub(super) fn finish(self) -> Links {
@@ -255,25 +256,10 @@ impl Counter {
     }
 }
 
-fn spill_blocks(blocks: impl Iterator<Item = Block>, runs: &mut Runs<u128>) -> Result<()> {
-    let mut values = Vec::with_capacity(16384);
-    for (i, block) in blocks.enumerate() {
-        for &slot in block.slots.iter().filter(|&&v| v != 0) {
-            let key = ((i as u128) << (BLOCK_BITS + 1 + 32)) | u128::from(slot >> COUNT_BITS);
-            values.push((key << 32) | u128::from(block.count(slot)));
-            if values.len() == values.capacity() {
-                runs.write(&mut values)?;
-                values.clear();
-            }
-        }
-    }
-    runs.write(&mut values)
-}
-
 #[derive(Default)]
 pub(crate) struct Links {
     blocks: Vec<Block>,
-    disk: Option<Sorted<u128>>,
+    disk: Option<spill::Index>,
 }
 
 impl Links {
@@ -284,31 +270,28 @@ impl Links {
         if self.disk.is_some() || !memory.pressure(0)? {
             return Ok(self);
         }
-        let mut runs = Runs::new(dir)?;
-        spill_blocks(self.blocks.into_iter(), &mut runs)?;
+        let segments = self.blocks.len() * SEGMENTS_PER_BLOCK;
+        let votes = if self.blocks.iter().all(|b| b.overflow.is_empty()) {
+            INLINE_MAX as u32
+        } else {
+            u32::MAX
+        };
+        let mut runs = Spill::new(segments, votes, dir)?;
+        runs.write(self.blocks.into_iter())?;
         Self::merge(runs, dir)
     }
 
-    pub(super) fn merge(runs: Runs<u128>, dir: Option<&Path>) -> Result<Self> {
-        let disk = runs.index(dir, |prev, next| {
-            if *prev >> 32 != next >> 32 {
-                return false;
-            }
-            let n = (*prev as u32).saturating_add(next as u32);
-            *prev = (next & !u128::from(u32::MAX)) | u128::from(n);
-            true
-        })?;
+    pub(super) fn merge(runs: Spill, dir: Option<&Path>) -> Result<Self> {
         Ok(Self {
             blocks: Vec::new(),
-            disk: Some(disk),
+            disk: Some(runs.merge(dir)?),
         })
     }
 
     pub fn disk_bytes(&self) -> u64 {
-        self.disk
-            .as_ref()
-            .map_or(0, |d| d.len() as u64 * size_of::<u128>() as u64)
+        self.disk.as_ref().map_or(0, spill::Index::disk_bytes)
     }
+
     pub fn check(&self) -> Result<()> {
         if let Some(d) = &self.disk {
             d.check()?;
@@ -318,13 +301,9 @@ impl Links {
 
     pub fn get(&self, (a, b): (Handle, Handle)) -> u32 {
         if let Some(disk) = &self.disk {
-            let key = ((a.index() / SEGMENTS_PER_BLOCK) as u128) << (BLOCK_BITS + 1 + 32)
-                | u128::from(pack(a, b));
-            return disk
-                .probe(key << 32, &mut [0; Sorted::<u128>::WIDTH + 1])
-                .first()
-                .filter(|&&v| v >> 32 == key)
-                .map_or(0, |&v| v as u32);
+            let key =
+                ((a.index() / SEGMENTS_PER_BLOCK) as u64) << (BLOCK_BITS + 1 + 32) | pack(a, b);
+            return disk.get(key);
         }
         let block = &self.blocks[a.index() / SEGMENTS_PER_BLOCK];
         if block.size == 0 {
@@ -371,7 +350,7 @@ impl Links {
             links: self,
             range,
             offset: 0,
-            buffer: Vec::new(),
+            scan: None,
         }
     }
 
@@ -390,53 +369,18 @@ pub(super) struct Cursor<'a> {
     range: std::ops::Range<usize>,
     // Slot within the current block or the current disk buffer.
     offset: usize,
-    buffer: Vec<u128>,
+    scan: Option<spill::Scan<'a>>,
 }
 
 impl Cursor<'_> {
-    // Keep buffered reads out of the resident scan. Both paths resume
-    // immediately after the last accepted link.
-    #[inline(never)]
-    fn next_disk(
-        &mut self,
-        disk: &Sorted<u128>,
-        keep: impl Fn(Handle) -> bool,
-    ) -> Result<Option<(Handle, Handle, u32)>> {
-        loop {
-            if self.offset == self.buffer.len() {
-                // Each worker scans its partition sequentially. Refilling
-                // 64 KiB here also bounds the space for rejected links.
-                let n = self.range.len().min(65536 / size_of::<u128>());
-                if n == 0 {
-                    return Ok(None);
-                }
-                self.buffer.resize(n, 0);
-                disk.read_at(self.range.start, &mut self.buffer)
-                    .context("reading fragment links")?;
-                self.range.start += n;
-                self.offset = 0;
-            }
-            let value = self.buffer[self.offset];
-            self.offset += 1;
-            let a = oriented((value >> 64) as usize);
-            if keep(a) {
-                return Ok(Some((
-                    a,
-                    oriented((value >> 32) as u32 as usize),
-                    value as u32,
-                )));
-            }
-        }
-    }
-
     /// The caller can rule out more starting handles after each returned pair.
-    #[inline]
+    #[inline(always)]
     pub(super) fn next_from(
         &mut self,
         keep: impl Fn(Handle) -> bool,
     ) -> Result<Option<(Handle, Handle, u32)>> {
         if let Some(disk) = &self.links.disk {
-            return self.next_disk(disk, keep);
+            return disk.next_from(&mut self.scan, &mut self.range, &mut self.offset, keep);
         }
         while self.range.start < self.range.end {
             let i = self.range.start;
@@ -550,32 +494,34 @@ mod tests {
     #[test]
     fn disk_scans_refill_independent_ranges_and_keep_probe_positions() -> Result<()> {
         let n = 6 * 4096 + 5;
-        let mut runs = Runs::new(None)?;
-        let mut records: Vec<_> = (0..n)
-            .map(|i| ((i / 7) as u128) << 64 | (i as u128) << 32 | (i + 1) as u128)
-            .collect();
-        runs.write(&mut records)?;
-        let links = Links::merge(runs, None)?;
-        let ranges = [0..8193, 8193..16385, 16385..n];
-        crate::parallel::ordered(ranges.len(), |part| {
-            let range = ranges[part].clone();
-            let mut scan = links.cursor(range.clone());
-            for i in range {
-                let (a, b) = (oriented(i / 7), oriented(i));
-                if i % 511 == 0 {
-                    assert_eq!(links.get((a, b)), i as u32 + 1);
+        for segments in [n, 1 << 21, 1 << 30] {
+            let mut runs = Spill::new(segments, n as u32, None)?;
+            runs.write_records(
+                (0..n).map(|i| (((i / 7) as u64) << 32 | i as u64, (i + 1) as u32)),
+            )?;
+            let links = Links::merge(runs, None)?;
+            let ranges = [0..8193, 8193..16385, 16385..n];
+            crate::parallel::ordered(ranges.len(), |part| {
+                let range = ranges[part].clone();
+                let mut scan = links.cursor(range.clone());
+                for i in range {
+                    let (a, b) = (oriented(i / 7), oriented(i));
+                    if i % 511 == 0 {
+                        assert_eq!(links.get((a, b)), i as u32 + 1);
+                    }
+                    if a.strand() == 0 {
+                        assert_eq!(
+                            scan.next_from(|h| h.strand() == 0).unwrap(),
+                            Some((a, b, i as u32 + 1))
+                        );
+                    }
                 }
-                if a.strand() == 0 {
-                    assert_eq!(
-                        scan.next_from(|h| h.strand() == 0).unwrap(),
-                        Some((a, b, i as u32 + 1))
-                    );
-                }
-            }
-            assert!(scan.next_from(|_| false).unwrap().is_none());
-            assert!(scan.next_from(|_| true).unwrap().is_none());
-        })?;
-        links.check()
+                assert!(scan.next_from(|_| false).unwrap().is_none());
+                assert!(scan.next_from(|_| true).unwrap().is_none());
+            })?;
+            links.check()?;
+        }
+        Ok(())
     }
 
     #[cfg(unix)]
@@ -583,13 +529,13 @@ mod tests {
     fn external_counts_keep_strands_saturate_and_allow_empty_scans() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = Some(dir.path());
-        let empty = Links::merge(Runs::new(path)?, path)?;
+        let empty = Links::merge(Spill::new(0, 0, path)?, path)?;
         assert_eq!(empty.ranges(4).len(), 1);
         assert_eq!(empty.scan(empty.ranges(4)[0].clone()).count(), 0);
-        let mut runs = Runs::new(path)?;
+        let mut runs = Spill::new(1 << 21, u32::MAX, path)?;
         let mut counter = Counter::new(4000);
         let mut direct = Counter::new(4000).bounded("1G".parse().unwrap());
-        let mut direct_runs = Runs::new(path)?;
+        let mut direct_runs = Spill::new(4000, u32::MAX, path)?;
         let mut expected = HashMap::new();
         for pass in 1..=3 {
             for i in 1..7000 {
@@ -605,15 +551,16 @@ mod tests {
             direct.spill(&mut direct_runs)?;
             assert_eq!(direct.resident_bytes(), 0);
             assert_eq!(runs.written(), pass * 6999 * 16);
-            assert_eq!(direct_runs.written(), runs.written());
+            assert_eq!(direct_runs.written() * 2, runs.written());
         }
-        runs.write(&mut [u32::MAX as u128, 1])?;
-        direct_runs.write(&mut [u32::MAX as u128, 1])?;
+        runs.write_records([(0, u32::MAX), (0, 1)].into_iter())?;
+        direct_runs.write_records([(0, u32::MAX), (0, 1)].into_iter())?;
         expected.insert((Handle::new(0), Handle::new(0)), u32::MAX);
         let links = Links::merge(runs, path)?;
         let direct = Links::merge(direct_runs, path)?;
         assert_eq!(links.disk_bytes(), expected.len() as u64 * 16);
-        assert_eq!(direct.disk_bytes(), links.disk_bytes());
+        assert_eq!(direct.disk_bytes() * 2, links.disk_bytes());
+        check_filtered_scan(&direct, 4000);
         check_filtered_scan(&links, 4000);
         assert!(links.scan(0..links.len()).eq(direct.scan(0..direct.len())));
         let actual = links
@@ -626,6 +573,43 @@ mod tests {
         for (key, count) in expected {
             assert_eq!(links.get(key), count);
             assert_eq!(direct.get(key), count);
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_blocks_cross_buffer_boundaries_in_both_layouts() -> Result<()> {
+        let segments = 1 << 17;
+        let sizes = [16383, 1, 32769, 0, 32768, 5];
+        let pairs = || {
+            sizes.into_iter().enumerate().flat_map(|(i, n)| {
+                let a = Handle::new(i * SEGMENTS_PER_BLOCK).rev();
+                (0..n).map(move |j| (a, oriented(50_000 + j)))
+            })
+        };
+        for (bound, width) in [(2, 8), (u32::MAX, 16)] {
+            let mut runs = Spill::new(segments, bound, None)?;
+            let mut counter = Counter::new(segments);
+            for _ in 0..2 {
+                for pair in pairs() {
+                    counter.add(pair);
+                }
+                counter.spill(&mut runs)?;
+            }
+            let links = Links::merge(runs, None)?;
+            assert_eq!(
+                links.disk_bytes(),
+                sizes.iter().sum::<usize>() as u64 * width
+            );
+            assert!(links
+                .scan(0..links.len())
+                .eq(pairs().map(|(a, b)| (a, b, 2))));
+            for (a, b) in pairs().step_by(4095) {
+                assert_eq!(links.get((a, b)), 2);
+                assert_eq!(links.get((a.rev(), b)), 0);
+            }
+            links.check()?;
         }
         Ok(())
     }

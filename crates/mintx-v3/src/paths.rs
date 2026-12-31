@@ -129,6 +129,13 @@ impl Support {
         let mut mirrored = Vec::new();
         let translated = translation.runs();
         let mut runs = None;
+        // Each distinct oriented handle occurs once per path. Mirrored
+        // pairs are also deduplicated before they enter the counter.
+        let votes = if memory.bytes().is_some() {
+            reads.vote_bound()
+        } else {
+            u32::MAX
+        };
         // Random lookups soon fault the mapped translation back in after
         // a release. Leave room for it and for the allocator to retain a
         // previous generation of link slots between spills.
@@ -163,7 +170,7 @@ impl Support {
                             }
                             if spill || (pressure && memory.pressure(2 << 20)?) {
                                 if runs.is_none() {
-                                    runs = Some(crate::scratch::Runs::new(dir)?);
+                                    runs = Some(links::Spill::new(segments, votes, dir)?);
                                 }
                                 links.spill(runs.as_mut().unwrap())?;
                             }
