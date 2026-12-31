@@ -23,8 +23,10 @@ pub(super) struct Table {
 impl Table {
     #[inline]
     fn home(mask: usize, key: u32) -> usize {
-        let hash = (key ^ (key >> 16)).wrapping_mul(0x9e37_79b9);
-        (hash ^ (hash >> 16)) as usize & mask
+        // Use the high half of a single product. Low product bits
+        // would preserve shared suffixes even after a table grows.
+        let hash = u64::from(key).wrapping_mul(0x517c_c1b7_2722_0a95);
+        (hash >> 32) as usize & mask
     }
 
     // Most lookups finish at the prefetched home slot. Give the
@@ -544,33 +546,44 @@ mod tests {
     fn wrapped_collisions_preserve_the_unique_repair_and_the_tie() {
         use super::super::correct::Corrector;
 
-        // A^19 and A^18C have keys 0 and 1. Force both past their
-        // home slots with a cluster that wraps in a 16-slot table.
-        let home = Table::home(15, 1);
-        for rival in [false, true] {
-            let mut counter = Counter::new();
-            for key in (4..).filter(|&k| Table::home(15, k) == home).take(6) {
-                counter.add(u64::from(key));
-            }
-            for key in [0, 0, 1] {
-                counter.add(key);
-            }
-            if rival {
-                counter.add(2);
-                counter.add(2);
-            }
-            let spectrum = counter.finish();
-            let mut lookup = spectrum.lookup();
-            assert!(lookup.tables[0][home] >> 2 >= 4 && lookup.tables[0][0] >> 2 >= 4);
-            for prefetch in [false, true] {
-                lookup.prefetch_tables = prefetch;
-                let mut seq = [b'A'; K + 1];
-                seq[K] = b'C';
-                let edits = Corrector::default().apply(&mut seq, &lookup);
-                assert_eq!(edits, usize::from(!rival));
-                assert_eq!(seq[K], if rival { b'C' } else { b'A' });
+        // A^19 has key zero. Force collisions at the final slot
+        // and at the home of each possible non-A terminal base.
+        let mut wrapped = false;
+        for (base, key, alternative) in [(b'C', 1, 2), (b'G', 2, 1), (b'T', 3, 1)] {
+            let home = Table::home(15, key);
+            for rival in [false, true] {
+                let mut counter = Counter::new();
+                for (start, count) in [(home, 6), (15, 3)] {
+                    for blocker in (4..).filter(|&k| Table::home(15, k) == start).take(count) {
+                        counter.add(u64::from(blocker));
+                    }
+                }
+                for x in [0, 0, key] {
+                    counter.add(u64::from(x));
+                }
+                if rival {
+                    counter.add(alternative);
+                    counter.add(alternative);
+                }
+                let spectrum = counter.finish();
+                let mut lookup = spectrum.lookup();
+                let slots = lookup.tables[0];
+                assert_eq!(slots.len(), 16);
+                assert!([home, 15, 0].iter().all(|&i| slots[i] >> 2 >= 4));
+                let (i, x) = Table::probe(slots, key, home);
+                assert_eq!(x, (key << 2) | 1);
+                wrapped |= i < home;
+                for prefetch in [false, true] {
+                    lookup.prefetch_tables = prefetch;
+                    let mut seq = [b'A'; K + 1];
+                    seq[K] = base;
+                    let edits = Corrector::default().apply(&mut seq, &lookup);
+                    assert_eq!(edits, usize::from(!rival));
+                    assert_eq!(seq[K], if rival { base } else { b'A' });
+                }
             }
         }
+        assert!(wrapped);
     }
 
     #[test]
@@ -762,15 +775,18 @@ mod tests {
     fn exact_counts_survive_collisions_and_per_table_growth() {
         let mut counter = Counter::new();
         let prefix = 137_u64 << KEY_BITS;
+        let common_suffix = |i: u64| (138_u64 << KEY_BITS) | (i << 16) | 0x5555;
         for i in 0..5000_u64 {
             for _ in 0..i % 4 {
                 counter.add(prefix | i);
+                counter.add(common_suffix(i));
             }
         }
         let spectrum = counter.finish();
         let spectrum = spectrum.lookup();
         for i in 0..5000_u64 {
             assert_eq!(spectrum.count(prefix | i), (i % 4).min(2) as u8);
+            assert_eq!(spectrum.count(common_suffix(i)), (i % 4).min(2) as u8);
             assert_eq!(spectrum.count(i), 0);
         }
     }
