@@ -47,6 +47,18 @@ impl Removal {
 }
 
 impl Arm {
+    fn rank(&self) -> (u32, u64, usize) {
+        (self.count, self.mass, self.span)
+    }
+
+    fn short_tip(self, k: usize) -> bool {
+        self.span <= k + STEP && self.count <= 2
+    }
+
+    fn shallow_tip(self, k: usize, other: u32) -> bool {
+        self.span <= 2 * (k + STEP) && other >= 4 && self.coverage() <= 1.5
+    }
+
     fn coverage(&self) -> f64 {
         self.mass as f64 / self.span as f64
     }
@@ -104,6 +116,7 @@ impl Graph {
 
     fn arm(&self, first: Handle, limit: usize) -> Arm {
         let mut edge = first;
+        let initial = self.count(first);
         let mut span = 0;
         let mut mass = 0;
         let mut peak = 0;
@@ -114,17 +127,20 @@ impl Graph {
             mass += gap as u64 * u64::from(count);
             peak = peak.max(count);
             let end = self.end(edge);
-            if span >= limit || !self.linear(end) {
+            // We arrived on a live edge, so the reverse list is nonempty.
+            // A single continuation requires one exit and no fork on either side.
+            let next = self.first(end);
+            if span >= limit || next == Handle::NONE || self.branched(end) {
                 return Arm {
                     first,
                     end,
                     span,
                     mass,
                     peak,
-                    count: self.count(first),
+                    count: initial,
                 };
             }
-            edge = self.first(end);
+            edge = next;
         }
     }
 }
@@ -249,6 +265,10 @@ impl Fork {
     }
 
     fn similar(&mut self, g: &Graph, a: Arm, b: Arm, [x, y]: &mut PathBuffers) -> bool {
+        // A shorter terminal arm cannot supply the requested prefix.
+        if b.span < a.span && g.first(b.end) == Handle::NONE {
+            return false;
+        }
         self.preferred_sequence(g, a, a.span, x);
         self.preferred_sequence(g, b, a.span, y);
         x.len() == y.len()
@@ -261,10 +281,9 @@ impl Fork {
         // One substitution affects a full k-window and can create a short
         // fork. Longer competing ends need evidence of low depth or a close
         // sequence match to avoid trimming distinct transcript ends.
-        let short = a.span <= g.k + STEP
-            && count <= 2
+        let short = a.short_tip(g.k)
             && (main.span >= a.span || other > count || g.first(main.end) != Handle::NONE);
-        let shallow = a.span <= 2 * (g.k + STEP) && a.coverage() <= 1.5 && other >= 4;
+        let shallow = a.shallow_tip(g.k, other);
         short || shallow || (other / 2 >= count && self.similar(g, a, main, paths))
     }
 
@@ -337,9 +356,39 @@ impl Fork {
     ) -> Option<Removal> {
         let limit = 3 * g.k + 2 * STEP;
         arms.clear();
-        arms.extend(g.outgoing(self.vertex).map(|edge| g.arm(edge, limit)));
         self.watch.clear();
-        arms.sort_by_key(|a| (a.count, a.mass, a.span));
+        let mut edges = g.outgoing(self.vertex);
+        let first = edges.next().unwrap();
+        let second = edges.next().unwrap();
+        let a = g.arm(first, limit);
+        arms.push(a);
+        if let Some(third) = edges.next() {
+            arms.push(g.arm(second, limit));
+            arms.push(g.arm(third, limit));
+            arms.extend(edges.map(|e| g.arm(e, limit)));
+            arms.sort_by_key(Arm::rank);
+        } else {
+            // With exactly two arms, strictly greater support fixes the
+            // winner. For a short or shallow tip the rest of that path
+            // cannot change the decision. Keep a.end for prediction checks.
+            let other = g.count(second);
+            if a.count < other
+                && (a.short_tip(g.k) || a.shallow_tip(g.k, other))
+                && g.first(a.end) == Handle::NONE
+            {
+                return Some(Removal {
+                    first: a.first,
+                    span: a.span,
+                    reason: Reason::Tip,
+                });
+            }
+            let b = g.arm(second, limit);
+            arms.push(b);
+            // Preserve adjacency order on equal ranks, as in the stable sort.
+            if a.rank() > b.rank() {
+                arms.swap(0, 1);
+            }
+        }
         let main = arms[arms.len() - 1];
         for (i, &a) in arms[..arms.len() - 1].iter().enumerate() {
             if a.span >= limit {

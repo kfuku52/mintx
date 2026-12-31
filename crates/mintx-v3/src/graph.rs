@@ -742,9 +742,13 @@ impl Graph {
     }
 
     #[inline]
+    pub fn branched(&self, v: Handle) -> bool {
+        self.keys[v.index()] & !Vertex::KEY != 0
+    }
+
+    #[inline]
     pub fn linear(&self, v: Handle) -> bool {
-        self.keys[v.index()] & !Vertex::KEY == 0
-            && !self.vertices[v.index()].first.contains(&Handle::NONE)
+        !self.branched(v) && !self.vertices[v.index()].first.contains(&Handle::NONE)
     }
 
     fn bits(&self, v: Handle) -> u128 {
@@ -1168,6 +1172,60 @@ mod tests {
         batch.push(&[b'A'; 101], 25, true);
         budgeted.recycle(batch);
         assert_eq!(budgeted.take().seeds.capacity(), 0);
+    }
+
+    #[test]
+    fn two_terminal_arms_keep_support_thresholds_and_stable_ties() {
+        // The longer arm can be shallow, but a single short edge cannot
+        // supply a matching prefix for all five edges.
+        for (length, depth, other, remove) in [
+            (1, 2, 3, true),
+            (5, 1, 4, true),
+            (5, 1, 3, false),
+            (5, 2, 4, false),
+            (1, 2, 2, true),
+        ] {
+            for newest in [true, false] {
+                let mut b = Builder::new(25);
+                let v: [Handle; 7] =
+                    std::array::from_fn(|i| b.index.intern(&mut b.graph, i as u64));
+                let mut add = |i: usize, j: usize, count: u32| {
+                    let e = b.graph.connect(v[i], v[j], 8, 12);
+                    b.graph.links[e.index()].count = count;
+                };
+                if newest {
+                    add(0, 6, other);
+                }
+                for i in 0..length {
+                    add(i, i + 1, depth);
+                }
+                if !newest {
+                    add(0, 6, other);
+                }
+                let mut graph = b.finish().0;
+                let tips = graph.simplify().tips;
+                assert_eq!(
+                    tips,
+                    usize::from(remove),
+                    "{length} {depth} {other} {newest}"
+                );
+                let ends = graph
+                    .outgoing(v[0])
+                    .map(|e| graph.end(e))
+                    .collect::<Vec<_>>();
+                if remove {
+                    // Equal rank selects the first arm in newest-first order.
+                    let kept = if depth == other && !newest {
+                        v[1]
+                    } else {
+                        v[6]
+                    };
+                    assert_eq!(ends, [kept]);
+                } else {
+                    assert_eq!(ends.len(), 2);
+                }
+            }
+        }
     }
 
     #[test]
