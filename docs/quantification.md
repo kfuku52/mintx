@@ -303,8 +303,11 @@ estimates even when only one isoform was present.
 1. Reuse the assembler's input checks, adapter handling and paired overlap
    consensus. No substitution correction or graph pruning is applied here.
 2. Index closed syncmers (k = 25, s = 11). Try a rare matching seed from each
-   half of the read, skipping keys with more than 64 occurrences. Verify full
-   ungapped placements with at most 5% mismatches. For unmerged pairs require
+   half of the read, skipping keys with more than 64 occurrences. For a seed
+   with two to eight sites, the in-memory search can stop scanning that half
+   if every site matches through the last 25-mer centered in it. No later
+   seed in that half can be rarer. Verify full ungapped placements with
+   at most 5% mismatches. For unmerged pairs require
    inward-facing placements with a span up to 2,000 bases. By default
    retain minimum-error ties. Count repeated placements to one target only once.
 3. Learn an insert histogram where all retained placements agree on the span.
