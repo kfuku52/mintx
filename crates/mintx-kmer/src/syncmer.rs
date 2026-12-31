@@ -1,4 +1,5 @@
 use std::ops::{BitAnd, BitOr, Shl, Shr};
+use std::sync::OnceLock;
 
 use anyhow::{bail, Result};
 
@@ -90,10 +91,17 @@ pub fn for_each_closed_syncmer(
     config: ClosedSyncmerConfig,
     mut visit: impl FnMut(SeedOccurrence, bool),
 ) {
-    visit_closed_syncmers_until(seq, config, |seed, forward| {
+    let callback = |seed, forward| {
         visit(seed, forward);
         false
-    });
+    };
+    // Specialize complete scans only. Early exits in quantification keep
+    // the same compact path for all configurations.
+    match (config.k, config.s) {
+        (11, 3) => scan_short(seq, &TRIMERS, callback),
+        (13, 5) => scan_short(seq, &PENTAMERS, callback),
+        _ => visit_closed_syncmers_until(seq, config, callback),
+    }
 }
 
 /// Visit the same ordered seeds as [`for_each_closed_syncmer`], stopping
@@ -113,13 +121,45 @@ pub fn visit_closed_syncmers_until(
         // Keep the block width constant for graph preparation (s = k - 8)
         // and quantification (k = 25, s = 11).
         match config.k - config.s {
-            8 => scan::<_, 8>(seq, config, s_mask as u64, k_mask as u64, visit),
-            14 => scan::<_, 14>(seq, config, s_mask as u64, k_mask as u64, visit),
-            _ => scan::<_, 32>(seq, config, s_mask as u64, k_mask as u64, visit),
+            8 => scan::<_, 8>(seq, config, s_mask as u64, k_mask as u64, rank, visit),
+            14 => scan::<_, 14>(seq, config, s_mask as u64, k_mask as u64, rank, visit),
+            _ => scan::<_, 32>(seq, config, s_mask as u64, k_mask as u64, rank, visit),
         }
     } else {
-        scan::<_, { crate::MAX_K }>(seq, config, s_mask, k_mask, visit);
+        scan::<_, { crate::MAX_K }>(seq, config, s_mask, k_mask, rank, visit);
     }
+}
+
+#[inline]
+fn rank<W: Ord + Into<u128>>(forward: W, reverse: W) -> u64 {
+    permute64(forward.min(reverse).into() as u64)
+}
+
+// The two shortest long-read configurations have only 4^s possible
+// submers. Store scores by forward word, including the reverse-complement
+// comparison, and share the same ordered selector and tie handling.
+static TRIMERS: OnceLock<[u64; 64]> = OnceLock::new();
+static PENTAMERS: OnceLock<[u64; 1024]> = OnceLock::new();
+
+#[inline]
+fn scan_short<const N: usize>(
+    seq: &[u8],
+    table: &OnceLock<[u64; N]>,
+    visit: impl FnMut(SeedOccurrence, bool) -> bool,
+) {
+    let s = N.ilog(4) as usize;
+    let k = s + 8;
+    let scores = table.get_or_init(|| {
+        std::array::from_fn(|i| permute64(crate::canonical_bits(i as u128, s).bits as u64))
+    });
+    scan::<_, 8>(
+        seq,
+        ClosedSyncmerConfig { k, s },
+        (N - 1) as u64,
+        crate::bit_mask(k) as u64,
+        |word, _| scores[word as usize],
+        visit,
+    );
 }
 
 #[inline]
@@ -128,6 +168,7 @@ fn scan<W, const SLOTS: usize>(
     config: ClosedSyncmerConfig,
     s_mask: W,
     k_mask: W,
+    score: impl Fn(W, W) -> u64,
     mut visit: impl FnMut(SeedOccurrence, bool) -> bool,
 ) where
     W: Copy
@@ -183,7 +224,7 @@ fn scan<W, const SLOTS: usize>(
             }
             let f = (forward >> (2 * (offset - 1 - j))) & s_mask;
             let r = (reverse >> (2 * (j + 1))) & s_mask;
-            *slot = permute64(f.min(r).into() as u64);
+            *slot = score(f, r);
         }
 
         let mut words = bases
@@ -196,8 +237,7 @@ fn scan<W, const SLOTS: usize>(
             })
             .map(|(i, f, r)| {
                 // The newest s bases are at opposite ends of the rolling words.
-                let submer = (f & s_mask).min(r >> (2 * offset));
-                (i, f, r, permute64(submer.into() as u64))
+                (i, f, r, score(f & s_mask, r >> (2 * offset)))
             });
 
         // The endpoints share an index in adjacent blocks. Compare them
@@ -455,6 +495,34 @@ mod tests {
     }
 
     #[test]
+    fn short_submer_tables_cover_both_strands_of_every_word() {
+        for s in [3, 5] {
+            let k = s + 8;
+            let config = ClosedSyncmerConfig { k, s };
+            let mut seq = Vec::new();
+            for word in 0..1 << (2 * s) {
+                for i in (0..s).rev() {
+                    seq.push(crate::decode_base(((word >> (2 * i)) & 3) as u8));
+                }
+            }
+            assert_eq!(
+                closed_syncmer_seeds(&seq, config),
+                naive_seeds(&seq, config)
+            );
+            let scores: &[u64] = if s == 3 {
+                TRIMERS.get().unwrap()
+            } else {
+                PENTAMERS.get().unwrap()
+            };
+            assert_eq!(scores.len(), 1 << (2 * s));
+            for (word, &value) in scores.iter().enumerate() {
+                let bits = word as u128;
+                assert_eq!(value, rank(bits, crate::reverse_complement_bits(bits, s)));
+            }
+        }
+    }
+
+    #[test]
     fn every_block_width_matches_naive_windows_across_an_ambiguity() {
         let mut sequence = b"ATGCAGACCGTTATTA".repeat(16);
         sequence[109] = b'N';
@@ -483,6 +551,8 @@ mod tests {
             (7, 2),
             (8, 4),
             (9, 1),
+            (11, 3),
+            (13, 5),
             (15, 1),
             (25, 11),
             (25, 17),
@@ -505,6 +575,7 @@ mod tests {
 
             let expected = naive_seeds(&seq, config);
             assert!(!expected.is_empty());
+            assert_eq!(closed_syncmer_seeds(&seq, config), expected);
             for limit in [expected.len().div_ceil(2), expected.len() + 1] {
                 let mut observed = Vec::new();
                 visit_closed_syncmers_until(&seq, config, |seed, forward| {
@@ -542,6 +613,7 @@ mod tests {
         for (k, s) in [
             (4, 1),
             (11, 3),
+            (13, 5),
             (19, 11),
             (25, 17),
             (31, 23),
