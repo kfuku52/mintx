@@ -5,6 +5,10 @@ use super::{score, Alignment, ScoreRow, EXTEND, OPEN, SCORES};
 const RADIUS: usize = 48;
 const WIDTH: usize = 2 * RADIUS + 1;
 const REACH: usize = 4096;
+const LANES: usize = 8;
+
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+const NARROW_LIMIT: usize = (i16::MAX as usize - (LANES - 1) * EXTEND as usize) / 11;
 
 #[inline]
 fn score_row(
@@ -16,48 +20,50 @@ fn score_row(
     scores: &ScoreRow,
 ) -> i32 {
     let end = start + residues.len();
-    let mut high = 0;
     // Best score through the previous column after extension costs, but
     // before charging OPEN. This is the carry between groups of columns.
     let mut horizontal = 0;
     let mut k = start;
 
-    // Compute four independent pair and vertical scores together.
+    // Compute eight independent pair and vertical scores together.
     // Leave the right edge (no predecessor above) for the tail.
-    const N: usize = 4;
-    while k + N <= end && k + N < WIDTH {
-        let letters = &residues[k - start..][..N];
-        let mut base = [0; N];
-        let mut up = [0; N];
-        for t in 0..N {
+    // Keep independent maxima until the end of the row.
+    let mut peaks = [0; LANES];
+    let stop = end.min(WIDTH - 1);
+    while k + LANES <= stop {
+        let letters = &residues[k - start..][..LANES];
+        let mut base = [0; LANES];
+        let mut up = [0; LANES];
+        for t in 0..LANES {
             let pair = previous[k + t] + i32::from(scores[letters[t] as usize]);
             up[t] = vertical[k + t + 1].max(previous[k + t + 1] - OPEN) - EXTEND;
             base[t] = pair.max(up[t]).max(0);
         }
-        vertical[k..k + N].copy_from_slice(&up);
+        vertical[k..k + LANES].copy_from_slice(&up);
 
         // A gap from lane r to t costs OPEN + (t - r) * EXTEND.
-        // Prefix maxima of base[r] + r * EXTEND give all four left
-        // scores in two steps, without a serial dependency per cell.
+        // Prefix maxima of base[r] + r * EXTEND give all eight left
+        // scores in three steps, without a serial dependency per cell.
         let mut prefix = base;
         for (t, value) in prefix.iter_mut().enumerate() {
             *value += t as i32 * EXTEND;
         }
-        for shift in [1, 2] {
+        for shift in [1, 2, 4] {
             let old = prefix;
-            for t in shift..N {
+            for t in shift..LANES {
                 prefix[t] = old[t].max(old[t - shift]);
             }
         }
         let carry = horizontal - EXTEND;
-        for t in 0..N {
+        for t in 0..LANES {
             let left = carry.max(prefix[t]) - OPEN - t as i32 * EXTEND;
             row[k + t] = base[t].max(left);
-            high = high.max(base[t]);
+            peaks[t] = peaks[t].max(base[t]);
         }
-        horizontal = carry.max(prefix[N - 1]) - (N - 1) as i32 * EXTEND;
-        k += N;
+        horizontal = carry.max(prefix[LANES - 1]) - (LANES - 1) as i32 * EXTEND;
+        k += LANES;
     }
+    let mut high = peaks.into_iter().max().unwrap();
     for (k, &b) in (k..end).zip(&residues[k - start..]) {
         let pair = previous[k] + i32::from(scores[b as usize]);
         let above = previous.get(k + 1).copied().unwrap_or(0);
@@ -71,6 +77,100 @@ fn score_row(
     high
 }
 
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[inline]
+fn narrow_row(
+    previous: &[i16; WIDTH],
+    vertical: &mut [i16; WIDTH + 1],
+    row: &mut [i16; WIDTH],
+    start: usize,
+    residues: &[u8],
+    scores: &ScoreRow,
+) -> i16 {
+    use std::arch::aarch64::*;
+    let end = start + residues.len();
+    let stop = end.min(WIDTH - 1);
+    let mut k = start;
+    let mut high;
+    let mut horizontal;
+    // SAFETY: NEON is enabled for this target. All loads and stores
+    // use slices of at least the vector width, including the shifted
+    // vertical inputs. Encoded subject letters fit in the 32-byte table.
+    unsafe {
+        let table = vld1q_s8_x2(scores.as_ptr());
+        let zero = vdupq_n_s16(0);
+        let gap = vdupq_n_s16(OPEN as i16);
+        let step = vdupq_n_s16(EXTEND as i16);
+        let rel: [i16; LANES] = std::array::from_fn(|i| (i as i32 * EXTEND) as i16);
+        let offsets = vld1q_s16(rel.as_ptr());
+        let penalty = vaddq_s16(gap, offsets);
+        let span = vdupq_n_s16((LANES as i32 * EXTEND) as i16);
+        // The carry already includes the first extension penalty.
+        let mut carry = vnegq_s16(step);
+        let mut peak = zero;
+        while k + LANES <= stop {
+            let letters = vld1_u8(residues[k - start..][..LANES].as_ptr());
+            let sub = vmovl_s8(vqtbl2_s8(table, letters));
+            let diagonal = vld1q_s16(previous[k..][..LANES].as_ptr());
+            let above = vld1q_s16(previous[k + 1..][..LANES].as_ptr());
+            let old = vld1q_s16(vertical[k + 1..][..LANES].as_ptr());
+            let up = vsubq_s16(vmaxq_s16(old, vsubq_s16(above, gap)), step);
+            vst1q_s16(vertical[k..][..LANES].as_mut_ptr(), up);
+            let base = vmaxq_s16(zero, vmaxq_s16(up, vaddq_s16(diagonal, sub)));
+            peak = vmaxq_s16(peak, base);
+            // Prefix maxima include the offset-adjusted carry into
+            // this block. The next block starts eight extensions later.
+            let mut prefix = vaddq_s16(base, offsets);
+            prefix = vmaxq_s16(prefix, vextq_s16::<7>(zero, prefix));
+            prefix = vmaxq_s16(prefix, vextq_s16::<6>(zero, prefix));
+            prefix = vmaxq_s16(prefix, vextq_s16::<4>(zero, prefix));
+            let best = vmaxq_s16(prefix, carry);
+            let score = vmaxq_s16(base, vsubq_s16(best, penalty));
+            vst1q_s16(row[k..][..LANES].as_mut_ptr(), score);
+            carry = vsubq_s16(vdupq_laneq_s16::<7>(best), span);
+            k += LANES;
+        }
+        high = vmaxvq_s16(peak);
+        horizontal = vgetq_lane_s16::<0>(carry) + EXTEND as i16;
+    }
+    for (k, &b) in (k..end).zip(&residues[k - start..]) {
+        let pair = previous[k] + i16::from(scores[b as usize]);
+        let above = previous.get(k + 1).copied().unwrap_or(0);
+        let up = vertical[k + 1].max(above - OPEN as i16) - EXTEND as i16;
+        vertical[k] = up;
+        let base = pair.max(up).max(0);
+        row[k] = base.max(horizontal - (OPEN + EXTEND) as i16);
+        horizontal = (horizontal - EXTEND as i16).max(base);
+        high = high.max(base);
+    }
+    high
+}
+
+// Reuse traceback storage independently for common short alignments
+// and those needing the full score range.
+#[derive(Default)]
+pub(super) struct Trace {
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    narrow: Vec<i16>,
+    wide: Vec<i32>,
+}
+
+#[derive(Clone, Copy)]
+struct Band {
+    q: usize,
+    s: usize,
+    lo: usize,
+    hi: usize,
+}
+
+impl Band {
+    fn new(query_len: usize, subject_len: usize, q: usize, s: usize) -> Self {
+        let lo = q.saturating_sub(REACH.min(s + RADIUS));
+        let hi = query_len.min(q + REACH.min(subject_len - s + RADIUS));
+        Self { q, s, lo, hi }
+    }
+}
+
 // Store the band scores themselves for traceback. At column k the previous
 // row holds the diagonal predecessor at k and the cell above at k + 1.
 // Even 2 * REACH copies of the highest scoring pair fit in i32.
@@ -80,16 +180,35 @@ pub(super) fn align(
     subject: &[u8],
     q: usize,
     s: usize,
-    trace: &mut Vec<i32>,
+    trace: &mut Trace,
 ) -> Alignment {
-    let lo = q.saturating_sub(REACH.min(s + RADIUS));
-    let hi = query.len().min(q + REACH.min(subject.len() - s + RADIUS));
+    let band = Band::new(query.len(), subject.len(), q, s);
+    // At most one pair per row or subject letter, with a maximum
+    // increment of 11. Leave headroom for the seven prefix offsets.
+    // Vertical gap scores are bounded below by -OPEN - EXTEND.
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    if (band.hi - band.lo).min(subject.len()) <= NARROW_LIMIT {
+        return traceback(query, mask, subject, band, &mut trace.narrow, narrow_row);
+    }
+    traceback(query, mask, subject, band, &mut trace.wide, score_row)
+}
+
+// Both score widths use the same traceback and tie breaking.
+fn traceback<S: Copy + Default + Into<i32>>(
+    query: &[u8],
+    mask: &[bool],
+    subject: &[u8],
+    band: Band,
+    trace: &mut Vec<S>,
+    score_row: impl Fn(&[S; WIDTH], &mut [S; WIDTH + 1], &mut [S; WIDTH], usize, &[u8], &ScoreRow) -> S,
+) -> Alignment {
+    let Band { q, s, lo, hi } = band;
     let cells = (hi - lo) * WIDTH;
     if trace.len() < cells {
-        trace.resize(cells, 0);
+        trace.resize(cells, S::default());
     }
-    let mut previous = &[0; WIDTH];
-    let mut vertical = [0; WIDTH + 1];
+    let mut previous = &[S::default(); WIDTH];
+    let mut vertical = [S::default(); WIDTH + 1];
     let mut aln = Alignment::default();
     let first = |i: usize| s as isize + i as isize - q as isize - RADIUS as isize;
     for (i, row) in (lo..hi).zip(trace.as_chunks_mut::<WIDTH>().0) {
@@ -98,11 +217,11 @@ pub(super) fn align(
         // The next row can start one column earlier. Clear its diagonal
         // predecessor even when reusing an old traceback buffer.
         if start > 0 {
-            row[start - 1] = 0;
+            row[start - 1] = S::default();
         }
         let scores = &SCORES[query[i] as usize];
         let residues = &subject[first(i).max(0) as usize..][..end - start];
-        let high = score_row(previous, &mut vertical, row, start, residues, scores);
+        let high: i32 = score_row(previous, &mut vertical, row, start, residues, scores).into();
         previous = row;
         // A horizontal gap cannot improve on the best score in its row.
         // Keep the first winning row and resolve the column tie just once.
@@ -118,17 +237,21 @@ pub(super) fn align(
     let mut i = aln.q_end;
     let start = (-first(i - 1)).max(0) as usize;
     let row = &trace[(i - 1 - lo) * WIDTH..][..WIDTH];
-    let mut column = start + row[start..].iter().position(|&h| h == aln.score).unwrap();
+    let mut column = start
+        + row[start..]
+            .iter()
+            .position(|&h| h.into() == aln.score)
+            .unwrap();
     let mut j = (first(i - 1) + column as isize) as usize + 1;
     aln.s_end = j;
     while i > lo && j > 0 {
         let index = (i - 1 - lo) * WIDTH + column;
-        let h = trace[index];
+        let h: i32 = trace[index].into();
         if h == 0 {
             break;
         }
         let diagonal = if i > lo + 1 && j > 1 {
-            trace[index - WIDTH]
+            trace[index - WIDTH].into()
         } else {
             0
         };
@@ -151,13 +274,13 @@ pub(super) fn align(
             // Either search visits at most WIDTH - 1 cells.
             let opening = |n: usize| h + OPEN + n as i32 * EXTEND;
             let mut up = 1..(i - lo).min(WIDTH - column);
-            if let Some(n) = up.find(|&n| trace[index - n * (WIDTH - 1)] == opening(n)) {
+            if let Some(n) = up.find(|&n| trace[index - n * (WIDTH - 1)].into() == opening(n)) {
                 i -= n;
                 column += n;
                 aln.length += n;
             } else {
                 let n = (1..j.min(column + 1))
-                    .find(|&n| trace[index - n] == opening(n))
+                    .find(|&n| trace[index - n].into() == opening(n))
                     .unwrap();
                 j -= n;
                 column -= n;
@@ -245,7 +368,7 @@ mod tests {
 
     #[test]
     fn band_scores_and_traceback_match_scalar_paths_on_reused_storage() {
-        let mut trace = Vec::new();
+        let mut trace = Trace::default();
         let mut state = 42u32;
         let mut next = |n: u32| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -269,11 +392,21 @@ mod tests {
             );
             let x = next(len as u32) as usize;
             let y = next(s.len() as u32) as usize;
-            trace.fill(i32::MAX);
+            trace.wide.fill(i32::MAX);
+            #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+            trace.narrow.fill(i16::MAX);
+            let expected = scalar_alignment(&q, &mask, &s, x, y);
             assert_eq!(
                 align(&q, &mask, &s, x, y, &mut trace),
-                scalar_alignment(&q, &mask, &s, x, y),
+                expected,
                 "trial {trial}"
+            );
+            // Exercise the portable scorer on NEON builds too.
+            let band = Band::new(q.len(), s.len(), x, y);
+            assert_eq!(
+                traceback(&q, &mask, &s, band, &mut trace.wide, score_row),
+                expected,
+                "wide trial {trial}"
             );
         }
     }
@@ -286,7 +419,7 @@ mod tests {
         let s = encode(b"WWPFDGFGGGWW");
         let mut mask = vec![false; q.len()];
         mask[4] = true;
-        let mut trace = Vec::new();
+        let mut trace = Trace::default();
         let a = align(&q, &mask, &s, 5, 5, &mut trace);
         assert_eq!((a.score, a.masked_score, a.length), (34, 6, 13));
 
@@ -297,9 +430,34 @@ mod tests {
         assert_eq!((a.score, a.masked_score, a.s_start), (26, 1, 0));
     }
 
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[test]
+    fn maximum_scoring_pairs_cross_the_narrow_limit_without_saturation() {
+        assert_eq!(SCORES.iter().flatten().copied().max(), Some(11));
+        let mut trace = Trace::default();
+        for len in [NARROW_LIMIT, NARROW_LIMIT + 1, NARROW_LIMIT - 1] {
+            let query = vec![ENCODE[b'W' as usize]; len];
+            let mask = vec![false; len];
+            // Put the best diagonal in the last lane of its block.
+            let x = len / 2 + LANES - 1;
+            let y = len / 2;
+            let a = align(&query, &mask, &query, x, y, &mut trace);
+            assert_eq!(a.score, 11 * len as i32);
+            assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (0, len, 0, len));
+            assert_eq!(a.identities, len);
+            assert_eq!(trace.narrow.len(), NARROW_LIMIT * WIDTH);
+            if len == NARROW_LIMIT {
+                assert!(trace.wide.is_empty());
+            }
+            if len > NARROW_LIMIT {
+                assert_eq!(trace.wide.len(), len * WIDTH);
+            }
+        }
+    }
+
     #[test]
     fn wide_scores_and_equal_maxima_keep_the_first_cell_in_row_order() {
-        let mut trace = Vec::new();
+        let mut trace = Trace::default();
         let q = vec![ENCODE[b'W' as usize]; 2 * REACH + 2];
         let a = align(
             &q,
@@ -324,7 +482,7 @@ mod tests {
         let s = encode(b"CWWWAWWW");
         let mut mask = vec![false; q.len()];
         mask[5] = true;
-        let a = align(&q, &mask, &s, 4, 4, &mut Vec::new());
+        let a = align(&q, &mask, &s, 4, 4, &mut Trace::default());
         assert_eq!((a.score, a.masked_score, a.gap_opens), (58, 4, 1));
         assert_eq!((a.q_start, a.q_end, a.s_start, a.s_end), (1, 9, 1, 8));
     }
@@ -333,7 +491,7 @@ mod tests {
     fn traceback_follows_affine_gaps_in_both_directions() {
         let q = encode(b"ACDEFGHIKGGGLMNPQRSTVWYACDEFGHIK");
         let s = encode(b"ACDEFGHIKLMNPQRSTVWYAAAACDEFGHIK");
-        let a = align(&q, &low_complexity(&q), &s, 12, 9, &mut Vec::new());
+        let a = align(&q, &low_complexity(&q), &s, 12, 9, &mut Trace::default());
         assert_eq!(a.score, 116 + 53 - 2 * (11 + 3));
         assert_eq!(
             (a.identities, a.mismatches, a.gap_opens, a.length),
@@ -351,11 +509,13 @@ mod tests {
         s[130_000..130_020].copy_from_slice(&core);
         let mask = low_complexity(&q);
         assert!(!mask[80_000..80_020].contains(&true));
-        let mut trace = Vec::new();
+        let mut trace = Trace::default();
         let a = align(&q, &mask, &s, 80_005, 130_005, &mut trace);
         assert_eq!(a.score, 116);
         assert_eq!((a.q_start, a.q_end), (80_000, 80_020));
         assert_eq!((a.s_start, a.s_end), (130_000, 130_020));
-        assert!(trace.len() <= WIDTH * 2 * REACH);
+        assert!(trace.wide.len() <= WIDTH * 2 * REACH);
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+        assert!(trace.narrow.is_empty());
     }
 }

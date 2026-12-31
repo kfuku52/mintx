@@ -17,7 +17,7 @@ mod alignment;
 mod index;
 mod ungapped;
 
-use alignment::align;
+use alignment::{align, Trace};
 use index::build_index;
 use ungapped::{extend, rescue_scores, BATCH};
 
@@ -470,14 +470,14 @@ struct Candidate {
 
 struct Scratch {
     diagonals: Diagonals,
-    trace: Vec<i32>,
+    trace: Trace,
 }
 
 impl Scratch {
     fn new() -> Self {
         Self {
             diagonals: Diagonals::new(),
-            trace: Vec::new(),
+            trace: Trace::default(),
         }
     }
 
