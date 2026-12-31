@@ -55,10 +55,17 @@ impl Table {
         let slots = &mut self.slots[..];
         for &x in old.iter() {
             if x != 0 {
-                // Old slots already have distinct keys. Only look for a hole.
-                let mut i = Self::home(n - 1, x >> 2);
+                // Old slots have distinct keys. Select the first candidate
+                // up front so the loop only advances on longer collisions.
+                let mask = n - 1;
+                let home = Self::home(mask, x >> 2);
+                let mut i = if slots[home] == 0 {
+                    home
+                } else {
+                    (home + 1) & mask
+                };
                 while slots[i] != 0 {
-                    i = (i + 1) & (n - 1);
+                    i = (i + 1) & mask;
                 }
                 slots[i] = x;
             }
@@ -125,9 +132,9 @@ impl Table {
                     pending |= u64::from(!found) << i;
                 }
                 if first_block {
-                    // Require at least five of every eight probes to be
-                    // redundant before paying for a second lookup pass.
-                    filter_saturated = pending.count_ones() <= 24;
+                    // Resuming past collisions also saves work on pending
+                    // keys. Keep filtering if three in eight are redundant.
+                    filter_saturated = pending.count_ones() <= 40;
                     first_block = false;
                 }
                 // A resize can change every home. Resume immediately
@@ -425,7 +432,15 @@ mod tests {
         let mut check = |mut keys: Vec<u32>| {
             for &key in &keys {
                 if scalar.len == scalar.slots.len() / 16 * 13 {
-                    scalar.grow(false);
+                    // Rehash with a plain linear walk independent of grow().
+                    let n = (scalar.slots.len() * 2).max(16);
+                    let mut slots = vec![0; n];
+                    for &x in scalar.slots.iter().filter(|&&x| x != 0) {
+                        let home = Table::home(n - 1, x >> 2);
+                        let i = (home..n).chain(0..home).find(|&i| slots[i] == 0).unwrap();
+                        slots[i] = x;
+                    }
+                    scalar.slots = slots.into();
                 }
                 let mask = scalar.slots.len() - 1;
                 let home = Table::home(mask, key);
@@ -491,19 +506,27 @@ mod tests {
                 table.add([1, 1], false);
                 table
             };
-            // Most keys are already saturated. Several pending keys can
+            // Straddle the sampling threshold. Several pending keys can
             // see the same hole before the first new key claims it.
-            let mut keys = [1; 128];
-            keys[..8].copy_from_slice(&cluster);
-            keys[64..72].copy_from_slice(&cluster);
-            let mut scalar = start();
-            for key in keys {
-                scalar.add([key], false);
+            for pending in [8, 39, 40, 41] {
+                let mut keys = [1; 128];
+                for (i, key) in keys[..pending].iter_mut().enumerate() {
+                    *key = cluster[i % cluster.len()];
+                }
+                keys[64..72].copy_from_slice(&cluster);
+                let mut scalar = start();
+                for key in keys {
+                    scalar.add([key], false);
+                }
+                let mut batched = start();
+                batched.add(keys, false);
+                assert_eq!(batched.len, 9);
+                assert_eq!(
+                    batched.slots[..],
+                    scalar.slots[..],
+                    "occupied={occupied} pending={pending}"
+                );
             }
-            let mut batched = start();
-            batched.add(keys, false);
-            assert_eq!(batched.len, 9);
-            assert_eq!(batched.slots[..], scalar.slots[..], "occupied={occupied}");
         }
     }
 
