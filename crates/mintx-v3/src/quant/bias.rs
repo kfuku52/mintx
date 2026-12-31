@@ -566,18 +566,31 @@ impl Weights {
         let gc = !self.factors[GC].is_empty();
         // Pad every u8 code once per fit. Missing factors and unsupported
         // codes (including UNKNOWN) contribute unity, as in weight().
-        let mut table = [[1.; 256]; 3];
-        for (row, factor) in table.iter_mut().zip(&self.factors) {
-            row[..factor.len()].copy_from_slice(factor);
+        // Each triplet can occur at either end depending on the strand.
+        // Keep both factors together, with neutral entries for absent codes.
+        let mut ends = [[1.; 2]; 256];
+        for (i, factor) in self.factors[..2].iter().enumerate() {
+            for (row, &weight) in ends.iter_mut().zip(factor) {
+                row[i] = weight;
+            }
         }
+        let mut gc_weights = [1.; 256];
+        gc_weights[..self.factors[GC].len()].copy_from_slice(&self.factors[GC]);
         let grid = Exposure {
             spans,
-            sequence,
-            gc,
-            table,
+            ends,
+            gc_weights,
+        };
+        // All windows use the same active factors. Select once per fit,
+        // keeping the sampling and accumulation order identical for every mode.
+        let sums = match (sequence, gc) {
+            (true, true) => Exposure::sums::<true, true>,
+            (true, false) => Exposure::sums::<true, false>,
+            (false, true) => Exposure::sums::<false, true>,
+            (false, false) => Exposure::sums::<false, false>,
         };
         let adjust = |i: usize, value: &mut f64, work: &mut ExposureScratch| {
-            let Some(sums) = grid.sums(&targets[i], work) else {
+            let Some(sums) = sums(&grid, &targets[i], work) else {
                 return;
             };
             // The strand mix is observed *after* selection. Correct each
@@ -618,9 +631,8 @@ impl Weights {
 
 struct Exposure {
     spans: Vec<(usize, u64)>,
-    sequence: bool,
-    gc: bool,
-    table: [[f64; 256]; 3],
+    ends: [[f64; 2]; 256],
+    gc_weights: [f64; 256],
 }
 
 #[derive(Default)]
@@ -630,12 +642,12 @@ struct ExposureScratch {
 }
 
 impl Exposure {
-    fn sums(&self, seq: &[u8], work: &mut ExposureScratch) -> Option<[f64; 2]> {
-        let (sequence, gc, table) = (self.sequence, self.gc, &self.table);
+    fn sums<const SEQUENCE: bool, const GC_ACTIVE: bool>(
+        &self,
+        seq: &[u8],
+        work: &mut ExposureScratch,
+    ) -> Option<[f64; 2]> {
         let ExposureScratch { prefix, triplets } = work;
-        let weight = |a: u8, b: u8, gc_weight: f64| {
-            clamp_weight(table[0][a as usize] * table[1][b as usize] * gc_weight)
-        };
         let n = self.spans.partition_point(|&(span, _)| span <= seq.len());
         if n == 0 {
             return None;
@@ -655,13 +667,13 @@ impl Exposure {
         // Reuse oriented triplets across spans on dense grids. Keep
         // sparse sampling bounded even for very long transcripts.
         triplets.clear();
-        if sequence && positions.min(BUDGET) > seq.len() {
+        if SEQUENCE && positions.min(BUDGET) > seq.len() {
             triplets.extend(seq.windows(3).map(ends));
         }
         let mut rng = Random(314159);
         let mut cumulative = 0.;
         prefix.clear();
-        if gc && seq.len() <= 1_000_000 {
+        if GC_ACTIVE && seq.len() <= 1_000_000 {
             prefix.push(0u32);
             for &base in seq {
                 prefix.push(prefix.last().unwrap() + u32::from(matches!(base, b'G' | b'C')));
@@ -694,23 +706,28 @@ impl Exposure {
                 } else {
                     j
                 };
-                let [a, b] = if !sequence {
+                let [a, b] = if !SEQUENCE {
                     [UNKNOWN; 2]
                 } else if triplets.is_empty() {
                     ends(&seq[start..start + span])
                 } else {
                     [triplets[start][0], triplets[start + span - 3][1]]
                 };
-                let g = if !gc {
+                let g = if !GC_ACTIVE {
                     UNKNOWN
                 } else if prefix.is_empty() {
                     percent(gc_count(&seq[start..start + span]), span)
                 } else {
                     percent((prefix[start + span] - prefix[start]) as usize, span)
                 };
-                let gc_weight = table[GC][g as usize];
-                let [plus, minus] = if sequence {
-                    [weight(a, b, gc_weight), weight(b, a, gc_weight)]
+                let gc_weight = self.gc_weights[g as usize];
+                let [plus, minus] = if SEQUENCE {
+                    let [a_first, a_last] = self.ends[a as usize];
+                    let [b_first, b_last] = self.ends[b as usize];
+                    [
+                        clamp_weight(a_first * b_last * gc_weight),
+                        clamp_weight(b_first * a_last * gc_weight),
+                    ]
                 } else {
                     [clamp_weight(gc_weight); 2]
                 };
