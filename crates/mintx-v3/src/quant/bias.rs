@@ -439,10 +439,10 @@ impl Model {
     fn contrasts(&self, a: Context, b: Context) -> [f64; 3] {
         std::array::from_fn(|i| {
             let f = &self.factors[i];
-            if f.is_empty() || a.0[i] == UNKNOWN || b.0[i] == UNKNOWN {
-                0.0
-            } else {
-                f[a.0[i] as usize] - f[b.0[i] as usize]
+            // UNKNOWN is beyond every factor, and inactive factors are empty.
+            match (f.get(a.0[i] as usize), f.get(b.0[i] as usize)) {
+                (Some(x), Some(y)) => x - y,
+                _ => 0.,
             }
         })
     }
@@ -473,9 +473,9 @@ impl Model {
                         (diff, 1.0 / (1.0 + diff.iter().sum::<f64>().exp()))
                     };
                     for (i, block) in blocks.iter_mut().enumerate() {
-                        let (x, y) = (a.0[i], b.0[i]);
-                        if active[i] && x != y && x != UNKNOWN && y != UNKNOWN {
-                            block.add(x as usize, y as usize, residual, diff[i]);
+                        let (x, y) = (a.0[i] as usize, b.0[i] as usize);
+                        if x != y && x < block.levels.len() && y < block.levels.len() {
+                            block.add(x, y, residual, diff[i]);
                         }
                     }
                 }
@@ -769,6 +769,40 @@ impl Block {
 mod tests {
     use super::*;
     use crate::quant::{effective_lengths, placement_weights, Classes, Evidence};
+
+    #[test]
+    fn unknown_levels_contribute_no_contrast_or_update() {
+        let comparison = |observed, control| Case {
+            fold: 0,
+            target: 0,
+            start: 0,
+            observed: Context(observed),
+            controls: [Context(control); CONTROLS],
+            observed_bin: 0,
+            control_bins: [0; CONTROLS],
+        };
+        let missing = [
+            comparison([UNKNOWN, 5, 100], [1, UNKNOWN, 0]),
+            comparison([0, 63, UNKNOWN], [63, 3, 8]),
+        ];
+        // Matching the two levels cancels their contribution exactly.
+        let matched = [
+            comparison([1, 5, 100], [1, 5, 0]),
+            comparison([0, 63, 8], [63, 3, 8]),
+        ];
+        for mask in 0..8 {
+            let active = std::array::from_fn(|i| mask & (1 << i) != 0);
+            let model = Model::learn(missing.iter(), active);
+            let reference = Model::learn(matched.iter(), active);
+            assert_eq!(model.factors, reference.factors);
+            for (a, b) in missing.iter().zip(&matched) {
+                assert_eq!(
+                    model.contrasts(a.observed, a.controls[0]),
+                    reference.contrasts(b.observed, b.controls[0]),
+                );
+            }
+        }
+    }
 
     #[test]
     fn mirrored_system_matches_ordered_updates_in_both_directions() {
