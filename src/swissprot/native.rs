@@ -238,38 +238,75 @@ impl Database {
 // Keep the original residues for alignment and identity calculations.
 fn low_complexity(query: &[u8]) -> Vec<bool> {
     let mut mask = vec![false; query.len()];
-    let mut counts = [0usize; 24];
-    let mut pairs = 0;
     const WINDOW: usize = 16;
-    for (i, &aa) in query.iter().enumerate() {
-        if i >= WINDOW && query[i - WINDOW] < 20 {
-            let count = &mut counts[query[i - WINDOW] as usize];
-            *count -= 1;
-            pairs -= *count;
-        }
-        if aa < 20 {
-            pairs += counts[aa as usize];
+    if let Some(first) = query.first_chunk::<WINDOW>() {
+        // At most 120 pairs. Track every byte so ambiguous residues can
+        // enter and leave the window without contributing to the score.
+        let mut counts = [0u8; 256];
+        let mut pairs = 0u8;
+        for &aa in first {
+            if aa < 20 {
+                pairs += counts[aa as usize];
+            }
             counts[aa as usize] += 1;
         }
-        if i + 1 >= WINDOW && pairs >= 24 {
-            mask[i + 1 - WINDOW..=i].fill(true);
+        if pairs >= 24 {
+            mask[..WINDOW].fill(true);
         }
-    }
-    let mut seen = super::U64HashMap::<(usize, usize)>::with_capacity_and_hasher(
-        query.len().saturating_sub(7).min(1024),
-        Default::default(),
-    );
-    for (i, word) in query.windows(8).enumerate() {
-        let key = u64::from_le_bytes(word.try_into().unwrap());
-        let (first, second) = seen.entry(key).or_insert((usize::MAX, usize::MAX));
-        if *first != usize::MAX && i - *first <= 128 {
-            for start in [*first, *second, i] {
-                mask[start..start + 8].fill(true);
+        for (i, (&aa, &old)) in query[WINDOW..].iter().zip(query).enumerate() {
+            counts[old as usize] -= 1;
+            if old < 20 {
+                pairs -= counts[old as usize];
+            }
+            if aa < 20 {
+                pairs += counts[aa as usize];
+            }
+            counts[aa as usize] += 1;
+            if pairs >= 24 {
+                mask[i + 1..=i + WINDOW].fill(true);
             }
         }
-        (*first, *second) = (*second, i);
+    }
+
+    // Three overlapping 8-mers require at least ten residues. Clear a
+    // smaller directory for short frames.
+    match query.len() {
+        0..=9 => {}
+        10..=95 => mask_recurring::<256>(query, &mut mask),
+        _ => mask_recurring::<2048>(query, &mut mask),
     }
     mask
+}
+
+fn mask_recurring<const BUCKETS: usize>(query: &[u8], mask: &mut [bool]) {
+    const RANGE: usize = 128;
+    // Bucket links store position + 1 (zero ends the chain). Only the
+    // last 128 starts can take part in a repeat with the current start.
+    let mut heads = [0usize; BUCKETS];
+    let mut next = [0usize; RANGE];
+    for (i, word) in query.windows(8).enumerate() {
+        let key = u64::from_le_bytes(word.try_into().unwrap());
+        let bucket = (key.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - BUCKETS.ilog2())) as usize;
+        let mut prev = heads[bucket];
+        let mut second = 0;
+        let oldest = i.saturating_sub(RANGE);
+        while prev > oldest {
+            let j = prev - 1;
+            if &query[j..j + 8] == word {
+                if second != 0 {
+                    for start in [j, second - 1, i] {
+                        mask[start..start + 8].fill(true);
+                    }
+                    break;
+                }
+                second = prev;
+            }
+            prev = next[j % RANGE];
+        }
+        // Read the link for i - RANGE before reusing its slot.
+        next[i % RANGE] = heads[bucket];
+        heads[bucket] = i + 1;
+    }
 }
 
 fn seeds(query: &[u8]) -> impl Iterator<Item = (usize, &[u8], bool)> {
@@ -726,6 +763,51 @@ fn encode(peptide: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soft_mask_matches_window_counts_and_exact_repeats_despite_collisions() {
+        let mut state = 7u32;
+        for n in (0..=17).chain([31, 95, 96, 127, 128, 129, 257, 513]) {
+            for period in [1, 3, 8, 19, 63, 64, 65, 513] {
+                let mut q = Vec::new();
+                for i in 0..n {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let aa = if i >= period {
+                        q[i - period]
+                    } else {
+                        ((state >> 16) % 23) as u8
+                    };
+                    q.push(aa);
+                }
+                let mut expected = vec![false; n];
+                for (i, word) in q.windows(8).enumerate() {
+                    let mut matches = (i.saturating_sub(128)..i)
+                        .rev()
+                        .filter(|&j| &q[j..j + 8] == word);
+                    if let (Some(a), Some(b)) = (matches.next(), matches.next()) {
+                        for j in [a, b, i] {
+                            expected[j..j + 8].fill(true);
+                        }
+                    }
+                }
+                let mut collided = vec![false; n];
+                mask_recurring::<2>(&q, &mut collided);
+                assert_eq!(collided, expected, "length {n}, period {period}");
+                for (i, w) in q.windows(16).enumerate() {
+                    let mut pairs = 0;
+                    for (j, &aa) in w.iter().enumerate() {
+                        if aa < 20 {
+                            pairs += w[..j].iter().filter(|&&b| b == aa).count();
+                        }
+                    }
+                    if pairs >= 24 {
+                        expected[i..i + 16].fill(true);
+                    }
+                }
+                assert_eq!(low_complexity(&q), expected, "length {n}, period {period}");
+            }
+        }
+    }
 
     #[test]
     fn diagonal_votes_preserve_bin_boundaries_and_full_signed_distances() {
