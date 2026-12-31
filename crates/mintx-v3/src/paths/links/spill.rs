@@ -1,7 +1,7 @@
 //! Scratch records sort by the two oriented handles, then the count.
 //! Use the same representation in runs, page keys and the final index.
 use super::{oriented, Block, Handle, BLOCK_BITS, COUNT_BITS};
-use crate::scratch::{Plain, Runs, Sorted};
+use crate::scratch::{Plain, Runs, Sorted, SortedStream};
 use anyhow::{Context, Result};
 use std::{ops::Range, path::Path};
 

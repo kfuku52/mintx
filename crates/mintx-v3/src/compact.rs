@@ -7,7 +7,7 @@ use mintx_kmer::decode_base;
 
 use self::adjacency::Adjacency;
 use crate::graph::{Fragments, Graph, Handle, Overhang, STEP};
-use crate::scratch::Array;
+use crate::scratch::{Array, SortedStream};
 
 pub(crate) struct Segment {
     block: u32,

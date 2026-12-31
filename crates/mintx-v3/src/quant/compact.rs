@@ -1,7 +1,7 @@
 //! An exact resident index for merged seed runs that fit after sorting.
 use super::{Site, MAX_OCCURRENCES, SEEDS};
 use crate::{
-    scratch::{Array, Runs},
+    scratch::{Array, Runs, SortedStream},
     MemoryLimit,
 };
 use anyhow::Result;

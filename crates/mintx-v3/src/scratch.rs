@@ -447,8 +447,10 @@ impl<T: Plain + Ord + Default> Runs<T> {
         }
         Ok(())
     }
+}
 
-    pub fn visit(mut self, dir: Option<&Path>, visit: impl FnMut(T) -> Result<()>) -> Result<()> {
+impl<T: Plain + Ord + Default> SortedStream<T> for Runs<T> {
+    fn visit(mut self, dir: Option<&Path>, visit: impl FnMut(T) -> Result<()>) -> Result<()> {
         while self.ranges.len() > FAN_IN {
             let mut next = Self::new(dir)?;
             for group in self.ranges.chunks(FAN_IN) {
@@ -466,10 +468,72 @@ impl<T: Plain + Ord + Default> Runs<T> {
         }
         Self::merge(&mut self.file, &self.ranges, visit)
     }
+}
+
+/// A collection of sorted runs whose high 32 bits are supplied by the
+/// partition. Keep one file even when many partitions spill repeatedly.
+pub(crate) struct PrefixRuns {
+    file: File,
+    ranges: Vec<Vec<Range>>,
+    written: u64,
+}
+
+impl PrefixRuns {
+    pub fn new(prefixes: usize, dir: Option<&Path>) -> Result<Self> {
+        Ok(Self {
+            file: create(dir)?,
+            ranges: vec![Vec::new(); prefixes],
+            written: 0,
+        })
+    }
+
+    pub fn write(&mut self, prefix: usize, values: &mut [u32]) -> Result<()> {
+        if values.is_empty() {
+            return Ok(());
+        }
+        values.sort_unstable();
+        self.file
+            .write_all(bytes(values))
+            .context("writing prefix run")?;
+        let start = self.written;
+        self.written += std::mem::size_of_val(values) as u64;
+        self.ranges[prefix].push(start..self.written);
+        Ok(())
+    }
+
+    pub fn written(&self) -> u64 {
+        self.written
+    }
+}
+
+impl SortedStream<u64> for PrefixRuns {
+    fn visit(self, dir: Option<&Path>, mut visit: impl FnMut(u64) -> Result<()>) -> Result<()> {
+        for (i, ranges) in self.ranges.into_iter().enumerate() {
+            if ranges.is_empty() {
+                continue;
+            }
+            // Finish one prefix before moving on. Each merge can reuse
+            // the normal bounded fan-in even for very deep inputs.
+            let runs = Runs::<u32> {
+                file: self.file.try_clone()?,
+                ranges,
+                last: None,
+            };
+            let prefix = (i as u64) << 32;
+            runs.visit(dir, |v| visit(prefix | u64::from(v)))?;
+        }
+        Ok(())
+    }
+}
+
+/// Both run layouts produce complete keys in the same order. Reduction
+/// and page boundaries are independent of the temporary representation.
+pub(crate) trait SortedStream<T: Plain + Ord>: Sized {
+    fn visit(self, dir: Option<&Path>, visit: impl FnMut(T) -> Result<()>) -> Result<()>;
 
     /// Coalesce adjacent records in the final merge, before choosing
     /// how each result is stored.
-    pub fn visit_reduced(
+    fn visit_reduced(
         self,
         dir: Option<&Path>,
         mut combine: impl FnMut(&mut T, T) -> bool,
@@ -494,7 +558,7 @@ impl<T: Plain + Ord + Default> Runs<T> {
 
     /// Keep one key per page in RAM so a lookup touches only a small
     /// part of the file.
-    pub fn index(
+    fn index(
         self,
         dir: Option<&Path>,
         combine: impl FnMut(&mut T, T) -> bool,

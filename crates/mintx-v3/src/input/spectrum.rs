@@ -4,7 +4,7 @@
 //! 30 key bits and a two-bit count. Tables grow independently, avoiding a
 //! second full-sized allocation while rehashing a large read set.
 
-use crate::scratch::{Array, Runs, Sorted};
+use crate::scratch::{Array, PrefixRuns, Runs, Sorted, SortedStream};
 use anyhow::Result;
 use std::path::Path;
 
@@ -210,7 +210,30 @@ impl Counter {
             .sum()
     }
 
-    pub(super) fn spill(&mut self, runs: &mut Runs<u64>) -> Result<()> {
+    pub(super) fn start_spill(&self, dir: Option<&Path>) -> Result<Spill> {
+        Spill::new(self.tables().iter().map(|t| t.len).sum(), dir)
+    }
+
+    pub(super) fn spill(&mut self, spill: &mut Spill) -> Result<()> {
+        let runs = match spill {
+            Spill::Combined(runs) => runs,
+            Spill::ByTable(runs) => {
+                for (i, mut table) in self.drain().enumerate() {
+                    // The table is no longer queried. Compact its occupied
+                    // slots into the same allocation before sorting them.
+                    let slots = &mut table.slots[..];
+                    let mut n = 0;
+                    for j in 0..slots.len() {
+                        let v = slots[j];
+                        slots[n] = v;
+                        n += usize::from(v != 0);
+                    }
+                    debug_assert_eq!(n, table.len);
+                    runs.write(i, &mut slots[..n])?;
+                }
+                return Ok(());
+            }
+        };
         let mut values = Vec::with_capacity(32768);
         for (i, table) in self.drain().enumerate() {
             for slot in table.slots.iter().copied().filter(|&slot| slot != 0) {
@@ -226,6 +249,48 @@ impl Counter {
 
     pub(super) fn finish(self) -> Spectrum {
         Spectrum::Tables(self.into_tables())
+    }
+}
+
+// Small spills combine prefixes to avoid hundreds of tiny writes. For
+// larger spills, sorting whole tables preserves the global prefix order,
+// avoids extra merge passes and stores just four bytes per occupied slot.
+pub(super) enum Spill {
+    Combined(Runs<u64>),
+    ByTable(PrefixRuns),
+}
+
+impl Spill {
+    fn new(entries: usize, dir: Option<&Path>) -> Result<Self> {
+        Ok(if entries >= 4096 * TABLES {
+            Self::ByTable(PrefixRuns::new(TABLES, dir)?)
+        } else {
+            Self::Combined(Runs::new(dir)?)
+        })
+    }
+
+    pub(super) fn written(&self) -> u64 {
+        match self {
+            Self::Combined(r) => r.written(),
+            Self::ByTable(r) => r.written(),
+        }
+    }
+
+    fn count(&self) -> u64 {
+        let width = match self {
+            Self::Combined(_) => size_of::<u64>(),
+            Self::ByTable(_) => size_of::<u32>(),
+        };
+        self.written() / width as u64
+    }
+}
+
+impl SortedStream<u64> for Spill {
+    fn visit(self, dir: Option<&Path>, visit: impl FnMut(u64) -> Result<()>) -> Result<()> {
+        match self {
+            Self::Combined(r) => r.visit(dir, visit),
+            Self::ByTable(r) => r.visit(dir, visit),
+        }
     }
 }
 
@@ -285,13 +350,13 @@ fn wide_prefixes(count: u64, budget: u64) -> Option<usize> {
 
 impl Spectrum {
     pub(super) fn merge(
-        runs: Runs<u64>,
+        runs: Spill,
         dir: Option<&Path>,
         memory: crate::MemoryLimit,
     ) -> Result<Self> {
         // The unmerged record count bounds both the number of suffixes
         // and the largest offset. Leave half the free space for replay.
-        let count = runs.written() / size_of::<u64>() as u64;
+        let count = runs.count();
         let budget = memory.available()? / 2;
         let wide = count * 4 + ((MIN_PREFIXES + 1) * size_of::<usize>()) as u64;
         // Only use the larger prefix directory when smaller records
@@ -319,7 +384,7 @@ impl Spectrum {
         Ok(Self::Paged(runs.index(dir, combine_counts)?))
     }
 
-    fn narrow(runs: Runs<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
+    fn narrow(runs: impl SortedStream<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
         let mut offsets = Array::default();
         offsets.reserve_batch(NARROW_PREFIXES + 1)?;
         let mut entries = Array::default();
@@ -575,7 +640,7 @@ mod tests {
             .map(|n| ((n << 19) | (n & 255)) << 2 | (1 + (n & 1)))
             .collect();
         runs.write(&mut entries)?;
-        let merged = Spectrum::merge(runs, None, crate::MemoryLimit::default())?;
+        let merged = Spectrum::merge(Spill::Combined(runs), None, crate::MemoryLimit::default())?;
         assert!(matches!(merged, Spectrum::Packed { shift, .. } if shift == WIDE_SUFFIX - 1));
         let lookup = merged.lookup();
         for n in (0..1u64 << 19).step_by(17) {
@@ -897,10 +962,12 @@ mod tests {
             check(counter.finish())?;
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        for limit in [crate::MemoryLimit::default(), "1B".parse().unwrap()] {
+        for (entries, limit) in [0, 4096 * TABLES].into_iter().flat_map(|n| {
+            [crate::MemoryLimit::default(), "1B".parse().unwrap()].map(|limit| (n, limit))
+        }) {
             let dir = tempfile::tempdir()?;
             let path = Some(dir.path());
-            let mut runs = Runs::new(path)?;
+            let mut runs = Spill::new(entries, path)?;
             let mut counter = Counter::new().bounded("1GiB".parse().unwrap());
             for batch in words.chunks(10_001) {
                 for &word in batch {
@@ -951,9 +1018,50 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn spill_width_depends_on_the_first_batch_and_preserves_saturated_counts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = Some(dir.path());
+        for (n, width) in [(4096 * TABLES - 1, 8), (4096 * TABLES, 4)] {
+            let mut counter = Counter::new().bounded("1GiB".parse().unwrap());
+            let key = |i: usize| (((i % TABLES) as u64) << KEY_BITS) | (i / TABLES) as u64;
+            for i in 0..n {
+                counter.add(key(i));
+            }
+            let mut runs = counter.start_spill(path)?;
+            counter.spill(&mut runs)?;
+            assert_eq!(runs.written(), n as u64 * width);
+            assert_eq!(counter.resident_bytes(), 0);
+            for i in 0..70 {
+                for k in [0, key(n - 1), (1u64 << (2 * K)) - 1] {
+                    counter.add(k);
+                    if i % 3 == 0 {
+                        counter.add(k);
+                    }
+                }
+                counter.spill(&mut runs)?;
+            }
+            assert_eq!(runs.written(), (n as u64 + 210) * width);
+            assert_eq!(runs.count(), n as u64 + 210);
+            let spectrum = Spectrum::merge(runs, path, crate::MemoryLimit::default())?;
+            let lookup = spectrum.lookup();
+            for i in (0..n).step_by(1009).chain([n - 1]) {
+                assert_eq!(
+                    lookup.count(key(i)),
+                    if i == 0 || i == n - 1 { 2 } else { 1 }
+                );
+            }
+            assert_eq!(lookup.count(key(n)), 0);
+            assert_eq!(lookup.count((1u64 << (2 * K)) - 1), 2);
+            spectrum.check()?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn spilled_spectrum_saturates_across_tables_pages_and_runs() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let mut runs = Runs::new(Some(dir.path()))?;
+        let mut runs = Spill::new(0, Some(dir.path()))?;
         let mut counter = Counter::new();
         for pass in 0..4 {
             for i in 0..5000u64 {

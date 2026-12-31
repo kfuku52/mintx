@@ -24,7 +24,7 @@ use mintx_kmer::{
 };
 
 use crate::abundance::Classes;
-use crate::scratch::{Array, Runs, Sorted};
+use crate::scratch::{Array, Runs, Sorted, SortedStream};
 use crate::{
     input::{Mapping, QuantReplay, Read},
     output::atomic,

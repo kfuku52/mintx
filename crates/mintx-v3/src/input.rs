@@ -745,7 +745,7 @@ pub(crate) fn load_from(
                                     && counter.resident_bytes() > 128 << 10)
                         {
                             if runs.is_none() {
-                                runs = Some(crate::scratch::Runs::new(library.scratch)?);
+                                runs = Some(counter.start_spill(library.scratch)?);
                             }
                             counter.spill(runs.as_mut().unwrap())?;
                         }

@@ -1097,10 +1097,8 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn batched_counts_keep_read_order_and_requery_edited_windows() -> anyhow::Result<()> {
-        use crate::scratch::Runs;
         let tmp = tempfile::tempdir()?;
         let dir = Some(tmp.path());
-        let mut runs = Runs::new(dir)?;
         let mut counter = Counter::new();
         let mut stored = super::super::Stored::default();
         let mut expected = Vec::new();
@@ -1124,6 +1122,7 @@ mod tests {
             stored.push(&seq, true);
             expected.push(seq);
         }
+        let mut runs = counter.start_spill(dir)?;
         counter.spill(&mut runs)?;
         let spectrum = Spectrum::merge(runs, dir, "1B".parse().unwrap())?;
         assert!(matches!(spectrum, Spectrum::Paged(_)));
