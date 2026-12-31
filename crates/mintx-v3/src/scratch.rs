@@ -185,11 +185,13 @@ impl<T: Plain> Array<T> {
         if let Some(file) = self.mapping.as_ref().and_then(|m| m.file.as_ref()) {
             // File growth writes the entire extension, even if the
             // current batch is the last. Split each doubling into four
-            // steps. Rounding cannot exceed the checked power of two.
+            // steps, then cap a step at 4 MiB for 16-byte links. Rounding
+            // cannot exceed the checked power of two.
             let upper = needed
                 .checked_next_power_of_two()
                 .context("scratch array too large")?;
-            let capacity = needed.next_multiple_of((upper / 8).max(1));
+            let step = (upper / 8).clamp(1, 1 << 18);
+            let capacity = needed.next_multiple_of(step);
             self.mapping = Some(Mapping::new(Some(file.try_clone()?), self.len(), capacity)?);
         } else if needed >= (1 << 20) / size_of::<T>() {
             let capacity = needed
@@ -849,6 +851,10 @@ mod tests {
             }
             assert!(numbers.iter().copied().eq(0..n as u32));
         }
+        // Cross 2^21 by one record. The proportional step would be
+        // twice the maximum increment of 2^18 slots.
+        numbers.reserve_batch((1 << 21) + 1 - numbers.len())?;
+        assert_eq!(numbers.capacity(), (1 << 21) + (1 << 18));
         assert!(numbers.reserve_batch(usize::MAX - numbers.len()).is_err());
         assert!(numbers.iter().copied().eq(0..131072));
         Ok(())
