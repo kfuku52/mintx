@@ -1351,10 +1351,11 @@ fn fit(
             classes.add_weighted(&weights, count);
         }
     }
+    let mut prepared = classes.prepare(&effective);
     if let Some(request) = features.bootstrap {
-        bootstrap::write(request, &classes, &ids, &effective, memory)?;
+        bootstrap::write(request, &mut prepared, &ids, &effective, memory)?;
     }
-    let est = classes.fit(&effective);
+    let est = prepared.fit();
     memory.check("abundance estimation")?;
     let tpm = tpm_rates(&est.counts, &effective);
     if let Some(out) = out {

@@ -69,7 +69,7 @@ mod tests {
 
     #[test]
     fn interior_maximum_preserves_ties_on_both_sides() {
-        let shared: [WeightedClass; 1] = [(&[(0, 1.), (1, 1.), (2, 0.5), (3, 0.5)], 80)];
+        let shared: [WeightedClass; 1] = [(&mut [(0, 1.), (1, 1.), (2, 0.5), (3, 0.5)], 80)];
         let fixed = [0., 0., 10., 10.];
         let first = [10., 10., 40., 40.];
         let second = [40. / 3., 40. / 3., 110. / 3., 110. / 3.];

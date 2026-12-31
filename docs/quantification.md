@@ -161,6 +161,9 @@ together. The optional unsigned 64-bit `--bootstrap-seed` defaults to zero.
 Each replicate draws as many fragments as were assigned, with replacement
 from weighted and unweighted equivalence classes in proportion to their
 counts. EM runs again with placements, features and effective lengths fixed.
+MinTx reuses the same length-adjusted weights for every draw. It rebuilds
+the connected groups from classes with positive counts in that draw, so
+omitting the only link between two groups lets them converge separately.
 The main estimates stay unchanged. If any bootstrap EM fits reach the
 iteration limit before convergence, one warning reports their count.
 All replicates retain their original numbers and rows. Replicates measure

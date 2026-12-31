@@ -1,6 +1,7 @@
 //! Exact multinomial resampling in class space. An integer alias table
 //! gives constant time per draw without expanding fragment multiplicities.
-use super::{atomic, tpm_rates, Bootstrap, Classes, MemoryLimit, Random};
+use super::{atomic, tpm_rates, Bootstrap, MemoryLimit, Random};
+use crate::abundance::{Prepared, MAX_STEPS};
 use anyhow::Result;
 use std::io::Write;
 
@@ -10,7 +11,7 @@ struct Sampler {
 }
 
 impl Sampler {
-    fn new(classes: &Classes, memory: MemoryLimit) -> Result<Self> {
+    fn new(classes: &Prepared, memory: MemoryLimit) -> Result<Self> {
         let total = classes.multiplicities().sum::<u64>();
         let size = classes.multiplicities().count();
         let mut columns = vec![(total, 0); size];
@@ -63,12 +64,12 @@ impl Sampler {
 
 pub(super) fn write(
     request: Bootstrap<'_>,
-    classes: &Classes,
+    classes: &mut Prepared,
     ids: &[String],
     effective: &[f64],
     memory: MemoryLimit,
 ) -> Result<()> {
-    if let Some(warning) = write_draws(request, classes, ids, effective, memory, Classes::fit)? {
+    if let Some(warning) = write_draws(request, classes, ids, effective, memory, MAX_STEPS)? {
         eprintln!("{warning}");
     }
     Ok(())
@@ -76,11 +77,11 @@ pub(super) fn write(
 
 fn write_draws(
     request: Bootstrap<'_>,
-    classes: &Classes,
+    classes: &mut Prepared,
     ids: &[String],
     effective: &[f64],
     memory: MemoryLimit,
-    fit: impl Fn(Classes, &[f64]) -> crate::abundance::Estimate,
+    limit: usize,
 ) -> Result<Option<String>> {
     let mut rng = Random(request.seed);
     let sampler = Sampler::new(classes, memory)?;
@@ -91,9 +92,8 @@ fn write_draws(
         writeln!(out, "Replicate\tName\tNumReads\tTPM")?;
         for rep in 1..=request.replicates.get() {
             sampler.draw(&mut rng, &mut counts);
-            let sample = classes.resampled(&counts);
             memory.check("bootstrap resampling")?;
-            let fit = fit(sample, effective);
+            let fit = classes.fit_draw(&counts, limit);
             unconverged += usize::from(!fit.converged);
             memory.check("bootstrap fit")?;
             let tpm = tpm_rates(&fit.counts, effective);
@@ -113,6 +113,7 @@ fn write_draws(
 
 #[cfg(test)]
 mod tests {
+    use super::super::Classes;
     use super::*;
 
     #[test]
@@ -130,11 +131,11 @@ mod tests {
                 out: &path,
                 seed: 0,
             },
-            &classes,
+            &mut classes.prepare(&[1.; 2]),
             &["a".into(), "b".into()],
             &[1.; 2],
             MemoryLimit::default(),
-            |sample, lengths| sample.fit_with_limit(lengths, 2),
+            2,
         )
         .unwrap();
         assert_eq!(
@@ -151,6 +152,7 @@ mod tests {
         classes.add(&[0, 1], 12);
         classes.add_weighted(&[(0, 1.0), (2, 3.0)], 8);
         let mut rng = Random(u64::MAX);
+        let mut classes = classes.prepare(&[100.; 4]);
         let sampler = Sampler::new(&classes, MemoryLimit::default()).unwrap();
         let mut totals = [0; 3];
         for _ in 0..2000 {
@@ -164,11 +166,11 @@ mod tests {
         for (t, mean) in totals.into_iter().zip([8000i64, 24000, 16000]) {
             assert!(t.abs_diff(mean as u64) < 400);
         }
-        let fit = classes.resampled(&[0, 0, 24]).fit(&[100.; 4]);
+        let fit = classes.fit_draw(&[0, 0, 24], MAX_STEPS);
         assert!(fit.counts[2] > 23.999);
         assert_eq!(fit.ambiguous, [24, 0, 24, 0]);
         assert_eq!(
-            classes.resampled(&[0, 24, 0]).fit(&[100.; 4]).counts,
+            classes.fit_draw(&[0, 24, 0], MAX_STEPS).counts,
             [12., 12., 0., 0.]
         );
     }

@@ -24,8 +24,8 @@ impl Subsets {
         let mut used = Vec::new();
         let mut sums = Vec::new();
         let mut known = HashMap::new();
-        for &(members, count) in shared {
-            for &(i, w) in members {
+        for (members, count) in shared {
+            for &(i, w) in members.iter() {
                 // Insert-specific factors require the general weighted step.
                 if weights[i] != 0.0 && weights[i] != w {
                     return None;
@@ -47,7 +47,7 @@ impl Subsets {
                     n + sums.len() - 1
                 })
                 .unwrap();
-            classes.push((head, count as f64));
+            classes.push((head, *count as f64));
         }
         let size = n + sums.len();
         Some(Self {
@@ -139,14 +139,14 @@ mod tests {
             })
             .collect();
         classes.push((vec![(63, 1. / 163.), (64, 1. / 164.)], 7));
-        let factor = |classes: &[(Vec<(usize, f64)>, u64)]| {
+        let factor = |classes: &mut [(Vec<(usize, f64)>, u64)]| {
             let rows: Vec<_> = classes
-                .iter()
-                .map(|(ids, n)| (ids.as_slice(), *n))
+                .iter_mut()
+                .map(|(ids, n)| (ids.as_mut_slice(), *n))
                 .collect();
             Subsets::new(&rows, n)
         };
-        let mut fast = factor(&classes).unwrap();
+        let mut fast = factor(&mut classes).unwrap();
         let mut x: Vec<_> = (1..=n).map(|i| i as f64).collect();
         for _ in 0..5 {
             let mut expected = vec![1.; n];
@@ -167,6 +167,6 @@ mod tests {
             x = actual;
         }
         classes.last_mut().unwrap().0[0].1 = 0.01;
-        assert!(factor(&classes).is_none());
+        assert!(factor(&mut classes).is_none());
     }
 }
