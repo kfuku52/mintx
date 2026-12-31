@@ -131,18 +131,33 @@ pub(super) fn sketch(seq: &[u8], k: usize) -> Vec<Seed> {
     debug_assert!(k <= 31, "sketch keys need one spare bit for orientation");
     let mut result = Vec::new();
     seeds(seq, k, |key, offset, forward| {
-        // Deterministic strand-invariant thinning. Keep more seeds for
-        // noisy molecules where fewer exact anchors are expected to survive.
+        // Thinning depends only on the canonical key, never its strand.
         let shift = if k >= 19 { 61 } else { 63 };
-        if key.wrapping_mul(0x9e3779b97f4a7c15) >> shift == 0 {
-            result.push(Seed::new(key, offset, forward));
+        let keep = key.wrapping_mul(0x9e3779b97f4a7c15) >> shift == 0;
+        let seed = Seed::new(key, offset, forward);
+        let len = result.len();
+        // At half density the keep decision is unpredictable. When a
+        // slot is available, append and advance the length by zero or one.
+        // Test before appending when growth is possible or most seeds fail.
+        if k >= 19 || len == result.capacity() {
+            if keep {
+                result.push(seed);
+            }
+        } else {
+            result.push(seed);
+            result.truncate(len + usize::from(keep));
         }
     });
     // The low strand bit only breaks ties within a canonical key. Discard
     // every occurrence of a repeated key, even across opposite strands.
     result.sort_unstable_by_key(Seed::oriented_key);
-    let mut write = 0;
-    for i in 0..result.len() {
+    // Leave the already unique prefix in place.
+    let first_duplicate = result
+        .windows(2)
+        .position(|w| w[0].key() == w[1].key())
+        .unwrap_or(result.len());
+    let mut write = first_duplicate;
+    for i in first_duplicate..result.len() {
         if (i == 0 || result[i - 1].key() != result[i].key())
             && (i + 1 == result.len() || result[i + 1].key() != result[i].key())
         {
@@ -997,6 +1012,8 @@ mod tests {
         let seq = dna(8192);
         let rc = reverse_complement_sequence(&seq);
         let mirrored = [seq.as_slice(), b"N", &rc].concat();
+        let long = dna(32 * 1024 + 513);
+        let sparse = [vec![b'N'; 4096].as_slice(), &seq[..256]].concat();
         let mut mixed = Vec::new();
         for (byte, part) in (0..=u8::MAX).zip(seq.as_chunks::<32>().0) {
             mixed.push(byte);
@@ -1020,7 +1037,7 @@ mod tests {
                 assert_eq!(actual, tuple_sketch(read, k), "{platform:?}");
                 actual
             };
-            for read in [&seq[..0], &seq[..k - 1], &seq, &rc, &mixed] {
+            for read in [&seq[..0], &seq[..k - 1], &seq, &rc, &mixed, &sparse, &long] {
                 check(read);
             }
             assert!(check(&mirrored).is_empty());
