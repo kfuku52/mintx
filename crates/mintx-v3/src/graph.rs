@@ -488,22 +488,20 @@ impl Builder {
                     // clear until the orientation of the edge is known.
                     let offset = pos.min(usize::from(SATURATED_OFFSET)) as u16;
                     let origin = (offset << 2) | (u16::from(read.last) << 1);
-                    // Follow the head only on an exact destination,
-                    // strand and distance match.
-                    let edge = self.graph.first(from);
-                    if edge != Handle::NONE && self.graph.gap(edge) == gap {
-                        let node = self.graph.end(edge);
-                        let matches = if RESOLVED {
-                            node == seed.handle()
-                        } else {
-                            node.strand() == seed.strand()
+                    // Before IDs are available the head can save an index
+                    // lookup. Resolved batches compare handles in connect.
+                    if !RESOLVED {
+                        let edge = self.graph.first(from);
+                        if edge != Handle::NONE && self.graph.gap(edge) == gap {
+                            let node = self.graph.end(edge);
+                            if node.strand() == seed.strand()
                                 && self.graph.keys[node.index()] == seed.key()
-                        };
-                        if matches {
-                            self.graph.observe(edge, origin);
-                            self.fragments.push(edge);
-                            current = node;
-                            continue;
+                            {
+                                self.graph.observe(edge, origin);
+                                self.fragments.push(edge);
+                                current = node;
+                                continue;
+                            }
                         }
                     }
                     let node = self.seed_vertex::<RESOLVED>(seed);
@@ -551,13 +549,14 @@ impl Builder {
                 self.graph.checkpoint()?;
             }
             if resident {
-                if let Some(link) = self.graph.links.get(i + PREFETCH_AHEAD) {
+                if let Some(link) = self.graph.links.get(i + 2 * PREFETCH_AHEAD) {
                     for v in link.dest {
                         prefetch(&self.graph.vertices, v.index());
+                        prefetch(&self.graph.keys, v.index());
                     }
                 }
             }
-            self.graph.attach(Handle::new(i), true);
+            self.graph.restore_edge(Handle::new(i));
         }
         self.graph.remap()?;
         Ok((self.graph, self.fragments))
@@ -663,13 +662,19 @@ impl Graph {
     }
 
     #[inline]
+    fn push_row(block: &mut Vec<[Handle; 2]>, next: [Handle; 2]) -> u8 {
+        debug_assert!(block.len() < LINKS_PER_BLOCK);
+        let row = block.len() as u8;
+        block.push(next);
+        row
+    }
+
+    #[inline]
     fn next_pair_mut(&mut self, edge: Handle) -> &mut [Handle; 2] {
         let row = &mut self.links[edge.index()].row;
         let block = &mut self.siblings[edge.index() / LINKS_PER_BLOCK];
         if *row == NO_ROW {
-            debug_assert!(block.len() < LINKS_PER_BLOCK);
-            *row = block.len() as u8;
-            block.push([Handle::NONE; 2]);
+            *row = Self::push_row(block, [Handle::NONE; 2]);
         }
         &mut block[usize::from(*row)]
     }
@@ -801,31 +806,47 @@ impl Graph {
         link.count = link.count.saturating_add(1);
     }
 
+    #[inline]
     fn connect(&mut self, from: Handle, to: Handle, gap: u8, origin: u16) -> Handle {
         let first = self.first(from);
-        // A new vertex cannot already be a destination. For a busy fork
-        // search from the other incidence as well. If its list ends first,
-        // the transition is absent. A self-mirror has just one incidence.
-        let mut back = self.first(to.rev());
-        let mut cursor = first;
-        let mut prev = Handle::NONE;
+        if first != Handle::NONE && self.gap(first) == usize::from(gap) && self.end(first) == to {
+            self.observe(first, origin);
+            return first;
+        }
+        self.connect_after_head(from, to, gap, origin, first)
+    }
+
+    fn connect_after_head(
+        &mut self,
+        from: Handle,
+        to: Handle,
+        gap: u8,
+        origin: u16,
+        first: Handle,
+    ) -> Handle {
+        // A new vertex cannot already be a destination. At a busy fork
+        // search both lists, starting past the tested forward head. If
+        // either list ends, the edge is absent. A mirror has one incidence.
+        let reverse = to.rev();
+        let opposite = self.first(reverse);
+        let mut back = opposite;
+        let mut cursor = if first != Handle::NONE && opposite != Handle::NONE {
+            self.next(first)
+        } else {
+            Handle::NONE
+        };
+        let mut prev = first;
         while cursor != Handle::NONE && back != Handle::NONE {
             let link = &self.links[cursor.index()];
             if link.dest[cursor.strand()] == to && link.gap == gap {
                 self.observe(cursor, origin);
-                // A rare error can hide a common transition behind dozens
-                // of branches. Try the last observed edge first on the next
-                // visit. Its incidence at the opposite end stays in place.
-                if prev != Handle::NONE {
-                    self.next_pair_mut(prev)[prev.strand()] = self.next(cursor);
-                    self.next_pair_mut(cursor)[cursor.strand()] = first;
-                    self.vertices[from.index()].first[from.strand()] = cursor;
-                }
+                // Promote only at this source. The opposite list stays in place.
+                self.next_pair_mut(prev)[prev.strand()] = self.next(cursor);
+                self.next_pair_mut(cursor)[cursor.strand()] = first;
+                self.vertices[from.index()].first[from.strand()] = cursor;
                 return cursor;
             }
-            // Check the opposite list after testing the forward head.
-            // Leave short lists on the ordinary promotion path.
-            if prev != Handle::NONE && from != to.rev() {
+            if from != reverse {
                 if self.end(back) == from.rev() && self.gap(back) == usize::from(gap) {
                     self.observe(back.rev(), origin);
                     return back.rev();
@@ -839,40 +860,58 @@ impl Graph {
         if self.links.len().is_multiple_of(LINKS_PER_BLOCK) {
             self.siblings.push(Vec::new());
         }
+        // Both heads are still live. Store the row with the new link
+        // without rereading either incidence list.
+        let row = if first != Handle::NONE || opposite != Handle::NONE {
+            Self::push_row(
+                &mut self.siblings[id.index() / LINKS_PER_BLOCK],
+                [first, opposite],
+            )
+        } else {
+            NO_ROW
+        };
         self.links.push(Link {
             dest: [to, from.rev()],
             count: 1,
             origin,
             gap,
-            row: NO_ROW,
+            row,
         });
-        self.attach(id, false);
+        self.set_heads(id, from, reverse);
         id
     }
 
     #[inline]
-    fn attach(&mut self, id: Handle, restoring: bool) {
-        let [to, back] = self.links[id.index()].dest;
-        let from = back.rev();
-        let reverse = to.rev();
-        let next = [self.first(from), self.first(reverse)];
-        // Restoring insertion order can put a promoted edge back at the
-        // tail. Clear both pointers in that case and reuse its row.
-        if next != [Handle::NONE; 2] || self.links[id.index()].row != NO_ROW {
-            *self.next_pair_mut(id) = next;
-            if restoring {
-                for (v, sibling) in [from, reverse].into_iter().zip(next) {
-                    if sibling != Handle::NONE {
-                        self.keys[v.index()] |= Vertex::fork_bit(v);
-                    }
-                }
-            }
-        }
+    fn set_heads(&mut self, id: Handle, from: Handle, reverse: Handle) {
         self.vertices[from.index()].first[from.strand()] = id;
         // A self-mirror transition has just one incidence in this list.
         if from != reverse {
             self.vertices[reverse.index()].first[reverse.strand()] = id.rev();
         }
+    }
+
+    #[inline]
+    fn restore_edge(&mut self, id: Handle) {
+        let link = &self.links[id.index()];
+        let [to, back] = link.dest;
+        let from = back.rev();
+        let reverse = to.rev();
+        // Replaying insertion order gives each edge the same earlier
+        // neighbors, regardless of promotions. A required row therefore
+        // already exists. A promoted tail can also have a row to clear.
+        if link.row != NO_ROW {
+            let next = [self.first(from), self.first(reverse)];
+            self.siblings[id.index() / LINKS_PER_BLOCK][usize::from(link.row)] = next;
+            for (v, sibling) in [from, reverse].into_iter().zip(next) {
+                if sibling != Handle::NONE {
+                    self.keys[v.index()] |= Vertex::fork_bit(v);
+                }
+            }
+        } else {
+            debug_assert_eq!(self.first(from), Handle::NONE);
+            debug_assert_eq!(self.first(reverse), Handle::NONE);
+        }
+        self.set_heads(id, from, reverse);
     }
 
     fn unlink(&mut self, source: Handle, edge: Handle) {
@@ -1407,7 +1446,9 @@ mod tests {
             assert_eq!(g.connect(from, g.end(exits[i]), 3, 12), exits[i]);
             assert_eq!(g.connect(to.rev(), g.end(entries[i]), 4, 16), entries[i]);
         }
+        let rows: Vec<_> = g.siblings.iter().map(Vec::len).collect();
         let (mut g, _) = builder.finish();
+        assert!(g.siblings.iter().map(Vec::len).eq(rows));
         for (v, edges) in [(from, exits), (to.rev(), entries)] {
             assert!(g.outgoing(v).eq(edges.iter().rev().copied()));
             for &x in edges.iter().step_by(3) {
@@ -1429,6 +1470,7 @@ mod tests {
         let g = &mut builder.graph;
         let [from, a, b, c] = [1, 2, 3, 4].map(|key| builder.index.intern(g, key));
         let main = g.connect(from, a, 3, 12);
+        assert_eq!(g.links[main.index()].row, NO_ROW);
         let alt = g.connect(from, b, 4, 16);
         let other = g.connect(c, a, 3, 12);
         let mirror = g.connect(from, from.rev(), 5, 20);
@@ -1443,7 +1485,14 @@ mod tests {
         assert_eq!(g.first(a.rev()), main.rev());
         assert_eq!(g.connect(from, b, 4, 16), alt);
 
+        let row = g.links[main.index()].row;
+        assert_ne!(row, NO_ROW);
         let (mut g, _) = builder.finish();
+        assert_eq!(g.links[main.index()].row, row);
+        assert_eq!(
+            g.siblings[main.index() / LINKS_PER_BLOCK][usize::from(row)],
+            [Handle::NONE; 2]
+        );
         assert_eq!(g.edges(), 4);
         assert_eq!(g.count(main), 3);
         assert_eq!(g.count(alt), 2);
