@@ -28,7 +28,7 @@ use correct::{Corrector, Sample};
 use inline::InlineTag;
 use spectrum::{Counter, Lookup, Spectrum};
 use stored::Replay;
-pub(crate) use stored::Stored;
+pub(crate) use stored::{packed_windows, Stored};
 
 #[derive(Default)]
 pub(crate) struct InputStats {

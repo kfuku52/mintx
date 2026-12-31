@@ -175,7 +175,9 @@ impl Stored {
         self.reads.push(header);
     }
 
-    fn encoded(&self, mut visit: impl FnMut(&[u8], usize, bool, bool)) {
+    /// Visit each stored slice, its base count and the packed and end-of-fragment
+    /// flags. Only packed slices can be passed to packed_windows.
+    pub(crate) fn encoded(&self, mut visit: impl FnMut(&[u8], usize, bool, bool)) {
         let mut rest = self.bases.as_slice();
         let mut long_lengths = self.long_lengths.iter();
         for &header in &self.reads {
@@ -226,6 +228,56 @@ impl Stored {
             }
             observe(&mut seq, last, packed.then_some(head));
         });
+    }
+}
+
+// Stored places the first base in the low pair. The forward word
+// needs that pair first (high), while the reverse strand only needs
+// the complement. One update supplies all four overlapping windows.
+pub(crate) fn packed_windows<const K: usize>(
+    bytes: &[u8],
+    len: usize,
+    mut visit: impl FnMut([u64; 2]),
+) {
+    const SWAP: [u8; 256] = {
+        let mut table = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let x = i as u8;
+            table[i] = (x >> 6) | ((x >> 2) & 12) | ((x << 2) & 48) | (x << 6);
+            i += 1;
+        }
+        table
+    };
+    const { assert!(K > 0 && K + 3 <= 32) };
+    let mask = (1u64 << (2 * K)) - 1;
+    let warmup = (K - 1) / 4;
+    if len < K {
+        return;
+    }
+    let (mut forward, mut reverse) = (0u64, 0u64);
+    let mut append = |x: u8| {
+        forward = (forward << 8) | u64::from(SWAP[x as usize]);
+        reverse = (reverse >> 8) | (u64::from(!x) << (2 * K - 2));
+        (forward, reverse)
+    };
+    for &x in &bytes[..warmup] {
+        append(x);
+    }
+    for (j, &x) in bytes[warmup..].iter().enumerate() {
+        let (f, r) = append(x);
+        let start = 4 * (j + warmup);
+        let strands = |i: usize| [(f >> (6 - 2 * i)) & mask, (r >> (2 * i)) & mask];
+        if j != 0 && start + 4 <= len {
+            for i in 0..4 {
+                visit(strands(i));
+            }
+        } else {
+            // The first and last byte can coincide, including at len=K.
+            for i in (K - 1).saturating_sub(start)..(len - start).min(4) {
+                visit(strands(i));
+            }
+        }
     }
 }
 

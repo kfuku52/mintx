@@ -1,7 +1,7 @@
 //! Correct short runs of nearby errors that individual column votes miss.
 //! Reuse a dense, forward-only 10-mer table for one draft at a time.
 use super::Aligner;
-use crate::input::Stored;
+use crate::input::{packed_windows, Stored};
 
 const K: usize = 10;
 const KEYS: usize = 1 << (2 * K);
@@ -37,7 +37,8 @@ struct Entry {
 
 pub(super) struct Spectrum {
     table: Vec<Entry>,
-    touched: Vec<usize>,
+    // Each forward 10-mer fits in 20 bits.
+    touched: Vec<u32>,
     aligner: Aligner,
 }
 
@@ -76,19 +77,29 @@ impl Spectrum {
         if windows.reads.read_count() < 3 || seq.len() < 2 * K {
             return seq;
         }
+        let mut used = 0;
         let mut id = 0u8;
-        windows.reads.visit(|read, _| {
+        windows.reads.encoded(|read, len, packed, _| {
             id += 1;
-            keys(read, |_, key| {
+            let mut add = |key: usize| {
                 let entry = &mut self.table[key];
-                if entry.count == 0 {
-                    self.touched.push(key);
+                // Record only the first visit for clearing. Always write
+                // into the spare slot so a repeat needs no separate path.
+                if used == self.touched.len() {
+                    self.touched.push(0);
                 }
-                if entry.last_read != id {
-                    entry.count += 1;
-                    entry.last_read = id;
-                }
-            });
+                self.touched[used] = key as u32;
+                used += usize::from(entry.count == 0);
+                entry.count += u8::from(entry.last_read != id);
+                entry.last_read = id;
+            };
+            // The local path model counts only forward words. Reads
+            // containing gaps still need the restart logic in keys().
+            if packed {
+                packed_windows::<K>(read, len, |[forward, _]| add(forward as usize));
+            } else {
+                keys(read, |_, key| add(key));
+            }
         });
         let mut draft = vec![None; seq.len() - K + 1];
         keys(&seq, |i, key| {
@@ -99,8 +110,8 @@ impl Spectrum {
             }
         });
         let polished = self.walk(&seq, &draft);
-        for key in self.touched.drain(..) {
-            self.table[key] = Entry::default();
+        for &key in &self.touched[..used] {
+            self.table[key as usize] = Entry::default();
         }
         polished
     }
@@ -210,6 +221,23 @@ mod tests {
     }
 
     #[test]
+    fn packed_and_verbatim_windows_share_support_without_spanning_gaps() {
+        let mut pool = Spectrum::new();
+        let draft = sequence(b"C");
+        let alt = sequence(b"T");
+        let repeated = [alt.as_slice(), b"N", &alt].concat();
+        let split = sequence(b"NT");
+        assert_eq!(
+            pool.revise(draft.clone(), votes(&[&repeated, &alt, &draft])),
+            alt
+        );
+        assert_eq!(
+            pool.revise(draft.clone(), votes(&[&repeated, &split, &draft])),
+            draft
+        );
+    }
+
+    #[test]
     fn competing_paths_repeats_and_unobserved_flanks_abstain() {
         let mut pool = Spectrum::new();
         let alt = sequence(b"T");
@@ -255,6 +283,10 @@ mod tests {
             pool.revise(original.clone(), votes(&[LEFT, LEFT, LEFT])),
             original
         );
+        assert!(pool
+            .table
+            .iter()
+            .all(|entry| { entry.count == 0 && entry.last_read == 0 && entry.draft_hits == 0 }));
         let mut too_long = Windows::default();
         too_long.add(&alt.repeat(100), 10);
         assert_eq!(too_long.reads.read_count(), 0);
