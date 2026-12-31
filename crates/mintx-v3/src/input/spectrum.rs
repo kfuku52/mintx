@@ -345,6 +345,78 @@ const MASK: u32 = (1 << (WIDE_SUFFIX + 2)) - 1;
 const NARROW_SUFFIX: usize = 15;
 const NARROW_PREFIXES: usize = 1 << (2 * K - NARROW_SUFFIX);
 
+// Store the ends of eight consecutive lists relative to their shared
+// start. A group spanning more than 255 records gets nine full offsets.
+// There cannot be more than floor(count / 256) such groups.
+const GROUP: usize = 8;
+const GROUPS: usize = NARROW_PREFIXES / GROUP;
+const LONG: u32 = 1 << 31;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Block {
+    start: u32,
+    ends: [u8; GROUP],
+}
+
+// SAFETY: fixed-width integers, C layout and no padding.
+const _: () = assert!(size_of::<Block>() == 4 + GROUP);
+unsafe impl crate::scratch::Plain for Block {}
+
+pub(super) struct Groups {
+    blocks: Array<Block>,
+    long: Vec<[u32; GROUP + 1]>,
+}
+
+impl Groups {
+    fn push(&mut self, bounds: [u32; GROUP + 1]) {
+        let first = bounds[0];
+        let block = if bounds[GROUP] - first <= u32::from(u8::MAX) {
+            Block {
+                start: first,
+                ends: std::array::from_fn(|i| (bounds[i + 1] - first) as u8),
+            }
+        } else {
+            let start = LONG | self.long.len() as u32;
+            self.long.push(bounds);
+            Block {
+                start,
+                ends: [0; GROUP],
+            }
+        };
+        self.blocks.push(block);
+    }
+
+    #[inline]
+    fn range(&self, i: usize) -> (usize, usize) {
+        let block = &self.blocks[i / GROUP];
+        let j = i % GROUP;
+        if block.start & LONG == 0 {
+            let base = block.start as usize;
+            let lo = if j == 0 { 0 } else { block.ends[j - 1] };
+            (base + lo as usize, base + block.ends[j] as usize)
+        } else {
+            let bounds = &self.long[(block.start & !LONG) as usize];
+            (bounds[j] as usize, bounds[j + 1] as usize)
+        }
+    }
+}
+
+pub(super) enum Directory {
+    Full(Array<u32>),
+    Grouped(Groups),
+}
+
+impl Directory {
+    #[inline]
+    fn range(&self, i: usize) -> (usize, usize) {
+        match self {
+            Self::Full(offsets) => (offsets[i] as usize, offsets[i + 1] as usize),
+            Self::Grouped(groups) => groups.range(i),
+        }
+    }
+}
+
 /// Correction can only query a fully flushed spectrum.
 pub(super) enum Spectrum {
     Tables(Vec<Table>),
@@ -354,7 +426,7 @@ pub(super) enum Spectrum {
         entries: Array<u32>,
     },
     Narrow {
-        offsets: Array<u32>,
+        offsets: Directory,
         entries: Array<u16>,
     },
     Paged(Sorted<u64>),
@@ -387,7 +459,16 @@ fn wide_prefixes(count: u64, budget: u64) -> Option<usize> {
     Some(prefixes)
 }
 
+fn grouped_fits(count: u64, budget: u64) -> bool {
+    count < u64::from(LONG)
+        && count * 2
+            + (GROUPS * size_of::<Block>()) as u64
+            + (count / 256).min(GROUPS as u64) * size_of::<[u32; GROUP + 1]>() as u64
+            <= budget
+}
+
 enum Layout {
+    Grouped,
     Narrow,
     Packed(usize),
 }
@@ -398,8 +479,12 @@ fn layout(count: u64, budget: u64) -> Option<Layout> {
     // its cost, even against the minimum wide directory.
     if narrow_fits(count, budget.min(wide)) {
         Some(Layout::Narrow)
+    } else if let Some(prefixes) = wide_prefixes(count, budget) {
+        Some(Layout::Packed(prefixes))
+    } else if grouped_fits(count, budget) {
+        Some(Layout::Grouped)
     } else {
-        wide_prefixes(count, budget).map(Layout::Packed)
+        None
     }
 }
 
@@ -437,8 +522,10 @@ impl Spectrum {
         count: usize,
         layout: Layout,
     ) -> Result<Self> {
-        let Layout::Packed(prefixes) = layout else {
-            return Self::narrow(runs, dir, count);
+        let prefixes = match layout {
+            Layout::Narrow => return Self::narrow(runs, dir, count),
+            Layout::Grouped => return Self::grouped(runs, dir, count),
+            Layout::Packed(prefixes) => prefixes,
         };
         let shift = 2 * K - prefixes.ilog2() as usize;
         let mut offsets = Vec::with_capacity(prefixes + 1);
@@ -460,21 +547,61 @@ impl Spectrum {
     fn narrow(runs: impl SortedStream<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
         let mut offsets = Array::default();
         offsets.reserve_batch(NARROW_PREFIXES + 1)?;
+        offsets.push(0);
+        let entries = Self::suffixes(runs, dir, count, |end| offsets.push(end))?;
+        Ok(Self::Narrow {
+            offsets: Directory::Full(offsets),
+            entries,
+        })
+    }
+
+    fn grouped(runs: impl SortedStream<u64>, dir: Option<&Path>, count: usize) -> Result<Self> {
+        let mut groups = Groups {
+            blocks: Array::default(),
+            long: Vec::with_capacity((count / 256).min(GROUPS)),
+        };
+        groups.blocks.reserve_batch(GROUPS)?;
+        let mut bounds = [0; GROUP + 1];
+        let mut at = 0;
+        let entries = Self::suffixes(runs, dir, count, |end| {
+            at += 1;
+            bounds[at] = end;
+            if at == GROUP {
+                groups.push(bounds);
+                bounds[0] = end;
+                at = 0;
+            }
+        })?;
+        debug_assert_eq!(groups.blocks.len(), GROUPS);
+        Ok(Self::Narrow {
+            offsets: Directory::Grouped(groups),
+            entries,
+        })
+    }
+
+    fn suffixes(
+        runs: impl SortedStream<u64>,
+        dir: Option<&Path>,
+        count: usize,
+        mut end: impl FnMut(u32),
+    ) -> Result<Array<u16>> {
         let mut entries = Array::default();
         entries.reserve_batch(count)?;
+        let mut next = 0;
         runs.visit_reduced(dir, combine_counts, |v| {
             let prefix = (v >> (NARROW_SUFFIX + 2)) as usize;
-            while offsets.len() <= prefix {
-                offsets.push(entries.len() as u32);
+            while next < prefix {
+                end(entries.len() as u32);
+                next += 1;
             }
             // The top count bit distinguishes a repeated word from a singleton.
             entries.push((v >> 1) as u16);
             Ok(())
         })?;
-        while offsets.len() <= NARROW_PREFIXES {
-            offsets.push(entries.len() as u32);
+        for _ in next..NARROW_PREFIXES {
+            end(entries.len() as u32);
         }
-        Ok(Self::Narrow { offsets, entries })
+        Ok(entries)
     }
 
     pub(super) fn check(&self) -> Result<()> {
@@ -551,7 +678,7 @@ impl Spectrum {
             }
             Self::Narrow { offsets, entries } => {
                 let i = (word >> NARROW_SUFFIX) as usize;
-                let (lo, hi) = (offsets[i] as usize, offsets[i + 1] as usize);
+                let (lo, hi) = offsets.range(i);
                 if lo < hi {
                     crate::graph::prefetch(entries, lo.midpoint(hi));
                 }
@@ -568,7 +695,8 @@ impl Spectrum {
         match self {
             Self::Narrow { offsets, entries } => {
                 let i = (word >> NARROW_SUFFIX) as usize;
-                let values = &entries[offsets[i] as usize..offsets[i + 1] as usize];
+                let (lo, hi) = offsets.range(i);
+                let values = &entries[lo..hi];
                 let key = (word as u16) << 1;
                 let pos = values.partition_point(|&v| v < key);
                 values
@@ -641,6 +769,64 @@ impl Lookup<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_budget_includes_the_largest_possible_overflow_table() {
+        let count = 32u64 << 20;
+        let bytes = 2 * count + (12 << 20) + count / 256 * 36;
+        assert!(layout(count, bytes - 1).is_none());
+        assert!(matches!(layout(count, bytes), Some(Layout::Grouped)));
+        assert!(matches!(layout(count, u64::MAX), Some(Layout::Narrow)));
+        assert!(grouped_fits(u64::from(LONG) - 1, u64::MAX));
+        assert!(!grouped_fits(u64::from(LONG), u64::MAX));
+    }
+
+    #[test]
+    fn grouped_suffixes_cover_empty_short_and_overflow_lists() -> Result<()> {
+        let width = 1u64 << NARROW_SUFFIX;
+        let end = 1u64 << (2 * K);
+        let mut words: Vec<_> = (0..255)
+            .map(|i| i % 8 * width + i)
+            .chain((0..256).map(|i| (8 + i % 8) * width + i))
+            .chain([32 * width + 17, 39 * width + 7])
+            .chain(end - width..end)
+            .collect();
+        words.sort_unstable();
+        let mut runs = Runs::new(None)?;
+        let mut values: Vec<_> = words.iter().map(|&v| (v << 2) | 1).collect();
+        runs.write(&mut values)?;
+        let mut repeated: Vec<_> = values.iter().step_by(3).copied().collect();
+        runs.write(&mut repeated)?;
+        let spectrum = Spectrum::grouped(runs, None, values.len() + repeated.len())?;
+        let Spectrum::Narrow {
+            offsets: Directory::Grouped(groups),
+            ..
+        } = &spectrum
+        else {
+            panic!("expected grouped offsets");
+        };
+        assert_eq!(groups.long.len(), 2);
+        assert_eq!(groups.blocks[0].ends[7], 255);
+        assert_eq!(groups.blocks[1].start, LONG);
+        assert_eq!(groups.blocks[GROUPS - 1].start, LONG + 1);
+        let lookup = spectrum.lookup();
+        for (i, &word) in words.iter().enumerate() {
+            lookup.prefetch(word);
+            assert_eq!(lookup.count(word), 1 + u8::from(i % 3 == 0));
+        }
+        for word in [
+            1,
+            7 * width,
+            16 * width,
+            32 * width,
+            38 * width,
+            end - width - 1,
+        ] {
+            lookup.prefetch(word);
+            assert_eq!(lookup.count(word), 0);
+        }
+        spectrum.check()
+    }
 
     #[test]
     fn reduced_index_fits_exactly_after_merging_overlapping_runs() -> Result<()> {
