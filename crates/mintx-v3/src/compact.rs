@@ -95,9 +95,6 @@ impl Translation {
     pub fn disk_bytes(&self) -> u64 {
         self.0.disk_bytes()
     }
-    pub fn release(&self) -> anyhow::Result<()> {
-        self.0.release()
-    }
 
     pub fn get(&self, edge: Handle) -> Option<Handle> {
         let id = self.0[edge.index()];

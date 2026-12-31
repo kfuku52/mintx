@@ -231,13 +231,21 @@ impl<T: Plain> Array<T> {
         Ok(())
     }
 
-    pub fn release(&self) -> Result<()> {
-        if let Some(m) = &self.mapping {
-            if m.file.is_some() {
-                m.release()?;
+    /// Drop resident pages between batches of random reads. Keep the
+    /// file cache warm for the next batch. On macOS MS_INVALIDATE would
+    /// force those reads back to disk, even for an unchanged translation.
+    pub fn release(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(m) = &self.mapping {
+                if m.file.is_some() {
+                    m.release()?;
+                }
             }
+            Ok(())
         }
-        Ok(())
+        #[cfg(not(target_os = "linux"))]
+        self.remap()
     }
 }
 
@@ -318,18 +326,10 @@ impl<T: Plain> Mapping<T> {
         anyhow::bail!("scratch mappings require Unix")
     }
 
+    #[cfg(target_os = "linux")]
     fn release(&self) -> Result<()> {
-        // SAFETY: MAP_SHARED keeps contents across invalidation. Neither
-        // operation changes the virtual address or the logical contents.
-        #[cfg(target_os = "macos")]
-        let status = unsafe {
-            libc::msync(
-                self.ptr.cast(),
-                self.capacity * size_of::<T>(),
-                libc::MS_SYNC | libc::MS_INVALIDATE,
-            )
-        };
-        #[cfg(target_os = "linux")]
+        // SAFETY: MAP_SHARED keeps contents across invalidation. The
+        // address and length describe this entire live mapping.
         let status = unsafe {
             libc::madvise(
                 self.ptr.cast(),
@@ -337,8 +337,6 @@ impl<T: Plain> Mapping<T> {
                 libc::MADV_DONTNEED,
             )
         };
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let status = 0;
         if status != 0 {
             return Err(std::io::Error::last_os_error()).context("releasing scratch pages");
         }

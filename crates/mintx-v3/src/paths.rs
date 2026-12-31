@@ -127,7 +127,6 @@ impl Support {
         };
         let mut path = Vec::new();
         let mut mirrored = Vec::new();
-        let translated = translation.runs();
         let mut runs = None;
         // Each distinct oriented handle occurs once per path. Mirrored
         // pairs are also deduplicated before they enter the counter.
@@ -140,6 +139,7 @@ impl Support {
         // a release. Leave room for it and for the allocator to retain a
         // previous generation of link slots between spills.
         let mapped = translation.disk_bytes();
+        let mut translated = translation.into_runs();
         let table_budget = if mapped != 0 && memory.bytes().is_some() {
             Some((memory.available()?.saturating_sub(mapped) / 2).max(2 << 20))
         } else {
@@ -166,7 +166,7 @@ impl Support {
                             let spill = i % 4096 == 0
                                 && table_budget.is_some_and(|n| links.resident_bytes() >= n);
                             if pressure {
-                                translation.release()?;
+                                translated.release()?;
                             }
                             if spill || (pressure && memory.pressure(2 << 20)?) {
                                 if runs.is_none() {
@@ -222,6 +222,7 @@ impl Support {
                     Ok(())
                 })
             })?;
+        drop(translated);
         support.links = if let Some(mut runs) = runs {
             links.spill(&mut runs)?;
             drop(links);

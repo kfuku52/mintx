@@ -3,18 +3,18 @@
 //! such group so the fragment vote pass can skip repeated visits.
 use super::{Handle, Translation};
 
-pub(crate) struct Runs<'a> {
-    ids: &'a [Handle],
+pub(crate) struct Runs {
+    ids: crate::scratch::Array<Handle>,
     boundaries: Vec<u64>,
 }
 
 impl Translation {
-    pub fn runs(&self) -> Runs<'_> {
+    pub fn into_runs(self) -> Runs {
         // On disk, decode the short run directly. This avoids another
         // whole-graph scan and a live bit per original edge.
         if self.disk_bytes() > 0 {
             return Runs {
-                ids: &self.0,
+                ids: self.0,
                 boundaries: Vec::new(),
             };
         }
@@ -32,14 +32,19 @@ impl Translation {
             })
             .collect();
         Runs {
-            ids: &self.0,
+            ids: self.0,
             boundaries,
         }
     }
 }
 
-impl Runs<'_> {
+impl Runs {
+    pub fn release(&mut self) -> anyhow::Result<()> {
+        self.ids.release()
+    }
+
     pub fn segments(&self, first: Handle, n: u8) -> impl Iterator<Item = Handle> + '_ {
+        let ids = &self.ids[..];
         let reverse = first.strand() != 0;
         let mut visited = 0;
         std::iter::from_fn(move || {
@@ -49,7 +54,7 @@ impl Runs<'_> {
                 } else {
                     first.index() + visited
                 };
-                let segment = self.ids[index];
+                let segment = ids[index];
                 // Bit 0 now marks the transition after this edge, and
                 // bit 63 the transition before it. The fixed boundary
                 // prevents either scan from wrapping around the word.
@@ -77,6 +82,29 @@ impl Runs<'_> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn mapped_runs_preserve_both_strands_between_batches() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ids = crate::scratch::Array::filled(100_000, Handle::NONE, true, Some(dir.path()))?;
+        let a = Handle::new(12);
+        let b = Handle::new(45).rev();
+        for i in [0, 32767, 65534, 99997] {
+            ids[i] = a;
+            ids[i + 2] = b;
+        }
+        let mut runs = Translation(ids).into_runs();
+        assert!(runs.boundaries.is_empty());
+        for i in [99997, 32767, 0, 65534, 99997] {
+            runs.release()?;
+            assert!(runs.segments(Handle::new(i), 3).eq([a, b]));
+            assert!(runs
+                .segments(Handle::new(i + 2).rev(), 3)
+                .eq([b.rev(), a.rev()]));
+        }
+        Ok(())
+    }
+
     #[test]
     fn oriented_runs_preserve_segment_order_across_words_and_deleted_edges() {
         let a = Handle::new(3);
@@ -89,8 +117,8 @@ mod tests {
         ids[67..72].fill(b.rev());
         ids[125..130].fill(Handle::NONE);
         ids[200] = b;
-        let translation = Translation(ids.into());
-        let runs = translation.runs();
+        let translation = Translation(ids.clone().into());
+        let runs = Translation(ids.into()).into_runs();
         for i in 0..translation.0.len() {
             for n in 1..=(translation.0.len() - i).min(127) {
                 for reverse in [false, true] {
