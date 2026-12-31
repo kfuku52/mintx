@@ -86,6 +86,11 @@ impl Sites<'_> {
         self.slot.count()
     }
 
+    pub(super) fn singleton(&self) -> Site {
+        debug_assert_eq!(self.len(), 1);
+        self.slot.site()
+    }
+
     pub(super) fn iter(&self) -> impl Iterator<Item = Site> + '_ {
         let (one, rest) = if self.len() == 1 {
             (Some(self.slot.site()), &[][..])
@@ -197,6 +202,51 @@ impl Bucket {
             0 | Slot::IGNORED => None,
             _ => Some(Sites { bucket: self, slot }),
         }
+    }
+}
+
+// Mark blocks containing a seed with multiple usable sites. A coarse
+// block can only cause an extra scan. Ignored seeds propose no placements.
+pub(super) struct SharedBlocks {
+    offsets: Vec<usize>,
+    flags: Vec<u8>,
+}
+
+impl SharedBlocks {
+    const WIDTH: usize = 64;
+
+    pub(super) fn new(targets: &[Vec<u8>], catalog: &[Bucket]) -> Self {
+        let mut blocks = 0;
+        let offsets: Vec<_> = targets
+            .iter()
+            .map(|seq| {
+                let start = blocks;
+                blocks += seq.len().div_ceil(Self::WIDTH);
+                start
+            })
+            .collect();
+        let mut flags = vec![0; blocks];
+        for bucket in catalog {
+            for entry in &bucket.repeats {
+                let sites = match entry {
+                    // For a pair the third element repeats the second.
+                    Repeat::Short(sites) => &sites[..],
+                    Repeat::Many(sites) => sites.as_slice(),
+                    Repeat::Free(_) => continue,
+                };
+                for packed in sites {
+                    let site = packed.site();
+                    flags[offsets[site.target as usize] + site.position as usize / Self::WIDTH] = 1;
+                }
+            }
+        }
+        Self { offsets, flags }
+    }
+
+    // First and last possible seed starts, both inclusive.
+    pub(super) fn any(&self, target: usize, first: usize, last: usize) -> bool {
+        let base = self.offsets[target];
+        self.flags[base + first / Self::WIDTH..=base + last / Self::WIDTH].contains(&1)
     }
 }
 

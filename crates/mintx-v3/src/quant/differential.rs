@@ -103,12 +103,15 @@ fn placement_matches_exhaustive_anchor_selection_and_scoring() -> Result<()> {
         });
     }
     let index = Index::new(&targets, MemoryLimit::default(), None)?;
+    let ordinary = Index::build(&targets, MemoryLimit::default(), None, 1, false)?;
+    assert!(index.shared.is_some() && ordinary.shared.is_none());
     #[cfg(unix)]
     let dir = tempfile::tempdir()?;
     #[cfg(unix)]
     let disk = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
     let catalogs = [
         ("memory", &index),
+        ("no block index", &ordinary),
         #[cfg(unix)]
         ("disk", &disk),
     ];
@@ -140,6 +143,40 @@ fn placement_matches_exhaustive_anchor_selection_and_scoring() -> Result<()> {
                     );
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_suffix_checks_the_last_seed_start_and_repeat_cutoff() -> Result<()> {
+    let mut rng = Random(719);
+    let mut read: Vec<_> = (0..300).map(|_| b"ACGT"[rng.below(4) as usize]).collect();
+    let mut seeds = Vec::new();
+    for_each_closed_syncmer(&read, SEEDS, |seed, f| {
+        seeds.push((seed.position, seed.key.bits() as u64, f));
+    });
+    let (first, key, forward) = seeds[0];
+    let last = seeds.last().unwrap().0;
+    assert!(last > first + 128);
+    read.truncate(last + SEEDS.k);
+    let mut mismatch = read.clone();
+    mismatch[last] = b'N';
+    let mut longer = read.clone();
+    longer.extend([b'A'; 128]);
+    for reverse in [false, true] {
+        // Only the final seed is shared, at the inner edge of a 64-base block.
+        let padding = if reverse { 63 } else { (64 - last % 64) % 64 };
+        let seq = if reverse { rc(&read) } else { read.clone() };
+        let mut targets = vec![[vec![b'N'; padding], seq].concat()];
+        for copies in [1, 2, 3, 4, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
+            targets.resize(copies, read[last..].to_vec());
+            let index = Index::new(&targets, MemoryLimit::default(), None)?;
+            let sites = index.catalog[bucket(key)].get(key).unwrap();
+            let exact = |calls| index.unique_suffix(calls, first, forward, &sites);
+            assert_eq!(exact(&read), copies == 1 || copies > MAX_OCCURRENCES);
+            assert!(!exact(&mismatch));
+            assert!(!exact(&longer));
         }
     }
     Ok(())

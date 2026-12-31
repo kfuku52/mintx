@@ -9,7 +9,7 @@ mod differential;
 mod groups;
 mod quality;
 
-use catalog::{Bucket, Sites};
+use catalog::{Bucket, SharedBlocks, Sites};
 pub(crate) use groups::Membership;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
@@ -75,6 +75,7 @@ struct Index<'a> {
     targets: &'a [Vec<u8>],
     catalog: Box<[Bucket]>,
     disk: Option<Sorted<u128>>,
+    shared: Option<SharedBlocks>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -91,7 +92,7 @@ type Anchor<T> = (usize, bool, T);
 impl<'a> Index<'a> {
     #[cfg(test)]
     fn new(targets: &'a [Vec<u8>], memory: MemoryLimit, dir: Option<&Path>) -> Result<Self> {
-        Self::build(targets, memory, dir, 1)
+        Self::build(targets, memory, dir, 1, true)
     }
 
     fn build(
@@ -99,6 +100,7 @@ impl<'a> Index<'a> {
         memory: MemoryLimit,
         dir: Option<&Path>,
         threads: usize,
+        quality: bool,
     ) -> Result<Self> {
         ensure!(targets.len() <= u32::MAX as usize, "too many transcripts");
         if memory.bytes().is_some() {
@@ -110,6 +112,7 @@ impl<'a> Index<'a> {
         let mut index = Self {
             targets,
             disk: None,
+            shared: None,
             catalog: (0..BUCKETS).map(|_| Bucket::default()).collect(),
         };
         ensure!(
@@ -192,6 +195,9 @@ impl<'a> Index<'a> {
             })?;
             start = end;
         }
+        if quality && memory.bytes().is_none() {
+            index.shared = Some(SharedBlocks::new(targets, &index.catalog));
+        }
         Ok(index)
     }
 
@@ -226,6 +232,7 @@ impl<'a> Index<'a> {
         Ok(Self {
             targets,
             disk: Some(disk),
+            shared: None,
             catalog: Box::default(),
         })
     }
@@ -254,12 +261,51 @@ impl<'a> Index<'a> {
         )
     }
 
+    // In quality mode the scanner normally keeps looking for shared
+    // anchors after a singleton. If the remaining calls match this site
+    // exactly, every later syncmer also occurs at its aligned position.
+    // With no shared sites in that interval, it either proposes this same
+    // locus or is ignored. Earlier anchors and full-read scoring still apply.
+    fn unique_suffix(&self, read: &[u8], pos: usize, forward: bool, sites: &Sites<'_>) -> bool {
+        // Odd k excludes palindromic seeds, which would make the
+        // orientation of a later hit ambiguous on the reverse strand.
+        const _: () = assert!(SEEDS.k % 2 == 1);
+        let Some(shared) = &self.shared else {
+            return false;
+        };
+        let site = sites.singleton();
+        let target = site.target as usize;
+        let calls = &read[pos..];
+        let p = site.position as usize;
+        let reverse = site.forward != forward;
+        let start = if reverse {
+            let Some(start) = (p + SEEDS.k).checked_sub(calls.len()) else {
+                return false;
+            };
+            start
+        } else {
+            p
+        };
+        let Some(seq) = self.targets[target][start..].get(..calls.len()) else {
+            return false;
+        };
+        if shared.any(target, start, start + calls.len() - SEEDS.k) {
+            return false;
+        }
+        if reverse {
+            mismatches(seq, calls, true) == 0
+        } else {
+            seq == calls
+        }
+    }
+
     // Select by occurrence count in both backends. For the in-memory
     // index this leaves shared lists untouched until their anchor wins.
     fn anchors<const QUALITY: bool, T>(
         read: &[u8],
         get: impl Fn(u64) -> Option<T>,
         count: impl Fn(&T) -> usize,
+        unique_suffix: impl Fn(usize, bool, &T) -> bool,
     ) -> impl Iterator<Item = Anchor<T>> {
         // Use a rare anchor from each half. A variant near one end should
         // not prevent the other end from proposing the correct placement.
@@ -289,7 +335,11 @@ impl<'a> Index<'a> {
                 {
                     return false;
                 }
+                let done = QUALITY && count(&sites) == 1 && unique_suffix(pos, forward, &sites);
                 anchors[slot] = Some((pos, forward, sites));
+                if done {
+                    return true;
+                }
                 let size = |i: usize| anchors[i].as_ref().map_or(0, |a| count(&a.2));
                 let complete = size(side) == 1 && (!QUALITY || size(side + 2) == 2);
                 resume = complete && side == 0;
@@ -338,12 +388,18 @@ impl<'a> Index<'a> {
     fn collect_candidates<const QUALITY: bool>(&self, read: &[u8], hits: &mut Vec<Placement>) {
         if let Some(disk) = &self.disk {
             let get = |key| Self::disk_sites(disk, key);
-            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(read, get, Vec::len) {
+            for (pos, forward, sites) in
+                Self::anchors::<QUALITY, _>(read, get, Vec::len, |_, _, _| false)
+            {
                 Self::add_sites(hits, read.len(), pos, forward, sites);
             }
         } else {
             let get = |key| self.catalog[bucket(key)].get(key);
-            for (pos, forward, sites) in Self::anchors::<QUALITY, _>(read, get, Sites::len) {
+            for (pos, forward, sites) in
+                Self::anchors::<QUALITY, _>(read, get, Sites::len, |pos, forward, sites| {
+                    self.unique_suffix(read, pos, forward, sites)
+                })
+            {
                 Self::add_sites(hits, read.len(), pos, forward, sites.iter());
             }
         }
@@ -1018,7 +1074,13 @@ fn fit(
         Some((members, path)) => Some((members.resolve(&ids, &targets)?, path)),
         None => None,
     };
-    let index = Index::build(&targets, memory, library.scratch, threads)?;
+    let index = Index::build(
+        &targets,
+        memory,
+        library.scratch,
+        threads,
+        features.quality_aware,
+    )?;
     memory.check("quantification index")?;
     let input = Mapping::open(library, trim_quality, limit, replay)?;
     let mut classes = Classes::new(ids.len());
@@ -1167,7 +1229,7 @@ mod tests {
         }
         for n in [MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
             let serial = Index::new(&targets[..n], MemoryLimit::default(), None)?;
-            let parallel = Index::build(&targets[..n], MemoryLimit::default(), None, 4)?;
+            let parallel = Index::build(&targets[..n], MemoryLimit::default(), None, 4, true)?;
             let (mut a, mut b) = (Vec::new(), Vec::new());
             serial.place(read, None, &mut a);
             parallel.place(read, None, &mut b);

@@ -83,6 +83,13 @@ mintx quant --transcripts catalog.fa -1 R1.fq.gz -2 R2.fq.gz -o fit.tsv.gz \
   Consensus uses the selected base's score. The model assumes independent
   errors and does not recalibrate scores.
 
+With `--quality-aware` and no memory limit, the in-memory index marks
+blocks of 64 positions that contain a seed with multiple usable sites.
+This costs one byte per block and one offset per transcript. After a
+unique seed, MinTx can skip the rest of the seed search if the remaining
+bases match exactly and no marked block could add a placement. It still
+scores the entire read and retains alternatives found earlier.
+
 Bias fitting samples up to 65,536 uniquely placed fragments per library.
 Targets with any retained multi-placement fragment are excluded from
 training. Their unique reads may be confined to a particular exon. All
