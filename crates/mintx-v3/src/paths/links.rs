@@ -70,11 +70,8 @@ impl Block {
         let cap = (self.slots.len() * 2).max(16);
         for value in std::mem::replace(&mut self.slots, vec![0; cap]) {
             if value != 0 {
-                // The old table contains each key once.
-                let mut i = Self::home(cap - 1, value >> COUNT_BITS);
-                while self.slots[i] != 0 {
-                    i = (i + 1) & (cap - 1);
-                }
+                let home = Self::home(cap - 1, value >> COUNT_BITS);
+                let i = crate::counting::vacant_slot(&self.slots, home, 0);
                 self.slots[i] = value;
             }
         }
@@ -102,11 +99,13 @@ impl Block {
     #[inline(always)]
     fn add_from(&mut self, key: u64, home: usize) {
         let (i, slot) = self.probe(key, home);
-        if slot == 0 {
-            self.slots[i] = (key << COUNT_BITS) | 1;
-            self.size += 1;
-        } else if slot & INLINE_MAX < INLINE_MAX {
-            self.slots[i] = slot + 1;
+        if slot & INLINE_MAX < INLINE_MAX {
+            self.size += usize::from(slot == 0);
+            self.slots[i] = if slot == 0 {
+                (key << COUNT_BITS) | 1
+            } else {
+                slot + 1
+            };
         } else {
             self.add_overflow(key);
         }

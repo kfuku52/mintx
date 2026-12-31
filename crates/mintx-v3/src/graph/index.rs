@@ -133,11 +133,9 @@ impl Index {
 
     fn insert(slots: &mut [u32], index: usize, fingerprint: u32) {
         let mask = (slots.len() - 1) as u32;
-        let mut i = fingerprint & mask;
-        while slots[i as usize] != EMPTY {
-            i = i.wrapping_add(1) & mask;
-        }
-        slots[i as usize] = (fingerprint & !mask) | index as u32;
+        let home = (fingerprint & mask) as usize;
+        let i = crate::counting::vacant_slot(slots, home, EMPTY);
+        slots[i] = (fingerprint & !mask) | index as u32;
     }
 
     #[cold]

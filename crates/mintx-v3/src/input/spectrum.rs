@@ -55,18 +55,8 @@ impl Table {
         let slots = &mut self.slots[..];
         for &x in old.iter() {
             if x != 0 {
-                // Old slots have distinct keys. Select the first candidate
-                // up front so the loop only advances on longer collisions.
-                let mask = n - 1;
-                let home = Self::home(mask, x >> 2);
-                let mut i = if slots[home] == 0 {
-                    home
-                } else {
-                    (home + 1) & mask
-                };
-                while slots[i] != 0 {
-                    i = (i + 1) & mask;
-                }
+                let home = Self::home(n - 1, x >> 2);
+                let i = crate::counting::vacant_slot(slots, home, 0);
                 slots[i] = x;
             }
         }

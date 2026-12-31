@@ -7,6 +7,23 @@ use anyhow::Result;
 
 const QUEUE_DEPTH: usize = 4;
 
+/// Reinsert a distinct key into a power-of-two table with free space.
+/// Select the first candidate before the loop so only longer collisions
+/// need a loop iteration. New observations must still check the full key.
+#[inline]
+pub(crate) fn vacant_slot<T: PartialEq>(slots: &[T], home: usize, empty: T) -> usize {
+    let mask = slots.len() - 1;
+    let mut i = if slots[home] == empty {
+        home
+    } else {
+        (home + 1) & mask
+    };
+    while slots[i] != empty {
+        i = (i + 1) & mask;
+    }
+    i
+}
+
 pub(crate) trait Table: Default + Send {
     type Key: Send;
     const BATCH: usize;
@@ -244,6 +261,21 @@ impl<T: Table> Counter<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rehash_finds_the_first_hole_including_wrapped_clusters() {
+        for pattern in 0..u8::MAX {
+            let slots = std::array::from_fn::<_, 8, _>(|i| u32::from(pattern & (1 << i) != 0));
+            for home in 0..slots.len() {
+                let expected = (home..slots.len())
+                    .chain(0..home)
+                    .find(|&i| slots[i] == 0)
+                    .unwrap();
+                assert_eq!(vacant_slot(&slots, home, 0), expected);
+                assert_eq!(vacant_slot(&slots.map(|x| !x), home, u32::MAX), expected);
+            }
+        }
+    }
 
     #[derive(Default)]
     struct Trace(Vec<usize>);
