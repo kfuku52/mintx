@@ -70,6 +70,7 @@ proc-macro-crate	3.5.0	MIT OR Apache-2.0
 proc-macro2	1.0.106	MIT OR Apache-2.0
 quote	1.0.46	MIT OR Apache-2.0
 ring	0.17.14	Apache-2.0 AND ISC
+rustc-hash	2.1.5	Apache-2.0 OR MIT
 rustix	1.1.6	Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 rustls	0.23.49	Apache-2.0 OR ISC OR MIT
 rustls-pki-types	1.16.0	MIT OR Apache-2.0
@@ -80,6 +81,7 @@ serde_core	1.0.230	MIT OR Apache-2.0
 serde_derive	1.0.230	MIT OR Apache-2.0
 serde_json	1.0.157	MIT OR Apache-2.0
 sha2	0.10.9	MIT OR Apache-2.0
+sha2-asm	0.6.4	MIT
 shlex	2.0.1	MIT OR Apache-2.0
 simd-adler32	0.3.9	MIT
 strsim	0.11.1	MIT
