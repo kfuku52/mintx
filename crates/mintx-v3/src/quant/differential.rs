@@ -6,6 +6,23 @@ use std::collections::HashMap;
 
 type Locus = (usize, bool, usize, usize, u32);
 
+pub(super) fn paged<'a>(targets: &'a [Vec<u8>], dir: &Path) -> Result<Index<'a>> {
+    if crate::memory::HAS_RSS {
+        return Index::external(targets, "1B".parse().unwrap(), Some(dir));
+    }
+    // Without live RSS, force full-width sites with a target that is too
+    // long for compact positions. It contributes no seeds or placements.
+    let mut wide = targets.to_vec();
+    wide.push(vec![b'N'; (1 << 16) + SEEDS.k]);
+    let catalog = Index::external(&wide, MemoryLimit::default(), Some(dir))?.catalog;
+    assert!(matches!(catalog, Catalog::Paged(_)));
+    Ok(Index {
+        targets,
+        catalog,
+        shared: None,
+    })
+}
+
 fn loci(hits: &[Placement]) -> Vec<Locus> {
     hits.iter()
         .map(|p| (p.target, p.reverse, p.start, p.errors, p.penalty))
@@ -105,18 +122,13 @@ fn placement_matches_exhaustive_anchor_selection_and_scoring() -> Result<()> {
     let index = Index::new(&targets, MemoryLimit::default(), None)?;
     let ordinary = Index::build(&targets, MemoryLimit::default(), None, 1, false)?;
     assert!(index.shared.is_some() && ordinary.shared.is_none());
-    #[cfg(unix)]
     let dir = tempfile::tempdir()?;
-    #[cfg(unix)]
-    let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
-    #[cfg(unix)]
+    let disk = paged(&targets, dir.path())?;
     let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
     let catalogs = [
         ("memory", &index),
         ("no block index", &ordinary),
-        #[cfg(unix)]
         ("disk", &disk),
-        #[cfg(unix)]
         ("compact", &compact),
     ];
     let mut hits = Vec::new();
@@ -335,7 +347,6 @@ fn full_keys_counts_and_coordinates_survive_bucket_growth() {
     assert!(bucket.get(key(1)).is_none());
 }
 
-#[cfg(unix)]
 #[test]
 fn full_width_fallback_keeps_a_seed_beyond_the_compact_position_range() -> Result<()> {
     let read = b"GACTCCGTGATTTGCACGCTACAGGGCTAGTACAACTGACGCATGTCCAGTCGGTAGTTGAGCACTATCGAGGTAGTC";
@@ -353,7 +364,6 @@ fn full_width_fallback_keeps_a_seed_beyond_the_compact_position_range() -> Resul
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn tied_endpoints_and_duplicate_windows_obey_the_same_disk_cutoff() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -363,7 +373,7 @@ fn tied_endpoints_and_duplicate_windows_obey_the_same_disk_cutoff() -> Result<()
     for n in [2, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
         let targets = [vec![b'A'; SEEDS.k + n - 1]];
         let ram = Index::new(&targets, MemoryLimit::default(), None)?;
-        let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
+        let disk = paged(&targets, dir.path())?;
         let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
         for (letter, reverse) in [(b'A', false), (b'T', true)] {
             for qual in [None, Some(q.as_slice())] {

@@ -322,11 +322,14 @@ mod tests {
             builder.reserve_replay(1 << 20);
             let pool = PreparedPool::new(limit);
             for _ in 0..2 {
-                builder.write(4, &pool, |_, consume| {
+                let result = builder.write(4, &pool, |_, consume| {
                     let mut batch = pool.take();
                     batch.push(&[b'A'; 32], 21, true);
                     consume(batch)
-                })?;
+                });
+                if crate::memory::check_budget_result(limit, result)?.is_none() {
+                    break;
+                }
                 assert_eq!(builder.graph.vertices(), 1);
                 // 2^20 spectrum slots reserve 2^18 keys when mapped.
                 let expected = if limit.bytes().is_none() && builder.graph.keys.is_anonymous() {

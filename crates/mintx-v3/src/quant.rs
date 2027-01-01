@@ -1441,7 +1441,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[test]
     fn external_catalog_obeys_global_occurrence_cutoff_and_ties() -> Result<()> {
         let read =
@@ -1450,7 +1449,7 @@ mod tests {
         for n in [1, MAX_OCCURRENCES, MAX_OCCURRENCES + 1] {
             let targets = vec![read.to_vec(); n];
             let ram = Index::new(&targets, MemoryLimit::default(), None)?;
-            let disk = Index::external(&targets, "1B".parse().unwrap(), Some(dir.path()))?;
+            let disk = differential::paged(&targets, dir.path())?;
             let compact = Index::external(&targets, MemoryLimit::default(), Some(dir.path()))?;
             assert!(matches!(disk.catalog, Catalog::Paged(_)));
             assert!(matches!(compact.catalog, Catalog::Compact(_)));

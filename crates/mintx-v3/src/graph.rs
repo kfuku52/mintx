@@ -980,12 +980,14 @@ mod tests {
                 let mut builder = Builder::new(21);
                 builder.budget(memory, None);
                 let pool = PreparedPool::new(memory);
-                builder.write(threads, &pool, |remaining, consume| {
+                let result = builder.write(threads, &pool, |remaining, consume| {
                     let split = threads >= 8 && memory.bytes().is_none();
                     assert_eq!(remaining + usize::from(split), threads);
                     consume(Prepared::default())
-                })?;
-                assert_eq!(builder.try_finish()?.0.vertices(), 0);
+                });
+                if crate::memory::check_budget_result(memory, result)?.is_some() {
+                    assert_eq!(builder.try_finish()?.0.vertices(), 0);
+                }
             }
         }
         Ok(())
@@ -1040,7 +1042,7 @@ mod tests {
             let mut writer = Builder::new(21);
             writer.budget(memory, None);
             let pool = PreparedPool::new(memory);
-            writer.write(threads, &pool, |_, consume| {
+            let result = writer.write(threads, &pool, |_, consume| {
                 let mut batch = pool.take();
                 batch.push(&[b'A'; 23], 21, false);
                 batch.push(&[b'T'; 22], 21, true);
@@ -1049,7 +1051,10 @@ mod tests {
                 batch.push(&gapped, 21, true);
                 batch.push(&[b'C'; 22], 21, true);
                 consume(batch)
-            })?;
+            });
+            if crate::memory::check_budget_result(memory, result)?.is_none() {
+                continue;
+            }
             let a = Handle::new(0);
             let c = Handle::new(1);
             assert_eq!(writer.graph.vertices(), 2);

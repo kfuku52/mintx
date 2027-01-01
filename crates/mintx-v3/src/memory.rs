@@ -158,6 +158,30 @@ pub fn peak_rss() -> Result<u64> {
 }
 
 #[cfg(test)]
+pub(crate) const HAS_RSS: bool = cfg!(any(target_os = "linux", target_os = "macos"));
+
+// Budgeted calls must report unavailable RSS on unsupported platforms.
+// Keep exercising their unbounded counterparts in the same tests.
+#[cfg(test)]
+pub(crate) fn check_budget_result<T>(memory: MemoryLimit, result: Result<T>) -> Result<Option<T>> {
+    if HAS_RSS || memory.bytes().is_none() {
+        return result.map(Some);
+    }
+    let error = result.err().expect("budget requires live RSS");
+    assert_eq!(error.to_string(), "--max-memory requires Linux or macOS");
+    Ok(None)
+}
+
+#[cfg(test)]
+pub(crate) fn test_budget(value: &str) -> MemoryLimit {
+    if HAS_RSS {
+        value.parse().unwrap()
+    } else {
+        MemoryLimit::default()
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

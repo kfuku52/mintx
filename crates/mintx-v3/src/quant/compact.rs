@@ -110,7 +110,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(unix)]
     #[test]
     fn prefix_edges_and_occurrence_limits_span_runs() -> Result<()> {
         let mut runs = Runs::new(None)?;

@@ -119,7 +119,7 @@ fn late_libraries_choose_overlap_modes_before_correction() -> Result<()> {
             &config,
             library,
             threads,
-            "1G".parse().unwrap(),
+            memory::test_budget("1G"),
             None,
             streams,
             false,
@@ -134,7 +134,7 @@ fn late_libraries_choose_overlap_modes_before_correction() -> Result<()> {
         assert_eq!(stats.merged, 1);
         assert_eq!(
             stats.correction_scratch_bytes > 0,
-            correction == Correction::On
+            memory::HAS_RSS && correction == Correction::On
         );
     }
     Ok(())

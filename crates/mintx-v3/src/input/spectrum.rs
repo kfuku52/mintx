@@ -877,7 +877,6 @@ mod tests {
         assert!(!narrow_fits(u64::from(u32::MAX) + 1, u64::MAX));
     }
 
-    #[cfg(unix)]
     #[test]
     fn merged_suffixes_keep_zero_singletons_and_saturate_across_runs() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -920,7 +919,6 @@ mod tests {
         spectrum.check()
     }
 
-    #[cfg(unix)]
     #[test]
     fn larger_wide_directory_uses_the_same_low_bits_at_every_prefix() -> Result<()> {
         let mut runs = Runs::new(None)?;
@@ -1170,7 +1168,10 @@ mod tests {
             }
             let bytes = direct.resident_bytes();
             assert!(local.needs_spill(memory, bytes - 1)?);
-            assert!(!local.needs_spill(memory, bytes)?);
+            let at_limit = local.needs_spill(memory, bytes);
+            if let Some(spill) = crate::memory::check_budget_result(memory, at_limit)? {
+                assert!(!spill);
+            }
             assert_eq!(local.resident_bytes(), bytes);
             for (a, b) in direct.tables().iter().zip(local.tables()) {
                 same(a, b);
@@ -1375,7 +1376,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn spill_width_depends_on_the_first_batch_and_preserves_saturated_counts() -> Result<()> {
         let dir = tempfile::tempdir()?;

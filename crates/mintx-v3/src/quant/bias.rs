@@ -1329,7 +1329,7 @@ mod tests {
             weights.adjust(&targets, &hist, &strands, &mut values, memory, workers)?;
             Ok(values.into_iter().map(f64::to_bits).collect())
         };
-        let reference = run(1, "1T".parse().unwrap())?;
+        let reference = run(1, crate::memory::test_budget("1T"))?;
         for workers in [1, 3, 4] {
             assert_eq!(reference, run(workers, MemoryLimit::default())?);
         }

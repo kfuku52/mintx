@@ -1,7 +1,7 @@
 //! Private scratch storage. A file mapping is created only after writing the
 //! backing bytes, so a full scratch device fails at write time. Preserve
 //! indices on migration and release resident pages between bounded passes.
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::{Deref, DerefMut};
@@ -193,7 +193,7 @@ impl<T: Plain> Array<T> {
             let step = (upper / 8).clamp(1, 1 << 18);
             let capacity = needed.next_multiple_of(step);
             self.mapping = Some(Mapping::new(Some(file.try_clone()?), self.len(), capacity)?);
-        } else if needed >= (1 << 20) / size_of::<T>() {
+        } else if cfg!(unix) && needed >= (1 << 20) / size_of::<T>() {
             let capacity = needed
                 .checked_next_power_of_two()
                 .context("graph array too large")?;
@@ -276,7 +276,7 @@ impl<T: Plain> Mapping<T> {
         let size = capacity
             .checked_mul(size_of::<T>())
             .context("scratch array too large")?;
-        ensure!(
+        anyhow::ensure!(
             size > 0 && size <= isize::MAX as usize && len <= capacity,
             "invalid scratch size"
         );
@@ -968,7 +968,7 @@ mod tests {
             let mut seen = 0;
             let result = runs.visit(None, |value| {
                 assert_eq!(value, seen);
-                ensure!(seen != fail, "test stop");
+                anyhow::ensure!(seen != fail, "test stop");
                 seen += 1;
                 Ok(())
             });
