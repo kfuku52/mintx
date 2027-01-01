@@ -38,6 +38,8 @@ With more than one thread, the reader also collects assignments in input
 order. The other threads place reads. At the default budget this gives three
 mapping workers when four CPUs are available. One thread runs serially.
 See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
+The [0.12.2 fixed-catalog measurements](cli_performance_0.12.2.md#fixed-catalogs)
+cover the default settings, quality trimming and bootstrap estimates.
 
 ## Short-read bias correction, quality scores and bootstraps
 
