@@ -1247,6 +1247,51 @@ fn hybrid_sample_trims_short_runs_and_recovers_graph_paths_with_distinct_counts(
         ],
     );
     assert!(r.status.success(), "{r:?}");
+    // Require scores only on the short side of the standalone hybrid.
+    let raw_short =
+        fs::read_to_string(d.join("a.fq")).unwrap() + &fs::read_to_string(d.join("b.fq")).unwrap();
+    fs::write(d.join("combined.fq"), raw_short).unwrap();
+    cli(&[
+        "assemble",
+        "-k",
+        "25",
+        "-i",
+        "combined.fq",
+        "--trim",
+        "on",
+        "--long",
+        "all.fa",
+        "--long-platform",
+        "pacbio",
+        "-o",
+        "hybrid.fa",
+    ]);
+    let report = fs::read_to_string(d.join("hybrid.report.tsv")).unwrap();
+    assert!(report.contains(&format!("trim_adapter_bases\t{clipped}\n")));
+    for (clean, trimmed) in [
+        ("out.fa", "hybrid.fa"),
+        ("votes", "hybrid.long-evidence.tsv"),
+    ] {
+        assert_eq!(
+            fs::read(d.join(clean)).unwrap(),
+            fs::read(d.join(trimmed)).unwrap()
+        );
+    }
+    cli(&[
+        "quant",
+        "--trim",
+        "on",
+        "-i",
+        "combined.fq",
+        "--transcripts",
+        "hybrid.fa",
+        "-o",
+        "replay.tsv",
+    ]);
+    assert_eq!(
+        fs::read(d.join("hybrid.quant.tsv")).unwrap(),
+        fs::read(d.join("replay.tsv")).unwrap()
+    );
     cli(&[
         "long-quant",
         "--transcripts",

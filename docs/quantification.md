@@ -9,9 +9,8 @@ from MinTx or another assembler.
 
 By default, both commands test for **fragment-end sequence bias and fragment
 GC bias** in each short-read library. MinTx applies only the factors supported
-by the reads. To reproduce the former unflagged CLI default, add
-`--no-bias` to either command and keep the inputs and other settings
-the same. The Rust API's option defaults are unchanged.
+by the reads. Use `--no-bias` to disable both tests. Bias settings are
+independent of trimming. The Rust API's option defaults are unchanged.
 
 ```bash
 mintx assemble -1 sample_1.fq.gz -2 sample_2.fq.gz -o catalog.fa --quant-out sample.tsv
@@ -26,9 +25,14 @@ accept single reads or inward-facing pairs and use either strand. `-t` defaults 
 Each transcript FASTA header must contain a nonempty, unique ID as its first whitespace-delimited token.
 Single-end FASTQ goes through the same [inline barcode check](v3.md#single-end-inline-barcodes)
 in assembly, integrated quantification and standalone quantification.
-If assembly used [`--trim-quality`](v3.md#optional-quality-trimming), repeat the
-flag on `mintx quant` to reproduce its estimates. The integrated pass already
-uses the assembly setting. Use the full fit to [rank transcripts](v3.md#ranking-a-catalog)
+Both commands default to [`--trim auto`](v3.md#short-read-preprocessing).
+The integrated pass inherits the assembly setting. On standalone replay,
+match that setting and the effective quantification limit. Use `--trim on`
+to require per-base scores, `--trim off` to reproduce the previous read
+handling or [`--trim-quality`](v3.md#optional-quality-trimming) alone for
+legacy quality clipping.
+
+Use the full fit to [rank transcripts](v3.md#ranking-a-catalog)
 under a base or record limit. `mintx select --require-fragment-support`
 keeps transcripts with at least one unique or ambiguous assignment, including
 those whose fitted count rounds to zero. Both `quant` and `assemble` support
@@ -39,7 +43,8 @@ order. The other threads place reads. At the default budget this gives three
 mapping workers when four CPUs are available. One thread runs serially.
 See the [runtime, memory and output checks](quantification_performance_2026-12-22.md).
 The [0.12.2 fixed-catalog measurements](cli_performance_0.12.2.md#fixed-catalogs)
-cover the default settings, quality trimming and bootstrap estimates.
+cover that version's defaults, legacy quality trimming and bootstrap
+estimates. Use `--trim off` to match 0.12.2's default input handling.
 
 ## Short-read bias correction, quality scores and bootstraps
 
@@ -82,6 +87,7 @@ mintx quant --transcripts catalog.fa -1 R1.fq.gz -2 R2.fq.gz -o fit.tsv.gz \
   Placements within 14 log units of the best compete, so a low-quality
   error can matter less than a high-quality one. Missing qualities on
   either mate or a `.sralite` input use the default minimum-error rule.
+  Auto also ignores Lite-like Q3/Q30 scores.
   Consensus uses the selected base's score. The model assumes independent
   errors and does not recalibrate scores.
 
@@ -225,8 +231,9 @@ If quantification fails, the published assembly remains usable. Each
 quantification table is written atomically. Use `--no-quant` to skip both tables and the extra pass.
 
 For regular gzip FASTA or FASTQ files, a corrected assembly can keep up to
-128 MiB of packed fragments for the fit. These contain the original merged
-or separate reads **before** substitution correction. MinTx reopens each
+128 MiB of packed fragments for the fit. These contain the retained merged
+or separate reads **after** preprocessing and **before** substitution
+correction. The fit reuses them without trimming them again. MinTx reopens each
 file and checks the SHA-256 of the compressed bytes read during assembly,
 including any read-ahead. A full pass must still reach the same end of file.
 A change or a failed check sends quantification through the regular reader.
@@ -300,7 +307,9 @@ Count one fragment per pair or single read.
 
 Only NumReads sums to assigned fragments, up to decimal rounding. Standard
 error gives the assigned and total fragment counts and warns if the iterative
-estimate did not converge. Identical sequences can yield perfectly symmetric
+estimate did not converge. The total includes fragments discarded by
+preprocessing. Auto and on report dropped fragments and clipped bases
+separately for each pass. Identical sequences can yield perfectly symmetric
 estimates even when only one isoform was present.
 
 ## Method and limits
@@ -342,7 +351,8 @@ MinTx requires no external index or Salmon installation.
 ## Validation on fixed catalogs
 
 The [automatic bias correction report](auto_bias_validation_2026-12-25.md)
-compares the new CLI default with `--no-bias`. In simulations with both
+compares automatic bias correction with `--no-bias` before automatic
+trimming became the default. In simulations with both
 end-sequence and GC bias, the median total variation distance between
 estimated and true TPM proportions fell from 0.32129 to 0.02344 across
 seven seeds. The mean absolute error in log2 fold changes between groups
@@ -359,8 +369,8 @@ together. Results were mixed for end sequence alone. The distance
 increased in five of six random splits.
 
 The [historical validation report](quantification_validation_2026-12-25.md)
-predates automatic correction. Its unflagged default corresponds to
-`--no-bias`.
+predates automatic bias correction and trimming. To match its unflagged
+settings, use `--no-bias --trim off`.
 
 The [historical refinement experiment](abundance_refinement_2026-12-22.md)
 reports synthetic count errors, real library comparisons and losses in

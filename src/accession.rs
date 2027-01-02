@@ -498,10 +498,22 @@ impl ShortDownload {
         input: PathBuf,
         right: Option<PathBuf>,
         interleaved: bool,
-        trim_quality: bool,
+        quality_flag: Option<&str>,
         outputs: &[(&'static str, Option<&Path>)],
     ) -> Result<ReadPlan> {
-        let Some(run) = run_candidate(&input)? else {
+        let run = run_candidate(&input)?;
+        if let Some(flag) = quality_flag {
+            let lite = if run.is_some() {
+                self.common.sra_lite
+            } else {
+                mintx_io::reads::is_sra_lite(&input)
+            };
+            ensure!(
+                !lite,
+                "{flag} needs per-base qualities, unavailable in SRA Lite"
+            );
+        }
+        let Some(run) = run else {
             return Ok(ReadPlan::Local(Resolved {
                 right,
                 ..Resolved::local(input)
@@ -510,10 +522,6 @@ impl ShortDownload {
         ensure!(
             right.is_none() && !interleaved,
             "public runs include their own layout, omit -2 and --interleaved"
-        );
-        ensure!(
-            !self.common.sra_lite || !trim_quality,
-            "--trim-quality needs per-base qualities, unavailable in SRA Lite"
         );
         ensure!(
             !self.common.sra_lite || matches!(self.read_source, ReadSource::Auto | ReadSource::Sra),

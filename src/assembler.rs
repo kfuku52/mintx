@@ -305,9 +305,8 @@ pub struct AssembleArgs {
     #[arg(long, value_name = "SIZE", help_heading = "Temporary storage")]
     max_memory: Option<mintx_v3::MemoryLimit>,
 
-    /// Trim 3-prime FASTQ ends below mean Q20 over four bases, keeping at least 15 bases (experimental).
-    #[arg(long, requires = "left")]
-    trim_quality: bool,
+    #[command(flatten)]
+    trimming: crate::TrimArgs,
 
     /// Correct substitutions before graph construction (default auto).
     #[arg(long, value_name = "auto|on|off", requires = "left")]
@@ -813,7 +812,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 left,
                 args.right.clone(),
                 args.interleaved,
-                args.trim_quality,
+                args.trimming.quality_flag(),
                 &outputs,
             )
         })
@@ -834,7 +833,6 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
             );
         }
         if let Some(short) = local_short {
-            reads::validate_trim_quality(&short.path, args.trim_quality)?;
             reads::validate_layout(&short.path, short.right.as_deref(), args.interleaved)?;
             if let Some(right) = &short.right {
                 check_read_path("-1", &short.path)?;
@@ -1009,7 +1007,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
         k: args.k,
         min_len: args.min_len,
         threads,
-        trim_quality: args.trim_quality,
+        trim_quality: args.trimming.trim_quality,
         correction: args.correction.unwrap_or(defaults.correction),
         keep_short_fragments: args.keep_short_fragments,
         prune_shallow_fragments: args.prune_shallow_fragments,
@@ -1030,7 +1028,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
     let common = args.prefix.limit();
     let assembly_limit = pass_limit(common, args.assembly_max_reads, args.assembly_max_bases);
     let stats = mintx_io::output::with_new_outputs(protected, || {
-        mintx_v3::assemble_with_representative_policy(
+        mintx_v3::assemble_with_trim(
             &config,
             mintx_v3::AssemblyOptions {
                 memory,
@@ -1049,6 +1047,7 @@ pub fn run(mut args: AssembleArgs) -> Result<()> {
                 code: genetic_code,
                 phase,
             },
+            args.trimming.mode(),
         )
     })?;
     eprintln!(

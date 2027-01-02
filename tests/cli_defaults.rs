@@ -252,6 +252,10 @@ fn only_applicable_outputs_and_options_in_long_mode() {
         &["--representative-map", "m"],
         &["--representative-selection", "standard"],
         &["--quant-max-reads", "1"],
+        &["--trim", "on"],
+        &["--trim", "off"],
+        &["--trim", "auto"],
+        &["--trim-quality"],
     ] {
         let out = command(d, &["--long", "reads", "-o", "bad.fa"])
             .args(flags)

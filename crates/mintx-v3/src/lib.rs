@@ -21,6 +21,8 @@ pub mod representatives;
 pub mod select;
 mod simplify;
 mod supported_catalog;
+mod trim;
+pub use trim::Trim;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -227,7 +229,7 @@ impl std::str::FromStr for HighDepth {
 }
 
 impl Config {
-    /// Start with the CLI's assembly policies and no optional output paths.
+    /// Start with core assembly defaults, no short-read preprocessing and no optional outputs.
     pub fn new(left: impl Into<PathBuf>, output: impl Into<PathBuf>) -> Self {
         Self {
             left: left.into(),
@@ -408,8 +410,21 @@ impl Stats {
         writeln!(out, "threads\t{}", self.threads)?;
         writeln!(out, "syncmer_s\t{}", self.k - STEP)?;
         writeln!(out, "min_len\t{}", config.min_len)?;
-        writeln!(out, "input_records\t{}", self.input.records)?;
-        writeln!(out, "input_bases\t{}", self.input.bases)?;
+        let counts = &self.input.counts;
+        writeln!(out, "input_records\t{}", counts.singles + counts.pairs * 2)?;
+        writeln!(
+            out,
+            "input_bases\t{}",
+            self.input
+                .trim
+                .as_ref()
+                .map_or(self.input.bases, |t| t.raw_bases)
+        )?;
+        if let Some(trim) = &self.input.trim {
+            trim.report(out)?;
+            writeln!(out, "trim_retained_reads\t{}", self.input.records)?;
+            writeln!(out, "trim_retained_bases\t{}", self.input.bases)?;
+        }
         if mintx_io::reads::is_archive(&config.left) {
             writeln!(out, "input_pairs\t{}", self.input.counts.pairs)?;
             writeln!(out, "input_singletons\t{}", self.input.counts.singles)?;
@@ -806,7 +821,7 @@ pub fn assemble_with_representative_policy(
     supported_catalog: Option<&Path>,
     policy: representatives::Policy,
 ) -> Result<Stats> {
-    assemble_core(
+    assemble_with_trim(
         config,
         options,
         assembly_limit,
@@ -815,7 +830,37 @@ pub fn assemble_with_representative_policy(
         assessment,
         supported_catalog,
         policy,
-        None,
+        Trim::Off,
+    )
+}
+
+/// Like [assemble_with_representative_policy], with the same short-read
+/// preprocessing policy on the assembly and quantification passes.
+#[allow(clippy::too_many_arguments)]
+pub fn assemble_with_trim(
+    config: &Config,
+    options: AssemblyOptions<'_>,
+    assembly_limit: Option<ReadLimit>,
+    quant_limit: Option<ReadLimit>,
+    features: quant::Features<'_>,
+    assessment: Option<&dyn Assessment>,
+    supported_catalog: Option<&Path>,
+    policy: representatives::Policy,
+    trim: Trim,
+) -> Result<Stats> {
+    assemble_core(
+        config,
+        options,
+        input::AssemblyPass {
+            limit: assembly_limit,
+            trim,
+            ..Default::default()
+        },
+        quant_limit,
+        features,
+        assessment,
+        supported_catalog,
+        policy,
     )
 }
 
@@ -891,7 +936,10 @@ fn assemble_streams(
     assemble_core(
         config,
         options,
-        None,
+        input::AssemblyPass {
+            streams,
+            ..Default::default()
+        },
         None,
         Default::default(),
         None,
@@ -901,7 +949,6 @@ fn assemble_streams(
             code: config.genetic_code,
             phase: false,
         },
-        Some(streams),
     )
 }
 
@@ -909,13 +956,12 @@ fn assemble_streams(
 fn assemble_core(
     config: &Config,
     options: AssemblyOptions<'_>,
-    assembly_limit: Option<ReadLimit>,
+    pass: input::AssemblyPass,
     quant_limit: Option<ReadLimit>,
     features: quant::Features<'_>,
     assessment: Option<&dyn Assessment>,
     supported_catalog: Option<&Path>,
     policy: representatives::Policy,
-    streams: Option<Vec<mintx_io::reads::Reads>>,
 ) -> Result<Stats> {
     let representatives::Policy {
         grouping,
@@ -976,15 +1022,9 @@ fn assemble_core(
         .threads
         .min(std::thread::available_parallelism().map_or(1, usize::from));
     let start = Instant::now();
-    let (mut graph, mut fragments, mut input, replay) = input::load_from(
-        config,
-        library,
-        threads,
-        memory,
-        assembly_limit,
-        streams.unwrap_or_default(),
-        assembly_limit == quant_limit && !features.quality_aware,
-    )?;
+    let reuse_merged = pass.limit == quant_limit && !features.quality_aware;
+    let (mut graph, mut fragments, mut input, replay) =
+        input::load(config, library, threads, memory, pass, reuse_merged)?;
     memory.check("graph construction")?;
     let scratch_bytes = fragments.scratch_bytes();
     let k = graph.k;
@@ -1009,7 +1049,8 @@ fn assemble_core(
     memory.check("graph compaction")?;
     let compact_ms = stage.elapsed().as_millis();
     let stage = Instant::now();
-    let paired_read_len = (input.counts.pairs > 0 && !config.keep_short_fragments)
+    let retained_pairs = input.counts.pairs - input.trim.as_ref().map_or(0, |t| t.dropped_pairs);
+    let paired_read_len = (retained_pairs > 0 && !config.keep_short_fragments)
         .then(|| ((input.bases - input.quality_clipped_bases) / input.records) as usize);
     let mut assembly = paths::infer(
         &mut graph,
@@ -1148,22 +1189,25 @@ fn assemble_core(
     if config.quant_out.is_some() || groups.is_some() {
         drop(assembly);
         drop(graph);
-        stats.quantification = Some(quant::run(
-            &config.output,
-            library,
-            config.quant_out.as_deref(),
-            quant::Settings {
-                options: quant::Options {
-                    threads,
-                    trim_quality: config.trim_quality,
+        stats.quantification = Some(
+            quant::fit(
+                &config.output,
+                library,
+                config.quant_out.as_deref(),
+                quant::Settings {
+                    options: quant::Options {
+                        threads,
+                        trim_quality: config.trim_quality,
+                    },
+                    features,
+                    memory,
+                    limit: quant_limit,
                 },
-                features,
-                memory,
-                limit: quant_limit,
-            },
-            groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
-            replay,
-        )?);
+                groups.map(|(out, choices)| (quant::Membership::Assembly(choices), out)),
+                quant::Pass::Assembly(replay, stats.input.trim.as_ref()),
+            )?
+            .stats,
+        );
     }
     Ok(stats)
 }

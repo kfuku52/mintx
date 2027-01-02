@@ -278,6 +278,21 @@ fn coassembly_adapter_shared_across_technical_runs_stops_at_next_library() {
 }
 
 #[test]
+fn joint_catalog_respects_each_producers_trim_off_setting() {
+    // A second filter would drop the short singleton and the entire
+    // pair whose first mate begins with this adapter.
+    let adapter = "AGATCGGAAGAGC";
+    let run = fastq("short", "ACGT") + &fastq("full", &format!("{FRAGMENT}{adapter}"));
+    let report = joint_graph("SE", &[run], adapter);
+    assert_eq!(report["input_records"], 9);
+    assert_eq!(
+        report["input_bases"],
+        4 + FRAGMENT.len() + 2 * adapter.len() + 200 + 5 * 240
+    );
+    assert!(report.get("trim").is_none());
+}
+
+#[test]
 fn coassembly_inline_barcode_does_not_clip_matching_r1_in_next_library() {
     let transcript = dna(71, 8192 + 53);
     let reads = (0..8192)
@@ -2013,7 +2028,7 @@ fn only_current_assembly_options_are_registered() {
 }
 
 #[test]
-fn rust_api_and_cli_use_the_same_defaults_and_output_files() {
+fn rust_defaults_match_trim_off_and_auto_reports_preprocessing() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     fs::write(
@@ -2056,6 +2071,41 @@ fn rust_api_and_cli_use_the_same_defaults_and_output_files() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
+    let mut expected = counts("library.tsv");
+    let after_input = expected
+        .iter()
+        .position(|s| s.starts_with("input_bases\t"))
+        .unwrap()
+        + 1;
+    expected.splice(
+        after_input..after_input,
+        [
+            "trim\tauto",
+            "trim_quality_mode\tmissing_or_partial",
+            "trim_unscored_reads\t2",
+            "trim_adapter_bases\t0",
+            "trim_poly_g_bases\t0",
+            "quality_clipped_reads\t0",
+            "quality_clipped_bases\t0",
+            "trim_dropped_fragments\t0",
+            "trim_retained_reads\t2",
+            "trim_retained_bases\t380",
+        ]
+        .map(str::to_owned),
+    );
+    assert_eq!(expected, counts("report.tsv"));
+    let output = assemble(
+        dir,
+        &[
+            "--trim",
+            "off",
+            "--gfa",
+            "cli.gfa",
+            "--component-confidence",
+            "cli-confidence.tsv",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
     assert_eq!(counts("library.tsv"), counts("report.tsv"));
 
     config.threads = 0;

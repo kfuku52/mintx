@@ -166,7 +166,12 @@ pub fn check_vdb() -> Result<()> {
 }
 
 pub fn is_archive(path: &Path) -> bool {
-    ["sra", "sralite", "bam"].iter().any(|s| extension(path, s))
+    extension(path, "sra") || is_sra_lite(path) || extension(path, "bam")
+}
+
+/// Declared Lite archives have per-read scores, even before a VDB cursor is opened.
+pub fn is_sra_lite(path: &Path) -> bool {
+    extension(path, "sralite")
 }
 
 fn extension(path: &Path, ext: &str) -> bool {
@@ -198,7 +203,7 @@ pub fn validate_layout(path: &Path, right: Option<&Path>, interleaved: bool) -> 
 /// SRA Lite lacks the per-base scores required for quality trimming.
 pub fn validate_trim_quality(path: &Path, trim_quality: bool) -> Result<()> {
     ensure!(
-        !trim_quality || !extension(path, "sralite"),
+        !trim_quality || !is_sra_lite(path),
         "--trim-quality needs per-base qualities, unavailable in SRA Lite"
     );
     Ok(())

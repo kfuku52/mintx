@@ -257,9 +257,10 @@ requires `keep_short_fragments = false` so both passes detect terminal tags.
 Use `--trim` and graph `-k` for short and hybrid samples. Long-only runs
 reject forced trimming settings and nonzero k.
 
-The default `--trim auto` makes decisions from each read. FASTQ uses Phred+33.
-For FASTQ and full SRA, the first 1,024 fragments or one million bases
-(whichever threshold is reached first) are buffered and then consumed.
+The default `--trim auto` checks quality scores separately for each run.
+FASTQ uses Phred+33. For FASTQ and full SRA, MinTx buffers admitted
+fragments until it reaches 1,024 fragments or one million bases, whichever
+comes first.
 A prefix consisting solely of individually constant Q3 or Q30 reads is
 `uncertain_lite_like`. Such reads may be genuine low-diversity qualities.
 MinTx conservatively ignores scores for that entire run. Declared Lite
@@ -284,9 +285,12 @@ graph construction. In fragment orientation they clip detected terminal
 tags when enabled, then look for a run of 13 A bases within the last 29
 bases or 13 T bases within the first 29. Clipping leaves a three-base
 anchor at the insert boundary and slices available qualities to match.
-Assembly alone may then correct substitutions. Standalone `quant` retains
-its existing end handling, so feeding it the original untrimmed files can
-produce different assignments.
+Assembly alone may then correct substitutions. [Standalone commands](v3.md#short-read-preprocessing)
+share the adapter, polyG, Q20 and short-fragment rules. Their quality
+probe covers one budgeted library per pass. Samples probe each run
+separately and ignore synthetic scores even with trimming off.
+Standalone `quant` also omits the sample-specific terminal clipping in
+fragment orientation, so assignments can differ.
 
 ## Long-read processing and cost
 

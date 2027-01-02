@@ -16,9 +16,11 @@ Both require prepared inserts and an explicit platform (including `auto`).
 See [processing and costs](sample.md#long-read-processing-and-cost).
 The command options and output prefixes below describe standalone runs.
 
-[Short-read limits](read_inputs.md#short-read-limits) in a hybrid run leave
-the long inserts unrestricted. Long-only assembly and `long-quant` reject
-those options. Use a `.gz` suffix for gzip output on any FASTA, evidence,
+Hybrid runs apply [`--trim auto`](v3.md#short-read-preprocessing) and
+[short-read limits](read_inputs.md#short-read-limits) only to the short
+library. Even `--trim on` accepts long FASTA inserts. Long-only assembly
+and `long-quant` reject explicit short-read trimming and limit options.
+Use a `.gz` suffix for gzip output on any FASTA, evidence,
 report, membership or abundance file.
 
 With `-o sample.fa`, both long-only and hybrid assembly write

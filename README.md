@@ -8,13 +8,17 @@
 [![Rust stable](https://img.shields.io/badge/Rust-stable-blue.svg)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome.
+**MinTx** (pronounced **min-tex**) assembles short RNA-seq reads into transcripts *de novo*, without a reference genome. Start with [paired FASTQ files](#quick-start-with-paired-fastq) or a [public run accession](#sra-accession-workflow).
+
+Follow the top row from raw reads to transcript FASTA. Solid arrows lead to the default analyses. Dashed arrows show optional analyses and on-demand downloads of reference databases.
 
 <p align="center">
-  <img src="docs/assets/workflow.svg" alt="MinTx assembles ENA FASTQ, SRA or local reads into transcripts. Short-read assembly selects representatives and quantifies transcripts and groups. Marker completeness and Swiss-Prot annotation are optional." width="100%">
+  <img src="docs/assets/workflow.svg" alt="MinTx workflow from RNA-seq reads to transcripts, abundance estimates and optional analyses" width="100%">
 </p>
 
-MinTx uses [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers, as vertices of a sparse assembly graph. It links consecutive syncmers observed in each read. At branches, MinTx uses fragment support to choose among alternative transcript paths.
+- Clipping the **gold tail** and [correcting substitutions](docs/v3.md#read-correction) are separate steps. The figure groups three read contexts for illustration. MinTx uses 19-mer counts without aligning the reads or taking a majority vote. In this example, only A restores overlapping 19-mers seen at least twice. With correction enabled, assembly can therefore change the middle T to A.
+- **White dots** on the read pair above the sparse graph mark [closed syncmers](docs/v3.md#how-paths-are-selected), a strand-invariant subset of k-mers. MinTx links consecutive syncmers in each read. The pair supports the blue path at the fork.
+- The **BUSCO-like score** gives the percentage of lineage markers with a complete hit. Single-copy and duplicated markers each count once. In the six-frame search, the gold segments show a local match between a reverse-strand translation of `tx1` and a Swiss-Prot protein.
 
 ## Key features
 
@@ -37,7 +41,7 @@ mintx --help
 
 ## Quick start with paired FASTQ
 
-Supply inward-facing pairs in matching order. MinTx checks mate IDs, ignoring a trailing `/1` or `/2`.
+Supply inward-facing pairs in matching order. MinTx checks mate IDs, ignoring a trailing `/1` or `/2`. Use a fresh output prefix.
 
 ```bash
 mintx assemble -t 4 \
@@ -45,9 +49,17 @@ mintx assemble -t 4 \
   -o transcripts.fa
 ```
 
-MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and saves settings, counts and timings in `transcripts.report.tsv`. Use a fresh output prefix. Short and hybrid runs also write `transcripts.representatives.fa`, `transcripts.representative-map.tsv`, `transcripts.component-confidence.tsv`, `transcripts.quant.tsv` and `transcripts.representative-quant.tsv`.
+**Both `mintx assemble` and `mintx quant` default to [`--trim auto`](docs/v3.md#short-read-preprocessing).** MinTx clips adapters and terminal polyG from short reads, then trims low-quality tails when usable scores are available. It drops the whole fragment if any read ends up shorter than 15 bases. Use `--trim off` on either command for the previous read handling.
+
+MinTx writes transcripts of at least 150 bases to `transcripts.fa` (FASTA) and saves settings, counts and timings in `transcripts.report.tsv`. Short and hybrid runs also write `transcripts.representatives.fa`, `transcripts.representative-map.tsv`, `transcripts.component-confidence.tsv`, `transcripts.quant.tsv` and `transcripts.representative-quant.tsv`.
 
 The two abundance tables share a second pass over the short reads. Use `--no-quant` to skip it or `--no-default-outputs` for the previous behavior of writing only explicitly named files. See [output names and controls](docs/guide.md#outputs) and [measured costs](docs/assemble_defaults.md).
+
+To quantify another library against the same catalog, run
+
+```bash
+mintx quant --transcripts transcripts.fa -1 other_1.fastq.gz -2 other_2.fastq.gz -o other.tsv
+```
 
 ## SRA accession workflow
 
@@ -67,7 +79,7 @@ Omitting `--read-source` is equivalent to `--read-source auto`. MinTx reuses a v
 
 `groups.tsv` maps each transcript in `transcripts.fa` to its group representative in `reps.fa`. `completeness.tsv` reports [marker completeness](docs/completeness.md) for both sets. `counts.tsv` gives fragment counts and TPM per transcript. `group-counts.tsv` sums both by group. `swissprot.tsv` lists [Swiss-Prot hits](docs/protein_search.md) for representatives only. Use `--annotation-out swissprot.tsv.gz` to compress this table with gzip.
 
-The historical example used `--read-source ena`. With warm caches, this command took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
+The historical example used `--read-source ena` and predates automatic trimming. With warm caches, it took 2 min 45 s in one run on an M2 Max with other jobs running (MinTx `40d6c50e`). It assembled 15,253 transcripts. Of the 13,264 representatives, 10,437 had Swiss-Prot hits.
 
 ## Comparison on real RNA-seq data
 

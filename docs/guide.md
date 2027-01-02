@@ -72,7 +72,16 @@ MinTx builds a sparse graph and uses fragments that span alternative paths to re
 
 For paired short reads alone, MinTx also checks for [redundant walks](v3_redundancy.md) before ORF selection. Check `--filtered removed.fa` and the report for exact containment, weak variants and incomplete walks. To retain more fragments or explore rare variants, compare a separate assembly with `--keep-short-fragments`. This also disables earlier paired fragment filters and branch retries.
 
-For FASTQ reads with low-quality 3′ ends, [`--trim-quality`](v3.md#optional-quality-trimming) enables experimental Q20 tail trimming in assembly and quantification. It is off by default. See [assembly options and limits](v3.md) for details. If you used earlier commands, see the [migration notes](v3.md#migrating-development-commands).
+By default, [`--trim auto`](v3.md#short-read-preprocessing) clips adapter sequence and terminal polyG, then trims low-quality tails when per-base scores are usable. MinTx drops a whole fragment if either read ends up shorter than 15 bases. The same setting applies to the short reads in hybrid assembly and to both abundance tables.
+
+Use `--trim on` to require usable qualities throughout the short library, or `--trim-quality` alone for the legacy Q20-only filter. Repeat the same choice on standalone `quant`. To reproduce the previous standalone default, use `--trim off` on both commands.
+
+```bash
+mintx assemble -i reads.fq.gz --trim off -o control.fa
+mintx quant -i reads.fq.gz --trim off --transcripts control.fa -o replay.tsv
+```
+
+See [assembly options and limits](v3.md) and the [migration notes](v3.md#migrating-development-commands).
 
 ### Optional short-read profile and phased FASTA
 

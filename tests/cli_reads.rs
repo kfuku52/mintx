@@ -2013,10 +2013,14 @@ mod sra {
             "out",
         ];
         let failed = mintx(d, &args).args(["--trim", "on"]).output().unwrap();
+        let error = String::from_utf8_lossy(&failed.stderr);
         assert!(
-            !failed.status.success()
-                && String::from_utf8_lossy(&failed.stderr).contains("SRA Lite")
+            failed.status.code() == Some(1)
+                && error.contains("--trim on")
+                && error.contains("SRA Lite"),
+            "{error}"
         );
+        assert!(!d.join("out").exists());
         ok(mintx(d, &args).env_remove("VDB_SCHEMA").output().unwrap());
         let data: serde_json::Value =
             serde_json::from_slice(&fs::read(d.join("out/summary.json")).unwrap()).unwrap();
@@ -2157,12 +2161,35 @@ mod sra {
         lite[3] = "local.sralite";
         ok(mintx(dir, &lite).output().unwrap());
         same(dir, "ref.fa", "tx.fa");
-        assert!(!mintx(dir, &lite)
-            .arg("--trim-quality")
-            .output()
-            .unwrap()
-            .status
-            .success());
+        same(dir, "ref.tsv", "counts");
+        let legacy = mintx(dir, &lite).arg("--trim-quality").output().unwrap();
+        assert_eq!(legacy.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&legacy.stderr)
+                .contains("--trim-quality needs per-base qualities, unavailable in SRA Lite"),
+            "{legacy:?}"
+        );
+
+        // A malformed synthetic quality column must never be decoded in auto.
+        fs::write(dir.join("local.sralite"), "short").unwrap();
+        ok(mintx(dir, &lite).output().unwrap());
+        same(dir, "ref.fa", "tx.fa");
+        same(dir, "ref.tsv", "counts");
+        let report = fs::read_to_string(dir.join("report")).unwrap();
+        assert!(report.contains("trim_quality_mode\tlite_per_read"));
+        for (mode, reason) in [
+            ("off", "READ and QUALITY"),
+            ("on", "unavailable in SRA Lite"),
+        ] {
+            let out = mintx(dir, &lite).args(["--trim", mode]).output().unwrap();
+            assert_eq!(out.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(reason),
+                "{out:?}"
+            );
+        }
+        same(dir, "ref.fa", "tx.fa");
+        same(dir, "ref.tsv", "counts");
     }
 
     #[test]
@@ -2937,6 +2964,10 @@ mod sra {
             (&["-1", "local.sra", "-2", "2.fq"], "own layout"),
             (&["-1", "1.fq", "-2", "local.bam"], "use -i alone"),
             (&["-1", "-", "-2", "-"], "only one input can use stdin"),
+            (
+                &["-i", "local.SRALITE", "--trim", "on"],
+                "unavailable in SRA Lite",
+            ),
             (
                 &["-i", "local.SRALITE", "--trim-quality"],
                 "unavailable in SRA Lite",
@@ -4224,6 +4255,7 @@ mod sra {
         ];
         for extra in [
             &["--sra-lite", "--trim-quality"][..],
+            &["--sra-lite", "--trim", "on"],
             &["--interleaved"],
             &["-2", "2.fq"],
         ] {
@@ -4650,4 +4682,606 @@ fn sample_long_bam_excludes_nonprimary_alignments_without_vdb_or_collation() {
     );
     assert!(!d.join("orphans/assembly").exists());
     assert!(!d.join("orphans/summary.json").exists());
+}
+
+#[test]
+fn trim_defaults_match_manual_pairs_and_replay_with_raw_budgets() {
+    let tmp = setup();
+    let d = tmp.path();
+    reference(d);
+    let mate = |side| {
+        fs::read_to_string(d.join(format!("{side}.fq")))
+            .unwrap()
+            .lines()
+            .nth(1)
+            .unwrap()
+            .to_owned()
+    };
+    let (a, b) = (mate(1), mate(2));
+    // Adapter clipping exposes polyG, then six poor bases, on R1. R2
+    // has a terminal ten-base overlap. Count every original base.
+    let good = format!(
+        "@p/1\n{a}NNNNNNGGGGGGGGGGAGATCGGAAGAGC\n+\n{}!!!!!!{}\n{}",
+        "5".repeat(124),
+        "I".repeat(23),
+        record("p/2", &format!("{b}CTGTCTCTTA"))
+    );
+    let drop_left = record("x/1", "ACGTACGTACGTACAGATCGGAAGAGC") + &record("x/2", &b);
+    let drop_right = record("y/1", &a) + &record("y/2", "ACGTACGTACGTAC");
+    let raw = drop_left + &good.repeat(8) + &drop_right;
+    fs::write(d.join("raw"), &raw).unwrap();
+    fs::create_dir(d.join("scratch")).unwrap();
+    for (stem, extra) in [
+        ("default", &[][..]),
+        ("auto", &["--trim", "auto"]),
+        ("forced", &["--trim", "on"]),
+        // Pair nine would exceed the assembly budget by one base.
+        (
+            "pipe",
+            &["--assembly-max-bases", "2446", "--quant-max-reads", "21"],
+        ),
+    ] {
+        let pipe = stem == "pipe";
+        let output = format!("{stem}.fa");
+        let out = mintx(
+            d,
+            &[
+                "assemble",
+                "-i",
+                if pipe { "-" } else { "raw" },
+                "--interleaved",
+                "-o",
+                &output,
+            ],
+        )
+        .args(["--quality-aware", "--scratch-dir", "scratch"])
+        .args(extra)
+        .stdin(fs::File::open(d.join("raw")).unwrap())
+        .output()
+        .unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("8 of 10 fragments assigned"),
+            "{out:?}"
+        );
+        ok(out);
+        same(d, &output, "ref.fa");
+        same(d, &format!("{stem}.quant.tsv"), "ref.tsv");
+        same(
+            d,
+            &format!("{stem}.representative-quant.tsv"),
+            "ref.representative-quant.tsv",
+        );
+        let report = fs::read_to_string(d.join(format!("{stem}.report.tsv"))).unwrap();
+        let n = if pipe { 7 } else { 8 };
+        for (key, value) in [
+            ("input_records", if pipe { 16 } else { 20 }),
+            ("input_bases", if pipe { 2160 } else { 2585 }),
+            ("trim_adapter_bases", n * 23 + 13),
+            ("trim_poly_g_bases", n * 10),
+            ("quality_clipped_bases", n * 6),
+            ("trim_dropped_fragments", if pipe { 1 } else { 2 }),
+            ("trim_retained_bases", n * 248),
+            ("sample_pairs", n),
+        ] {
+            assert!(
+                report.lines().any(|l| l == format!("{key}\t{value}")),
+                "{report}"
+            );
+        }
+        let mut quant = mintx(
+            d,
+            &[
+                "quant",
+                "--transcripts",
+                &output,
+                "-i",
+                "raw",
+                "--interleaved",
+                "--quality-aware",
+                "-o",
+                "again",
+            ],
+        );
+        if !pipe {
+            quant.args(extra);
+        }
+        check_fragments(quant.output().unwrap(), 10);
+        same(d, "again", "ref.tsv");
+        assert_eq!(fs::read_dir(d.join("scratch")).unwrap().count(), 0);
+    }
+    assert_eq!(fs::read_to_string(d.join("raw")).unwrap(), raw);
+}
+
+#[test]
+fn trim_sequence_only_and_legacy_modes_are_distinct() {
+    let tmp = setup();
+    let d = tmp.path();
+    fs::write(d.join("tx"), format!(">t\n{INSERT}\n")).unwrap();
+    let seq = format!("{INSERT}GGGGGGGGGGAGATCGGAAGAGC");
+    for (name, input) in [
+        ("fasta", format!(">a\n{seq}\n>b\n{seq}\n")),
+        (
+            "lite",
+            format!(
+                "@a\n{seq}\n+\n{}\n@b\n{seq}\n+\n{}\n",
+                "$".repeat(seq.len()),
+                "?".repeat(seq.len())
+            ),
+        ),
+    ] {
+        fs::write(d.join(name), input.repeat(4)).unwrap();
+        let out = mintx(
+            d,
+            &[
+                "assemble",
+                "-i",
+                name,
+                "-o",
+                &format!("{name}.fa"),
+                "--quality-aware",
+            ],
+        )
+        .output()
+        .unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("8 of 8 fragments assigned"),
+            "{out:?}"
+        );
+        ok(out);
+        let report = fs::read_to_string(d.join(format!("{name}.report.tsv"))).unwrap();
+        assert!(report.contains("trim_unscored_reads\t8\n"));
+        assert!(report.contains("quality_clipped_bases\t0\n"));
+        assert!(report.contains("trim_adapter_bases\t104\n"));
+        assert!(report.contains("trim_poly_g_bases\t80\n"));
+        if name == "lite" {
+            assert!(report.contains("uncertain_lite_like"));
+        }
+        let run = |flags: &[&str]| {
+            mintx(
+                d,
+                &[
+                    "quant",
+                    "--transcripts",
+                    "tx",
+                    "-i",
+                    name,
+                    "-o",
+                    "q",
+                    "--quality-aware",
+                ],
+            )
+            .args(flags)
+            .output()
+            .unwrap()
+        };
+        for (flags, assigned) in [
+            (&[][..], 8),
+            (&["--trim", "off"], 0),
+            (&["--trim-quality"], 0),
+        ] {
+            let out = run(flags);
+            assert!(
+                String::from_utf8_lossy(&out.stderr)
+                    .contains(&format!("{assigned} of 8 fragments assigned")),
+                "{out:?}"
+            );
+            ok(out);
+        }
+        let saved = fs::read(d.join("q")).unwrap();
+        for out in [
+            run(&["--trim", "on"]),
+            mintx(
+                d,
+                &[
+                    "assemble",
+                    "--trim",
+                    "on",
+                    "-i",
+                    name,
+                    "--no-default-outputs",
+                    "-o",
+                    "q",
+                ],
+            )
+            .output()
+            .unwrap(),
+        ] {
+            assert_eq!(out.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("per-base qualities"),
+                "{out:?}"
+            );
+        }
+        assert_eq!(fs::read(d.join("q")).unwrap(), saved);
+        assert!(String::from_utf8(saved).unwrap().contains("0.000000"));
+    }
+    same(d, "fasta.fa", "lite.fa");
+    same(d, "fasta.quant.tsv", "lite.quant.tsv");
+}
+
+#[test]
+fn trim_rust_quant_rejects_lite_before_loading_vdb_and_preserves_the_table() {
+    use mintx_v3::{quant, Library, Trim};
+    let tmp = setup();
+    let d = tmp.path();
+    let (catalog, reads, table) = (d.join("tx.fa"), d.join("input.SraLite"), d.join("q"));
+    fs::write(&catalog, format!(">tx\n{INSERT}\n")).unwrap();
+    fs::write(&reads, "unreadable archive").unwrap();
+    fs::write(&table, "previous fit").unwrap();
+    for (mode, legacy, reason) in [
+        (Trim::On, false, "--trim on needs per-base qualities"),
+        (Trim::Off, true, "--trim-quality needs per-base qualities"),
+        (Trim::Auto, true, "either preprocessing or legacy"),
+    ] {
+        let err = quant::quantify_with_trim(
+            &catalog,
+            Library::new(&reads, None),
+            &table,
+            quant::Settings {
+                options: quant::Options {
+                    threads: 1,
+                    trim_quality: legacy,
+                },
+                features: Default::default(),
+                memory: Default::default(),
+                limit: None,
+            },
+            None,
+            mode,
+        )
+        .err()
+        .expect("incompatible quality source");
+        assert!(err.to_string().contains(reason), "{err:#}");
+        assert_eq!(fs::read(&table).unwrap(), b"previous fit");
+    }
+}
+
+#[test]
+fn trim_rejects_explicit_conflicts_before_reading_or_resolving_inputs() {
+    let tmp = setup();
+    let d = tmp.path();
+    for cmd in [&["assemble"][..], &["quant", "--transcripts", "missing"]] {
+        for mode in ["auto", "on", "off"] {
+            for flags in [
+                ["--trim", mode, "--trim-quality"],
+                ["--trim-quality", "--trim", mode],
+            ] {
+                let out = mintx(d, cmd)
+                    .args(["-i", "missing", "-o", "out"])
+                    .args(flags)
+                    .output()
+                    .unwrap();
+                assert_eq!(out.status.code(), Some(2));
+                assert!(
+                    String::from_utf8_lossy(&out.stderr).contains("cannot be used with"),
+                    "{out:?}"
+                );
+                assert!(!d.join("out").exists());
+            }
+        }
+    }
+}
+
+#[test]
+fn trim_late_missing_or_bad_second_mate_cannot_hide_behind_a_short_first_mate() {
+    let tmp = setup();
+    let d = tmp.path();
+    reference(d);
+    fs::create_dir(d.join("scratch")).unwrap();
+    let pairs = fs::read_to_string(d.join("pairs.fq")).unwrap().repeat(513);
+    let prefix = pairs + &record("bad/1", "AC");
+    let valid = format!("{prefix}{}", record("bad/2", INSERT));
+    let run = |cmd: &[&str], mode: &str| {
+        mintx(d, cmd)
+            .args([
+                "-i",
+                "-",
+                "--interleaved",
+                "--trim",
+                mode,
+                "-o",
+                "saved",
+                "--scratch-dir",
+                "scratch",
+            ])
+            .stdin(fs::File::open(d.join("stream")).unwrap())
+            .output()
+            .unwrap()
+    };
+    for (last, mode, error) in [
+        (format!(">bad/2\n{INSERT}\n"), "on", "per-base qualities"),
+        (
+            format!("@bad/2\n{INSERT}\n+\n{} \n", "I".repeat(191)),
+            "auto",
+            "invalid Phred+33",
+        ),
+    ] {
+        fs::write(d.join("stream"), format!("{prefix}{last}")).unwrap();
+        fs::write(d.join("saved"), "keep").unwrap();
+        for cmd in [
+            &["quant", "--transcripts", "ref.fa"][..],
+            &["assemble", "--no-default-outputs", "--correction", "off"],
+        ] {
+            let out = run(cmd, mode);
+            assert_eq!(out.status.code(), Some(1));
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains(error),
+                "{out:?}"
+            );
+            assert_eq!(fs::read(d.join("saved")).unwrap(), b"keep");
+        }
+        // The primary assembly is already published before the longer
+        // second pass fails. Preserve existing tables and clean scratch.
+        let args = [
+            "assemble",
+            "--no-default-outputs",
+            "--assembly-max-reads",
+            "16",
+            "--quant-out",
+            "counts",
+        ];
+        fs::write(d.join("counts"), "old").unwrap();
+        let out = run(&args, mode);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(error),
+            "{out:?}"
+        );
+        same(d, "saved", "ref.fa");
+        assert_eq!(fs::read(d.join("counts")).unwrap(), b"old");
+        assert_eq!(fs::read_dir(d.join("scratch")).unwrap().count(), 0);
+        fs::write(d.join("stream"), &valid).unwrap();
+        let out = run(&args, mode);
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("4104 of 4105 fragments assigned"),
+            "{out:?}"
+        );
+        ok(out);
+        assert!(fs::read_to_string(d.join("counts"))
+            .unwrap()
+            .contains("4104.000000"));
+        assert_eq!(fs::read_dir(d.join("scratch")).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn trim_bam_uses_available_scores_and_keeps_raw_archive_counts() {
+    use noodles_sam::{self as sam, alignment::io::Write};
+    let tmp = setup();
+    let d = tmp.path();
+    let text = format!(
+        "@HD\tVN:1.6\tSO:queryname\n{}{}{}",
+        format!("a\t4\t*\t0\t0\t*\t*\t0\t0\t{INSERT}AGATCGGAAGAGC\t*\n").repeat(4),
+        format!(
+            "b\t4\t*\t0\t0\t*\t*\t0\t0\t{INSERT}NNNN\t{}!!!!\n",
+            "5".repeat(192)
+        )
+        .repeat(4),
+        "c\t4\t*\t0\t0\t*\t*\t0\t0\tAC\tII\n"
+    );
+    let mut input = sam::io::Reader::new(text.as_bytes());
+    let header = input.read_header().unwrap();
+    let mut bam = noodles_bam::io::Writer::new(fs::File::create(d.join("raw.bam")).unwrap());
+    bam.write_header(&header).unwrap();
+    for r in input.records() {
+        bam.write_alignment_record(&header, &r.unwrap()).unwrap();
+    }
+    bam.try_finish().unwrap();
+    drop(bam);
+    let out = mintx(d, &["assemble", "-i", "raw.bam", "-o", "bam.fa"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("8 of 9 fragments assigned"),
+        "{out:?}"
+    );
+    ok(out);
+    let report = fs::read_to_string(d.join("bam.report.tsv")).unwrap();
+    for entry in [
+        "input_singletons\t9",
+        "trim_unscored_reads\t4",
+        "trim_adapter_bases\t52",
+        "quality_clipped_bases\t16",
+        "trim_dropped_fragments\t1",
+    ] {
+        assert!(report.lines().any(|l| l == entry), "{report}");
+    }
+    let mut replay = mintx(
+        d,
+        &[
+            "quant",
+            "-i",
+            "raw.bam",
+            "--transcripts",
+            "bam.fa",
+            "-o",
+            "q",
+        ],
+    );
+    ok(replay.output().unwrap());
+    same(d, "bam.quant.tsv", "q");
+    let bad = replay.args(["--trim", "on"]).output().unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("per-base qualities"));
+    same(d, "bam.quant.tsv", "q");
+}
+
+#[test]
+fn trim_reprobes_only_the_budgeted_prefix_for_each_pass() {
+    let tmp = setup();
+    let d = tmp.path();
+    let flat = format!("@r\n{INSERT}\n+\n{}\n", "$".repeat(192));
+    let measured = format!("@s\n{INSERT}NNNN\n+\n{}!!!!\n", "5".repeat(192));
+    fs::write(
+        d.join("reads"),
+        format!("{}{measured}@broken\n", flat.repeat(8)),
+    )
+    .unwrap();
+    // Only the longer prefix contains evidence of per-base scores.
+    for (i, assembly, quant) in [("a", "8", "9"), ("b", "9", "8")] {
+        let out = mintx(
+            d,
+            &[
+                "assemble",
+                "-i",
+                "-",
+                "-o",
+                i,
+                "--assembly-max-reads",
+                assembly,
+                "--quant-max-reads",
+                quant,
+            ],
+        )
+        .stdin(fs::File::open(d.join("reads")).unwrap())
+        .output()
+        .unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        for (pass, n) in [("assemble", assembly), ("quant", quant)] {
+            let mode = if n == "8" {
+                "uncertain_lite_like"
+            } else {
+                "phred33"
+            };
+            assert!(
+                log.contains(&format!("mintx {pass} trim: auto ({mode})")),
+                "{log}"
+            );
+        }
+        ok(out);
+        ok(mintx(
+            d,
+            &[
+                "quant",
+                "--transcripts",
+                i,
+                "-i",
+                "reads",
+                "-o",
+                "replay",
+                "--max-reads",
+                quant,
+            ],
+        )
+        .output()
+        .unwrap());
+        same(d, &format!("{i}.quant.tsv"), "replay");
+    }
+}
+
+#[test]
+fn trim_an_all_dropped_prefix_still_has_raw_counts_and_can_replay() {
+    let tmp = setup();
+    let d = tmp.path();
+    let reads = record("x", "AGATCGGAAGAGC") + &record("good", INSERT);
+    fs::write(d.join("reads"), reads).unwrap();
+    for mode in ["on", "off", "auto"] {
+        let out = mintx(
+            d,
+            &[
+                "assemble",
+                "-i",
+                "-",
+                "-o",
+                mode,
+                "--correction",
+                mode,
+                "--assembly-max-reads",
+                "1",
+            ],
+        )
+        .stdin(fs::File::open(d.join("reads")).unwrap())
+        .output()
+        .unwrap();
+        check_fragments(out, 2);
+        assert!(fs::read(d.join(mode)).unwrap().is_empty());
+        let report = fs::read_to_string(d.join(format!("{mode}.report.tsv"))).unwrap();
+        for key in [
+            "input_records\t1",
+            "input_bases\t13",
+            "trim_retained_reads\t0",
+            "trim_dropped_fragments\t1",
+            "output_records\t0",
+        ] {
+            assert!(report.lines().any(|l| l == key), "{report}");
+        }
+    }
+}
+
+#[test]
+fn trim_all_pairs_dropped_in_just_one_pass_preserves_the_other_budget() {
+    let tmp = setup();
+    let d = tmp.path();
+    reference(d);
+    // 124 + 13 bases. The right mate disappears after adapter clipping.
+    let first = record("x/1", &INSERT[..124]) + &record("x/2", "AGATCGGAAGAGC");
+    let raw = first + &fs::read_to_string(d.join("pairs.fq")).unwrap();
+    fs::write(d.join("raw"), raw).unwrap();
+    for (stem, limit, count) in [
+        ("empty", "--assembly-max-bases", 9),
+        ("full", "--quant-max-bases", 1),
+    ] {
+        let out = mintx(d, &["assemble", "-i", "-", "--interleaved", "--trim", "on"])
+            .args(["-o", stem, limit, "137"])
+            .stdin(fs::File::open(d.join("raw")).unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&format!("0 of {count} fragments assigned")),
+            "{out:?}"
+        );
+        ok(out);
+    }
+    assert!(fs::read(d.join("empty")).unwrap().is_empty());
+    let report = fs::read_to_string(d.join("empty.report.tsv")).unwrap();
+    for field in [
+        "input_records\t2",
+        "input_bases\t137",
+        "trim_retained_reads\t0",
+        "trim_dropped_fragments\t1",
+    ] {
+        assert!(report.lines().any(|line| line == field), "{report}");
+    }
+    same(d, "full", "ref.fa");
+    let run = |limit| {
+        mintx(d, &["quant", "-i", "raw", "--interleaved", "--trim", "on"])
+            .args(["--transcripts", "full", "--max-bases", limit, "-o", "q"])
+            .output()
+            .unwrap()
+    };
+    check_fragments(run("137"), 1);
+    same(d, "q", "full.quant.tsv");
+    let err = run("136");
+    assert_eq!(err.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&err.stderr).contains("input contains no reads"));
+    same(d, "q", "full.quant.tsv");
+    check_fragments(run("2121"), 9);
+    same(d, "q", "ref.tsv");
+}
+
+#[test]
+fn trim_unscored_prefix_does_not_authenticate_later_flat_scores() {
+    let tmp = setup();
+    let d = tmp.path();
+    fs::write(d.join("tx"), format!(">t\n{INSERT}\n")).unwrap();
+    // Reach each probe boundary independently. A later measured read
+    // still gets Q20 clipping while a constant Q3 read must stay intact.
+    for prefix in [
+        ">a\nAC\n".repeat(1024),
+        format!(">a\n{}\n", "G".repeat(1_000_000)),
+    ] {
+        let flat = format!("@b\n{INSERT}\n+\n{}\n", "$".repeat(192));
+        let measured = format!("@c\n{INSERT}NNNN\n+\n{}!!!!\n", "5".repeat(192));
+        fs::write(d.join("raw"), format!("{prefix}{flat}{measured}")).unwrap();
+        let out = mintx(d, &["quant", "--transcripts", "tx", "-i", "raw", "-o", "q"])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            log.contains("4 quality,") && log.contains("mintx quant: 2 of "),
+            "{log}"
+        );
+        ok(out);
+    }
 }

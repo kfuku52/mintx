@@ -57,7 +57,10 @@ Use `--orf-starts atg|table` for initiation, `--lineage NAME` with `--db-dir`
 to override broad marker selection and `--require-markers` to fail if unavailable.
 Other controls include `--contaminants controls.fa`, `--trim auto|on|off`,
 `-k 31`, `--min-len 150`, `--max-memory 8G` and `--scratch-dir /local/scratch`.
-Use default trimming and k for long-only libraries.
+Short runs use [sample preprocessing](sample.md#short-read-preprocessing)
+with `--trim auto` by default. The adapter, polyG, Q20 and paired length
+rules also apply to standalone `assemble` and `quant`. Use default trimming
+and k for long-only libraries.
 
 ### Planning, failures and replay
 

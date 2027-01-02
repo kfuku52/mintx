@@ -13,10 +13,11 @@ use std::path::Path;
 use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
 
-use crate::Library;
+use crate::{trim, Library, Trim};
 use anyhow::{ensure, Context, Result};
 use mintx_io::{
     reads::{Counts, Fragment, ReadLimit, Reads},
+    trim::trim_quality_tail,
     Record,
 };
 
@@ -33,6 +34,7 @@ pub(crate) use stored::{packed_windows, Stored};
 #[derive(Default)]
 pub(crate) struct InputStats {
     pub counts: Counts,
+    pub trim: Option<trim::Stats>,
     pub records: u64,
     pub correction_scratch_bytes: u64,
     pub graph_scratch_bytes: u64,
@@ -61,6 +63,13 @@ pub(crate) struct Pass {
     pub replay: Option<Reads>,
 }
 
+#[derive(Default)]
+pub(crate) struct AssemblyPass {
+    pub limit: Option<ReadLimit>,
+    pub streams: Vec<Reads>,
+    pub trim: Trim,
+}
+
 // Only the sample APIs require a producer. Standalone quantification may
 // instead replay a recorded FASTX input with its own independent budget.
 pub(crate) fn validate_sample_stream(reads: &Reads) -> Result<()> {
@@ -74,6 +83,7 @@ pub(crate) fn validate_sample_stream(reads: &Reads) -> Result<()> {
 pub(crate) struct Input {
     reads: Reads,
     first: Option<Fragment>,
+    filter: trim::Filter,
     tag: InlineTag,
     trim_quality: bool,
     clipped_reads: u64,
@@ -89,6 +99,20 @@ struct Batch {
     // Unpacked records always come last. This is the whole batch for
     // budgeted local preparation, or the fragment reaching a base limit.
     direct: Vec<Fragment>,
+}
+
+// Sampling and unpacked batches count retained bases. A truncated read can
+// still own the entire raw buffer. Keep ordinary growth slack and leave the
+// reusable reader buffers on the packed path alone.
+fn compact(mut fragment: Fragment) -> Fragment {
+    for read in std::iter::once(&mut fragment.left).chain(&mut fragment.right) {
+        for bytes in std::iter::once(&mut read.seq).chain(&mut read.qual) {
+            if bytes.capacity() > 2 * bytes.len() {
+                bytes.shrink_to_fit();
+            }
+        }
+    }
+    fragment
 }
 
 struct Lengths {
@@ -218,7 +242,26 @@ impl Input {
         pass: Pass,
         record: bool,
     ) -> Result<Self> {
+        Self::open_with_trim(library, trim_quality, pass, record, Trim::Off)
+    }
+
+    pub fn open_with_trim(
+        library: Library<'_>,
+        trim_quality: bool,
+        pass: Pass,
+        record: bool,
+        trim: Trim,
+    ) -> Result<Self> {
+        ensure!(
+            trim == Trim::Off || !trim_quality,
+            "choose either preprocessing or legacy quality trimming"
+        );
         mintx_io::reads::validate_trim_quality(library.left, trim_quality)?;
+        let lite = mintx_io::reads::is_sra_lite(library.left);
+        ensure!(
+            trim != Trim::On || !lite,
+            "--trim on needs per-base qualities, unavailable in SRA Lite"
+        );
         let mut reads = match pass.replay {
             Some(reads) => reads,
             None => Reads::short(
@@ -236,14 +279,22 @@ impl Input {
             reads.record_fastx(library.scratch)?;
         }
         reads.omit_sra_spot_ids();
-        let first = reads.next_fragment()?.context(if record {
-            "input contains no reads to replay for a second pass"
-        } else {
-            "input contains no reads"
-        })?;
+        let mut filter = trim::Filter::open(&mut reads, lite, trim)?;
+        let mut fragment = Fragment::default();
+        let first = filter.next(&mut reads, &mut fragment)?.then_some(fragment);
+        // A nonempty raw prefix can legitimately yield no retained reads.
+        // Keep the original no-input error for an empty library or budget.
+        if reads.counts.pairs == 0 && reads.counts.singles == 0 {
+            anyhow::bail!(if record {
+                "input contains no reads to replay for a second pass"
+            } else {
+                "input contains no reads"
+            });
+        }
         Ok(Self {
             reads,
-            first: Some(first),
+            first,
+            filter,
             tag: InlineTag::default(),
             trim_quality,
             clipped_reads: 0,
@@ -253,7 +304,10 @@ impl Input {
     fn next(&mut self) -> Result<Option<Fragment>> {
         match self.first.take() {
             Some(first) => Ok(Some(first)),
-            None => self.reads.next_fragment(),
+            None => {
+                let mut f = Fragment::default();
+                Ok(self.filter.next(&mut self.reads, &mut f)?.then_some(f))
+            }
         }
     }
 
@@ -277,7 +331,13 @@ impl Input {
     ) -> impl FnMut() -> Result<Option<Batch>> + '_ {
         debug_assert!(self.first.is_none());
         let mut sample = sample.into_iter();
-        move || self.next_batch(&mut sample, size, memory, pack_qualities)
+        move || {
+            let batch = self.next_batch(&mut sample, size, memory, pack_qualities)?;
+            if batch.is_none() {
+                self.filter.stats.log("quant");
+            }
+            Ok(batch)
+        }
     }
 
     fn next_batch(
@@ -305,8 +365,8 @@ impl Input {
                 }
             } else {
                 if !self
-                    .reads
-                    .next_fragment_into(&mut record)
+                    .filter
+                    .next(&mut self.reads, &mut record)
                     .context("reading RNA fragments")?
                 {
                     break;
@@ -316,13 +376,13 @@ impl Input {
             bases += record.left.seq.len() + record.right.as_ref().map_or(0, |r| r.seq.len());
             if bases >= base_limit {
                 // Never grow the packed buffer for an oversized fragment.
-                records.direct.push(record);
+                records.direct.push(compact(record));
                 break;
             }
             if let Some(keep) = pack_qualities {
                 records.pack(&record, keep);
             } else {
-                records.direct.push(std::mem::take(&mut record));
+                records.direct.push(compact(std::mem::take(&mut record)));
             }
         }
         Ok((records.len() != 0).then_some(records))
@@ -331,7 +391,8 @@ impl Input {
 
 impl Sampling for Input {
     fn paired(&self) -> bool {
-        self.reads.counts.pairs != 0
+        // The quality probe may have read ahead or discarded pairs.
+        self.first.as_ref().is_some_and(|f| f.right.is_some())
     }
 
     fn next_for_sample(&mut self) -> Result<Option<Fragment>> {
@@ -339,9 +400,9 @@ impl Sampling for Input {
     }
 
     fn prepare_prefix(&mut self, fragments: &mut [Fragment], first_new: usize) {
-        // Detect on raw reads. Prepare each record once, including the
-        // extra batches requested by adaptive correction sampling.
-        if !self.paired() && first_new == 0 {
+        // Detect on retained reads before legacy quality clipping.
+        // InlineTag rejects paired samples, including mixed archives.
+        if first_new == 0 {
             self.tag = InlineTag::detect(fragments).unwrap_or_default();
         }
         for fragment in &mut fragments[first_new..] {
@@ -384,7 +445,7 @@ trait Sampling {
                 };
                 bases +=
                     fragment.left.seq.len() + fragment.right.as_ref().map_or(0, |r| r.seq.len());
-                fragments.push(fragment);
+                fragments.push(compact(fragment));
             }
             self.prepare_prefix(&mut fragments, first_new);
             if !adaptive || fragments.len() == estimate.fragments {
@@ -437,7 +498,7 @@ struct Libraries<'a> {
 
 impl Sampling for Libraries<'_> {
     fn paired(&self) -> bool {
-        self.ready.front().unwrap().input.paired()
+        self.ready.front().unwrap().input.reads.counts.pairs != 0
     }
 
     fn next_for_sample(&mut self) -> Result<Option<Fragment>> {
@@ -528,6 +589,7 @@ impl Libraries<'_> {
 
     fn finish(self, stats: &mut InputStats) -> Option<Reads> {
         stats.counts = self.totals.counts;
+        stats.trim = self.totals.trim;
         stats.inline_clipped_bases = self.totals.inline_clipped_bases;
         stats.quality_clipped_reads = self.totals.quality_clipped_reads;
         stats.quality_clipped_bases = self.totals.quality_clipped_bases;
@@ -537,27 +599,10 @@ impl Libraries<'_> {
     }
 }
 
-/// Keep the first passing four-base window intact. The lower bound is
-/// the smallest k supported by the graph. Never drop a record or a mate.
-fn trim_quality_tail(read: &mut Record) -> usize {
-    let Some(quality) = &mut read.qual else {
-        return 0;
-    };
-    let mut end = quality.len();
-    while end > 15 {
-        let total: u16 = quality[end - 4..end].iter().map(|&q| u16::from(q)).sum();
-        if total >= 4 * (33 + 20) {
-            break;
-        }
-        end -= 1;
-    }
-    let removed = quality.len() - end;
-    quality.truncate(end);
-    read.seq.truncate(end);
-    removed
-}
-
 fn automatic_k(sample: &[Fragment], correct: bool) -> usize {
+    if sample.is_empty() {
+        return 15;
+    }
     let mut lengths = sample
         .iter()
         .take(256)
@@ -621,6 +666,7 @@ fn tail_range(seq: &[u8]) -> std::ops::Range<usize> {
     start..end
 }
 
+#[cfg(test)]
 pub(crate) fn load_from(
     config: &crate::Config,
     library: Library<'_>,
@@ -630,6 +676,33 @@ pub(crate) fn load_from(
     streams: Vec<Reads>,
     reuse_merged: bool,
 ) -> Result<(Graph, Fragments, InputStats, Option<QuantReplay>)> {
+    load(
+        config,
+        library,
+        threads,
+        memory,
+        AssemblyPass {
+            limit,
+            streams,
+            trim: Trim::Off,
+        },
+        reuse_merged,
+    )
+}
+
+pub(crate) fn load(
+    config: &crate::Config,
+    library: Library<'_>,
+    threads: usize,
+    memory: MemoryLimit,
+    pass: AssemblyPass,
+    reuse_merged: bool,
+) -> Result<(Graph, Fragments, InputStats, Option<QuantReplay>)> {
+    let AssemblyPass {
+        limit,
+        streams,
+        trim,
+    } = pass;
     let quant = config.quant_out.is_some() || config.representative_quant.is_some();
     let record = quant
         && std::iter::once(library.left)
@@ -654,7 +727,13 @@ pub(crate) fn load_from(
     } else {
         (remaining.next(), None)
     };
-    let mut input = Input::open(library, config.trim_quality, Pass { limit, replay }, record)?;
+    let mut input = Input::open_with_trim(
+        library,
+        config.trim_quality,
+        Pass { limit, replay },
+        record,
+        trim,
+    )?;
     let mut replay;
     // A mixed stream may need a longer prefix to see the same pairs as
     // quantification, even when substitution correction is forced on or off.
@@ -836,6 +915,12 @@ impl InputStats {
         self.quality_clipped_reads += input.clipped_reads;
         self.quality_clipped_bases += input.clipped_bases;
         self.bases += input.tag.clipped + input.clipped_bases;
+        // Only standalone file input uses this filter. Sample libraries
+        // arrive preprocessed, with their own per-run QC reports.
+        if input.filter.stats.mode != Trim::Off {
+            input.filter.stats.log("assemble");
+            self.trim = Some(input.filter.stats);
+        }
         input.reads.into_replay()
     }
 
@@ -1252,6 +1337,51 @@ mod tests {
             assert_eq!(automatic_k(&sample, false), plain, "length {length}");
             assert_eq!(automatic_k(&sample, true), corrected, "length {length}");
         }
+    }
+
+    #[test]
+    fn heavily_clipped_pairs_use_the_same_sample_as_manual_clipping() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let insert = "ACGT".repeat(15);
+        let raw = format!("{insert}AGATCGGAAGAGC{}", "T".repeat(951));
+        // Both mates together exceed the sampling base limit before clipping.
+        let open = |seq: &str, trim| {
+            let path = dir.path().join("reads.fq");
+            let record = format!("@pair\n{seq}\n+\n{}\n", "I".repeat(seq.len()));
+            std::fs::write(&path, record.repeat(2050))?;
+            Input::open_with_trim(
+                Library::new(&path, Some(&path)),
+                false,
+                Pass::default(),
+                false,
+                trim,
+            )
+        };
+        let (sample, _) = open(&raw, Trim::Auto)?.sample(true)?;
+        let (manual, _) = open(&insert, Trim::Off)?.sample(true)?;
+        assert_eq!(sample.len(), 2050);
+        assert_eq!(sample.len(), manual.len());
+        let check = |f: &Fragment, expected: &Fragment| {
+            assert_eq!(f.left, expected.left);
+            assert_eq!(f.right, expected.right);
+            for read in [&f.left, f.right.as_ref().unwrap()] {
+                assert!(read.seq.capacity() <= 2 * insert.len());
+                assert!(read.qual.as_ref().unwrap().capacity() <= 2 * insert.len());
+            }
+        };
+        for (f, expected) in sample.iter().zip(&manual) {
+            check(f, expected);
+        }
+
+        // Budgeted single-thread batches also retain unpacked fragments.
+        let mut input = open(&raw, Trim::Auto)?;
+        let first = input.next()?.unwrap();
+        let batch = input.batches(vec![first], 32, "1G".parse().unwrap(), None)()?.unwrap();
+        assert_eq!(batch.direct.len(), 32);
+        for f in &batch.direct {
+            check(f, &manual[0]);
+        }
+        Ok(())
     }
 
     #[test]

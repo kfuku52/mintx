@@ -46,6 +46,46 @@ impl ReadLimitArgs {
 }
 
 #[derive(clap::Args, Debug)]
+struct TrimArgs {
+    /// Short reads only. Auto clips adapters and terminal polyG, then trims Q20 tails
+    /// when scores are usable. It ignores missing and Lite-like scores. On requires
+    /// per-base qualities. Both drop the whole fragment if any read is shorter than
+    /// 15 bases. Off preserves core mate and barcode handling without these filters.
+    #[arg(
+        long,
+        value_enum,
+        default_value = "auto",
+        requires = "left",
+        conflicts_with = "trim_quality"
+    )]
+    trim: sample::reads::Trim,
+
+    /// Legacy Q20 tail clipping alone (four-base mean, 15-base floor). Keeps short mates.
+    /// Cannot be combined with an explicit --trim value.
+    #[arg(long, requires = "left")]
+    trim_quality: bool,
+}
+
+impl TrimArgs {
+    fn quality_flag(&self) -> Option<&'static str> {
+        if self.trim_quality {
+            Some("--trim-quality")
+        } else {
+            (self.trim == sample::reads::Trim::On).then_some("--trim on")
+        }
+    }
+
+    fn mode(&self) -> mintx_v3::Trim {
+        use sample::reads::Trim;
+        match self.trim {
+            Trim::Auto if !self.trim_quality => mintx_v3::Trim::Auto,
+            Trim::On => mintx_v3::Trim::On,
+            _ => mintx_v3::Trim::Off,
+        }
+    }
+}
+
+#[derive(clap::Args, Debug)]
 struct QuantArgs {
     /// Test fragment-end sequence bias alone or with --gc-bias. By default both are tested.
     #[arg(long)]
@@ -148,9 +188,8 @@ ont-drna or auto (unknown chemistry). See docs/sample.md for examples and output
         /// Process RSS budget, e.g. 8G or 512MiB.
         #[arg(long, value_name = "SIZE")]
         max_memory: Option<mintx_v3::MemoryLimit>,
-        /// Trim low-quality FASTQ ends as in assemble --trim-quality.
-        #[arg(long)]
-        trim_quality: bool,
+        #[command(flatten)]
+        trimming: TrimArgs,
         #[command(flatten)]
         quant: QuantArgs,
         /// Output abundance TSV.
@@ -615,7 +654,7 @@ fn main() -> Result<()> {
             max_memory,
             transcripts,
             threads,
-            trim_quality,
+            trimming,
             prefix,
             quant,
             left,
@@ -645,10 +684,16 @@ fn main() -> Result<()> {
                 None,
             )?;
             let short = download
-                .plan(left.clone(), right, interleaved, trim_quality, &outputs)?
+                .plan(
+                    left.clone(),
+                    right,
+                    interleaved,
+                    trimming.quality_flag(),
+                    &outputs,
+                )?
                 .resolve(&download.common)?;
             validate_run_outputs(&left, &short, &outputs)?;
-            let stats = mintx_v3::quant::quantify_with_settings(
+            let stats = mintx_v3::quant::quantify_with_trim(
                 &transcripts,
                 mintx_v3::Library {
                     interleaved,
@@ -659,7 +704,7 @@ fn main() -> Result<()> {
                 mintx_v3::quant::Settings {
                     options: mintx_v3::quant::Options {
                         threads,
-                        trim_quality,
+                        trim_quality: trimming.trim_quality,
                     },
                     features: quant.features(true),
                     memory: max_memory.unwrap_or_default(),
@@ -668,6 +713,7 @@ fn main() -> Result<()> {
                 representative_map
                     .as_deref()
                     .zip(representative_quant.as_deref()),
+                trimming.mode(),
             )?;
             report_quant(&stats);
             Ok(())

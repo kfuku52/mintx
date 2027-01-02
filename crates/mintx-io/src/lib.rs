@@ -1,6 +1,7 @@
 pub mod output;
 pub mod paths;
 pub mod reads;
+pub mod trim;
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, Write};

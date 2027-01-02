@@ -1,8 +1,10 @@
 //! One run at a time, including a bounded look-ahead retained for this pass.
 use super::SampleDigest;
 use anyhow::{ensure, Context, Result};
+use mintx_io::trim::{self, Ends, Scores};
+pub(crate) use mintx_io::trim::{adapter, valid_phred, ADAPTER, NEXTERA};
 use mintx_io::{
-    reads::{Fragment, Reads},
+    reads::{is_sra_lite, Fragment, Reads},
     Record,
 };
 use serde::{Deserialize, Serialize};
@@ -221,7 +223,11 @@ impl Manifest {
                     register(&run.id, p)?;
                 }
                 mintx_io::reads::validate_layout(&run.left, run.right.as_deref(), run.interleaved)?;
-                mintx_io::reads::validate_trim_quality(&run.left, trim == Trim::On)?;
+                ensure!(
+                    trim != Trim::On || !is_sra_lite(&run.left),
+                    "--trim on needs per-base qualities, unavailable in SRA Lite run {}",
+                    run.id
+                );
                 ensure!(
                     mintx_io::reads::is_archive(&run.left)
                         || (s.layout == "PE") == (run.right.is_some() || run.interleaved),
@@ -261,57 +267,6 @@ struct Qc {
     low_complexity_reads: u64,
 }
 
-pub(super) const ADAPTER: &[u8] = b"AGATCGGAAGAGC";
-pub(super) const NEXTERA: &[u8] = b"CTGTCTCTTATAC";
-pub(crate) fn adapter(seq: &[u8]) -> Option<usize> {
-    let mut i = 0;
-    // Test 16 possible starts together (16 + 10 - 1 bytes). Both
-    // motifs have TC at 3..5 and equal bytes at 1/5 and 7/8.
-    // A positive block still needs the exact, ordered overlap check.
-    while let Some(block) = seq[i..].first_chunk::<25>() {
-        let mut any = false;
-        for j in 0..16 {
-            any |= (block[j + 3] == b'T')
-                & (block[j + 4] == b'C')
-                & (block[j + 1] == block[j + 5])
-                & (block[j + 7] == block[j + 8]);
-        }
-        if any {
-            if let Some(offset) = adapter_block(&seq[i..]) {
-                return Some(i + offset);
-            }
-        }
-        i += 16;
-    }
-    adapter_block(&seq[i..]).map(|p| p + i)
-}
-
-fn adapter_block(seq: &[u8]) -> Option<usize> {
-    // Compare a fixed-width seed before checking the variable 10–13
-    // base overlap. Most positions fail on the first machine word.
-    seq.windows(10).take(16).enumerate().find_map(|(i, seed)| {
-        let word = u64::from_le_bytes(seed[..8].try_into().unwrap());
-        if word != u64::from_le_bytes(*b"AGATCGGA") && word != u64::from_le_bytes(*b"CTGTCTCT") {
-            return None;
-        }
-        let tail = &seq[i..(i + 13).min(seq.len())];
-        (ADAPTER.starts_with(tail) || NEXTERA.starts_with(tail)).then_some(i)
-    })
-}
-
-fn poly_g(seq: &[u8]) -> usize {
-    let n = seq.iter().rev().take_while(|&&b| b == b'G').count();
-    if n >= 10 {
-        n
-    } else {
-        0
-    }
-}
-
-fn poor(q: &[u8]) -> bool {
-    q.len() >= 4 && q[q.len() - 4..].iter().map(|&v| u16::from(v)).sum::<u16>() < 4 * (33 + 20)
-}
-
 // Independent byte sums let the compiler vectorize comparisons. No
 // partial count exceeds 16. Short QC puts every non-ACGT byte in bin 5.
 pub(super) fn base_counts(seq: &[u8]) -> [u64; 5] {
@@ -339,22 +294,21 @@ pub(super) fn base_counts(seq: &[u8]) -> [u64; 5] {
     [a, c, g, t, seq.len() as u64 - (a + c + g + t)]
 }
 
-pub(super) fn valid_phred(q: &[u8]) -> bool {
-    q.iter().fold(true, |ok, &v| ok & (33..=126).contains(&v))
-}
-
 #[derive(Default)]
 struct Observation {
     len: usize,
     counts: [u64; 5],
-    clip: Option<usize>,
-    poly_g: usize,
+    ends: Ends,
     low_q20: u64,
     poor_tail: bool,
 }
 
 impl Observation {
     fn measure(r: &Record) -> Self {
+        Self::with_ends(r, Ends::measure(&r.seq))
+    }
+
+    fn with_ends(r: &Record, ends: Ends) -> Self {
         let q = r.qual.as_deref().unwrap_or_default();
         let (blocks, tail) = q.as_chunks::<16>();
         let mut low_q20 = 0;
@@ -369,10 +323,9 @@ impl Observation {
         Self {
             len: r.seq.len(),
             counts: base_counts(&r.seq),
-            clip: adapter(&r.seq),
-            poly_g: poly_g(&r.seq),
+            ends,
             low_q20,
-            poor_tail: poor(q),
+            poor_tail: trim::poor(q),
         }
     }
 }
@@ -391,8 +344,8 @@ impl Qc {
         for (sum, v) in self.acgtn.iter_mut().zip(counts) {
             *sum += v;
         }
-        self.adapter_reads += u64::from(observation.clip.is_some());
-        self.poly_g_reads += u64::from(observation.poly_g > 0);
+        self.adapter_reads += u64::from(observation.ends.adapter.is_some());
+        self.poly_g_reads += u64::from(observation.ends.poly_g > 0);
         self.low_q20_bases += observation.low_q20;
         self.low_quality_tails += u64::from(observation.poor_tail);
     }
@@ -464,7 +417,7 @@ pub(super) fn open_short(run: &Run) -> Result<(Reads, bool)> {
     let mut reads = Reads::short(&run.left, run.right.as_deref(), run.interleaved, None)?;
     reads.check_mate_order();
     reads.omit_sra_spot_ids();
-    Ok((reads, extension(&run.left, "sralite")))
+    Ok((reads, is_sra_lite(&run.left)))
 }
 
 pub(super) fn read_short(reads: &mut Reads, lite: bool, f: &mut Fragment) -> Result<bool> {
@@ -519,34 +472,28 @@ impl Pass {
             },
             digest: SampleDigest::default(),
         };
-        let mut lite_like = true;
-        let mut bases = 0;
-        while !lite && pass.prefix.len() < 1024 && bases < 1_000_000 {
-            let mut f = Fragment::default();
-            if !pass.read_admitted(&mut f, paired)? {
-                break;
-            }
-            for r in std::iter::once(&f.left).chain(&f.right) {
-                let q = qualities(r)?;
-                bases += q.len();
-                lite_like &= matches!(q[0], 36 | 63) && q.iter().all(|&v| v == q[0]);
-            }
-            pass.prefix.push_back(f);
-        }
-        ensure!(lite || !pass.prefix.is_empty(), "no biological reads");
+        let scores = if lite {
+            Scores::Missing
+        } else {
+            let (prefix, scores) = trim::probe_with(|f| pass.read_admitted(f, paired), true)?;
+            ensure!(!prefix.is_empty(), "no biological reads");
+            pass.prefix = prefix;
+            scores
+        };
         pass.report.quality_mode = if lite {
             Quality::LitePerRead
-        } else if lite_like {
+        } else if scores == Scores::LiteLike {
             Quality::UncertainLiteLike
         } else if source == "sra" {
             Quality::SraFull
         } else {
             Quality::FastqPhred33
         };
-        let usable = !(lite || lite_like);
+        let usable = scores == Scores::PerBase;
         ensure!(
             trim != Trim::On || usable,
-            "forced quality trimming needs per-base qualities"
+            "--trim on needs per-base qualities in run {}",
+            pass.report.run
         );
         pass.report.sampled_fragments = pass.prefix.len();
         pass.report.quality_trim = trim != Trim::Off && usable;
@@ -600,45 +547,28 @@ impl Pass {
         } else {
             report.singletons += 1;
         }
-        let mut keep = true;
-        let mut before = [Observation::default(), Observation::default()];
-        for (r, obs) in std::iter::once(&mut f.left)
-            .chain(&mut f.right)
-            .zip(&mut before)
-        {
+        for r in std::iter::once(&mut f.left).chain(&mut f.right) {
             if report.quality_mode != Quality::LitePerRead {
-                qualities(r)?;
+                trim::check_qualities(r, true)?;
             }
             if report.quality_mode == Quality::UncertainLiteLike {
                 r.qual = None;
             }
-            *obs = Observation::measure(r);
-            report.before.add(obs);
-            if trim != Trim::Off {
-                let mut end = r.seq.len();
-                let g = if let Some(i) = obs.clip {
-                    report.adapter_bases += (end - i) as u64;
-                    end = i;
-                    poly_g(&r.seq[..end])
-                } else {
-                    obs.poly_g
-                };
-                end -= g;
-                report.poly_g_bases += g as u64;
-                if let Some(q) = &mut r.qual {
-                    if end != obs.len || obs.poor_tail {
-                        let start = end;
-                        while end > 15 && poor(&q[..end]) {
-                            end -= 1;
-                        }
-                        report.quality_bases += (start - end) as u64;
-                        q.truncate(end);
-                    }
-                }
-                r.seq.truncate(end);
-                keep &= end >= 15;
-            }
         }
+        let mut before = [Observation::default(), Observation::default()];
+        let keep = trim::prepare(
+            f,
+            trim != Trim::Off,
+            |i, r, ends| {
+                before[i] = Observation::with_ends(r, ends);
+                report.before.add(&before[i]);
+            },
+            |clipped| {
+                report.adapter_bases += clipped.adapter as u64;
+                report.poly_g_bases += clipped.poly_g as u64;
+                report.quality_bases += clipped.quality as u64;
+            },
+        );
         if !keep {
             report.dropped_fragments += 1;
             return Ok(false);

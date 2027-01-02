@@ -29,7 +29,7 @@ use crate::{
     input::{Mapping, QuantReplay, Read},
     output::atomic,
 };
-use crate::{Library, MemoryLimit, ReadLimit};
+use crate::{trim, Library, MemoryLimit, ReadLimit, Trim};
 
 pub(crate) const QUANT_HEADER: &str =
     "Name\tLength\tEffectiveLength\tTPM\tNumReads\tUniqueFragments\tAmbiguousFragments";
@@ -1047,25 +1047,76 @@ pub fn quantify_with_settings(
     settings: Settings<'_>,
     groups: Option<(&Path, &Path)>,
 ) -> Result<QuantStats> {
-    run(
+    quantify_with_trim(fasta, library, out, settings, groups, Trim::Off)
+}
+
+/// Like [quantify_with_settings], applying the selected short-read filters
+/// after the raw limit and before sampling or mapping.
+pub fn quantify_with_trim(
+    fasta: &Path,
+    library: Library<'_>,
+    out: &Path,
+    settings: Settings<'_>,
+    groups: Option<(&Path, &Path)>,
+    trim: Trim,
+) -> Result<QuantStats> {
+    Ok(fit(
         fasta,
         library,
         Some(out),
         settings,
         groups.map(|(path, out)| (Membership::File(path), out)),
-        None,
-    )
+        Pass::Standalone(trim),
+    )?
+    .stats)
 }
 
-pub(crate) fn run(
-    fasta: &Path,
-    library: Library<'_>,
-    out: Option<&Path>,
-    settings: Settings<'_>,
-    groups: Option<(Membership<'_>, &Path)>,
-    replay: Option<QuantReplay>,
-) -> Result<QuantStats> {
-    Ok(fit(fasta, library, out, settings, groups, replay, None)?.stats)
+pub(crate) enum Pass<'a> {
+    Standalone(Trim),
+    Assembly(Option<QuantReplay>, Option<&'a trim::Stats>),
+    Sample(Box<mintx_io::reads::Reads>, crate::Organism),
+}
+
+impl Pass<'_> {
+    fn open(
+        self,
+        library: Library<'_>,
+        trim_quality: bool,
+        limit: Option<ReadLimit>,
+    ) -> Result<Mapping> {
+        let (mode, replay) = match self {
+            Self::Sample(reads, _) => {
+                return Mapping::open(library, false, limit, Some(QuantReplay::Raw(reads)));
+            }
+            Self::Standalone(mode) => (mode, None),
+            Self::Assembly(replay, None) => {
+                return Mapping::open(library, trim_quality, limit, replay)
+            }
+            Self::Assembly(replay, Some(stats)) => match replay {
+                Some(QuantReplay::Merged(check, batches, fragments)) => {
+                    // These batches already passed the filter with the same
+                    // raw budget. On drift, probe the new file from scratch.
+                    if check.unchanged(limit) {
+                        stats.log("quant");
+                        let paired = library.right.is_some() || library.interleaved;
+                        return Ok(Mapping::Merged(batches, fragments, paired));
+                    }
+                    (stats.mode, None)
+                }
+                Some(QuantReplay::Raw(reads)) => (stats.mode, Some(*reads)),
+                None => (stats.mode, None),
+            },
+        };
+        Ok(Mapping::Read(Box::new(
+            crate::input::Input::open_with_trim(
+                library,
+                trim_quality,
+                crate::input::Pass { limit, replay },
+                false,
+                mode,
+            )?,
+        )))
+    }
 }
 
 /// Strand counts are in FASTA order, from unique, single-locus placements
@@ -1177,20 +1228,22 @@ pub fn quantify_catalog(
         Some(out),
         settings,
         groups.map(|(map, path)| (Membership::File(map), path)),
-        Some(QuantReplay::from(reads)),
-        Some(organism),
+        Pass::Sample(Box::new(reads), organism),
     )
 }
 
-fn fit(
+pub(crate) fn fit(
     fasta: &Path,
     library: Library<'_>,
     out: Option<&Path>,
     settings: Settings<'_>,
     groups: Option<(Membership<'_>, &Path)>,
-    replay: Option<QuantReplay>,
-    sample_organism: Option<crate::Organism>,
+    pass: Pass<'_>,
 ) -> Result<StreamFit> {
+    let sample_organism = match &pass {
+        Pass::Sample(_, organism) => Some(*organism),
+        _ => None,
+    };
     let diagnostics = sample_organism.is_some();
     let Settings {
         options: Options {
@@ -1203,11 +1256,7 @@ fn fit(
     } = settings;
     features.validate()?;
     // SRA Lite supplies a spot-level score repeated across bases.
-    if library
-        .left
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("sralite"))
-    {
+    if mintx_io::reads::is_sra_lite(library.left) {
         features.quality_aware = false;
     }
     let map = match &groups {
@@ -1264,7 +1313,7 @@ fn fit(
         features.quality_aware,
     )?;
     memory.check("quantification index")?;
-    let input = Mapping::open(library, trim_quality, limit, replay)?;
+    let input = pass.open(library, trim_quality, limit)?;
     let mut classes = Classes::new(ids.len());
     let mut hist = vec![0; MAX_INSERT + 1];
     let mut deferred = BTreeMap::new();
@@ -1409,6 +1458,65 @@ fn tpm_rates<'a>(counts: &'a [f64], effective: &'a [f64]) -> impl Fn(usize) -> f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(feature = "short-study"))]
+    #[test]
+    fn trimmed_gzip_replay_preserves_raw_counts_and_reprobes_on_drift() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let reads = dir.path().join("reads.fq.gz");
+        let mut config = crate::Config::new(&reads, dir.path().join("out.fa"));
+        config.correction = crate::Correction::On;
+        config.quant_out = Some(dir.path().join("out.tsv"));
+        let library = Library::new(&reads, None);
+        let memory = MemoryLimit::default();
+        let limit = Some(ReadLimit::Reads(3));
+        // Removing polyG exposes a partial adapter. A second trim would
+        // incorrectly shorten the retained insert by ten more bases.
+        let insert = "GACGTAGCATGTCCAGTCGGTAGTTGAGCACTATCGAGGTAGTCCTGTCTCTTA";
+        let write = |base, quality: &str| {
+            mintx_io::output::atomic(&reads, |out| {
+                writeln!(out, "@drop\nAGATCGGAAGAGC\n+\n{}", quality.repeat(13))?;
+                for i in 1..=3 {
+                    writeln!(
+                        out,
+                        "@r{i}\n{base}{insert}GGGGGGGGGG\n+\n{}",
+                        quality.repeat(insert.len() + 11)
+                    )?;
+                }
+                Ok(())
+            })
+        };
+        write('A', "I")?;
+        for changed in [false, true] {
+            let pass = crate::input::AssemblyPass {
+                limit,
+                trim: Trim::Auto,
+                ..Default::default()
+            };
+            let (_, _, stats, replay) =
+                crate::input::load(&config, library, 2, memory, pass, true)?;
+            assert!(matches!(replay, Some(QuantReplay::Merged(..))));
+            if changed {
+                // The new prefix has only synthetic-looking Q3 scores.
+                write('C', "$")?;
+            }
+            let input = Pass::Assembly(replay, stats.trim.as_ref()).open(library, false, limit)?;
+            assert_eq!(matches!(input, Mapping::Read(_)), changed);
+            let mut retained = Vec::new();
+            let raw = input.map_fragments(
+                (2, memory),
+                false,
+                None,
+                || Ok(()),
+                |_: &mut (), read, _, _| read.seq.to_vec(),
+                |seq| retained.push(seq),
+            )?;
+            assert_eq!(raw, 3);
+            let base = if changed { 'C' } else { 'A' };
+            assert_eq!(retained, vec![format!("{base}{insert}").into_bytes(); 2]);
+        }
+        Ok(())
+    }
 
     #[test]
     fn parallel_index_keeps_site_order_and_global_counts_across_batches() -> Result<()> {

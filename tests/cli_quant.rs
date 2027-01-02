@@ -979,3 +979,96 @@ fn overlap_consensus_preserves_terminal_qualities_and_missing_mate_fallback() {
     assert_eq!(numbers(&mixed, 4), [0.5, 0.5]);
     assert_eq!(mixed, quant(d, "left.fq", &["-2", "right.fa"]));
 }
+
+#[test]
+fn trim_lite_like_scores_never_weight_placements_in_auto() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    let read = dna(132, 50, 100);
+    let other = mutate(&read, &[11]);
+    fs::write(d.join("cat.fa"), format!(">a\n{read}\n>b\n{other}\n")).unwrap();
+    fs::write(d.join("reads.fa"), format!(">r\n{read}\n")).unwrap();
+    let baseline = quant(d, "reads.fa", &["--quality-aware"]);
+    for score in ["?", "$"] {
+        fs::write(
+            d.join("reads.fq"),
+            format!("@r\n{read}\n+\n{}\n", score.repeat(100)),
+        )
+        .unwrap();
+        assert_eq!(baseline, quant(d, "reads.fq", &["--quality-aware"]));
+        assert_ne!(
+            baseline,
+            quant(d, "reads.fq", &["--quality-aware", "--trim", "off"])
+        );
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn trim_survives_correction_spill_and_quality_aware_replay_past_the_sample() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = tmp.path();
+    fs::create_dir(d.join("scratch")).unwrap();
+    let insert = dna(42, 50, 190) + "C";
+    let clean = format!("@r\n{insert}\n+\n{}\n", "5".repeat(insert.len()));
+    // Cross the 8,192-record sample boundary with an extra short read
+    // and a read needing all three clipping steps.
+    let mut reads = clean.repeat(8192);
+    reads.push_str("@drop\nACGT\n+\nIIII\n");
+    writeln!(
+        reads,
+        "@last\n{insert}NNNNGGGGGGGGGGAGATCGGAAGAGC\n+\n{}!!!!{}",
+        "5".repeat(insert.len()),
+        "I".repeat(23)
+    )
+    .unwrap();
+    fs::write(d.join("raw.fq"), reads).unwrap();
+    fs::write(d.join("clean.fq"), clean.repeat(8193)).unwrap();
+    for threads in ["1", "4"] {
+        let flags = [
+            "-t",
+            threads,
+            "--max-memory",
+            "1G",
+            "--scratch-dir",
+            "scratch",
+            "--quality-aware",
+        ];
+        let out = check(
+            d,
+            &[
+                &[
+                    "assemble",
+                    "-i",
+                    "raw.fq",
+                    "--correction",
+                    "on",
+                    "--no-default-outputs",
+                    "-o",
+                    "cat.fa",
+                    "--report",
+                    "report",
+                    "--quant-out",
+                    "tx.tsv",
+                ][..],
+                &flags,
+            ]
+            .concat(),
+        );
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains("8193 of 8194 fragments assigned"), "{log}");
+        assert_eq!(
+            log.matches("13 adapter, 10 polyG, 4 quality, 1 dropped fragments")
+                .count(),
+            2
+        );
+        let report = table(d, "report");
+        assert!(report.lines().any(|s| s
+            .strip_prefix("correction_scratch_bytes\t")
+            .is_some_and(|v| v.parse::<u64>().unwrap() > 0)));
+        let expected = quant(d, "clean.fq", &["--trim", "off", "--quality-aware"]);
+        assert_eq!(table(d, "tx.tsv"), expected);
+        assert_eq!(quant(d, "raw.fq", &flags), expected);
+        assert_eq!(fs::read_dir(d.join("scratch")).unwrap().count(), 0);
+    }
+}

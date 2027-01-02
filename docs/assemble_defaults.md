@@ -7,6 +7,10 @@ and short-read pass cost **1.65 s** and **2.14 s** respectively. Use
 `--no-quant` to skip the second pass or `--no-default-outputs` for the
 [old explicit-only behavior](guide.md#outputs).
 
+These historical measurements predate automatic short-read preprocessing.
+Use `--trim off` to match their input handling. `--no-default-outputs`
+controls output selection independently.
+
 ## Release measurements
 
 Medians of four measured runs per cell, following one excluded warmup per

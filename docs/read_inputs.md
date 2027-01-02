@@ -61,6 +61,25 @@ Allow space for the assembly prefix in `--scratch-dir` or the system temporary
 directory. BAM and SRA require regular files for a second pass. Long-read
 `--long-combined` and `--long-polish` also require a regular file.
 
+## Short-read preprocessing
+
+Standalone `assemble` and `quant` default to [`--trim auto`](v3.md#short-read-preprocessing).
+They clip adapter matches and terminal polyG even on FASTA, SRA Lite and
+BAM reads without scores. MinTx trims Q20 tails when it has usable
+Phred+33 scores. It drops the whole fragment if any read ends up shorter
+than 15 bases.
+`--trim on` requires usable scores for every read, including both mates.
+`--trim off` restores the earlier standalone read handling. The legacy
+`--trim-quality` flag selects only Q20 tail clipping and conflicts with
+every explicit `--trim` setting. Long inserts are unaffected.
+
+MinTx checks mate IDs and applies the raw limit before preprocessing.
+Each pass makes its own quality decision on that prefix. A larger second
+pass can therefore change the decision as well as the number of fragments.
+For stdin and pipes, MinTx replays raw FASTX and clips each copy once.
+When it reuses verified gzip fragments, it keeps the assembly pass's
+clipping and quality decisions.
+
 ## Short-read limits
 
 `assemble` and `quant` take a prefix in input order. Omit the limit to use
@@ -454,20 +473,24 @@ FASTA analysis or replay, pass the same `--genetic-code` if it differs from 1.
 
 MinTx uses `READ_START`, `READ_LEN` and `READ_TYPE` to split each spot.
 It reuses the current VDB block for each column as it moves through
-consecutive spots. Short-read assembly and quantification use both
-`READ` and `QUALITY`. Long-read passes use only the sequence and layout
-columns, so they skip decoding and validating quality values.
+consecutive spots. Short-read assembly and quantification normally use
+both `READ` and `QUALITY`. Long-read passes and automatic preprocessing
+of declared SRA Lite skip decoding quality cells.
 
 MinTx skips technical and empty segments.
 One biological read gives a singleton, two give a pair, and more than
-two fail. Singletons are retained even in paired libraries. A VDB read
+two fail. Singletons in paired libraries pass through the same short-read
+filters as other singletons. A VDB read
 error fails the read pass, including when it follows valid records.
 
 [NCBI SRA Lite](https://www.ncbi.nlm.nih.gov/sra/docs/sra-data-formats/)
-assigns Q30 or Q3 across a whole read. MinTx keeps both classes.
-`--trim-quality` requires per-base qualities and is rejected for Lite.
-Even with trimming off, overlap consensus uses qualities to resolve
-disagreements. The two formats can therefore produce different assemblies.
+assigns Q30 or Q3 across a whole read. MinTx accepts both classes.
+Auto ignores these scores for clipping, overlap consensus and placement.
+It also checks for [Lite-like exports](v3.md#short-read-preprocessing).
+Use the correct suffix. Both `--trim on` and `--trim-quality` reject
+`.sralite` and public short runs requested with `--sra-lite`.
+With `--trim off`, standalone overlap consensus retains its earlier use
+of the supplied scores. Full and Lite can produce different assemblies.
 
 ## BAM
 
